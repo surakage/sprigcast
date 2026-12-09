@@ -45,11 +45,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 9, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 12, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "Each place uses a reward you pick (made in Tools > Rewards) instead of making its own; the ones it "
+                 "made before stay picked."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -132,7 +133,9 @@ class Board:
         return SCORES[place]
 
     def leaders(self, most: int = 10) -> list[dict]:
-        rows = sorted(self.rows.values(), key=lambda r: (-r.get("points", 0), -r.get("firsts", 0), r.get("first", 0)))
+        from sprigcast import ignored
+
+        rows = sorted((r for r in self.rows.values() if not ignored.is_ignored("", r.get("name", ""))), key=lambda r: (-r.get("points", 0), -r.get("firsts", 0), r.get("first", 0)))
         return [{"name": r.get("name", ""), "points": r.get("points", 0), "firsts": r.get("firsts", 0),
                  "claims": r.get("claims", r.get("firsts", 0)), "taken": list(r.get("taken") or [])}
                 for r in rows[:most]]
@@ -247,7 +250,7 @@ def look_now(api) -> None:
     count = count_of(settings)
     for i, reward in enumerate(REWARDS[:count]):  # only the places used are made (1 place: 1 reward)
         reward.ensure(community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i]), cost,
-                      also=(_title(settings, i),))
+                      also=(_title(settings, i),), picked=settings.get(f"reward_id_{i + 1}"))
     if all(r.id for r in REWARDS[:count]):
         live = output_since("stream") is not None
         # first look, the stream ended without word from Twitch, or Places changed: titles and what's open again
@@ -295,11 +298,15 @@ class FirstFiveSource(Source):
     choices = {"on_screen": showing.CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Claims", ("places", "cost", "monthly_reset")),
+        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
     )
-    shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
+    # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
+    reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
+    labels = {f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}
+    shows_when = {**{f"reward_id_{n}": ("places", tuple(range(n, len(PLACES) + 1))) for n in range(2, len(PLACES) + 1)},
+                  "card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

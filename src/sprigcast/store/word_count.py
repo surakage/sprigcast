@@ -32,11 +32,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 4, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 5, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Lines from accounts on the Ignore List (Tools > Chat Bot), like chat bots, aren't counted."}
 
 KIND = "word_count"
 H = cards.H
@@ -82,7 +82,7 @@ class Counter:
                 self.seen_at = newest  # chat from before the counter was added isn't counted
                 return
             for line in lines:
-                if line.at > self.seen_at and not line.message.notice:
+                if line.at > self.seen_at and not line.message.notice and not getattr(line.message, "ignored", ""):
                     self.count += hits(line.message.text, settings)
             self.seen_at = max(self.seen_at, newest)
 

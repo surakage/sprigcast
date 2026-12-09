@@ -223,3 +223,14 @@ def test_a_quiet_mac_mic_is_waited_on_not_reopened(monkeypatch):
     src = audio.MicSource("mic", {"device": "default"})
     src._run()
     assert opened == ["default"]  # kept open through the quiet, not closed and opened again
+
+
+def test_a_mac_camera_never_loads_opencv(monkeypatch):
+    from sprigcast.sources import camera
+
+    monkeypatch.setattr(camera.sys, "platform", "darwin")
+    monkeypatch.setattr(camera, "_cv2", lambda: (_ for _ in ()).throw(AssertionError("OpenCV loaded on a Mac")))
+    feed = camera._Feed.__new__(camera._Feed)
+    feed.status = "opening"
+    assert feed._run_opencv(camera.CameraDevice(0, "FaceTime HD Camera", "")) is False
+    assert feed.status == "opening"

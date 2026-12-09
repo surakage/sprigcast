@@ -326,6 +326,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
     "audio_visualizer": ("bars", "orange"), "gradient": ("gradient", "magenta"), "pngtuber": ("avatar", "teal"),
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
+    "video_requests": ("play", "violet"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
     "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),

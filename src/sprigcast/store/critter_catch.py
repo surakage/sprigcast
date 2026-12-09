@@ -66,11 +66,13 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 11, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 13, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Just the Critter: it jumps in, breathes, blinks and calls out. Jars are now Woven Baskets that fall from the sky, pull the critter up in a beam of light, and crack or get thrown aside when it breaks out. Every moment has its own sound."}
+          "new": "Just the Critter: it jumps in, breathes, blinks and calls out. Jars are now Woven Baskets that fall "
+                 "from the sky, pull the critter up in a beam of light, and crack or get thrown aside when it breaks "
+                 "out. Every moment has its own sound. Baskets use rewards you pick (made in Tools > Rewards)."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -587,7 +589,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.platform not in ("twitch", "youtube") or not message.text.startswith("!"):
+        if message.notice or getattr(message, "ignored", "") or message.platform not in ("twitch", "youtube") \
+                or not message.text.startswith("!"):
             continue  # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick later
         key = f"{message.platform}:{message.user_id or message.user.lower()}"
         boss = bool({"moderator", "broadcaster"} & set(message.badges))
@@ -687,14 +690,16 @@ def look_now(api) -> None:
             first = REWARD_TITLE.format(jar=jar_name)
             title = _title(settings, jar)
             reward = REWARDS.setdefault(jar, community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}"))
-            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
+            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
+                          picked=settings.get(f"{jar}_reward_id"))
     kick_reward = getattr(community, "KickReward", None)  # (Root PR 1367) Kick channel rewards
     if kick_reward is not None and settings.get("kick_jars", True):
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)
             title = _title(settings, jar)
             reward = KICK_REWARDS.setdefault(jar, kick_reward(first, cost, prompt, key=f"critter_catch:kick:{jar}"))
-            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
+            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
+                          picked=settings.get(f"kick_{jar}_reward_id"))
     tick(settings, time.monotonic())
 
 

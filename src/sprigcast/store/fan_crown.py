@@ -49,11 +49,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 9, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 12, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
+                 "stays picked."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -176,7 +177,9 @@ class Crown:
         self.save()
 
     def leaders(self, most: int = 10) -> list[dict]:
-        rows = sorted(self.board.values(), key=lambda r: (-r.get("points", 0), -r.get("captures", 0),
+        from sprigcast import ignored
+
+        rows = sorted((r for r in self.board.values() if not ignored.is_ignored("", r.get("name", ""))), key=lambda r: (-r.get("points", 0), -r.get("captures", 0),
                                                           -r.get("longest", 0)))
         return [{"name": r.get("name", ""), "points": r.get("points", 0), "captures": r.get("captures", 0),
                  "longestMinutes": int(r.get("longest", 0)) // 60} for r in rows[:most]]
@@ -284,7 +287,7 @@ def look_now(api) -> None:
     holder_title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) \
         if CROWN.holder else ""
     REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
-                  also=(holder_title,) if holder_title else ())
+                  also=(holder_title,) if holder_title else (), picked=settings.get("reward_id"))
 
 
 _TIMER = community.every(LOOK_EVERY_MS, look_now)
@@ -340,13 +343,15 @@ class FanCrownSource(Source):
               "card_seconds": (0, 300, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Crown", ("title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
+        ("Crown", ("reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
         ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                   "cooldown")),
         ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it")),
         ("Chat", ("capture_words", "refund_words", "winner_words")),
     )
     card_switches = {"Chat": "chat_says"}
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
+    labels = {"reward_id": "Reward"}
     choices = {"on_screen": showing.CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),

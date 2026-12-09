@@ -3014,6 +3014,94 @@
       "plugin": "Hydration"
     },
     {
+      "name": "ignore.add",
+      "group": "ignore",
+      "about": "Add a name to the Ignore List (place: twitch, youtube or kick; none: every place).",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        },
+        {
+          "name": "place",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "id, name or service"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "ignore.get",
+      "group": "ignore",
+      "about": "The Ignore List: known bots on or off, your own account on or off, the names you added and your Chat Bot accounts (always ignored).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "ignore.remove",
+      "group": "ignore",
+      "about": "Take a name off the Ignore List (with the place it was added for).",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        },
+        {
+          "name": "place",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "id, name or service"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "ignore.set",
+      "group": "ignore",
+      "about": "Change the Ignore List: knownBots, ownAccount, names (every name, replacing the list). What isn't given stays.",
+      "fields": [
+        {
+          "name": "knownBots",
+          "required": true,
+          "about": "boolean",
+          "type": "boolean"
+        },
+        {
+          "name": "ownAccount",
+          "required": true,
+          "about": "boolean",
+          "type": "boolean"
+        },
+        {
+          "name": "names",
+          "required": true,
+          "about": "array",
+          "type": "array",
+          "items": "object",
+          "keys": [
+            "name",
+            "place"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
       "name": "item.add",
       "group": "item",
       "about": "Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
@@ -5930,6 +6018,131 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Audio visualizer"
+    },
+    {
+      "name": "vr.add",
+      "group": "vr",
+      "about": "Add a YouTube video to the Video Requests list (checked first).",
+      "fields": [
+        {
+          "name": "link",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "YouTube video link"
+        },
+        {
+          "name": "user",
+          "required": false,
+          "about": "string",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.clear",
+      "group": "vr",
+      "about": "Empty the list (the video playing goes on; points go back).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.list",
+      "group": "vr",
+      "about": "Video Requests: the one playing and the list, next first.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.move",
+      "group": "vr",
+      "about": "Move a request to a place in the list (0 = next).",
+      "fields": [
+        {
+          "name": "entry",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        },
+        {
+          "name": "index",
+          "required": true,
+          "about": "integer",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.pause",
+      "group": "vr",
+      "about": "Pause Video Requests (the video holds; none starts).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.playNow",
+      "group": "vr",
+      "about": "Play this request now.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.remove",
+      "group": "vr",
+      "about": "Take a request off the list (its points go back).",
+      "fields": [
+        {
+          "name": "entry",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.resume",
+      "group": "vr",
+      "about": "Play Video Requests again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.skip",
+      "group": "vr",
+      "about": "Skip the video playing; the next one starts.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
     },
     {
       "name": "walkers.clear",

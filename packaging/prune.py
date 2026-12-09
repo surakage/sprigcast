@@ -153,6 +153,9 @@ def main() -> None:
         remove(f)
     for f in (site / "cv2").glob("opencv_videoio_ffmpeg*.dll"):
         remove(f)
+    # Pillow's AVIF pictures: SprigCast's pickers never offer .avif, and Pillow carries on without it.
+    for f in (site / "PIL").glob("_avif*"):
+        remove(f)
     # Python's Tk, IDLE and pip: SprigCast never uses them (plugins don't install packages).
     for rel in ("tcl", "Lib/tkinter", "Lib/idlelib", "Lib/turtledemo", "Lib/ensurepip",
                 "Lib/site-packages/pip", "DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll"):

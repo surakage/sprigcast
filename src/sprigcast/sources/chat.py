@@ -965,6 +965,9 @@ class ChatSource(Source):
     defaults = DEFAULTS
     choices = {"chat_look": tuple((key, LOOKS[key].name) for key in sorted(LOOKS, key=lambda k: LOOKS[k].name))}
     sleeps = True  # off screen: no drawing at all
+    # (user 2026-12-08 "chat to be resize freely so it can shape to any chat border") dragged by its handles on the
+    # canvas, it takes any shape and lays its lines out again at that size: these are the keys it's drawn at
+    reflows = ("width", "height")
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -996,7 +999,8 @@ class ChatSource(Source):
 
     def _shown_lines(self, lines: list[Line], now: float) -> list[Line]:
         hide = float(self.settings.get("hide_after", DEFAULTS["hide_after"]) or 0)
-        return [line for line in lines if not hide or now - line.at < hide] if hide else lines
+        lines = [line for line in lines if not getattr(line.message, "ignored", "")]  # Ignore List: not on stream
+        return [line for line in lines if now - line.at < hide] if hide else lines
 
     def video_frame(self) -> np.ndarray | None:
         now = time.monotonic()

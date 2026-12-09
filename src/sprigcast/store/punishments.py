@@ -51,11 +51,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 13, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 15, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "In Build its sample shows where it sits. New card look with queues: a header row with a status chip, and effects and exercises wait their turn in the Redemptions queue (or a queue you make, or None)."}
+          "new": "Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
+                 "the ones it made before stay picked."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -341,8 +342,8 @@ def read_chat(api, settings: dict[str, Any]) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.platform != "twitch" or message.notice:
-            continue
+        if message.platform != "twitch" or message.notice or getattr(message, "ignored", "") not in ("", "own"):
+            continue  # an Ignore List account's commands do nothing (your own still work)
         command(message.text, bool({"moderator", "broadcaster"} & set(message.badges)), settings, api)
     _SEEN[1] = newest
 
@@ -400,12 +401,16 @@ def look_now(api) -> None:
     if settings is None:
         return
     _SETTINGS.update(settings)
+    picked = settings.get("reward_ids")  # {effect or exercise name: the reward picked for it}; None: the ones made before
+    picked = picked if isinstance(picked, dict) else None
     for effect in parse_effects(settings.get("effects", "")):
         REWARDS.setdefault(effect.name, community.OwnReward(effect.name, effect.cost, "A screen effect"))
-        REWARDS[effect.name].ensure(effect.name, effect.cost)
+        REWARDS[effect.name].ensure(effect.name, effect.cost,
+                                    picked=None if picked is None else str(picked.get(effect.name) or ""))
     for exercise in parse_exercises(settings.get("exercises", "")):
         REWARDS.setdefault(exercise.title, community.OwnReward(exercise.title, exercise.cost, "An exercise"))
-        REWARDS[exercise.title].ensure(exercise.title, exercise.cost)
+        REWARDS[exercise.title].ensure(exercise.title, exercise.cost,
+                                       picked=None if picked is None else str(picked.get(exercise.title) or ""))
     _take_twitch_costs(api, settings)
     tick(api, settings, time.monotonic())
 

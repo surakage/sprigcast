@@ -65,7 +65,8 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
-  - **[community](#community)**: [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
+  - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
+  - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -2773,7 +2774,147 @@ Stop the line being said now.
 {"id": "1", "do": "tts.skip"}
 ```
 
+### Video Requests
+
+#### `vr.add`
+
+Add a YouTube video to the Video Requests list (checked first).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `link` | yes | string | string (YouTube video link) |
+| `user` | no | string | string |
+
+```json
+{"id": "1", "do": "vr.add", "link": "Name"}
+```
+
+#### `vr.clear`
+
+Empty the list (the video playing goes on; points go back).
+
+```json
+{"id": "1", "do": "vr.clear"}
+```
+
+#### `vr.list`
+
+Video Requests: the one playing and the list, next first. *(looks only)*
+
+```json
+{"id": "1", "do": "vr.list"}
+```
+
+#### `vr.move`
+
+Move a request to a place in the list (0 = next).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | yes | string | string (request id (from vr.list)) |
+| `index` | yes | integer | integer |
+
+```json
+{"id": "1", "do": "vr.move", "entry": "Name", "index": 1}
+```
+
+#### `vr.pause`
+
+Pause Video Requests (the video holds; none starts).
+
+```json
+{"id": "1", "do": "vr.pause"}
+```
+
+#### `vr.playNow`
+
+Play this request now.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | yes | string | string (request id (from vr.list)) |
+
+```json
+{"id": "1", "do": "vr.playNow", "entry": "Name"}
+```
+
+#### `vr.remove`
+
+Take a request off the list (its points go back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | yes | string | string (request id (from vr.list)) |
+
+```json
+{"id": "1", "do": "vr.remove", "entry": "Name"}
+```
+
+#### `vr.resume`
+
+Play Video Requests again.
+
+```json
+{"id": "1", "do": "vr.resume"}
+```
+
+#### `vr.skip`
+
+Skip the video playing; the next one starts.
+
+```json
+{"id": "1", "do": "vr.skip"}
+```
+
 ### community
+
+#### `ignore.add`
+
+Add a name to the Ignore List (place: twitch, youtube or kick; none: every place).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | string |
+| `place` | yes | string | string (id, name or service) |
+
+```json
+{"id": "1", "do": "ignore.add", "name": "Name", "place": "Name"}
+```
+
+#### `ignore.get`
+
+The Ignore List: known bots on or off, your own account on or off, the names you added and your Chat Bot accounts (always ignored). *(looks only)*
+
+```json
+{"id": "1", "do": "ignore.get"}
+```
+
+#### `ignore.remove`
+
+Take a name off the Ignore List (with the place it was added for).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | string |
+| `place` | yes | string | string (id, name or service) |
+
+```json
+{"id": "1", "do": "ignore.remove", "name": "Name", "place": "Name"}
+```
+
+#### `ignore.set`
+
+Change the Ignore List: knownBots, ownAccount, names (every name, replacing the list). What isn't given stays.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `knownBots` | yes | boolean | boolean |
+| `ownAccount` | yes | boolean | boolean |
+| `names` | yes | array | array |
+
+```json
+{"id": "1", "do": "ignore.set", "knownBots": true, "ownAccount": true, "names": []}
+```
 
 #### `queue.list`
 

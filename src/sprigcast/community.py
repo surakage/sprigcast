@@ -174,44 +174,36 @@ class OwnReward:
         self._cost_given: int | None = None  # the plugin's cost setting last given to ensure() once made or found
         self._tried = -TRY_AGAIN_S
         self._asked = ""  # the name setting last given to ensure() once made or found
+        self._old: str | None = None  # the id of the reward this plugin made before, once read
         _REWARDS.append(self)
 
-    def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = ()) -> None:
-        from sprigcast.output import twitch_auth
-
+    def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
+               picked: str | None = None) -> None:
+        """Use the reward the streamer picked for this plugin (user 2026-12-08: plugins never make their own rewards;
+        you make them in Tools > Rewards and pick one from a drop-down). picked: its id, "" for none, None when the
+        plugin's setting was never set (an older setup: the reward this plugin made before stays picked). A title or
+        cost the plugin changes later (Fan Crown's price after a claim) still goes to Twitch."""
+        del also
         title, cost = title or self.title, cost or self.cost
-        if self.id:
-            if self._asked and title != self._asked:  # the name setting changed: rename it on Twitch
-                self._asked = title
-                self.change(title=title)
-                _remember(self.key, self.id, title)
-            if self._cost_given is not None and cost != self._cost_given:  # the cost setting changed: on Twitch too
-                self.change(cost=cost)  # (a cost set on Twitch is never written over by an old setting: only a
-                # change made in SprigCast goes there. Dew, V1 build 11)
+        picked = (self.id or self._made_before()) if picked is None else str(picked or "")
+        if picked != self.id:
+            self.id, self._asked, self._cost_given = picked, title, cost
+            self.live_cost = _picked_cost("twitch", picked)
+            log.info("community: a plugin reward %s", "picked" if picked else "unpicked")
             return
-        login = twitch_auth.remembered_login()
-        if time.monotonic() - self._tried < TRY_AGAIN_S or not login:
+        if not self.id:
             return
-        self._tried = time.monotonic()
+        if self._asked and title != self._asked:  # the plugin's title changed: on Twitch too
+            self._asked = title
+            self.change(title=title)
+        if self._cost_given is not None and cost != self._cost_given:
+            self.change(cost=cost)
 
-        def make():
-            held = _remembered(self.key)
-            try:
-                found = twitch_auth.make_reward(title, cost, self.prompt, ask_text=self.ask_text, also=also,
-                                                known_id=held.get("id", ""))
-            except twitch_auth.RewardTaken as exc:
-                TAKEN[self.title] = str(exc)
-                return
-            TAKEN.pop(self.title, None)
-            if found and held.get("id") == found and held.get("title") and held["title"] != title:
-                twitch_auth.change_reward(found, title=title[:45])  # renamed in SprigCast while it was closed
-            if found:
-                _remember(self.key, found, title)
-            self.live_cost = twitch_auth.COSTS.get(found) if found else None
-            self._cost_given = cost
-            self._asked, self.id = title, found
-
-        twitch_call(make)
+    def _made_before(self) -> str:
+        """The id of the reward this plugin made before rewards were picked (plugins-data/reward-ids.json)."""
+        if self._old is None:
+            self._old = str(_remembered(self.key).get("id", "") or "")
+        return self._old
 
     def settle(self, redemption_id: str, keep: bool) -> None:
         from sprigcast.output import twitch_auth
@@ -247,39 +239,24 @@ class KickReward:
         self._asked = ""
         self._cost_given: int | None = None
         self._tried = -TRY_AGAIN_S
+        self._old: str | None = None
         _REWARDS.append(self)
 
-    def ensure(self, title: str | None = None, cost: int | None = None) -> None:
+    def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None) -> None:
+        """OwnReward.ensure for Kick: use the picked reward (None: the one this plugin made before), never make one."""
         title, cost = (title or self.title)[:50], cost or self.cost
-        if self.id:
-            if (self._asked and title != self._asked) or (self._cost_given is not None and cost != self._cost_given):
-                self._asked, self._cost_given = title, cost
-                self.change(title=title, cost=cost)
-                _remember(self.key, self.id, title, account="kick")
+        if picked is None:
+            if self._old is None:
+                self._old = str(_remembered(self.key, account="kick").get("id", "") or "")
+            picked = self.id or self._old
+        picked = str(picked or "")
+        if picked != self.id:
+            self.id, self._asked, self._cost_given = picked, title, cost
             return
-        if time.monotonic() - self._tried < TRY_AGAIN_S:
-            return
-        self._tried = time.monotonic()
-
-        def make():
-            from sprigcast import rewards
-
-            held = _remembered(self.key, account="kick")
-            try:
-                mine = [r for r in rewards._kick_list() if r.ours]
-                found = next((r for r in mine if held.get("id") and r.id == held["id"]), None) \
-                    or next((r for r in mine if r.title.strip().lower() == title.strip().lower()), None)
-                if found is None:
-                    found = rewards._kick_save(rewards.Reward(platform="kick", title=title, cost=max(1, int(cost)),
-                                                              prompt=self.prompt, ask_text=self.ask_text))
-            except rewards.RewardError as exc:  # Kick rewards off, or not signed in: quietly later
-                log.debug("community: no Kick reward yet (%s)", exc)
-                return
-            if found.id:
-                _remember(self.key, found.id, title, account="kick")
-                self._asked, self._cost_given, self.id = title, cost, found.id
-
-        twitch_call(make)
+        if self.id and ((self._asked and title != self._asked)
+                        or (self._cost_given is not None and cost != self._cost_given)):
+            self._asked, self._cost_given = title, cost
+            self.change(title=title, cost=cost)
 
     def settle(self, redemption_id: str, keep: bool) -> None:
         from sprigcast import rewards
@@ -309,6 +286,62 @@ class KickReward:
             rewards._kick_save(now)
 
         twitch_call(save)
+
+
+_LISTED: set[str] = set()  # platforms whose reward list was asked for this run (for the drop-downs)
+
+
+def _picked_cost(platform: str, reward_id: str) -> int | None:
+    from sprigcast import rewards
+
+    if not reward_id:
+        return None
+    found = next((r for r in rewards.LAST.get(platform, []) if r.id == reward_id), None)
+    if found is not None:
+        return int(found.cost)
+    if platform == "twitch":
+        from sprigcast.output import twitch_auth
+
+        return twitch_auth.COSTS.get(reward_id)
+    return None
+
+
+def reward_choices(platform: str = "twitch") -> list[tuple[str, str]]:
+    """A plugin's reward drop-down: [("", "None"), (id, title)...] with the rewards SprigCast can handle on that
+    place (the ones made in Tools > Rewards, and those plugins made before). Cheap: the list last read; the first
+    time this run it is also read again on a helper thread, so the next look has any made since."""
+    from sprigcast import rewards
+
+    if platform not in _LISTED:
+        _LISTED.add(platform)
+
+        def read():
+            try:
+                rewards.list_rewards(platform)
+            except rewards.RewardError as exc:  # not signed in, or Kick rewards off
+                log.debug("community: rewards not listed (%s)", exc)
+
+        twitch_call(read)
+    out = {r.id: r.title for r in rewards.LAST.get(platform, []) if r.ours and r.id}
+    account = "kick" if platform == "kick" else _account()
+    for held in load_json(_ids_file()).get(account, {}).values() if platform in ("twitch", "kick") else ():
+        if isinstance(held, dict) and held.get("id") and held["id"] not in out and not rewards.LAST.get(platform):
+            out[str(held["id"])] = str(held.get("title") or "Reward")
+    return [("", "None"), *sorted(out.items(), key=lambda item: item[1].lower())]
+
+
+def twitch_reward_choices() -> list[tuple[str, str]]:
+    return reward_choices("twitch")
+
+
+def kick_reward_choices() -> list[tuple[str, str]]:
+    return reward_choices("kick")
+
+
+def picked_reward(settings: dict, key: str, reward) -> str:
+    """What a reward drop-down shows as picked: the setting, or (never set) the reward this plugin uses now."""
+    value = settings.get(key)
+    return reward.id if value is None else str(value or "")
 
 
 def kick_reward_ids() -> set[str]:
@@ -347,8 +380,24 @@ def gate(event, group: str, now: float | None = None) -> str:
     return ""
 
 
+def ignored_event(event) -> bool:
+    """Is this alert or redemption by an account on the Ignore List (sprigcast/ignored.py)? Never raises."""
+    try:
+        from sprigcast import ignored
+
+        return ignored.is_ignored(str(getattr(event, "platform", "") or ""), str(getattr(event, "user", "") or ""),
+                                  str(getattr(event, "user_id", "") or ""))
+    except Exception:  # noqa: BLE001
+        log.debug("ignore list: an event couldn't be checked", exc_info=True)
+        return False
+
+
 def gated(event, group: str, reward: "OwnReward") -> str:
-    """gate(), with a "too fast" redemption refunded: "" means go on, else what to return."""
+    """gate(), with a "too fast" redemption refunded: "" means go on, else what to return. A redemption by an
+    account on the Ignore List is "ignored", refunded too (user 2026-12-08: no First Five spot, no check-in...)."""
+    if not getattr(event, "test", False) and ignored_event(event):
+        reward.settle(getattr(event, "ref", ""), False)
+        return "ignored"
     why = gate(event, group)
     if why == "too fast":
         reward.settle(getattr(event, "ref", ""), False)
@@ -597,6 +646,55 @@ def _listen_redeems() -> None:
                         lambda _api, _data: {"queues": queues()})
     except Exception:  # noqa: BLE001
         log.debug("community: no queue actions", exc_info=True)
+    _ignore_actions()
+
+
+def _ignore_actions() -> None:
+    """ignore.get / ignore.set / ignore.add / ignore.remove: the one Ignore List (sprigcast/ignored.py)."""
+    try:
+        from sprigcast import ignored
+        from sprigcast.control.native import ApiError, register_action
+    except Exception:  # noqa: BLE001
+        log.debug("community: no ignore list actions", exc_info=True)
+        return
+
+    def _list() -> dict:
+        data = ignored.load()
+        return {"knownBots": data["known_bots"], "ownAccount": data["own_account"], "names": data["names"],
+                "yourBots": [{"name": n, "place": p} for p, n in sorted(ignored.bot_names().items())]}
+
+    def _set(_api, data: dict) -> dict:
+        data = data or {}
+        change: dict[str, Any] = {}
+        if "knownBots" in data:
+            change["known_bots"] = bool(data["knownBots"])
+        if "ownAccount" in data:
+            change["own_account"] = bool(data["ownAccount"])
+        if "names" in data:
+            if not isinstance(data["names"], list):
+                raise ApiError("bad_request", "names is a list of {name, place} (or of names)")
+            change["names"] = data["names"]
+        ignored.save(change)
+        return _list()
+
+    def _one(data: dict, adding: bool) -> dict:
+        name, place = str((data or {}).get("name") or ""), str((data or {}).get("place") or "").lower()
+        if not ignored.clean(name):
+            raise ApiError("bad_request", "name is a chat name")
+        if place and place not in ignored.PLACES:
+            raise ApiError("bad_request", "place is twitch, youtube or kick (none: every place)")
+        (ignored.add if adding else ignored.remove)(name, place)
+        return _list()
+
+    register_action("ignore.get", "The Ignore List: known bots on or off, your own account on or off, the names "
+                    "you added and your Chat Bot accounts (always ignored).", {}, lambda _api, _data: _list())
+    register_action("ignore.set", "Change the Ignore List: knownBots, ownAccount, names (every name, replacing "
+                    "the list). What isn't given stays.", {"knownBots": "boolean", "ownAccount": "boolean",
+                                                          "names": "array"}, _set)
+    register_action("ignore.add", "Add a name to the Ignore List (place: twitch, youtube or kick; none: every "
+                    "place).", {"name": "string", "place": "string"}, lambda _api, data: _one(data, True))
+    register_action("ignore.remove", "Take a name off the Ignore List (with the place it was added for).",
+                    {"name": "string", "place": "string"}, lambda _api, data: _one(data, False))
 
 
 _listen_redeems()

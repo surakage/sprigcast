@@ -1118,7 +1118,8 @@ SC_API int sc_mixer_levels(sc_mixer *mixer, int id, sc_mixer_level *out);
  * device: the friendly name (as PortAudio lists it, without " [Loopback]"); NULL or "" = the Windows default;
  * "sprigcast-test-tone" = a 440 Hz tone with no sound card (checks). loopback: desktop sound (an output device;
  * a recording device of that name is read as one); 2 = everything the PC plays but this process's own sound
- * (Windows 10 2004 and newer, process loopback; device is ignored). */
+ * (Windows 10 2004 and newer, process loopback; device is ignored); 3 = the sound of the apps sc_capture_set_apps
+ * names (each process with what it started), added together. */
 typedef struct sc_capture sc_capture;
 enum { SC_CAPTURE_STARTING = 0, SC_CAPTURE_CAPTURING, SC_CAPTURE_NOT_FOUND, SC_CAPTURE_LOST, SC_CAPTURE_FAILED };
 typedef struct sc_capture_stats {
@@ -1131,6 +1132,8 @@ typedef struct sc_capture_stats {
 } sc_capture_stats;
 SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, int loopback, sc_capture **out);
 SC_API int sc_capture_stats_get(sc_capture *capture, sc_capture_stats *out);
+/* loopback 3: which apps, by process id, from now on (none: silence). Opened, and closed, on the capture's thread. */
+SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int count);
 SC_API void sc_capture_close(sc_capture *capture);
 /* opt_out 1 (the default): a mic the engine opens asks Windows not to turn other apps down for it (communications
  * ducking, IAudioSessionControl2::SetDuckingPreference). Captures opened after the call follow it. */
