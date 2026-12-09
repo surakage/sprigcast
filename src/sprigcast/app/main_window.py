@@ -5668,7 +5668,14 @@ class MainWindow(QMainWindow):
             self._filters_stretch.setVisible(part is None)
             if part is not None:
                 here = self._scene()
-                others = [s for s in self.collection.part_uses(part.id) if here is None or s.id != here.id]
+                # (Dew's sweep 30) not this bloom's own other shape either: the Vertical twin of NC Watch Party
+                # said "Also in NC Watch Party"
+                def root(scene):  # a bloom and the bloom on the other canvas it switches with count as one
+                    return getattr(scene, "shape_of", None) or getattr(scene, "linked_to", None) or scene.id
+
+                others = [s for s in self.collection.part_uses(part.id) if here is None or root(s) != root(here)]
+                seen = set()
+                others = [s for s in others if not (root(s) in seen or seen.add(root(s)))]  # one line per bloom
                 self.prop_used_in.set_blooms([(s.id, s.name) for s in others])
         else:
             self.prop_sprig.hide()
@@ -7469,7 +7476,8 @@ class MainWindow(QMainWindow):
                 continue
             works = plugin_works_with(kind)
             if works:  # what it works with or needs (user 2026-12-04)
-                action.setToolTip(tr("Works with: {what}", what=tr(works)))
+                action.setToolTip(tr(works) if works.strip().lower().startswith("works ")
+                                  else tr("Works with: {what}", what=tr(works)))
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             action.triggered.connect(
                 lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n, sprig=True)))

@@ -742,6 +742,11 @@ class RewardsWindow(CardDialog):
         fields.addLayout(grid)
         self.limits = QWidget()
         self.limits.setStyleSheet("background: transparent;")
+        # (Dew's sweep 26) Twitch's Limits keep their room on the other places, so the window keeps one height
+        # as you switch places instead of growing and shrinking under the pointer
+        kept = self.limits.sizePolicy()
+        kept.setRetainSizeWhenHidden(True)
+        self.limits.setSizePolicy(kept)
         limits = QVBoxLayout(self.limits)
         limits.setContentsMargins(0, 4, 0, 0)
         limits.setSpacing(6)

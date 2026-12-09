@@ -255,7 +255,7 @@ def place_card_text(output: Output) -> str:
     if output.enhanced and output.service == "twitch":
         detail += tr(" · Enhanced")
     elif output.size:
-        detail += f" · {output.size[1]}p"
+        detail += f" · {min(output.size)}p"  # the short side, as 720p is said (Dew's sweep 22: Vertical · 1280p)
     if output.bandwidth_test and service.bandwidth_test:
         detail += tr(" · Test")
     if not output.enabled:

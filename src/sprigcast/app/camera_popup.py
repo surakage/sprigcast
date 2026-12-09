@@ -39,7 +39,7 @@ class CameraPicker(QWidget):
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(12)
         self.shows = QComboBox()
-        self.shows.addItem(tr("Live output"), "auto")
+        self.shows.addItem(tr("Live Output"), "auto")
         for canvas in collection.canvases:
             self.shows.addItem(canvas.id.capitalize(), f"canvas:{canvas.id}")
         if _blooms(collection):

@@ -128,7 +128,9 @@ class StoreRow(QFrame):
         text.addWidget(self.hint)
         self.works = None
         if plugin.works_with:  # what it works with or needs, before it's added (user 2026-12-04)
-            self.works = QLabel(tr("Works with: {what}", what=tr(plugin.works_with)))
+            # (Dew's sweep 28) a plugin that needs nothing says so plainly, not "Works with: Works on its own"
+            alone = plugin.works_with.strip().lower().startswith("works ")
+            self.works = QLabel(tr(plugin.works_with) if alone else tr("Works with: {what}", what=tr(plugin.works_with)))
             self.works.setObjectName("storeWorks")
             self.works.setWordWrap(True)
             text.addWidget(self.works)

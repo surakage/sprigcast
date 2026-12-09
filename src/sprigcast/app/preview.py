@@ -230,7 +230,7 @@ class Preview(QWidget):
     def canvas_rect(self) -> QRectF:
         """Where the canvas is drawn inside the widget, leaving room for the title line."""
         top = 24.0 if self.show_title else 4.0
-        pad = 6.0 if self.live_look else 0.0  # room for the on-air ring
+        pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad
         aw, ah = self.aspect
         scale = self._fit_scale() * self.zoom
@@ -242,10 +242,17 @@ class Preview(QWidget):
     def _fit_scale(self) -> float:
         """Screen pixels per canvas pixel when the whole canvas fits."""
         top = 24.0 if self.show_title else 4.0
-        pad = 6.0 if self.live_look else 0.0
+        pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad
         aw, ah = self.aspect
         return max(1e-6, min(avail_w / aw, avail_h / ah))
+
+    def _edge_pad(self) -> float:
+        """Room round the canvas: Live's on-air ring, or Build's selection handles, which hang half outside a leaf
+        at the canvas edge (Dew's sweep 29: cut along the bottom)."""
+        if self.live_look:
+            return 6.0
+        return HANDLE_PX / 2 + 1 if self.editable else 0.0
 
     def pixel_scale(self) -> float:
         """Screen pixels per canvas pixel right now: 1.0 is the canvas at its real size (OBS's 100%)."""

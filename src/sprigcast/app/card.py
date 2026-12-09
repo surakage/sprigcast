@@ -150,6 +150,25 @@ class ShrinkEdit(QLineEdit):
         p.end()
 
 
+class ElideCombo(QComboBox):
+    """A drop-down whose picked words end in "…" when the box is narrower than them, never cut off mid-letter
+    (Dew's sweep 19: "Microphone (NVIDIA Broadcast" in Settings > Audio). The whole name is in its tooltip."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStylePainter
+
+        p = QStylePainter(self)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                           QStyle.SubControl.SC_ComboBoxEditField, self)
+        icon = option.iconSize.width() + 4 if not option.currentIcon.isNull() else 0
+        option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight,
+                                                           max(0, room.width() - icon - 4))
+        p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
+
+
 def fit_texts(root: QWidget) -> int:
     """Every box in a window as wide as its own words, measured with the fonts this PC really draws: a box given a
     fixed width (a spin box, a button, a one-line label, a drop-down) that its text has outgrown is widened to fit.

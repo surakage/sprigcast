@@ -164,6 +164,20 @@ class V1Menu(QMenu):
             return
         super().mouseReleaseEvent(event)
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        """Wholly above the taskbar: a long submenu (Build's + → Plugins) ran down under it, its last row cut at
+        the edge (Dew's sweep 20). Qt fitted it to the whole screen; this keeps it in the free part."""
+        super().showEvent(event)
+        screen = self.screen()
+        if screen is None:
+            return
+        room, box = screen.availableGeometry(), self.geometry()
+        if box.height() > room.height():
+            self.setMaximumHeight(room.height())  # scrolls inside, as Qt's long menus do
+            box = self.geometry()
+        if box.bottom() > room.bottom() or box.top() < room.top():
+            self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
+
     def paintEvent(self, event) -> None:  # noqa: N802
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words
         under.setRenderHint(QPainter.RenderHint.Antialiasing)
