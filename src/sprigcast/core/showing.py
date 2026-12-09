@@ -22,7 +22,10 @@ LABEL = "On Screen"
 FADE_IN = 0.3  # seconds
 FADE_OUT = 0.6
 STEPS = 10  # faded copies per fade
-PLACED = True  # shown for its seconds when placed (tests turn it off)
+# (user 2026-12-09, 0.6 test build 2: "roll call shows on live and then disappear instead of staying invisible and
+# only showing on build") no longer shown for its seconds when placed or changed: Build shows it (EDITING), Live
+# only when a viewer sets it off. Kept as a switch for tests.
+PLACED = False
 # "overlays that are placed in build should show all the time for editing but not for live" (user 2026-12-08): the
 # main window sets this while Build is open and nothing goes out (no stream, no recording). One picture feeds both the
 # Build preview and the output, so once something goes out the cards hide as they would on air, in Build too.

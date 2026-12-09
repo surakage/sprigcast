@@ -67,3 +67,12 @@ def test_build_keeps_hidden_cards_up_for_editing(monkeypatch):
     monkeypatch.setattr(showing, "EDITING", False)
     show.step(False)
     assert show.hidden
+
+
+def test_a_hide_after_card_stays_hidden_on_live_when_placed_or_changed():
+    """(user 2026-12-09) Roll Call showed on Live, then faded: placed or changed, it stays hidden until set off."""
+    show = showing.Showing(placed_for=20)
+    show.placed(20)
+    assert not show.placing()
+    show.step(show.placing())
+    assert show.hidden
