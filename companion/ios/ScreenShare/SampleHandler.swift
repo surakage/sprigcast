@@ -21,6 +21,7 @@ private let longSide: CGFloat = 1280
 private let minGap: TimeInterval = 1.0 / 30.0
 private let idleGap: TimeInterval = 0.5 // resend the last frame this often while the screen stays still
 private let turnSettle: TimeInterval = 0.5 // after the phone turns, wait this long for iOS's rotation to finish
+private let directTurnSettle: TimeInterval = 0.3 // the same for the direct stream
 
 /// A small rolling log in the App Group folder ("screen-share.log"), so the app can read it and send it to
 /// SprigCast or a report (channel sprigcast/logs). Kept under 256 KB: the older half goes when it's full.
@@ -185,7 +186,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
       ShareLog.write("the phone turned (orientation \(before) -> \(orientation))")
     }
     self.orientation = orientation
-    if now - turnedAt < turnSettle {
+    // the direct stream turns each frame upright itself and SprigCast refits on the first new-size frame, so a
+    // shorter hold is enough there (iOS's rotation animation is about 0.3 s)
+    if now - turnedAt < (direct != nil ? directTurnSettle : turnSettle) {
       skipped += 1
       return
     }
