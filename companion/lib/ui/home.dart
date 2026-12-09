@@ -10,7 +10,6 @@ import '../main.dart' show look;
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
-import 'soon_tab.dart';
 import 'theme.dart';
 import 'tip.dart';
 
@@ -73,25 +72,36 @@ class _HomeState extends State<Home> {
           child: Column(
             children: [
               Container(
-                padding: EdgeInsets.fromLTRB(16, 8, 10, 10),
+                padding: snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
                 decoration: BoxDecoration(
                   color: Canopy.chrome,
                   border: Border(bottom: BorderSide(color: Canopy.edge)),
                 ),
                 child: Row(
                   children: [
-                    Image.asset(Canopy.logo, width: 30, height: 30),
-                    SizedBox(width: 10),
+                    Image.asset(Canopy.logo, width: snug(context) ? 24 : 30, height: snug(context) ? 24 : 30),
+                    SizedBox(width: snug(context) ? 8 : 10),
+                    // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
+                    // text) the name is left out: the tab bar below already shows which tab is open.
                     Expanded(
-                      child: Text(
-                        tabs[tab].$1,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                      child: LayoutBuilder(
+                        builder: (context, room) => room.maxWidth < 64
+                            ? const SizedBox.shrink()
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  tabs[tab].$1,
+                                  maxLines: 1,
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                                ),
+                              ),
                       ),
                     ),
                     _pill(m),
                     const TipButton(),
                     PopupMenuButton<String>(
-                      icon: Icon(Icons.more_vert_rounded, color: Canopy.muted),
+                      icon: Icon(Icons.more_vert_rounded, color: Canopy.menu),
                       color: Canopy.panel,
                       onSelected: (picked) => picked == 'forget' ? widget.onForget() : look.value = picked,
                       itemBuilder: (_) => [
@@ -114,14 +124,7 @@ class _HomeState extends State<Home> {
                   0 => LiveTab(model: m),
                   1 => ChatTab(model: m),
                   2 => CameraTab(key: const ValueKey('camera'), model: m),
-                  _ =>
-                    Theme.of(context).platform == TargetPlatform.android
-                        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true)
-                        : SoonTab(
-                            icon: Icons.smartphone_rounded,
-                            title: 'Share Your Phone Screen',
-                            text: 'Mobile games and apps into SprigCast over Wi-Fi. Coming to iPhone in a later build.',
-                          ),
+                  _ => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
                 },
               ),
             ],

@@ -91,17 +91,18 @@ class _ChatTabState extends State<ChatTab> {
         final connected = m.link == Link.connected;
         return Column(
           children: [
-            SizedBox(
-              height: 46,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
+            // All plus each place share one row evenly, so none is cut off on small phones
+            Padding(
+              padding: EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Row(
                 children: [
-                  for (final p in ['all', ...m.chatPlatforms])
-                    Padding(
-                      padding: EdgeInsets.only(right: 7),
+                  for (final (i, p) in ['all', ...m.chatPlatforms].indexed) ...[
+                    if (i > 0) SizedBox(width: 6),
+                    Expanded(
+                      flex: Canopy.platformName(p).length + 4, // longer names get more room, so all read the same size
                       child: Chip2(label: Canopy.platformName(p), on: show == p, onTap: () => setState(() => show = p)),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -180,16 +181,20 @@ class _ChatTabState extends State<ChatTab> {
                     ),
                   ),
                   SizedBox(width: 8),
+                  // Send is Chat's job colour (lime), not Go green
                   Material(
-                    color: Canopy.accent,
-                    borderRadius: BorderRadius.circular(12),
+                    color: Canopy.chat,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: Canopy.chatEdge, width: 1.5),
+                    ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: connected && !sending ? _send : null,
                       child: SizedBox(
                         width: 44,
                         height: 44,
-                        child: Icon(Icons.send_rounded, color: Canopy.accentText, size: 22),
+                        child: Icon(Icons.send_rounded, color: Canopy.chatInk, size: 22),
                       ),
                     ),
                   ),

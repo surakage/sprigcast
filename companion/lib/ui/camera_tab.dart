@@ -78,7 +78,8 @@ class _CameraTabState extends State<CameraTab> {
     sender?.dispose();
     setState(() {
       link = l;
-      sender = CameraSender(CameraSignal(l), screen: screen)..addListener(_changed);
+      sender = CameraSender(CameraSignal(l), screen: screen, iPhone: Theme.of(context).platform == TargetPlatform.iOS)
+        ..addListener(_changed);
     });
   }
 
@@ -252,7 +253,9 @@ class _CameraTabState extends State<CameraTab> {
         if (screen) ...[
           const SizedBox(height: 8),
           Text(
-            'Phone sound comes in a later build. Android shows a notification while you share.',
+            Theme.of(context).platform == TargetPlatform.iOS
+                ? 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.'
+                : 'Phone sound comes in a later build. Android shows a notification while you share.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 12.5),
           ),
@@ -301,16 +304,13 @@ class _CameraTabState extends State<CameraTab> {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
       children: [
         Section(
-          title: screen ? 'Pick Where Your Screen Goes' : 'Connect A Phone Camera Leaf',
+          title: screen ? 'Pick A Screen Leaf' : 'Pick A Camera Leaf',
           child: Text(
             !screen
-                ? 'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
-                      'Then pick it here, and your phone becomes that camera.'
+                ? 'In SprigCast: + Add → Phone Camera. Then pick it below.'
                 : kinds
-                ? 'In SprigCast, add a Phone Screen leaf to a bloom (+ Add → Phone Screen (Wi-Fi)). '
-                      'Then pick it here.'
-                : 'In SprigCast, add a Phone Camera leaf for your screen (+ Add → Phone Camera, '
-                      'name it Phone Screen). Then pick it here.',
+                ? 'In SprigCast: + Add → Phone Screen (Wi-Fi). Then pick it below.'
+                : 'In SprigCast: + Add → Phone Camera, named Phone Screen. Then pick it below.',
             style: TextStyle(color: Canopy.muted, fontSize: 14, height: 1.4),
           ),
         ),
@@ -321,15 +321,17 @@ class _CameraTabState extends State<CameraTab> {
             builder: (context, snap) {
               final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
               return Section(
-                title: screen ? 'Leaves For Your Screen' : 'Phone Camera Leaves',
+                title: screen ? 'Screen Leaves' : 'Camera Leaves',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (snap.connectionState != ConnectionState.done)
                       Text('Looking…', style: TextStyle(color: Canopy.muted))
                     else if (cameras.isEmpty)
-                      Text(screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
-                          style: TextStyle(color: Canopy.muted))
+                      Text(
+                        screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
+                        style: TextStyle(color: Canopy.muted),
+                      )
                     else
                       for (final c in cameras)
                         Padding(

@@ -116,6 +116,15 @@ class Canopy {
   static const youtube = Color(0xFFFF0033);
   static const kick = Color(0xFF53FC18);
 
+  // One colour per job, from the main app's colour sheet (icon_pack.TILE / theme.HEADER_HUES), the same in both
+  // looks, so a streamer knows a button by its colour: Chat = lime, Clip = magenta, Menus = violet.
+  static const chat = Color(0xFF8CBF26);
+  static const chatEdge = Color(0xFF3D5A08);
+  static const chatInk = Color(0xFF16230A);
+  static const clip = Color(0xFFC2369B);
+  static const clipEdge = Color(0xFF5E0F48);
+  static const menu = Color(0xFF8A55D6);
+
   static ThemeData theme() {
     final base = ThemeData(
       brightness: dark ? Brightness.dark : Brightness.light,
@@ -162,6 +171,20 @@ class Canopy {
 }
 
 /// A titled card with a visible edge, like SprigCast's section cards.
+/// Keeps the phone's text size setting, but caps it by screen width so small phones stay tidy:
+/// 320 pt (iPhone SE) up to about 1.1x, 375-390 pt up to about 1.3x, the biggest phones up to about 1.45x.
+Widget fitTextToScreen(BuildContext context, Widget? child) {
+  final media = MediaQuery.of(context);
+  final most = (media.size.width / 300).clamp(1.0, 2.0);
+  return MediaQuery.withClampedTextScaling(maxScaleFactor: most, child: child ?? const SizedBox.shrink());
+}
+
+/// Small phones (iPhone SE size, or bigger text on a mid-size phone): tighter padding and smaller big buttons.
+bool snug(BuildContext context) {
+  final media = MediaQuery.of(context);
+  return media.size.width / media.textScaler.scale(1) < 340;
+}
+
 class Section extends StatelessWidget {
   const Section({super.key, required this.title, this.note, required this.child});
   final String title;
@@ -170,8 +193,9 @@ class Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tight = snug(context);
     return Container(
-      padding: EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(14, 12, 14, 14),
       decoration: BoxDecoration(
         color: Canopy.section,
         borderRadius: BorderRadius.circular(18),
@@ -180,17 +204,23 @@ class Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // the title wraps instead of running off the card on small phones or with bigger text
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                ),
               ),
-              Spacer(),
-              if (note != null) Text(note!, style: TextStyle(fontSize: 13, color: Canopy.muted)),
+              if (note != null) ...[
+                SizedBox(width: 8),
+                Text(note!, style: TextStyle(fontSize: 13, color: Canopy.muted)),
+              ],
             ],
           ),
-          SizedBox(height: 8),
+          SizedBox(height: tight ? 6 : 8),
           child,
         ],
       ),
@@ -232,18 +262,33 @@ class CanopyButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: big ? 20 : 12, horizontal: 8),
+            padding: EdgeInsets.symmetric(vertical: big ? (snug(context) ? 13 : 18) : 11, horizontal: 10),
+            // Big buttons keep one line and shrink a little to fit; long names (leaves) wrap up to two lines.
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: big ? 19 : 15, color: ink),
-                ),
+                if (big)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: ink),
+                    ),
+                  )
+                else
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: ink),
+                  ),
                 if (sub != null)
                   Text(
                     sub!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: ink.withValues(alpha: 0.85)),
                   ),
               ],
@@ -302,15 +347,19 @@ class Chip2 extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: on ? Canopy.pick : Canopy.button,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
         ),
-        child: Text(
-          label,
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.bright : Canopy.muted),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.bright : Canopy.muted),
+          ),
         ),
       ),
     );

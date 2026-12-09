@@ -1,0 +1,205 @@
+// Every tab fits on every phone we support, from the smallest to the biggest: no "overflowed" stripes, nothing cut.
+// iPhone: iOS 15 and up (user 2026-12-09), so the 4-inch iPhone SE (320 x 568 points) is the smallest screen.
+// Uses the app's real Nunito font, so text takes its true width.
+//
+// To also save a picture of each tab:  SHOTS=/some/folder flutter test test/fit_test.dart
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/theme.dart';
+
+import 'fake_sprigcast.dart';
+
+/// Screen size in points, the notch / home bar room iOS keeps clear, and the platform it runs on.
+typedef Phone = ({String name, Size size, EdgeInsets safe, TargetPlatform platform});
+
+const iPhones = <Phone>[
+  (name: 'iphone-se-1st', size: Size(320, 568), safe: EdgeInsets.only(top: 20), platform: TargetPlatform.iOS),
+  (name: 'iphone-se-3rd', size: Size(375, 667), safe: EdgeInsets.only(top: 20), platform: TargetPlatform.iOS),
+  (
+    name: 'iphone-13-mini',
+    size: Size(375, 812),
+    safe: EdgeInsets.only(top: 50, bottom: 34),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'iphone-14', size: Size(390, 844), safe: EdgeInsets.only(top: 47, bottom: 34), platform: TargetPlatform.iOS),
+  (
+    name: 'iphone-17-pro',
+    size: Size(402, 874),
+    safe: EdgeInsets.only(top: 62, bottom: 34),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'iphone-17-pro-max',
+    size: Size(440, 956),
+    safe: EdgeInsets.only(top: 62, bottom: 34),
+    platform: TargetPlatform.iOS,
+  ),
+];
+
+const tabs = ['Live', 'Chat', 'Camera', 'Screen'];
+
+Future<void> loadFonts() async {
+  final nunito = FontLoader('Nunito');
+  for (final w in ['Regular', 'SemiBold', 'Bold', 'ExtraBold']) {
+    nunito.addFont(File('assets/fonts/Nunito-$w.ttf').readAsBytes().then((b) => ByteData.sublistView(b)));
+  }
+  await nunito.load();
+  final root = Platform.environment['FLUTTER_ROOT'];
+  final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+  if (root != null && icons.existsSync()) {
+    await (FontLoader('MaterialIcons')..addFont(icons.readAsBytes().then((b) => ByteData.sublistView(b)))).load();
+  }
+}
+
+FakeSprigCast busyPc() => FakeSprigCast()
+  ..answers['app.info'] = {
+    'features': ['phone.cameras'],
+  }
+  ..answers['stream.status'] = {
+    'on': true,
+    'seconds': 3725,
+    'frames': 990,
+    'skipped': 10,
+    'places': [
+      {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+      {'place': 'out-2', 'name': 'YouTube', 'service': 'youtube', 'state': 'live'},
+      {'place': 'out-3', 'name': 'Kick', 'service': 'kick', 'state': 'live'},
+    ],
+  }
+  ..answers['record.status'] = {'on': true, 'seconds': 3725}
+  ..answers['blooms.list'] = {
+    'blooms': [
+      for (final (i, n) in ['Starting Soon', 'Just Chatting With Everyone', 'Gaming', 'BRB', 'Ending'].indexed)
+        {
+          'id': 'b$i',
+          'name': n,
+          'shapes': {'horizontal': 'b$i', 'vertical': 'b${i}v'},
+          'onAir': i == 2 ? ['horizontal', 'vertical'] : [],
+        },
+    ],
+  }
+  ..answers['chat.recent'] = {
+    'lines': [
+      for (var i = 0; i < 12; i++)
+        {
+          'platform': ['twitch', 'youtube', 'kick'][i % 3],
+          'id': '$i',
+          'user': i == 3 ? 'AVeryLongDisplayNameThatGoesOnAndOn' : 'MossyMoth$i',
+          'userId': 'u$i',
+          'text': i == 5
+              ? 'A long message to check wrapping: supercalifragilisticexpialidocious and then some more words here.'
+              : 'hi there 👋',
+          'color': '#B48CFF',
+        },
+    ],
+    'reading': {'twitch': 'live', 'youtube': 'live', 'kick': 'connecting'},
+  }
+  ..answers['phone.cameras'] = {
+    'cameras': [
+      {'name': 'Phone Camera', 'sourceId': 's1', 'kind': 'camera'},
+      {'name': 'Phone Screen (Wi-Fi) For Mobile Games', 'sourceId': 's2', 'kind': 'screen'},
+    ],
+  };
+
+Future<void> shot(WidgetTester tester, String path) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('fit-shot')));
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File(path).writeAsBytes(png!.buffer.asUint8List());
+  });
+}
+
+void main() {
+  final shots = Platform.environment['SHOTS'];
+
+  setUpAll(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await loadFonts();
+  });
+
+  for (final phone in iPhones) {
+    for (final dark in [true, false]) {
+      for (final textScale in [1.0, 1.5]) {
+        // the bigger text size only on the smallest and the most common phone, to keep the run short
+        if (textScale > 1 && !(phone.name == 'iphone-se-1st' || phone.name == 'iphone-14')) continue;
+        final label = '${phone.name} ${dark ? 'dark' : 'light'} text x$textScale';
+        testWidgets('every tab fits: $label', (tester) async {
+          debugDefaultTargetPlatformOverride = phone.platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          tester.view.physicalSize = phone.size * 3;
+          tester.view.devicePixelRatio = 3;
+          tester.view.padding = FakeViewPadding(top: phone.safe.top * 3, bottom: phone.safe.bottom * 3);
+          tester.view.viewPadding = tester.view.padding;
+          tester.platformDispatcher.textScaleFactorTestValue = textScale;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+          // the phone's keep-awake switch has no phone here: answer "done"
+          for (final call in ['toggle', 'isEnabled']) {
+            tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+              'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
+              (_) async => const StandardMessageCodec().encodeMessage(<Object?>[false]),
+            );
+          }
+          // US App Store, so the Tip heart shows too (the most crowded top bar)
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('sprigcast/storefront'),
+            (_) async => 'USA',
+          );
+          final pc = busyPc();
+          final model = CompanionModel(
+            SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+          );
+          Canopy.use(dark);
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: const ValueKey('fit-shot'),
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: Canopy.theme(),
+                builder: fitTextToScreen,
+                home: Home(model: model, onForget: () {}),
+              ),
+            ),
+          );
+          model.client.connect();
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          for (final (i, tab) in tabs.indexed) {
+            await tester.tap(find.text(tab).last);
+            for (var j = 0; j < 4; j++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+            if (shots != null) {
+              await shot(
+                tester,
+                '$shots/${phone.name}-${dark ? 'dark' : 'light'}-x$textScale-${i + 1}-${tab.toLowerCase()}.png',
+              );
+            }
+            final problem = tester.takeException();
+            expect(
+              problem,
+              isNull,
+              reason: '$tab tab on $label: ${problem is FlutterError ? problem.toStringDeep() : problem}',
+            );
+          }
+          model.client.close();
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 6));
+        });
+      }
+    }
+  }
+}

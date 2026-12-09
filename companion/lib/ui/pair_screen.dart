@@ -79,7 +79,11 @@ class _PairScreenState extends State<PairScreen> {
               Center(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24),
-                  child: SizedBox(width: 260, height: 260, child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError)),
+                  child: SizedBox(
+                    width: 260,
+                    height: 260,
+                    child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError),
+                  ),
                 ),
               )
             else ...[

@@ -99,8 +99,9 @@ class _LiveTabState extends State<LiveTab> {
       builder: (context, _) {
         final connected = m.link == Link.connected;
         final places = m.health.places;
+        final gap = snug(context) ? 8.0 : 10.0;
         return ListView(
-          padding: EdgeInsets.fromLTRB(14, 12, 14, 20),
+          padding: snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(14, 12, 14, 20),
           children: [
             Row(
               children: [
@@ -108,7 +109,7 @@ class _LiveTabState extends State<LiveTab> {
                   child: CanopyButton(
                     big: true,
                     label: m.live ? 'End Stream' : 'Go Live',
-                    sub: m.live ? '${places.where((p) => p['state'] == 'live').length} places live' : 'Off',
+                    sub: m.live ? '${places.where((p) => p['state'] == 'live').length} Places Live' : 'Off',
                     fill: m.live ? Canopy.live : Canopy.pearl,
                     ink: m.live ? Colors.white : Canopy.pearlText,
                     edge: m.live ? Canopy.liveEdge : Canopy.buttonEdge,
@@ -119,7 +120,7 @@ class _LiveTabState extends State<LiveTab> {
                 Expanded(
                   child: CanopyButton(
                     big: true,
-                    label: m.recording ? 'Stop Recording' : 'Record',
+                    label: m.recording ? 'Stop Rec' : 'Record',
                     sub: m.recording ? (m.recordPaused ? 'Paused' : 'Recording') : 'Off',
                     fill: m.recording ? Canopy.live : Canopy.pearl,
                     ink: m.recording ? Colors.white : Canopy.pearlText,
@@ -129,11 +130,11 @@ class _LiveTabState extends State<LiveTab> {
                 ),
               ],
             ),
-            SizedBox(height: 10),
+            SizedBox(height: gap),
             _health(),
-            SizedBox(height: 10),
+            SizedBox(height: gap),
             _blooms(connected),
-            SizedBox(height: 10),
+            SizedBox(height: gap),
             Section(
               title: 'Quick',
               child: Row(
@@ -141,6 +142,9 @@ class _LiveTabState extends State<LiveTab> {
                   Expanded(
                     child: CanopyButton(
                       label: 'Clip',
+                      fill: Canopy.clip,
+                      ink: Colors.white,
+                      edge: Canopy.clipEdge,
                       onTap: connected
                           ? () => m.client.ask('clip.save').then((r) {
                               _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
@@ -202,7 +206,7 @@ class _LiveTabState extends State<LiveTab> {
           else
             for (final p in notLive)
               row('${p['name'] ?? p['service']}', _stateWord('${p['state']}'), color: Canopy.warn),
-          row('Dropped frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
+          row('Dropped Frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
         ],
       ),
     );
@@ -220,7 +224,7 @@ class _LiveTabState extends State<LiveTab> {
     final shown = m.blooms.where((b) => shape == 'both' || b.shapes.contains(shape)).toList();
     return Section(
       title: 'Blooms',
-      note: 'tap to put on air',
+      note: 'Tap To Put On Air',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -282,13 +286,18 @@ class _ShapePicker extends StatelessWidget {
                     borderRadius: BorderRadius.circular(9),
                     border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
                   ),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
-                      color: value == id ? Canopy.bright : Canopy.muted,
+                  // one line: shrinks a little on the smallest phones with bigger text instead of "Horizont / al"
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: value == id ? Canopy.bright : Canopy.muted,
+                      ),
                     ),
                   ),
                 ),
