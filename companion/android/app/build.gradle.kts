@@ -47,3 +47,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // ScreenSound.kt uses WebRTC's audio classes, which flutter_webrtc keeps to itself: the same version it ships
+    // (flutter_webrtc 1.7.0's android/build.gradle), compile only, so nothing is packaged twice.
+    compileOnly("io.github.webrtc-sdk:android:150.7871.09")
+}
