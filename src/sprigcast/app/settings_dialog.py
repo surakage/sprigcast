@@ -759,7 +759,7 @@ TIPS = {  # (mockup 54) helper words as tooltips, not lines under the form
 
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
-                 cls: type | None = None, collection: Any = None, grab: Any = None):
+                 cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
         """A source class may also give: `ranges` {key: (least, most, step, suffix)} for a slider beside the number,
         `looks` {name: settings} for ready-made choices to start from, and `preview = True` for a live Preview
         card (grab: its pictures, app/source_preview.py DraftGrab; None for no preview).
@@ -905,6 +905,16 @@ class SettingsDialog(CardDialog):
                 self._show_page(0, fit=False)
             if self.looks and self.look_tiles is None:
                 self._add_looks()
+        # (user 2026-12-09) Show and Hide: how this leaf's placements (transitions) show and hide, as its own card
+        self.transitions = None
+        home = getattr(self, "_settings_box", None)
+        if transitions and home is not None:
+            from sprigcast.app.transition_card import TransitionCard
+
+            self.transitions = TransitionCard(transitions)
+            last = home.itemAt(home.count() - 1) if home.count() else None
+            at = home.count() - 1 if last is not None and last.spacerItem() is not None else home.count()
+            home.insertWidget(at, self.transitions.frame)
         self.preview_home: QVBoxLayout | None = None
         if _store_plugin(cls):  # (user 2026-12-06 "way too long make it wider and utilize tabs")
             from sprigcast.app.source_preview import wants_preview

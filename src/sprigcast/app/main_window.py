@@ -2070,6 +2070,10 @@ class MainWindow(QMainWindow):
             order = menu.addMenu(tt("Order"))
             for key in ("front", "up", "down", "back"):
                 order.addAction(tt(acts[key]))
+            if item is not None:  # (user 2026-12-09) how this placement shows and hides (Root's leaf transitions)
+                from sprigcast.app.transition_card import menu as transition_menu
+
+                transition_menu(menu, [item], self._changed)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -8512,6 +8516,13 @@ class MainWindow(QMainWindow):
             else:
                 leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
+                from sprigcast.app.transition_card import placements
+
+                # (user 2026-12-09) a plugin's own page picks how its leaf shows and hides (every placement)
+                from sprigcast.app.settings_dialog import _store_plugin
+
+                if _store_plugin(cls):
+                    more["transitions"] = placements(self.collection, config.id)
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
             try:
@@ -8522,6 +8533,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if getattr(dialog, "transitions", None) is not None:
+                dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":
                 self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following
