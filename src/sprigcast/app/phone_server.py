@@ -47,6 +47,9 @@ log = logging.getLogger(__name__)
 PHONE_PORT = 4466  # the phone's page (HTTPS, home network); the next free one when taken
 VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
+STREAM_CAPS = {"stream": ["mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+STREAM_PIECE = 64 * 1024  # the most read from the phone at once
+STREAM_SEND_S = 0.5  # the engine taking longer than this for a piece: that piece is dropped (the phone's newest wins)
 STOP_AFTER_S = 30.0  # a Phone Camera leaf gone this long: its phone is forgotten (and the server stops if none is left)
 SEEN_FOR_S = 6.0  # a phone not heard from in this long counts as gone
 HANDSHAKE_S = 15.0
@@ -211,6 +214,93 @@ class _Server(ThreadingHTTPServer):
         log.exception("phone camera: a request to the %s failed", "phone page" if self.context else "view page")
 
 
+class StreamRelay:
+    """A phone's screen or camera stream (MPEG-TS) handed to the engine as it comes: a listener on 127.0.0.1 with
+    a port of its own that one client (the leaf's engine player) reads. Nothing is decoded or kept in Python: a
+    piece with no client to take it, or that the client doesn't take within STREAM_SEND_S, is dropped (Oak, 0.6:
+    the phone's video decoded in the native engine, not a browser page)."""
+
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self._listener.getsockname()[1]
+        self._client: socket.socket | None = None
+        self._lock = threading.Lock()
+        self.stream = 0  # the phone stream sending now: a newer one takes over
+        self.sent = self.dropped = 0
+        self._recent: list[tuple[float, int, int, float]] = []  # (when, bytes, dropped, seconds blocked) last 2 s
+        threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _addr = self._listener.accept()
+            except OSError:
+                return
+            client.settimeout(STREAM_SEND_S)
+            with self._lock:
+                old, self._client = self._client, client  # one reader: the newest
+            if old is not None:
+                old.close()
+
+    def begin(self) -> int:
+        with self._lock:
+            self.stream += 1
+            return self.stream
+
+    def send(self, stream: int, piece: bytes) -> bool:
+        """Hand on a piece of stream `stream`; False once a newer stream took over (the older one stops)."""
+        with self._lock:
+            if stream != self.stream:
+                return False
+            client = self._client
+        start = time.monotonic()
+        dropped = 0
+        if client is None:
+            dropped = len(piece)
+        else:
+            try:
+                client.sendall(piece)
+            except socket.timeout:  # the reader is slow: this piece is lost, MPEG-TS finds its feet again
+                dropped = len(piece)
+            except OSError:
+                dropped = len(piece)
+                with self._lock:
+                    if self._client is client:
+                        self._client = None
+                client.close()
+        now = time.monotonic()
+        self.sent += len(piece) - dropped
+        self.dropped += dropped
+        with self._lock:
+            self._recent.append((now, len(piece), dropped, now - start))
+            while self._recent and self._recent[0][0] < now - 2.0:
+                self._recent.pop(0)
+        return True
+
+    def behind_ms(self) -> int:
+        """How far the engine side is behind the phone, from the last 2 s: time spent waiting on the reader plus
+        what was dropped, as time at the stream's own rate. 0 while it keeps up (Briar's /health)."""
+        now = time.monotonic()
+        with self._lock:
+            recent = [r for r in self._recent if r[0] >= now - 2.0]
+        if not recent:
+            return 0
+        took = sum(r[1] for r in recent)
+        rate = took / 2.0
+        lost = sum(r[2] for r in recent)
+        waited = sum(r[3] for r in recent) - 0.002 * len(recent)  # a couple of ms per piece is normal
+        behind = max(0.0, waited) * 1000 + (lost / rate * 1000 if rate else 0)
+        return int(min(behind, 10000))
+
+    def close(self) -> None:
+        with self._lock:
+            client, self._client = self._client, None
+            self.stream += 1
+        if client is not None:
+            client.close()
+        self._listener.close()
+
+
 class PhoneServer:
     """Both pages and the meeting point. start() and stop() from the window; requests on the server's threads."""
 
@@ -228,6 +318,7 @@ class PhoneServer:
         self._paused: dict[str, float] = {}
         self._keys: dict[str, list[str]] = self._read_keys()  # leaf code -> hashes of its phones' keys
         self._stop_later: threading.Timer | None = None
+        self.relays: dict[str, StreamRelay] = {}  # leaf code -> its phone's stream for the engine (made when asked)
 
     # The window's side -----------------------------------------------------------------------------
 
@@ -255,6 +346,10 @@ class PhoneServer:
             self._stop_later = None
             for gone in [c for c in self.sessions if c not in self.codes]:
                 del self.sessions[gone]
+            gone_relays = [self.relays.pop(c) for c in list(self.relays) if c not in self.codes]
+        for relay in gone_relays:
+            relay.close()
+        with self.lock:
             unused = not self.codes
         if unused:
             self.stop()
@@ -281,6 +376,10 @@ class PhoneServer:
         if later is not None:
             later.cancel()
         servers, self._servers = self._servers, []
+        with self.lock:
+            relays, self.relays = list(self.relays.values()), {}
+        for relay in relays:
+            relay.close()
         for server in servers:
             threading.Thread(target=lambda s=server: (s.shutdown(), s.server_close()), daemon=True).start()
         if servers:
@@ -412,6 +511,19 @@ class PhoneServer:
 
     # Requests (server threads) ------------------------------------------------------------------------
 
+    def stream_port(self, code: str) -> int | None:
+        """The 127.0.0.1 port the engine reads this leaf's phone stream from, or None while none was sent."""
+        with self.lock:
+            relay = self.relays.get(code)
+        return relay.port if relay is not None else None
+
+    def relay(self, code: str) -> StreamRelay:
+        """This leaf's stream relay, made the first time its phone streams (call with self.lock held)."""
+        relay = self.relays.get(code)
+        if relay is None:
+            relay = self.relays[code] = StreamRelay()
+        return relay
+
     def session(self, code: str) -> Session | None:
         if code not in self.codes:
             return None
@@ -466,6 +578,58 @@ def _handler(server: PhoneServer, phone: bool):
                 return None
             return self.rfile.read(size).decode("utf-8", errors="replace")
 
+        def _pieces(self):
+            """The request body as it comes, piece by piece: chunked (the phone's endless stream) or sized."""
+            if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                while True:
+                    size = int(self.rfile.readline(64).split(b";", 1)[0].strip() or b"0", 16)
+                    if size == 0:
+                        return
+                    while size > 0:
+                        piece = self.rfile.read(min(size, STREAM_PIECE))
+                        if not piece:
+                            return
+                        size -= len(piece)
+                        yield piece
+                    self.rfile.readline(8)
+            left = int(self.headers.get("Content-Length") or 0)
+            while left > 0:
+                piece = self.rfile.read1(min(left, STREAM_PIECE)) if hasattr(self.rfile, "read1") else \
+                    self.rfile.read(min(left, STREAM_PIECE))
+                if not piece:
+                    return
+                left -= len(piece)
+                yield piece
+
+        def _stream(self, session, code: str) -> None:
+            """The phone's video (and sound) as MPEG-TS, copied to the leaf's relay as each piece arrives."""
+            with server.lock:
+                known = server.knows(code, self.headers.get("X-Key", ""))
+                relay = server.relay(code) if known else None
+                if known:
+                    session.state, session.seen = "live", time.monotonic()
+            if relay is None:
+                self._send(401)
+                return
+            mine = relay.begin()
+            log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
+            sent = 0
+            try:
+                for piece in self._pieces():
+                    if not relay.send(mine, piece):
+                        log.info("phone camera: a newer stream from the phone took over")
+                        break
+                    sent += len(piece)
+                    session.seen = time.monotonic()
+            except (OSError, ValueError) as exc:
+                log.info("phone camera: the phone's stream ended (%s)", type(exc).__name__)
+            self.close_connection = True
+            log.info("phone camera: the phone stopped streaming (%.1f MB received)", sent / 1e6)
+            try:
+                self._send(200, b"{}", "application/json")
+            except OSError:
+                pass
+
         def _chunked(self) -> str | None:
             data = b""
             try:
@@ -503,6 +667,16 @@ def _handler(server: PhoneServer, phone: bool):
                     if known:
                         session.seen = time.monotonic()
                     ready = known and what == "answer" and session.answer_id == after and session.answer
+                if known and what == "caps":  # what this SprigCast takes at /stream (Hawthorn, Briar)
+                    self._send(200, json.dumps(STREAM_CAPS).encode(), "application/json")
+                    return
+                if known and what == "health":  # how far behind the engine side is, so the phone can ease off
+                    with server.lock:
+                        relay = server.relays.get(code)
+                    behind = relay.behind_ms() if relay is not None else 0
+                    self._send(200, json.dumps({"behindMs": behind}).encode(), "application/json")
+                    return
+                with server.lock:
                     answer = session.answer
                 if not known:
                     self._send(401)
@@ -528,6 +702,9 @@ def _handler(server: PhoneServer, phone: bool):
             if route is None:
                 return
             session, code, what, query = route
+            if phone and what == "stream":
+                self._stream(session, code)
+                return
             text = self._body()
             if text is None:
                 return

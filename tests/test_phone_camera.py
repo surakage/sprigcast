@@ -557,3 +557,71 @@ def test_an_offer_sent_in_chunks_is_read_whole(server):
     assert reply.status == 200 and json.loads(reply.read()) == {"id": 1}
     conn.close()
     assert json.loads(_get(server.view_url("code1") + "/offer?after=0")[1])["sdp"] == "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n"
+
+
+def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
+    """Hawthorn/Briar 2026-12-09: the app asks /caps before sending MPEG-TS, and /health to ease off."""
+    phone = f"https://127.0.0.1:{server.phone_port}/phone/code1"
+    assert _status(phone + "/caps") == 401
+    key = _pair(server)
+    caps = json.loads(_get(phone + "/caps", key=key)[1])
+    assert caps["stream"] == ["mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
+    assert _status(phone + "/health") == 401
+    assert _status(phone + "/stream", b"x") == 401
+    assert server.stream_port("code1") is None
+
+
+def _stream_to(server, key, pieces):
+    """POST a chunked stream the way the phone app does, one chunk per piece."""
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    raw = context.wrap_socket(socket.create_connection(("127.0.0.1", server.phone_port), timeout=5))
+    raw.sendall(b"POST /phone/code1/stream HTTP/1.1\r\nHost: x\r\nX-Key: " + key.encode()
+                + b"\r\nTransfer-Encoding: chunked\r\n\r\n")
+    for piece in pieces:
+        if callable(piece):
+            piece()
+            continue
+        raw.sendall(b"%x\r\n" % len(piece) + piece + b"\r\n")
+    raw.sendall(b"0\r\n\r\n")
+    reply = raw.recv(1024)
+    raw.close()
+    return reply
+
+
+def test_the_phones_stream_reaches_the_engine_as_it_comes(server, caplog):
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    key = _pair(server)
+    engine: list[socket.socket] = []
+    got = bytearray()
+
+    def connect():  # the engine joins once the relay exists (made by the stream's first request)
+        for _ in range(50):
+            if server.stream_port("code1"):
+                break
+            time.sleep(0.02)
+        engine.append(socket.create_connection(("127.0.0.1", server.stream_port("code1")), timeout=5))
+        time.sleep(0.1)
+
+    def read_some():
+        while len(got) < 3 * 188:
+            got.extend(engine[0].recv(4096))
+
+    reply = _stream_to(server, key, [b"\x47" * 188, connect, b"\x47" * 188 * 3, read_some, b"\x47" * 188])
+    assert reply.startswith(b"HTTP/1.1 200") or reply.startswith(b"HTTP/1.0 200")
+    assert bytes(got[:3 * 188]) == b"\x47" * 188 * 3  # the piece sent before the engine joined was dropped
+    assert server.connected("code1")
+    assert "a phone is streaming to the engine" in caplog.text and "stopped streaming" in caplog.text
+    engine[0].close()
+
+
+def test_a_newer_stream_from_the_phone_takes_over():
+    relay = phone_server.StreamRelay()
+    try:
+        old = relay.begin()
+        new = relay.begin()
+        assert relay.send(new, b"a") and not relay.send(old, b"b")
+        assert relay.dropped == 1  # no engine yet: dropped, not kept
+    finally:
+        relay.close()
