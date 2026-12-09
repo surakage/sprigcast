@@ -546,7 +546,8 @@ class SoundStrips(QFrame):
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         # (Dew's sweep 11) room for the strips AND the sideways scroll bar under them: 12 px was less than the bar,
         # so with many sounds the bar sat over the strips' Mute and Settings
-        self.scroll.setFixedHeight(STRIP_H + 4 + 6 + theme.SCROLL_GAP + 4)
+        self.scroll.setFixedHeight(STRIP_H + 6 + theme.SCROLL_GAP + 3)  # (the bar's own bottom margin, less 1 px, so a
+        # 1024 x 768 screen still fits Build: test_live_layout)
         self.scroll.setStyleSheet(theme.CLEAR_SCROLL)
         holder = QWidget()
         self.row = QHBoxLayout(holder)
