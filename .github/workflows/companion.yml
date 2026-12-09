@@ -27,14 +27,38 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - name: Android compiles
-        run: flutter build apk --debug
-      # A test APK for trying the app on a phone (kept 7 days). Not a release.
+      # The release key, when the repo has it (secrets don't reach pull requests from forks: those build with the
+      # debug key, which is fine for a test copy).
+      - name: Release key
+        env:
+          KEYSTORE: ${{ secrets.COMPANION_KEYSTORE }}
+          STORE_PASSWORD: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.COMPANION_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/companion.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/companion.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+            echo "Signing with the release key."
+          else
+            echo "No release key here: signed with the debug key."
+          fi
+      # One APK per phone chip, so each is a fraction of the all-in-one size. arm64 fits nearly every phone from
+      # 2017 on; armeabi-v7a is for older 32-bit phones.
+      - name: Android release build
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
+      - run: ls -la build/app/outputs/flutter-apk/
+      # Test copies for a phone (kept 7 days). Not published anywhere.
       - uses: actions/upload-artifact@v4
         with:
-          name: companion-debug-apk
-          path: companion/build/app/outputs/flutter-apk/app-debug.apk
+          name: companion-apk
+          path: |
+            companion/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            companion/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
           retention-days: 7
+      - if: always()
+        run: rm -f android/key.properties
 
   ios:
     # iPhone compile check on a Mac runner. Unsigned: signing and TestFlight come later (Hawthorn).
