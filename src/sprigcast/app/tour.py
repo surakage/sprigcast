@@ -360,8 +360,9 @@ def _stops() -> list[Stop]:
              "the same way, or pick Window Capture for just its window."), _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "screen"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
         Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
-             "to scan, and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
-             mode="build", opens=_add_menu, ring=("Phone Camera", "Phone Screen")),
+             "to scan, and Phone Screen, your phone's screen for mobile games: over its USB cable, or over Wi-Fi from the "
+             "SprigCast phone app."), _attr("add_button"),
+             mode="build", opens=_add_menu, ring=("Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)")),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()), _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "

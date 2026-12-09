@@ -49,7 +49,7 @@ def test_add_menu_is_a_to_z_with_the_new_entries(tmp_path, monkeypatch):
         # Sounds are added from the Sound card's + (user, 2026-11-20), so they're not listed here
         # (0.6) Video Capture is Camera and Capture Card
         assert middle == ["Browser", "Camera", "Capture Card", "Chat", "Color", "Display Capture", "Game Capture", "Image",
-                          "Mirror", "Phone Camera", "Phone Screen", "Text", "Video File", "Window Capture"]
+                          "Mirror", "Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)", "Text", "Video File", "Window Capture"]
         submenus = [a.text() for a in w.add_source_menu.actions() if a.menu() is not None]
         assert submenus == labels  # every kind opens to New… and what you have of it
         assert all(not a.icon().isNull() for a in w.add_source_menu.actions() if a.menu() is not None)

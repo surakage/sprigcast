@@ -404,11 +404,12 @@ BLANK_KINDS = {
     "Audio Output": "audio_output", "Browser": "browser", "Camera": "camera:camera", "Capture Card": "camera:card",
     "Chat": "chat", "Color": "color",
     "Display Capture": "display_capture", "Game Capture": "game_capture", "Image": "image",
-    "Phone Camera": "browser:phone", "Phone Screen": "android_screen", "Text": "text",
+    "Phone Camera": "browser:phone", "Phone Screen (USB)": "android_screen",
+    "Phone Screen (Wi-Fi)": "browser:phone_screen", "Text": "text",
     "Video File": "media:video", "Window Capture": "window_capture",
 }
 # (0.6) Video Capture became Camera and Capture Card: a blank leaf saved by an older build still gets its name
-BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera"}
+BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen"}
 def kind_here(kind: str) -> bool:
     """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""
     if kind in ("display_capture", "window_capture"):
@@ -460,7 +461,7 @@ def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple
     return fit_window((fx + (fw - width) // 2, fy + (fh - height) // 2, width, height), free)
 
 
-ADD_ICON_KINDS = {"camera:camera": "camera", "camera:card": "capture_card", "media:video": "media", "media:sound": "sound_file", "browser:phone": "phone"}  # + Add's chips for the two file entries
+ADD_ICON_KINDS = {"camera:camera": "camera", "camera:card": "capture_card", "media:video": "media", "media:sound": "sound_file", "browser:phone": "phone", "browser:phone_screen": "phone"}  # + Add's chips for the two file entries
 BLANK_TIPS = {
     "Application Audio": "The sound of the apps you pick: games, music, voice chat…",
     "Audio File": "Music or a sound clip from your PC: a leaf that plays while its bloom is on air, with its strip in Sound",
@@ -472,7 +473,8 @@ BLANK_TIPS = {
     "Mirror": "Show a leaf from another bloom here too. It's the same leaf: change one, both change",
     "Phone Camera": "Your phone's camera over Wi-Fi: scan a code, nothing to install",
     # One entry for every phone (user 2026-11-29): Android everywhere, iPhones and iPads too on a Mac
-    "Phone Screen": ("An Android phone's or iPhone's screen over its USB cable, for mobile games"
+    "Phone Screen (Wi-Fi)": "Your phone's screen over Wi-Fi, sent from the SprigCast phone app's Screen tab",
+    "Phone Screen (USB)": ("An Android phone's or iPhone's screen over its USB cable, for mobile games"
                      if sys.platform == "darwin" else "An Android phone's screen over its USB cable, for mobile games"),
     "Camera": "A webcam, or a camera another app makes",
     "Capture Card": "A console or second PC through a capture card (Elgato, AVerMedia...)",
@@ -7040,10 +7042,13 @@ class MainWindow(QMainWindow):
             found = [c for c in self.collection.sources if c.kind == "camera" and c.id in placed and c.id not in here
                      and (c.settings.get("only") == "card" if not c.settings.get("name")
                           else is_capture_card(str(c.settings["name"]))) == card]
-        elif kind in ("browser", "browser:phone"):  # Phone Camera leaves are listed as their own kind
-            phone = kind == "browser:phone"
+        elif kind in ("browser", "browser:phone", "browser:phone_screen"):  # Phone leaves are their own kinds
+            from sprigcast.app.phone_camera import phone_kind
+
+            want = {"browser": None, "browser:phone": "camera", "browser:phone_screen": "screen"}[kind]
             found = [c for c in self.collection.sources if c.kind == "browser" and c.id in placed
-                     and c.id not in here and bool(c.settings.get("phone")) == phone]
+                     and c.id not in here
+                     and (phone_kind(c.settings) if c.settings.get("phone") else None) == want]
         else:
             found = [c for c in self.collection.sources if c.kind == kind and c.id in placed and c.id not in here]
         if kind not in self.AUDIO_KINDS and kind != "media:sound":  # sounds play on every canvas
@@ -7139,11 +7144,14 @@ class MainWindow(QMainWindow):
         if kind in ("media:video", "media:sound"):  # a leaf like the rest: plays while its bloom is on air
             settings.update(path="", volume_db=0.0, muted=False, loop=False, only=kind.split(":")[1])
             kind = "media"
-        elif kind == "browser:phone":  # a page of SprigCast's own showing the phone (app/phone_camera.py)
+        elif kind in ("browser:phone", "browser:phone_screen"):  # SprigCast's own page showing the phone
             from sprigcast.app import phone_camera
 
             canvas = self.collection.canvas(scene.canvas)
-            settings.update(phone_camera.new_settings(vertical=canvas.height > canvas.width))
+            screen = kind == "browser:phone_screen"
+            settings.update(phone_camera.new_settings(vertical=canvas.height > canvas.width, screen=screen))
+            if screen:
+                label = tr("Phone Screen")
             kind = "browser"
         elif kind == "display_capture":
             settings.update(monitor=1, cursor=True)
@@ -7169,6 +7177,8 @@ class MainWindow(QMainWindow):
 
             if wayland_screen.session():  # the system asks which one as soon as the leaf shows
                 settings["wayland"] = True
+        if kind == "android_screen":  # the entry says (USB); the leaf is just Phone Screen (user 2026-12-09)
+            label = tr("Phone Screen")
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=label, settings=settings)
         self._add_item(config)
         if kind == "game_capture":
