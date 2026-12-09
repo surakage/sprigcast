@@ -21,13 +21,13 @@ class SoonTab extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Canopy.bright),
+              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Canopy.bright),
             ),
             SizedBox(height: 8),
             Text(
               text,
               textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.muted, fontSize: 15, height: 1.4),
+              style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
             ),
           ],
         ),
