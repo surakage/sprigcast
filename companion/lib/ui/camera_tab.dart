@@ -266,6 +266,22 @@ class _CameraTabState extends State<CameraTab> {
     );
   }
 
+  /// SprigCast's Phone Camera leaves. The Screen tab leaves out the one the Camera tab already sends to, and lists
+  /// leaves named for the screen first, so it never looks like a list of cameras.
+  Future<Map<String, dynamic>> _leaves() async {
+    final got = await widget.model.client.ask('phone.cameras');
+    if (!screen) return got;
+    final used = (await const CameraKeeper('camera').load())?.url;
+    final all = ((got['cameras'] as List?) ?? const []).whereType<Map>().where((c) {
+      if (used == null) return true;
+      final u = Uri.tryParse('${c['url']}');
+      return u == null || u.host != used.host || u.port != used.port || u.path != used.path;
+    }).toList();
+    bool named(Map c) => '${c['name']}'.toLowerCase().contains('screen');
+    all.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
+    return {...got, 'cameras': all};
+  }
+
   Widget _connect() {
     final m = widget.model;
     final fromList = m.features.contains('phone.cameras') && m.link == Link.connected;
@@ -286,18 +302,19 @@ class _CameraTabState extends State<CameraTab> {
         const SizedBox(height: 10),
         if (fromList)
           FutureBuilder<Map<String, dynamic>>(
-            future: m.client.ask('phone.cameras'),
+            future: _leaves(),
             builder: (context, snap) {
               final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
               return Section(
-                title: 'Phone Camera Leaves',
+                title: screen ? 'Leaves For Your Screen' : 'Phone Camera Leaves',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (snap.connectionState != ConnectionState.done)
                       Text('Looking…', style: TextStyle(color: Canopy.muted))
                     else if (cameras.isEmpty)
-                      Text('No Phone Camera leaf yet.', style: TextStyle(color: Canopy.muted))
+                      Text(screen ? 'No free leaf yet. Add one in SprigCast.' : 'No Phone Camera leaf yet.',
+                          style: TextStyle(color: Canopy.muted))
                     else
                       for (final c in cameras)
                         Padding(
