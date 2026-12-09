@@ -29,6 +29,30 @@ ENV = "SPRIGCAST_DESKTOP_AUDIO_HELPER"  # another helper, for tests and developm
 CHUNK = 4096 * 8  # bytes per read: about 21 ms at 48 kHz
 STATUS = {2: "desktop sound needs macOS 14.2 or newer", 3: "macOS refused to share what the Mac plays"}
 SILENT_SAY_S = 20.0  # only silence this long after starting is said once (nothing playing, or not allowed)
+AGAIN = 9  # the helper's code for "a process left out started playing: start me again" (also SprigCast's own)
+LOOK_S = 10.0  # how often SprigCast looks for programs it started since, to leave their sound out too
+
+
+def left_out() -> list[int]:
+    """SprigCast and every program it started (its page helper, sound players): their sound never goes back into
+    the stream. A Mac echoed SprigCast's own listening about 0.4 s late (Maple, 0.6 build 5)."""
+    own = os.getpid()
+    try:
+        from sprigcast.core import processes
+
+        running = processes.snapshot()
+    except OSError:
+        return [own]
+    children: dict[int, list[int]] = {}
+    for item in running:
+        children.setdefault(item.parent, []).append(item.pid)
+    found, waiting = [own], [own]
+    while waiting:
+        for child in children.get(waiting.pop(), []):
+            if child not in found:
+                found.append(child)
+                waiting.append(child)
+    return sorted(found)
 
 
 def helper_path() -> Path | None:
@@ -77,6 +101,8 @@ def run(source) -> None:
             source._restart.wait(RETRY_SECONDS)
             continue
         code = _capture(source, helper, say_once)
+        if code == AGAIN:
+            continue  # at once: something of SprigCast's started playing, or it started another program
         if code in STATUS:
             source.status = STATUS[code]
             say_once(f"desktop sound: {STATUS[code]}")
@@ -92,9 +118,14 @@ def _capture(source, helper: Path, say_once) -> int | None:
 
     from sprigcast.sources.audio import CHANNELS, SAMPLE_RATE
 
+    pids = left_out()
+    args = [str(helper)]
+    for pid in pids:
+        args += ["--exclude-pid", str(pid)]
+    again = threading.Event()
     try:
-        proc = subprocess.Popen([str(helper), "--exclude-pid", str(os.getpid())], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                bufsize=0)
     except OSError as exc:
         say_once(f"desktop sound: the helper didn't start ({exc})")
         return None
@@ -109,12 +140,14 @@ def _capture(source, helper: Path, say_once) -> int | None:
                 rate.append(found)
                 ready.set()
                 log.info("%s: desktop sound: the Mac's sound at %d Hz, leaving SprigCast out", source.id, found)
+            elif line.startswith("again:"):
+                log.info("%s: desktop sound: %s", source.id, line[6:].strip())
             elif line:
                 say_once(f"desktop sound helper: {line}")
         ready.set()
 
     threading.Thread(target=read_stderr, name=f"audio-{source.id}-helper", daemon=True).start()
-    stopper = threading.Thread(target=_stop_when_asked, args=(source, proc), name=f"audio-{source.id}-stop",
+    stopper = threading.Thread(target=_stop_when_asked, args=(source, proc, set(pids), again), name=f"audio-{source.id}-stop",
                                daemon=True)
     stopper.start()
     try:
@@ -149,8 +182,11 @@ def _capture(source, helper: Path, say_once) -> int | None:
             source.ring.write(np.ascontiguousarray(samples, dtype=np.float32))
         if source._stop.is_set() or source._restart.is_set():
             return None
+        code = proc.wait(timeout=5)
+        if again.is_set() or code == AGAIN:
+            return AGAIN
         source.status = "desktop sound stopped, retrying"
-        return proc.wait(timeout=5)
+        return code
     except Exception as exc:  # noqa: BLE001 (the helper went away mid-read)
         say_once(f"desktop sound stopped: {exc}")
         return None
@@ -158,12 +194,25 @@ def _capture(source, helper: Path, say_once) -> int | None:
         _end(proc)
 
 
-def _stop_when_asked(source, proc) -> None:
-    """Closing the helper's stdin ends it: done as soon as the source stops or changes device."""
+def _stop_when_asked(source, proc, pids: set[int] | None = None, again: threading.Event | None = None) -> None:
+    """Closing the helper's stdin ends it: done as soon as the source stops or changes device, or (again set)
+    when SprigCast started a program whose sound the running tap doesn't leave out."""
+    looked, seen = time.monotonic(), set()
     while proc.poll() is None:
         if source._restart.wait(0.5) or source._stop.is_set():
             _end(proc)
             return
+        if pids is not None and again is not None and time.monotonic() - looked >= LOOK_S:
+            looked = time.monotonic()
+            # Only a program seen on two looks in a row: short runs (ps itself, a quick tool) come and go.
+            now = set(left_out()) - pids - {proc.pid}
+            new, seen = now & seen, now
+            if new:
+                log.info("%s: desktop sound: SprigCast started %d more program(s), leaving their sound out too",
+                         source.id, len(new))
+                again.set()
+                _end(proc)
+                return
 
 
 def _end(proc) -> None:
