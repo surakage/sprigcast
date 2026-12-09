@@ -311,6 +311,11 @@ class Updater(QObject):
         report = update.helper_report(downloads_dir())
         if report:  # how the last update went, in this run's log (the helper can't write ours)
             log.info("update: last update's helper said:\n%s", report)
+        from sprigcast import go_back
+
+        back = go_back.report()
+        if back:  # how going back to the previous version went (S3)
+            log.info("update: going back's helper said:\n%s", back)
         QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False))
 
     # Checking --------------------------------------------------------------------
