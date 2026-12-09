@@ -513,3 +513,38 @@ def test_window_restores_an_earlier_version_of_the_garden(window):
     w.streaming = object()
     assert "Stop streaming" in w.gardens.restore_earlier(versions[0][0])
     w.streaming = None
+
+
+def test_gardens_menu_offers_earlier_versions_and_asks_first(window, monkeypatch):
+    """Q4 UI: Gardens > Restore Earlier Version lists the copies when it opens, and puts one back only after a Yes."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from sprigcast.app import gardens_menu
+    from sprigcast.app.menu_look import V1Menu
+
+    w = window
+    menu = V1Menu("Gardens")
+    w.gardens._build(menu, "garden", w.gardens.shelf.gardens())
+    earlier = next(a.menu() for a in menu.actions() if a.menu() is not None and "Earlier" in a.text())
+    earlier.aboutToShow.emit()
+    assert [a.text() for a in earlier.actions()] == ["No earlier versions yet"] or earlier.actions()
+    w.collection.save(w.scenes_path)
+    w.collection.scenes[0].name = "Changed Bloom"
+    w.collection.save(w.scenes_path)
+    earlier.aboutToShow.emit()
+    first = earlier.actions()[0]
+    assert first.text().startswith("Before the last save") and first.isEnabled()
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(gardens_menu.msgbox, "question", lambda *a, **k: answers.pop(0))
+    first.trigger()
+    assert any(s.name == "Changed Bloom" for s in w.collection.scenes)  # No: nothing changed
+    first.trigger()
+    assert not any(s.name == "Changed Bloom" for s in w.collection.scenes)
+
+
+def test_unmute_named_unmutes_that_sound(window):
+    """Q1: Unmute on the "You're Muted" note unmutes the sound it names."""
+    mic = next(s for s in window.collection.sources if s.kind == "audio_input")
+    mic.settings = {**mic.settings, "muted": True}
+    window._unmute_named(mic.name)
+    assert not window.collection.source(mic.id).settings.get("muted")

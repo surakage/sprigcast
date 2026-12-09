@@ -1,4 +1,5 @@
-// SprigCast's own camera reader for Windows (DirectShow, camera_reader.cpp) and Linux (V4L2, camera_reader_v4l2.cpp): what media.cpp's camera player reads raw pictures
+// SprigCast's own camera reader for Windows (DirectShow, camera_reader.cpp), Linux (V4L2, camera_reader_v4l2.cpp) and
+// a Mac (AVFoundation, camera_reader_mac.mm): what media.cpp's camera player reads raw pictures
 // through instead of FFmpeg's dshow input, which made a new packet for every picture. At 1440p60 from a capture
 // card that is ~440 MB a second of fresh memory from Windows, zeroed page by page. This one copies each picture
 // into one of three buffers made once and reused for as long as the camera is open, and skips a picture that
@@ -75,11 +76,11 @@ std::unique_ptr<Reader> open_reader(const std::string &name, const std::string &
 // True when the reader can't take this mode at all (vcodec=, unknown keys or formats): FFmpeg's from here on.
 bool reader_takes(const std::string &name, const std::string &options);
 
-#if !defined(_WIN32) && !defined(__linux__)
+#if !defined(_WIN32) && !defined(__linux__) && !defined(__APPLE__)
 inline std::unique_ptr<Reader> open_reader(const std::string &, const std::string &, double, Outcome &outcome,
                                            std::string &why) {
     outcome = Outcome::not_raw;
-    why = "SprigCast's own camera reader is for Windows and Linux";
+    why = "SprigCast's own camera reader is for Windows, Linux and a Mac";
     return nullptr;
 }
 inline bool reader_takes(const std::string &, const std::string &) { return false; }

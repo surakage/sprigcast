@@ -436,6 +436,12 @@ class GardenControl:
         menu.addMenu(exports)
         exports.addAction(tt("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
         exports.addAction(tt("With its files…")).triggered.connect(lambda: self._export_pack())
+        # (upgrade Q4) the backup copies SprigCast already keeps, one click away: read each time the menu opens, as a
+        # save makes a new one
+        earlier = V1Menu(tt("Restore Earlier Version"), menu)
+        earlier.setIcon(line_icon("refresh"))
+        earlier.aboutToShow.connect(lambda: self._fill_earlier(earlier))
+        menu.addMenu(earlier)
         menu.addSeparator()
         menu.addAction(line_icon("search"), tt("Missing files…")).triggered.connect(lambda: self.show_missing())
         menu.addAction(line_icon("folder"), tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
@@ -485,6 +491,25 @@ class GardenControl:
         """OBS and Streamlabs scene collections on this PC (Windows keeps them under %APPDATA%)."""
         appdata = os.environ.get("APPDATA")
         return convert.scene_collection_files(Path(appdata)) if appdata else {}
+
+    def _fill_earlier(self, menu: QMenu) -> None:
+        menu.clear()
+        versions = self.earlier_versions()
+        if not versions:
+            menu.addAction(tr("No earlier versions yet")).setEnabled(False)
+            return
+        for copy, words in versions:
+            menu.addAction(words.replace("&", "&&")).triggered.connect(
+                lambda _on=False, c=copy, w=words: self._ask_restore(c, w))
+
+    def _ask_restore(self, copy: Path, words: str) -> None:
+        if self.busy():
+            return self._report(f"Stop streaming and recording to restore an earlier version of this {COLLECTION}.")
+        answer = msgbox.question(self.w, tr("Restore Earlier Version"), tr(
+            "Put back {when}? What's open now is kept as the version before the last save, so you can come back"
+            " to it.", when=words))
+        if answer == QMessageBox.StandardButton.Yes:
+            self._report(self.restore_earlier(copy))
 
     def _report(self, problem: str | None) -> None:
         if problem:
