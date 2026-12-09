@@ -86,3 +86,19 @@ def test_plus_lists_apps_open_now_and_devices(monkeypatch):
         assert spotify.property(menu_look.NOTE) == "Music"  # where it is now
     finally:
         window.deleteLater()
+
+
+def test_low_delay_for_the_channels_mics_while_heard():
+    """Creator list M3: a channel's mics and instruments heard straight from their capture ("monitor_low_delay")."""
+    col = _garden()
+    window, calls = _window(col)
+    try:
+        voice, music = window.strips["Voice"], window.strips["Music"]
+        assert not music.low_delay_row.isVisibleTo(music) and voice.low_delay_row.isVisibleTo(voice)
+        assert not voice.low_delay.isEnabled()  # Stream only: you don't hear it
+        voice.where._clicked("both")
+        voice.low_delay.setChecked(True)
+        assert col.source("mic").settings["monitor_low_delay"] and col.source("mic2").settings["monitor_low_delay"]
+        assert "monitor_low_delay" not in col.source("m").settings and calls
+    finally:
+        window.deleteLater()

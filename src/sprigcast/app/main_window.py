@@ -5965,6 +5965,7 @@ class MainWindow(QMainWindow):
             device=(str(config.settings.get("device", "default") or "default")
                     if config.kind in ("audio_input", "audio_output") else None),
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
+            low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
         )
 
     def _sound_source_text(self, config) -> str | None:

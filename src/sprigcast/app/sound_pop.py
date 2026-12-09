@@ -346,6 +346,24 @@ class SoundPop(CardDialog):
         self.no_monitor.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-size: 12px;")
         self.no_monitor.hide()
         box.addWidget(self.no_monitor)
+        # (creator list M3) an instrument or mic heard straight from its capture, without the mix's wait: only
+        # while Monitor is On or Only, and before its filters (Oak's PR 1546, settings "monitor_low_delay")
+        self.low_delay = Switch()
+        self.low_delay.setAccessibleName(tr("Low Delay (Instruments)"))
+        self.low_delay.setToolTip(tr("Hear a guitar, keys or your mic with almost no wait in your headphones. You "
+                                     "hear it before its filters. The stream is the same."))
+        self.low_delay.toggled.connect(lambda on: on_change(self.tune.sound_id, {"monitor_low_delay": on}))
+        self.low_delay_row = QWidget()
+        self.low_delay_row.setStyleSheet("background: transparent;")
+        rows = QVBoxLayout(self.low_delay_row)
+        rows.setContentsMargins(0, 2, 0, 0)
+        rows.setSpacing(2)
+        rows.addLayout(_row(_label("Low Delay (Instruments)", None), None, self.low_delay))
+        self.low_delay_hint = QLabel(tr("Hears it before filters"))
+        self.low_delay_hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-size: 12px;")
+        rows.addWidget(self.low_delay_hint)
+        box.addWidget(self.low_delay_row)
+        tune.hear_pick.picked.connect(self._low_delay_lights)
         goes_label = QLabel(tt("Goes to"))
         goes_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         goes_label.setFont(_label("").font())
@@ -487,8 +505,19 @@ class SoundPop(CardDialog):
         self.mute.blockSignals(False)
         self._mute(sound.muted)
         self.no_monitor.setVisible(not sound.can_monitor)
+        self.low_delay_row.setVisible(sound.low_delay is not None and sound.can_monitor)
+        self.low_delay.blockSignals(True)
+        self.low_delay.setChecked(bool(sound.low_delay))
+        self.low_delay.blockSignals(False)
+        self._low_delay_lights(sound.monitor)
         for key in self.values:
             self._show_value(key, force=True)
+
+    def _low_delay_lights(self, monitor) -> None:
+        """Low Delay only does something while you hear the sound (Monitor On or Only): faded while it's Off."""
+        on = bool(monitor)
+        self.low_delay.setEnabled(on)
+        self.low_delay_hint.setText(tr("Hears it before filters") if on else tr("Works when Monitor is On or Only"))
 
     def _show_value(self, key: str, force: bool = False) -> None:
         """The slider's value in its box (not while you're typing in it)."""

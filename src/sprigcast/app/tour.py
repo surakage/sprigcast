@@ -401,7 +401,8 @@ def _stops() -> list[Stop]:
              "bot account.", where=_menus_at()), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Rewards…", "Chat Bot…")),
         Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Give games, music, Discord and more their own sound "
-             "channel, then pick Stream, Me or Both for each, with a separate headphone level. No extra drivers needed.",
+             "channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on "
+             "Low Delay to hear it with almost no wait. No extra drivers needed.",
              where=_menus_at()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
         Stop(tr("Menus"), tr("Help"), tr("{where} Help has shortcuts, help on Discord, reporting a problem, and this tour "
