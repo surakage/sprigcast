@@ -625,3 +625,43 @@ def test_a_newer_stream_from_the_phone_takes_over():
         assert relay.dropped == 1  # no engine yet: dropped, not kept
     finally:
         relay.close()
+
+
+def test_a_phone_is_connected_while_its_pictures_arrive_whatever_sends_them(server):
+    """Briar 2026-12-09: the companion app's screen showed in the leaf while the pop-up said "Waiting for your
+    phone": the app posts no /state, so pictures arriving at the leaf's page count."""
+    view = server.view_url("code1")
+    report = lambda frames, **more: _get(view + "/report", json.dumps(
+        {"connection": "connected", "frames": frames, "width": 720, "height": 1280, **more}).encode())
+    report(0)
+    assert not server.connected("code1")
+    report(30)
+    assert server.connected("code1")
+    report(30)  # a still phone screen: no new pictures, but the link holds
+    assert server.connected("code1")
+    server.sessions["code1"].state = "ended"
+    report(30, cleared=True)  # blanked: doesn't count
+    report(60, connection="failed")
+    assert not server.connected("code1")
+
+
+def test_a_phone_screen_leaf_is_heard_here_but_a_camera_is_not():
+    from sprigcast.app import phone_camera
+    assert phone_camera.new_settings(screen=True)["monitor"] is True
+    assert "monitor" not in phone_camera.new_settings()
+
+
+def test_a_phone_screen_keeps_its_last_picture_while_the_link_holds(server, monkeypatch):
+    """User 2026-12-09: hands off the phone for a few seconds and the PC's picture vanished (a still screen sends
+    no new pictures). A Phone Screen leaf's page is told so and holds while connected."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    assert server.view_url("code1", True).endswith("/view/code1?screen=1")
+    assert phone_camera.new_settings(screen=True)["url"].endswith("?screen=1")
+    assert "screen=1" not in phone_camera.new_settings()["url"]
+    assert 'get("screen") === "1"' in phone_server.VIEW_PAGE and "holdStill" in phone_server.VIEW_PAGE
+    monkeypatch.setattr(phone_camera, "_server", server)
+    leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", phone_camera.KIND_KEY: "screen", "url": ""})
+    assert phone_camera.sync(SimpleNamespace(sources=[leaf]))
+    assert leaf.settings["url"] == server.view_url("code1", True)

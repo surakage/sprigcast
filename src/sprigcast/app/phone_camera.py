@@ -65,10 +65,11 @@ def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]
 
     code = new_code()
     w, h = SHAPES[1 if vertical else 0][1]
-    return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}", "width": w, "height": h,
+    return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}" + ("?screen=1" if screen else ""), "width": w, "height": h,
             FOLLOW: True, "keep_running": True, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
             "duck_voice": not screen,  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
-            KIND_KEY: SCREEN if screen else "camera"}
+            KIND_KEY: SCREEN if screen else "camera",
+            **({"monitor": True} if screen else {})}  # the phone's game/app sound: heard here too, like a capture card
 
 
 def sync(collection) -> bool:
@@ -85,7 +86,7 @@ def sync(collection) -> bool:
         return False
     changed = False
     for config in phones:
-        url = srv.view_url(config.settings["phone"])
+        url = srv.view_url(config.settings["phone"], phone_kind(config.settings) == SCREEN)
         if config.settings.get("url") != url:
             config.settings = {**config.settings, "url": url}
             changed = True
