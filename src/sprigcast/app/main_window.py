@@ -4934,6 +4934,7 @@ class MainWindow(QMainWindow):
         if save:
             self._sync_phones()
             self._tidy_guests()
+            self._tidy_screen_recording()
         if not save:  # mid-drag: at most one copy per frame, the newest (copying on every mouse move lagged)
             timer = getattr(self, "_drag_send", None)
             if timer is None:
@@ -5535,6 +5536,57 @@ class MainWindow(QMainWindow):
         if guest.tidy(self.collection):
             QTimer.singleShot(0, self, self._changed)
             QTimer.singleShot(0, self, lambda: self._refresh_sources(keep_row=0))
+
+    def _tidy_screen_recording(self) -> None:
+        """Record My Screen (R2): its blooms are there only while it records; ones left over (a garden saved
+        mid-recording, SprigCast closed) go."""
+        if getattr(self, "_screen_session", None) is not None:
+            return
+        from sprigcast.app import record_screen
+
+        if not any(s.id.startswith(record_screen.PREFIX) for s in self.collection.scenes) and \
+                not any(record_screen.is_ours(c) for c in self.collection.sources):
+            return
+        if record_screen.tidy(self.collection):
+            QTimer.singleShot(0, self, self._changed)
+            QTimer.singleShot(0, self, self._refresh_scenes)
+
+    def record_my_screen(self, monitor: int = 1) -> dict:
+        """Record My Screen (R2, menu and tray): record the main display and the mic with the streamer's own
+        recording settings, without changing their garden. Called again while it records, it stops. Returns
+        {"started": True}, {"stopped": True} or {"problem": words to show}."""
+        from sprigcast.app import record_screen
+
+        if getattr(self, "_screen_session", None) is not None:
+            log.info("record my screen: stop asked (%s)", self._from())
+            self._stop_recording()
+            return {"stopped": True}
+        if self.recording is not None:
+            return {"problem": tr("SprigCast is already recording.")}
+        settings = self.collection.recording
+        canvases = [c.id for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
+        if not canvases:
+            return {"problem": tr("Tick at least one canvas to record.")}
+        log.info("record my screen: start asked (%s)", self._from())
+        self._screen_session = record_screen.add(self.collection, canvases, monitor)
+        self._changed(save=False)  # to the engine now; the garden on disk stays as it was
+        self._refresh_scenes()
+        answer = self._start_recording(remote=True, force=True)
+        if not answer.get("started"):
+            self._end_screen_recording()
+        return answer
+
+    def _end_screen_recording(self) -> None:
+        """Record My Screen stopped: its blooms and leaves go, and the blooms on screen before come back."""
+        session, self._screen_session = getattr(self, "_screen_session", None), None
+        if session is None:
+            return
+        from sprigcast.app import record_screen
+
+        record_screen.remove(self.collection, session)
+        log.info("record my screen: finished, garden as it was")
+        self._changed(save=False)
+        self._refresh_scenes()
 
     def start_guest_link(self):
         """Guest link (P4): a new link with its leaf in the current bloom. Returns the guest.Session (its guest_url
@@ -9205,6 +9257,7 @@ class MainWindow(QMainWindow):
         session, self.recording = self.recording, None
         if session is None:
             return
+        self._end_screen_recording()  # Record My Screen: the garden goes back as it was at once
         plugin_hooks.output_changed("record", None)
         self._say(tr("Finishing files…"))
         finishing: list = []
