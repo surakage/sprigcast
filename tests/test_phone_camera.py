@@ -495,6 +495,28 @@ def test_a_phone_screen_leaf_is_a_phone_page_marked_screen():
     assert phone_camera.leaf_name(screen) == "Phone Screen" and phone_camera.leaf_name(camera) == "Phone Camera"
 
 
+def test_the_report_says_the_frame_rate_without_filling_the_log():
+    """Maple (Mac, 0.6 build 4): the leaf's report had no frame rate to measure the iPhone's screen by."""
+    line = phone_server._report_line(json.dumps({"connection": "connected", "frames": 90, "fps": 30, "dropped": 2,
+                                                 "width": 592, "height": 1280, "codec": "video/VP8"}))
+    assert "(592x1280, 30 fps, 2 dropped)" in line
+    other = line.replace("30 fps", "29 fps")
+    assert not phone_server.report_changed(other, line, 100.0, 130.0)  # only the rate: not yet
+    assert phone_server.report_changed(other, line, 100.0, 100.0 + phone_server.REPORT_EVERY_S)
+    assert phone_server.report_changed(other.replace("connected", "failed"), line, 100.0, 101.0)
+
+
+def test_a_first_picture_is_never_reported_as_cleared():
+    """Maple (Mac, 0.6 build 4): every connect logged "picture cleared" before the first picture."""
+    assert "seen = true; cleared = false;" in phone_server.VIEW_PAGE
+
+
+def test_a_turn_shows_one_picture_at_a_time():
+    """User (Mac, 0.6 build 4): on a turn the upright and the sideways picture showed together for a moment."""
+    page = phone_server.VIEW_PAGE
+    assert 'v.style.opacity = held.width ? "0" : "1";' in page and 'v.style.opacity = "1";' in page
+
+
 def test_an_offer_nobody_asks_for_is_said(server, caplog):
     """Maple (Mac, 0.6 build 4): the phone's offers went unanswered for good and the log only said "a phone is
     connecting". Whether the leaf's page asks for them is now in the log."""
