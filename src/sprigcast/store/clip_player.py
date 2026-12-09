@@ -52,12 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 13, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 14, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "The clip's title sits on the clip itself: Lower Strip, Corner Tag or Joined Caption."}
+          "new": "A new clip player's sprig is filed in the Plugins folder, with every other plugin's."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -837,6 +837,7 @@ def place_clip_player(collection, scene, config) -> None:
     part = Scene(id=collection.new_id("part"), name=config.name, canvas=scene.canvas, kind="part",
                  items=items(scene.canvas))
     collection.scenes.append(part)
+    part.folder = collection.plugins_folder(scene.canvas).id  # filed with every plugin's sprig (user 2026-12-05)
     for bloom in blooms[1:]:
         if bloom.canvas != scene.canvas:
             shape = collection.add_shape(part, bloom.canvas, collection.new_id("part"))
