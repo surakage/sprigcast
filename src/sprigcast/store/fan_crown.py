@@ -49,14 +49,14 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 12, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 13, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
-                 "stays picked."}
+          "new": "Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
 
 KIND = "fan_crown"
+TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
 EVENT_READERS.add(KIND)
 H = cards.H
 W = 900
@@ -263,7 +263,7 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
     row = CROWN.board.get(event.user_id, {})
     _say(_words(str(settings.get("capture_words") or CAPTURE), name=event.user, cost=cost, next=upcoming,
                 captures=int(row.get("captures", 1))))
-    CROWN.shown_until = time.monotonic() + _n(settings, "card_seconds", 20, 0, 300)
+    TURNS.add(community.take_turn(KIND, _n(settings, "card_seconds", 20, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "taken"
 
 
@@ -332,13 +332,13 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class FanCrownSource(Source):
     label = "Fan Crown"
-    defaults = {"monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
+    defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
                 "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
                 "you_may_take_it": True, "mods_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
                 "refund_words": REFUND, "winner_words": WINNER, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#ffffff", "card_color": "#201335f0", "accent_color": "#f4cc63", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
-    ranges = {"base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
+    ranges = {**community.WAIT_RANGES, "base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
               "highest_cost": (1, 1_000_000, 500, ""), "round_to": (1, 10_000, 1, ""), "cooldown": (0, 1440, 1, "min"),
               "card_seconds": (0, 300, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
@@ -348,11 +348,12 @@ class FanCrownSource(Source):
                   "cooldown")),
         ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it")),
         ("Chat", ("capture_words", "refund_words", "winner_words")),
+        ("Queue", community.WAIT_KEYS),
     )
     card_switches = {"Chat": "chat_says"}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {"reward_id": "Reward"}
-    choices = {"on_screen": showing.CHOICES, "price_mode": PRICE_MODES}
+    labels = {**community.WAIT_LABELS, "reward_id": "Reward"}
+    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),
                   "winner_words": ("chat_says", (True,))}
@@ -426,7 +427,7 @@ class FanCrownSource(Source):
         has = bool(holder)
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
         want = (trial is not None or showing.stays(settings) or self._show.placing()
-                or (has and time.monotonic() < CROWN.shown_until))
+                or (has and TURNS.on()))
         self._show.step(want)
         if self._show.hidden:
             self._show.gone()

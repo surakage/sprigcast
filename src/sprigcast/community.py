@@ -539,7 +539,7 @@ def stage_busy(who: str, settings: dict[str, Any], now: float | None = None) -> 
     now = time.monotonic() if now is None else now
     hold = _HOLDS.get(name) or {}
     busy = q["paused"] or (q["blocking"] and (
-        (hold.get("who") and hold["who"] != who and now < hold.get("until", 0.0))
+        (hold.get("who") and hold["who"] != who and now < hold.get("until", 0.0) + TURN_GAP_S)
         or now - _OTHER_AT[0] < number(settings, "other_redeem_wait", 10, 0, 120)))
     waiting = _WAITING.setdefault(name, set())
     if busy:
@@ -562,6 +562,56 @@ def stage_hold(who: str, seconds: float, now: float | None = None, settings: dic
     hold.update(who=who, until=max(hold["until"] if hold["who"] == who else now, now + max(0.0, seconds)))
     _WAITING.setdefault(name, set()).discard(who)
     _DONE[name] = _DONE.get(name, 0) + 1
+
+
+TURN_GAP_S = 2.0  # (user 2026-12-08: redeems "do not overlap or trigger the same time") a breath between two in turn
+
+
+def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
+              now: float | None = None) -> tuple[float, float]:
+    """A redemption card's turn on screen in its queue: (start, end) in time.monotonic(). In a Blocking queue it
+    starts TURN_GAP_S after whatever is on screen or booked there ends (another plugin's, or this one's own last
+    card), and after a reward SprigCast didn't make has had its Wait After Other Redeems; the queue is then held
+    until it ends. None, or a queue that isn't Blocking: now. The claim itself (points, chat, board) happens at once;
+    only the card waits."""
+    name = queue_of(settings) if settings is not None else MAIN_QUEUE
+    now = time.monotonic() if now is None else now
+    seconds = max(0.0, float(seconds))
+    if not name:
+        return now, now + seconds
+    q = _QUEUES[name]
+    start = now
+    if q["blocking"]:
+        hold = _HOLDS.get(name) or {}
+        if hold.get("who") and hold.get("until", 0.0) + TURN_GAP_S > now:
+            start = hold["until"] + TURN_GAP_S
+        other = number(settings or {}, "other_redeem_wait", 10, 0, 120)
+        start = max(start, _OTHER_AT[0] + other if _OTHER_AT[0] + other > now else now)
+    hold = _HOLDS.setdefault(name, {"who": "", "until": 0.0})
+    hold.update(who=who, until=start + seconds)
+    _WAITING.setdefault(name, set()).discard(who)
+    _DONE[name] = _DONE.get(name, 0) + 1
+    log.info("redemption on screen: %s for %.0f s in %.0f s (queue %s)", who, seconds, start - now,
+             "Redemptions" if name == MAIN_QUEUE else "of your own")
+    return start, start + seconds
+
+
+class Turns:
+    """A card plugin's booked turns on screen (take_turn): on() while one of them is now."""
+
+    def __init__(self):
+        self.windows: list[tuple[float, float]] = []
+
+    def add(self, window: tuple[float, float]) -> None:
+        now = time.monotonic()
+        self.windows = [w for w in self.windows if w[1] > now][-20:] + [window]
+
+    def on(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        return any(start <= now < end for start, end in self.windows)
+
+    def clear(self) -> None:
+        self.windows.clear()
 
 
 def stage_free(who: str) -> None:
