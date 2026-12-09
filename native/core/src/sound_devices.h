@@ -1,7 +1,6 @@
 // What capture.cpp and playback.cpp share about Windows sound devices.
 #pragma once
 
-#include <cstdlib>
 #include <string>
 
 #ifdef _WIN32
@@ -81,8 +80,9 @@ inline bool read_format(const WAVEFORMATEX *mix, Opened &out) {
 // (the caller opens it the usual way) or SPRIGCAST_NO_LOW_LATENCY_WASAPI=1. The short period lasts while it's
 // open and costs a little CPU, so it's never the default.
 inline bool short_period_allowed() {
-    const char *off = std::getenv("SPRIGCAST_NO_LOW_LATENCY_WASAPI");
-    return !(off && *off && *off != '0');
+    wchar_t off[8] = {};
+    const DWORD n = GetEnvironmentVariableW(L"SPRIGCAST_NO_LOW_LATENCY_WASAPI", off, 8);
+    return n == 0 || n >= 8 || off[0] == L'0';
 }
 
 inline bool open_short_period(IMMDevice *device, DWORD flags, Opened &out) {
