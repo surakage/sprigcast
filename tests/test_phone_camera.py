@@ -513,3 +513,25 @@ def test_an_offer_nobody_asks_for_is_said(server, caplog):
         _get(view + "/offer?after=0")
         _get(phone + "/offer", b"sdp 3", key)
     assert "the leaf's page is listening" in caplog.text and "no leaf page is asking" not in caplog.text
+
+
+def test_an_offer_sent_in_chunks_is_read_whole(server):
+    """Hawthorn (iPhone app, 0.6 build 4): its offer came chunked, was read as empty, and the leftover bytes broke
+    the next request with a 400."""
+    import http.client
+
+    key = _pair(server)
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    conn = http.client.HTTPSConnection("127.0.0.1", server.phone_port, context=context, timeout=5)
+    conn.putrequest("POST", "/phone/code1/offer")
+    conn.putheader("X-Key", key)
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.endheaders()
+    for part in (b"v=0\r\n", b"o=- 1 2 IN IP4 127.0.0.1\r\n"):
+        conn.send(b"%x\r\n%s\r\n" % (len(part), part))
+    conn.send(b"0\r\n\r\n")
+    reply = conn.getresponse()
+    assert reply.status == 200 and json.loads(reply.read()) == {"id": 1}
+    conn.close()
+    assert json.loads(_get(server.view_url("code1") + "/offer?after=0")[1])["sdp"] == "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n"

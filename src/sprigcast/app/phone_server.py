@@ -442,11 +442,37 @@ def _handler(server: PhoneServer, phone: bool):
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
 
         def _body(self) -> str | None:
+            if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                # The iPhone app sent its offer in chunks: read as no body, the empty offer was stored and the
+                # chunk bytes left over broke the next request with a 400 (Maple/Hawthorn, 0.6 build 4).
+                return self._chunked()
             size = int(self.headers.get("Content-Length") or 0)
             if size > MAX_SDP:
                 self._send(413)
                 return None
             return self.rfile.read(size).decode("utf-8", errors="replace")
+
+        def _chunked(self) -> str | None:
+            data = b""
+            try:
+                while True:
+                    size = int(self.rfile.readline(64).split(b";", 1)[0].strip() or b"0", 16)
+                    if size == 0:
+                        while self.rfile.readline(1024).strip():  # trailers, then the blank line
+                            pass
+                        break
+                    if len(data) + size > MAX_SDP:
+                        self._send(413)
+                        self.close_connection = True
+                        return None
+                    data += self.rfile.read(size)
+                    self.rfile.readline(8)  # the chunk's own line end
+            except (ValueError, OSError):
+                log.info("phone camera: a request's chunked body couldn't be read")
+                self._send(400)
+                self.close_connection = True
+                return None
+            return data.decode("utf-8", errors="replace")
 
         def do_GET(self) -> None:
             route = self._route()
