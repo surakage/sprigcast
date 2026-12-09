@@ -69,10 +69,10 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 7, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 8, "adds": "Source",
           "works_with": "Your mic",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "A Preview in its settings."}
+          "new": "Opens much faster with many expressions: no more stall the first time its bloom comes on air."}
 
 log = logging.getLogger(__name__)
 
@@ -384,7 +384,8 @@ class Picture:
 def diff_box(a: np.ndarray, b: np.ndarray) -> tuple[int, int, int, int] | None:
     """(top, left, bottom, right) around where two same-size pictures differ, or None if they don't.
     Differences too small to see (a WebP's or JPEG-ish noise) don't count."""
-    changed = (np.abs(a.astype(np.int16) - b.astype(np.int16)) > 10).any(axis=2)
+    # (uint8 both ways round, not int16: a quarter of the memory touched, PC-light soak 2026-12-08)
+    changed = ((np.maximum(a, b) - np.minimum(a, b)) > 10).any(axis=2)
     rows, cols = np.nonzero(changed.any(axis=1))[0], np.nonzero(changed.any(axis=0))[0]
     if not len(rows):
         return None
@@ -506,13 +507,17 @@ def load_model(folder: Path | None, box: tuple[int, int] = (W, H), picked: dict[
     if not pictures:
         raise ModelError("Couldn't open the pictures")
     model = Model(folder, pictures)
-    stills = [p for states in pictures.values() for p in states.values() if len(p.frames) == 1]
-    for i, a in enumerate(stills):
-        for b in stills[i + 1:]:
-            (pa, xa, ya), (pb, xb, yb) = a.frames[0], b.frames[0]
-            if (xa, ya) == (xb, yb) and pa.shape == pb.shape:
-                box = diff_box(pa, pb)
-                model.diffs[(id(a), 0, id(b), 0)] = model.diffs[(id(b), 0, id(a), 0)] = box
+    # Only pictures of one expression fade into each other often (idle, talk, blink, yell): those pairs are worked
+    # out here. Every pair of every expression (34-plugin soak 2026-12-08: the first switch to the bloom froze the
+    # window 4.3 s in diff_box) waits for the first time it meets (_diff).
+    for states in pictures.values():
+        stills = [p for p in states.values() if len(p.frames) == 1]
+        for i, a in enumerate(stills):
+            for b in stills[i + 1:]:
+                    (pa, xa, ya), (pb, xb, yb) = a.frames[0], b.frames[0]
+                    if (xa, ya) == (xb, yb) and pa.shape == pb.shape:
+                        box = diff_box(pa, pb)
+                        model.diffs[(id(a), 0, id(b), 0)] = model.diffs[(id(b), 0, id(a), 0)] = box
     return model
 
 

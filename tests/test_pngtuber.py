@@ -658,3 +658,19 @@ def test_a_folder_without_a_model_is_logged_once_not_every_look(tuber, monkeypat
         source._load(key)  # broken again later: said again
         said = [r.getMessage() for r in caplog.records if "no model" in r.getMessage()]
         assert said[-1] == "pngtuber: no model: No pictures in resized-images" and len(said) == 2
+
+
+def test_loading_works_out_only_one_expressions_pairs(tuber, tmp_path):
+    """34-plugin soak 2026-12-08: loading compared every still with every other, all expressions together, and the
+    first switch to the bloom froze the window 4.3 s. Pairs across expressions wait until they first meet."""
+    folder = _model(tmp_path / "m")
+    for expression in ("happy", "sad", "angry"):
+        _picture(folder / f"{expression}_idle.png", (90, 150, 100, 255))
+        _picture(folder / f"{expression}_talk.png", (90, 150, 100, 255), mouth=(60, 20, 20, 255))
+    model = tuber.load_model(folder)
+    ids = {id(p): e for e, states in model.pictures.items() for p in states.values()}
+    assert model.diffs and all(ids[a] == ids[b] for a, _i, b, _j in model.diffs)
+    assert len(model.diffs) == 2 * len(model.pictures)  # idle <-> talk, both ways, per expression
+    a, b = model.pictures["happy"]["idle"].frames[0][0], model.pictures["happy"]["talk"].frames[0][0]
+    box = tuber.diff_box(a, b)
+    assert box is not None and tuber.diff_box(a, a.copy()) is None
