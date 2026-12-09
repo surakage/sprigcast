@@ -266,20 +266,26 @@ class _CameraTabState extends State<CameraTab> {
     );
   }
 
-  /// SprigCast's Phone Camera leaves. The Screen tab leaves out the one the Camera tab already sends to, and lists
-  /// leaves named for the screen first, so it never looks like a list of cameras.
+  /// SprigCast's phone leaves for this tab. Newer PCs mark each leaf "kind": "camera" or "screen" (a Phone Screen
+  /// leaf), so each tab lists only its own kind. Older PCs don't, so the Screen tab leaves out the leaf the Camera
+  /// tab already sends to and lists leaves named for the screen first.
   Future<Map<String, dynamic>> _leaves() async {
     final got = await widget.model.client.ask('phone.cameras');
+    final all = ((got['cameras'] as List?) ?? const []).whereType<Map>().toList();
+    if (all.any((c) => c.containsKey('kind'))) {
+      final want = screen ? 'screen' : 'camera';
+      return {...got, 'cameras': all.where((c) => (c['kind'] == 'screen' ? 'screen' : 'camera') == want).toList()};
+    }
     if (!screen) return got;
     final used = (await const CameraKeeper('camera').load())?.url;
-    final all = ((got['cameras'] as List?) ?? const []).whereType<Map>().where((c) {
+    final free = all.where((c) {
       if (used == null) return true;
       final u = Uri.tryParse('${c['url']}');
       return u == null || u.host != used.host || u.port != used.port || u.path != used.path;
     }).toList();
     bool named(Map c) => '${c['name']}'.toLowerCase().contains('screen');
-    all.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
-    return {...got, 'cameras': all};
+    free.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
+    return {...got, 'cameras': free};
   }
 
   Widget _connect() {
@@ -292,8 +298,8 @@ class _CameraTabState extends State<CameraTab> {
           title: screen ? 'Pick Where Your Screen Goes' : 'Connect A Phone Camera Leaf',
           child: Text(
             screen
-                ? 'In SprigCast, add a Phone Camera leaf for your screen (+ Add → Phone Camera, '
-                      'name it Phone Screen). Then pick it here.'
+                ? 'In SprigCast, add a Phone Screen leaf to a bloom (+ Add → Phone Screen). '
+                      'Then pick it here.'
                 : 'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
                       'Then pick it here, and your phone becomes that camera.',
             style: TextStyle(color: Canopy.muted, fontSize: 14, height: 1.4),
@@ -313,7 +319,7 @@ class _CameraTabState extends State<CameraTab> {
                     if (snap.connectionState != ConnectionState.done)
                       Text('Looking…', style: TextStyle(color: Canopy.muted))
                     else if (cameras.isEmpty)
-                      Text(screen ? 'No free leaf yet. Add one in SprigCast.' : 'No Phone Camera leaf yet.',
+                      Text(screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
                           style: TextStyle(color: Canopy.muted))
                     else
                       for (final c in cameras)
