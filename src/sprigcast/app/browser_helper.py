@@ -595,6 +595,28 @@ class _PipeLog(logging.Handler):
             pass
 
 
+def leave(out, out_lock: threading.Lock) -> None:
+    """A helper's way out once its window loop ended: what it said is flushed, then the process ends at once.
+    Python's own shutdown aborted (code -6, "_enter_buffered_busy" in Py_FinalizeEx, Maple's Mac, 0.6 build 5):
+    the daemon thread reading SprigCast's messages still held stdin's lock, and Python gives up on a lock it
+    can't take at exit. Everything worth closing was closed before this."""
+    for handler in logging.getLogger().handlers:
+        try:
+            handler.flush()
+        except Exception:  # noqa: BLE001
+            pass
+    if out_lock.acquire(timeout=1.0):  # not mid-message from another thread
+        try:
+            out.flush()
+        except (OSError, ValueError):
+            pass
+    try:
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
 def _card_text(text: str) -> tuple[int, int] | None:
     """CARD_ENV's "low,high" as numbers, or None."""
     try:
@@ -803,3 +825,4 @@ def serve() -> None:
         sound_timer.stop()
         host.shutdown()
         blocks.close()
+    leave(out, out_lock)

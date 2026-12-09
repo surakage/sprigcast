@@ -462,7 +462,7 @@ def serve() -> None:
     from PySide6.QtCore import QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QGuiApplication
 
-    from sprigcast.app.browser_helper import _PipeLog
+    from sprigcast.app.browser_helper import _PipeLog, leave
 
     out = sys.stdout.buffer
     sys.stdout = sys.stderr  # nothing else may write into the message pipe
@@ -644,3 +644,4 @@ def serve() -> None:
         sound.stop()
         for source_id in list(sources):
             close(source_id)
+    leave(out, out_lock)
