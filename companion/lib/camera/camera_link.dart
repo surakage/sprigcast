@@ -140,6 +140,17 @@ class CameraSignal {
     return status == 200 ? (jsonDecode(text) as Map)['sdp'] as String : null;
   }
 
+  /// What the leaf can take besides WebRTC (Oak's direct stream: {"stream": ["mpegts-h264"], ...}); null on an older
+  /// PC (404) or when it doesn't answer.
+  Future<Map<String, dynamic>?> caps() async {
+    try {
+      final (status, text) = await _call('GET', 'caps');
+      return status == 200 ? (jsonDecode(text) as Map).cast<String, dynamic>() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> state(String state) => _call('POST', 'state', body: state).then((_) {}, onError: (_) {});
 
   void close() => _client.close(force: true);
