@@ -579,6 +579,9 @@ def test_the_engines_frame_loop_draws_a_move_until_it_ends():
             pass
         assert red_from(eng) == 48
         assert not eng.stats()["faulted"]
+
+
+@needs_drawing
 @pytest.mark.parametrize(("mode", "swapped"), [(0, True), (1, False)])
 def test_a_streamers_shader_file_is_drawn_by_the_engine_with_its_settings(device, tmp_path, mode, swapped):
     """An item's own shader on every engine (OpenGL too since 2026-12-09): the file's numbers, an int among them,
