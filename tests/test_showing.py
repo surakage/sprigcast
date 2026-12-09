@@ -67,3 +67,34 @@ def test_build_keeps_hidden_cards_up_for_editing(monkeypatch):
     monkeypatch.setattr(showing, "EDITING", False)
     show.step(False)
     assert show.hidden
+
+
+def test_a_hide_after_card_stays_hidden_on_live_when_placed_or_changed():
+    """(user 2026-12-09) Roll Call showed on Live, then faded: placed or changed, it stays hidden until set off."""
+    show = showing.Showing(placed_for=20)
+    show.placed(20)
+    assert not show.placing()
+    show.step(show.placing())
+    assert show.hidden
+
+
+def test_a_card_up_only_for_editing_goes_at_once_when_build_closes(monkeypatch):
+    """(Dew 2026-12-09) Build to Live: a card held up for editing faded on Live; it goes at once, and a real one fades."""
+    now = _clock(monkeypatch)
+    monkeypatch.setattr(showing, "PLACED", False)
+    show = showing.Showing()
+    monkeypatch.setattr(showing, "EDITING", True)
+    for _ in range(4):
+        now[0] += 0.1
+        show.step(False)
+    assert show.level == 1.0
+    monkeypatch.setattr(showing, "EDITING", False)
+    now[0] += 0.1
+    show.step(False)
+    assert show.hidden
+    show.step(True)  # set off by a viewer on Live: fades in, and out again as usual
+    now[0] += 0.3
+    show.step(True)
+    now[0] += 0.1
+    show.step(False)
+    assert 0 < show.level < 1
