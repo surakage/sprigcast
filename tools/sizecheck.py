@@ -100,6 +100,38 @@ def _config(name: str) -> Path:
     return path
 
 
+SCREEN_S = 420  # one screen's windows; a hung window is stopped sooner (faulthandler, WINDOW_S)
+
+
+def _watch(args: list[str], env: dict, cwd: Path, log: Path):
+    """Run the child, passing its log on line by line; stop it (and what it started) after SCREEN_S."""
+    started = time.monotonic()
+    shown = 0
+    with open(log, "w", encoding="utf-8", errors="replace") as err:
+        child = subprocess.Popen(args, env={**env, "PYTHONUNBUFFERED": "1"}, cwd=cwd, stderr=err)
+        while True:
+            try:
+                code = child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                code = None
+            text = log.read_text(encoding="utf-8", errors="replace")
+            if len(text) > shown:
+                for line in text[shown:].splitlines():
+                    if line.startswith(("open ", "skip ", "Thread", "  File", "Fatal", "Current thread", "Traceback")):
+                        print(f"  | {line}", file=sys.stderr, flush=True)
+                shown = len(text)
+            if code is not None:
+                return code
+            if time.monotonic() - started > SCREEN_S:
+                print(f"  | stopped after {SCREEN_S} s", file=sys.stderr, flush=True)
+                if sys.platform == "win32":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
+                else:
+                    child.kill()
+                child.wait(timeout=30)
+                return "timeout"
+
+
 def run(screens: list[str], names: list[str], pictures: str | None) -> int:
     found: dict[str, dict] = {}
     for screen in screens:
@@ -114,11 +146,9 @@ def run(screens: list[str], names: list[str], pictures: str | None) -> int:
                 str(Path(pictures).resolve()) if pictures else "", *names]
         started = time.monotonic()
         log = config.parent / "child.log"
-        with open(log, "w", encoding="utf-8", errors="replace") as err:
-            try:
-                code = subprocess.run(args, env=env, timeout=1200, cwd=config.parent, stderr=err).returncode
-            except subprocess.TimeoutExpired:
-                code = "timeout"
+        # (Windows CI ran 35 minutes with nothing said) the child's lines are passed on as they come, so a hang
+        # names the window it hung on, and a child past SCREEN_S is stopped with everything it started
+        code = _watch(args, env, config.parent, log)
         if not out.exists():
             print(log.read_text(encoding="utf-8", errors="replace")[-6000:], file=sys.stderr)
             found[screen] = {"(screen)": [f"the check stopped (exit {code})"]}
