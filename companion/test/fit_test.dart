@@ -130,7 +130,7 @@ void main() {
 
   for (final phone in iPhones) {
     for (final dark in [true, false]) {
-      for (final textScale in [1.0, 1.3]) {
+      for (final textScale in [1.0, 1.5]) {
         // the bigger text size only on the smallest and the most common phone, to keep the run short
         if (textScale > 1 && !(phone.name == 'iphone-se-1st' || phone.name == 'iphone-14')) continue;
         final label = '${phone.name} ${dark ? 'dark' : 'light'} text x$textScale';
@@ -168,6 +168,7 @@ void main() {
               child: MaterialApp(
                 debugShowCheckedModeBanner: false,
                 theme: Canopy.theme(),
+                builder: fitTextToScreen,
                 home: Home(model: model, onForget: () {}),
               ),
             ),

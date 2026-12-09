@@ -99,8 +99,9 @@ class _LiveTabState extends State<LiveTab> {
       builder: (context, _) {
         final connected = m.link == Link.connected;
         final places = m.health.places;
+        final gap = snug(context) ? 8.0 : 10.0;
         return ListView(
-          padding: EdgeInsets.fromLTRB(14, 12, 14, 20),
+          padding: snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(14, 12, 14, 20),
           children: [
             Row(
               children: [
@@ -119,7 +120,7 @@ class _LiveTabState extends State<LiveTab> {
                 Expanded(
                   child: CanopyButton(
                     big: true,
-                    label: m.recording ? 'Stop Recording' : 'Record',
+                    label: m.recording ? 'Stop Rec' : 'Record',
                     sub: m.recording ? (m.recordPaused ? 'Paused' : 'Recording') : 'Off',
                     fill: m.recording ? Canopy.live : Canopy.pearl,
                     ink: m.recording ? Colors.white : Canopy.pearlText,
@@ -129,11 +130,11 @@ class _LiveTabState extends State<LiveTab> {
                 ),
               ],
             ),
-            SizedBox(height: 10),
+            SizedBox(height: gap),
             _health(),
-            SizedBox(height: 10),
+            SizedBox(height: gap),
             _blooms(connected),
-            SizedBox(height: 10),
+            SizedBox(height: gap),
             Section(
               title: 'Quick',
               child: Row(

@@ -13,7 +13,9 @@ Widget scannerError(BuildContext context, MobileScannerException error) {
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Text(
-          blocked ? 'SprigCast may not use the camera. Type the code instead.' : 'No camera here. Type the code instead.',
+          blocked
+              ? 'SprigCast may not use the camera. Type the code instead.'
+              : 'No camera here. Type the code instead.',
           textAlign: TextAlign.center,
           style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700, height: 1.4),
         ),
