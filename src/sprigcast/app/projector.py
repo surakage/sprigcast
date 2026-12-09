@@ -10,10 +10,11 @@ encoding. Esc, a double-click or the right-click menu closes it.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QScreen
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QScreen
 from PySide6.QtWidgets import QWidget
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
@@ -102,6 +103,20 @@ def on_a_screen(window: list, screens) -> bool:
                and s.availableGeometry().intersected(box).height() >= 60 for s in screens)
 
 
+EMPTY_LOOK_S = 1.0  # how often a picture is looked at for being empty once it has something in it
+EMPTY_AGAIN_S = 0.2  # and while it is still empty
+NOTE_S = 8.0  # how long after opening an empty projector says why it is black
+
+
+def empty_picture(data) -> bool:
+    """True when a picture (RGBA, premultiplied) is see-through everywhere: what it shows drew nothing. Every
+    alpha byte is looked at (a small gold frame in one corner counts), ~1 ms for a 1080p picture."""
+    import numpy as np
+
+    alpha = np.frombuffer(data, np.uint8)[3::4]
+    return alpha.size == 0 or not alpha.any()
+
+
 _owner = None  # a hidden window that owns every projector (Windows only)
 
 
@@ -153,6 +168,11 @@ class Projector(QWidget):
         self.on_closed = on_closed
         self._image: QImage | None = None
         self._data = None  # the bytes _image shows in place
+        self.title = title
+        self.empty = True  # nothing in the picture yet (all see-through): the note below says so
+        self._looked = 0.0  # when the picture was last looked at for being empty
+        self._opened = time.monotonic()
+        QTimer.singleShot(int(NOTE_S * 1000) + 50, self, self.update)  # the note goes, frames or not
         self.setWindowTitle(tt("{title} · SprigCast projector", title=title))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
@@ -192,6 +212,10 @@ class Projector(QWidget):
         else:
             self._data = None
             self._image = QImage(data, width, height, width * 4, QImage.Format.Format_RGBX8888).copy()
+        now = time.monotonic()
+        if now - self._looked >= (EMPTY_AGAIN_S if self.empty else EMPTY_LOOK_S):
+            self._looked = now
+            self.empty = empty_picture(data)
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -199,8 +223,10 @@ class Projector(QWidget):
         # one straight copy when the frame already has the screen's size (the stream drops alpha too).
         p = QPainter(self)
         image = self._image
-        if image is None:
+        if image is None or (self.empty and self.view is not None):
             p.fillRect(self.rect(), QColor("#000000"))
+            if time.monotonic() - self._opened < NOTE_S:
+                self._note(p)
             p.end()
             return
         w, h = image.width(), image.height()
@@ -213,6 +239,30 @@ class Projector(QWidget):
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.drawImage(rect, image)
         p.end()
+
+    def _note(self, p: QPainter) -> None:
+        """Why it's black: what it shows has no picture right now (a window capture whose window isn't open, a
+        page with nothing on it, a plugin waiting for chat). Only for the first seconds after it opens, so a
+        projector captured for the stream never carries it (PC 2026-12-08: black projectors in Build were all
+        things with nothing to draw, and looked broken)."""
+        rect = self.rect().adjusted(24, 0, -24, 0)
+        size = max(11, min(22, self.height() // 30))
+        font = QFont(self.font())
+        font.setPixelSize(size)
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(QColor("#e8eef2"))
+        line = int(size * 1.6)
+        middle = rect.center().y()
+        p.drawText(QRectF(rect.left(), middle - line, rect.width(), line), Qt.AlignmentFlag.AlignCenter,
+                   tr("Nothing To Show Yet"))
+        font.setBold(False)
+        font.setPixelSize(max(10, int(size * 0.75)))
+        p.setFont(font)
+        p.setPen(QColor("#9aa7b0"))
+        p.drawText(QRectF(rect.left(), middle, rect.width(), line), Qt.AlignmentFlag.AlignCenter,
+                   p.fontMetrics().elidedText(tr("{title} has no picture right now. It shows here once it does.",
+                                                 title=self.title), Qt.TextElideMode.ElideMiddle, rect.width()))
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:

@@ -421,13 +421,15 @@ def _capture_name(key: tuple) -> str:
     """How the log names what the engine captures for a (device, loopback) key."""
     if key[1] == 2:  # sprigcore.OTHERS
         return "everything but SprigCast's own sound"
+    if key[1] == 3:  # sprigcore.APPS
+        return "the apps' sound"
     return key[0] or "the default device"
 
 
 class _Sound:
     """One sound as the engine knows it."""
 
-    __slots__ = ("asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "filters", "id",
+    __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "filters", "id",
                  "media", "obj", "refused", "settings")
 
     def __init__(self, obj, native_id: int):
@@ -438,6 +440,7 @@ class _Sound:
         self.asleep: bool | None = None  # what the player was last told
         self.capture = None  # the engine's capture of its device, if any (sprigcore.SoundCapture)
         self.capture_key: tuple | None = None  # (device, loopback) it captures
+        self.apps_sent: tuple | None = None  # App Sound: the process ids the engine capture was last given
         self.capture_since = 0.0
         self.refused: tuple | None = None  # a (device, loopback) the engine couldn't find: Python captures it
         self.capture_said = ""  # why Python or the engine captures it, as last logged
@@ -796,7 +799,7 @@ class NativeMixer:
         elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
-            why = "the engine reads sound devices only on Windows"
+            why = "the engine doesn't read this kind of sound here"
         else:
             try:
                 key = tuple(get())
@@ -808,6 +811,7 @@ class NativeMixer:
         self._say_capture(sid, sound, f"the engine captures {_capture_name(key)}" if key is not None
                           else f"Python captures it: {why}")
         if key == sound.capture_key:
+            self._send_apps(source, sound)
             return
         self._end_capture(sound, hand_back=key is None)
         if key is None:
@@ -822,6 +826,18 @@ class NativeMixer:
             return
         sound.capture_key, sound.capture_since = key, time.monotonic()
         source.engine_captures(True)
+        self._send_apps(source, sound)
+
+    def _send_apps(self, source, sound: _Sound) -> None:
+        """App Sound read by the engine: the apps it reads follow the source's scan (sources/app_audio.py)."""
+        apps = getattr(source, "engine_apps", None)
+        if apps is None or sound.capture is None or apps == sound.apps_sent:
+            return
+        try:
+            sound.capture.set_apps(apps)
+            sound.apps_sent = apps
+        except Exception as exc:  # noqa: BLE001 (tried again next block)
+            self._problem(f"source {getattr(source, 'id', '?')} apps", exc)
 
     def _open_inputs(self) -> dict[str, str]:
         """Sound id -> device name, for the microphones and capture cards the engine has open (not what plays on
@@ -842,7 +858,7 @@ class NativeMixer:
     def _end_capture(self, sound: _Sound, hand_back: bool) -> None:
         if sound.capture is None:
             return
-        capture, sound.capture, sound.capture_key = sound.capture, None, None
+        capture, sound.capture, sound.capture_key, sound.apps_sent = sound.capture, None, None, None
         try:
             capture.close()
         except Exception as exc:  # noqa: BLE001 (closed with the mixer)
@@ -871,6 +887,8 @@ class NativeMixer:
                                                                      st["channels"])
                 if self._watch_speed(source, sound, now, st):
                     continue
+                if getattr(source, "engine_apps", None) is not None:
+                    continue  # App Sound names the apps it hears itself
                 source.status = f"capturing {st['device']}"
                 if st["channels"] > 2:
                     source.status += f" ({st['channels']} channels mixed to stereo)"

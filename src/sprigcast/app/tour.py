@@ -1,6 +1,6 @@
 """The tour with Pip: a short walk through SprigCast that dims the window, lights up one spot at a time and says
-what it's for, in Live, Build, Settings, then the Gardens, Paths, Tools and Help menus. Three stops ask the person
-to do it themselves (make a bloom, add a camera, add a screen), so they finish with a basic scene of their own.
+what it's for, in Live, Build, Settings, then the garden and path chip, the Tools menu (Rewards, Chat Bot, Audio Split) and Help. Four stops ask the person
+to do it themselves (make a bloom, open its sprig, add a camera, add a screen), so they finish with a basic scene of their own.
 
 Offered once, after the first start's set-up (main_window.first_run_optimizer); never started on its own again.
 Help → Take the tour with Pip starts it any time.
@@ -17,13 +17,15 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
+    QMenu,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -37,8 +39,20 @@ OFFERED = "tour/offered"  # QSettings: the first-start offer was made (taken or 
 PLAIN_S, TRY_S = 15, 45  # about how long a stop takes to read, and to do (the estimate on the welcome card)
 CHECK_MS = 500  # a "try it" stop looks this often for it to be done
 PAD = 8  # the lit-up spot reaches this far past the widget
-CARD_W = 440
+CARD_W = 500  # four buttons (End Tour, Back, Skip, Next) side by side, none cut short
 SHADE = QColor(5, 8, 7, 175)
+
+
+@dataclass
+class Opens:
+    """A button and the menu it opens. `left`: the menu opens leftward from the button's right edge (a button at
+    the right of the window) and its submenus open to the left, as the real ones there do. `owned`: the menu was
+    made for the tour and is let go after."""
+    button: QWidget | None  # None: the Mac's menu bar, at the top of the screen (above the window)
+    menu: QMenu
+    left: bool = True
+    owned: bool = True
+    skip_first: bool = False  # the first menu isn't drawn (the Mac's menu bar is the first step there)
 
 
 @dataclass
@@ -51,6 +65,12 @@ class Stop:
     settings: str | None = None  # Settings open on this page; None: Settings closed
     done: Callable[[Tour], bool] | None = None  # a "try it" stop: Next waits until this is true
     pip: str = "pip-idle"
+    prepare: Callable[[Tour], None] | None = None  # set the window up for this stop first (the Sprigs tab, say)
+    # (user 2026-12-08 "dive deep into the sub menus") the way there, shown open: `opens` gives the button and
+    # the menu it opens; `path` names the submenus opened one after another; `ring` the entries ringed at the end.
+    opens: Callable[[Tour], Opens | None] | None = None
+    path: tuple[str, ...] = ()
+    ring: tuple[str, ...] = ()
 
 
 def minutes(stops: list[Stop]) -> int:
@@ -87,6 +107,8 @@ def _menu(title: str):
     """A menu's title in the menu bar (Gardens, Paths, Tools, Help); off a Mac the menus sit behind the header's
     menu button (Version 1), so that's what lights up."""
     def find(tour: Tour):
+        if _on_mac():  # the Mac's own menu bar is outside the window: nothing in it to light up
+            return None
         bar = tour.window.menuBar()
         button = getattr(tour.window, "menu_button", None)
         if not bar.isVisible() and button is not None:
@@ -122,6 +144,143 @@ def _settings_tab(page: str):
     return find
 
 
+def _library_tab(sprigs: bool):
+    """Build's list on its Blooms or Sprigs tab."""
+    def prepare(tour: Tour) -> None:
+        from sprigcast.app.library import PART_ROOT
+
+        library = getattr(tour.window, "library", None)
+        if library is not None and library.tab != (PART_ROOT if sprigs else ""):
+            library.set_tab(PART_ROOT if sprigs else "")
+
+    return prepare
+
+
+def _tabs_and_add(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """Build's Blooms | Sprigs tabs with the green + beside them, lit up as one."""
+    library = getattr(tour.window, "library", None)
+    if library is None or _shown(library.tabs_pill) is None:
+        return None
+    parent = library.tabs_pill.parentWidget()
+    return parent, library.tabs_pill.geometry().united(library.add.geometry())
+
+
+def _plain(words: str) -> str:
+    return words.replace("&", "").replace("…", "").replace("...", "").strip().lower()
+
+
+def _ringed(menu: QMenu, actions) -> QPixmap:
+    """The menu drawn as it looks open, with `actions` ringed in green."""
+    picture = menu.grab()
+    p = QPainter(picture)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(theme.ACCENT), 2.5))
+    for action in actions:
+        p.drawRoundedRect(QRectF(menu.actionGeometry(action)).adjusted(2, 1, -2, -1), 10, 10)
+    p.end()
+    return picture
+
+
+def _menu_path(opens: Opens, path: tuple[str, ...], ring: tuple[str, ...]) -> list[tuple[QPixmap, QRect | None]]:
+    """Pictures of the menus along `path`, each with the row that leads on (ringed and picked), and the last with
+    `ring` ringed. Drawn from the real menus (same look, same entries, plugins' too), never shown as menus: an open
+    menu would take the mouse and keyboard from the tour's card. Stops early where a name isn't there."""
+    pictures: list[tuple[QPixmap, QRect | None]] = []
+    menu = opens.menu
+    menu.aboutToShow.emit()  # menus that fill themselves as they open (+ Add, plugins' tools)
+    for name in (*path, None):
+        menu.ensurePolished()
+        menu.adjustSize()
+        on = None if name is None else next((a for a in menu.actions() if a.menu() is not None
+                                             and _plain(a.text()) == _plain(tr(name))), None)
+        if name is not None and on is None:
+            return []  # not the menu the stop speaks of (+ Add in a bloom, not a sprig): its button alone is lit
+        if on is None:
+            wanted = {_plain(tr(e)) for e in ring}
+            pictures.append((_ringed(menu, [a for a in menu.actions() if a.text() and _plain(a.text()) in wanted]),
+                             None))
+            break
+        menu.setActiveAction(on)
+        pictures.append((_ringed(menu, [on]), menu.actionGeometry(on)))
+        menu = on.menu()
+        menu.aboutToShow.emit()
+    if opens.skip_first and len(pictures) > 1:
+        return pictures[1:]
+    return pictures
+
+
+def _menu_button_list(tour: Tour) -> Opens | None:
+    """The header's menu button and its list (Version 1, off a Mac). A Mac has its menus in its own menu bar at
+    the top of the screen (no menu button, user 2026-12-08): the menu is drawn open at the window's top left,
+    under where that bar is, and the card says where to look."""
+    if _on_mac():
+        return Opens(None, tour.window.menus_popup(), left=False, skip_first=True)
+    button = getattr(tour.window, "menu_button", None)
+    if tour.window.menuBar().isVisible() or _shown(button) is None:
+        return None
+    return Opens(button, tour.window.menus_popup())
+
+
+def _on_mac() -> bool:
+    import sys
+
+    return sys.platform == "darwin"
+
+
+def _key(keys: str) -> str:
+    """A shortcut as this system writes it: Ctrl+K here, ⌘K on a Mac (Qt's Ctrl is the Mac's Command key)."""
+    if not _on_mac():
+        return keys
+    signs = {"Ctrl": "⌘", "Shift": "⇧", "Alt": "⌥", "Meta": "⌃"}  # the Mac's own order and signs: ⌃⌥⇧⌘
+    *mods, last = keys.split("+")
+    order = "⌃⌥⇧⌘"
+    return "".join(sorted((signs.get(m, m) for m in mods), key=lambda m: order.find(m))) + last
+
+
+def _hold() -> str:
+    """The key held to place freely (Qt's Ctrl, the Mac's Command)."""
+    return "⌘" if _on_mac() else "Ctrl"
+
+
+def _computer() -> str:
+    return tr("Mac") if _on_mac() else tr("PC")
+
+
+def _menus_at() -> str:
+    """Where the menus are, said at the start of a menu stop."""
+    return tr("In the menu bar at the top of your screen,") if _on_mac() else tr("Under ☰ at the top right,")
+
+
+def _library_plus(sprigs: bool):
+    """The + beside Blooms or Sprigs and its menu."""
+    def opens(tour: Tour) -> Opens | None:
+        from sprigcast.app.library import PART_ROOT
+
+        library = getattr(tour.window, "library", None)
+        if library is None or _shown(library.add) is None:
+            return None
+        return Opens(library.add, tour.window.library_plus_menu(PART_ROOT if sprigs else ""), left=False)
+
+    return opens
+
+
+def _add_menu(tour: Tour) -> Opens | None:
+    """The green + beside Leaves and + Add's menu (kept by the window: not let go)."""
+    button = getattr(tour.window, "add_button", None)
+    if _shown(button) is None:
+        return None
+    return Opens(button, tour.window.add_source_menu, owned=False)
+
+
+def _sprig_opened(tour: Tour) -> bool:
+    """Done once a sprig is open (in place or on its own)."""
+    scene = tour.window._scene()
+    return scene is not None and scene.kind == "part"
+
+
+_sprig_opened.key, _sprig_opened.count = "sprig", lambda tour: 0  # read when the stop comes up (as _grew's)
+
+
 def _bloom_count(tour: Tour) -> int:
     return sum(1 for s in tour.window.collection.scenes if s.kind == "show")
 
@@ -153,66 +312,100 @@ def stops() -> list[Stop]:
 
 
 def _stops() -> list[Stop]:
+    from sprigcast.core import systems
+
+    blooms_tab, sprigs_tab = _library_tab(False), _library_tab(True)
     return [
+        # Live: running the show
         Stop(tr("Live"), tr("Live and Build"), tr("SprigCast has two sides. Build is where you set up your show, and Live is where "
-             "you run it. Switch any time, or press Ctrl+1 and Ctrl+2."), _named("modePills"), mode="live", pip="pip-hello"),
-        Stop(tr("Live"), tr("What viewers see"), tr("Your canvases, as they go out: horizontal, and vertical if you use it."),
-             _attr("live_stage", "card"), mode="live"),
-        Stop(tr("Live"), tr("Preview"), tr("On a slower PC, right-click a canvas and switch Preview off, or pick Preview while live in "
-             "Settings. Your stream looks the same, and your graphics card has more room for it."),
+             "you run it. Switch any time, or press {live} and {build}.", live=_key("Ctrl+1"), build=_key("Ctrl+2")), _named("modePills"), mode="live", pip="pip-hello"),
+        Stop(tr("Live"), tr("What viewers see"), tr("Your canvases, as they go out: horizontal, and vertical if you use it. On a "
+             "slower PC, right-click a canvas and switch Preview off; your stream looks the same."),
              _attr("live_stage", "card"), mode="live"),
         Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
-        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this PC. It can run with or without a stream."),
+        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream.",
+             computer=_computer()),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
-        Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air."),
-             _attr("live_stage", "blooms_card"), mode="live"),
+        Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
+             "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),
-        Stop(tr("Live"), tr("Chat"), tr("Chat from your places, in one list."), _attr("chat_panel"), mode="live"),
-        Stop(tr("Build"), tr("Blooms and sprigs"), tr("Blooms are your scenes. Leaves are what's in them: your camera, screen, "
-             "pictures and sound. Sprigs are groups of leaves you use in many blooms, like a camera with its frame."), _attr("library"), mode="build"),
-        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms. Next lights up once it's made."),
-             _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms")),
-        Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom right here."),
-             _attr("center"), mode="build"),
-        Stop(tr("Build"), tr("Snapping"), tr("As you drag, things snap to the canvas edges and to each other. Hold Ctrl to place "
-             "freely, or right-click the canvas and pick Snapping to change it."), _attr("center"), mode="build"),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then pick Camera. "
-             "Next lights up once your camera is in."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera")),
-        Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again and pick Display Capture for your screen, "
-             "or Game Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
+        Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
+             "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids."), _attr("chat_panel"),
+             mode="live"),
+        # Build: blooms, sprigs and leaves
+        Stop(tr("Build"), tr("Blooms, sprigs and leaves"), tr("Three things make your show. Blooms are your scenes. Sprigs are "
+             "groups you build once and use in many blooms, like a camera with its frame. Leaves are the single things "
+             "inside: your camera, screen, text and pictures."), _attr("library"), mode="build", prepare=blooms_tab),
+        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Next lights up once "
+             "it's made."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
+             opens=_library_plus(False), ring=("New Bloom…",)),
+        Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
+             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more."), _named("leavesCard"),
+             mode="build", prepare=blooms_tab),
+        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
+             "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
+             done=_sprig_opened),
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then Camera, then New…, and pick "
+             "your camera. Next lights up once it's in."), _attr("add_button"), mode="build",
+             done=_grew(_leaf_count, "camera"), opens=_add_menu, path=("Camera",), ring=("New…",)),
+        Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again, then Display Capture, then New…, for your "
+             "screen. Game Capture, just below, is for a game.") if systems.has("game_capture") else tr(
+             "Try it: press the green + again, then Display Capture, then New…, for your screen. A game shows "
+             "the same way, or pick Window Capture for just its window."), _attr("add_button"), mode="build",
+             done=_grew(_leaf_count, "screen"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
         Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
              "to scan, and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
-             mode="build"),
-        Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level, mute and settings."),
-             _attr("sound_strips"), mode="build"),
-        Stop(tr("Build"), tr("Filters"), tr("Pick something on the canvas, then Filters adds looks like a background "
-             "remover, color fixes or mic noise removal."), _attr("prop_filters"), mode="build"),
-        Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press Ctrl+K."),
+             mode="build", opens=_add_menu, ring=("Phone Camera", "Phone Screen")),
+        Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
+             "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()), _attr("center"), mode="build"),
+        Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
+             "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
+             _named("inspectorCard"), mode="build"),
+        Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "
+             "changes too. Plugins are added here: the + beside Sprigs, then Plugins, makes one, like Alerts or a Goal "
+             "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more."), _tabs_and_add, mode="build",
+             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",)),
+        Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
+             "filters, who hears it, and where it goes."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
+        Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
-        Stop(tr("Settings"), tr("This PC"), tr("Optimize for this PC picks the settings that fit your PC and your upload. Preview "
-             "while live is here too."),
+        # Settings
+        Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
+             "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
+             computer2=_computer()),
              _settings_tab("General"), settings="General/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
         Stop(tr("Settings"), tr("Audio"), tr("Pick your mic and the sounds SprigCast hears."),
              _settings_tab("Audio"), settings="Audio"),
-        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong PC."),
+        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
+             computer=_computer()),
              _settings_tab("Video"), settings="Video"),
-        # (V1) the garden and path sit in the header's sprig chip; click it to switch
-        Stop(tr("Menus"), tr("Gardens"), tr("A garden is a whole setup: blooms, sounds and places. Yours is named up here; "
-             "click it to switch. Keep one per show or game."), _chip_or_menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Paths"), tr("A path is a set of places to stream to, like Weekdays or Events. It's beside your "
-             "garden's name."), _chip_or_menu(tr("Paths"))),
-        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, the Plugin store, Seeds and Check for "
-             "updates."), _menu(tr("Tools"))),
-        Stop(tr("Menus"), tr("Help"), tr("Shortcuts, help on Discord, reporting a problem, and this tour again."), _menu(tr("Help"))),
+        # The header's chip and menu
+        Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
+             "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
+             "switch."), _chip_or_menu(tr("Gardens"))),
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
+             "The Plugin store adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and "
+             "pictures so every overlay matches.", where=_menus_at()), _menu(tr("Tools")),
+             opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
+        Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
+             "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
+             "bot account.", where=_menus_at()), _menu(tr("Tools")),
+             opens=_menu_button_list, path=("Tools",), ring=("Rewards…", "Chat Bot…")),
+        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Give games, music, Discord and more their own sound "
+             "channel, then pick Stream, Me or Both for each, with a separate headphone level. No extra drivers needed.",
+             where=_menus_at()),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
+        Stop(tr("Menus"), tr("Help"), tr("{where} Help has shortcuts, help on Discord, reporting a problem, and this tour "
+             "again.", where=_menus_at()), _menu(tr("Help")),
+             opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
              "with Pip shows it again."), pip="pip-live"),
     ]
@@ -228,12 +421,13 @@ class _Shade(QWidget):
         super().__init__(host)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.hole: QRect | None = None
+        self.more: list[QRect] = []  # other spots lit up with it (the button a shown menu opens from)
         self._picture: QPixmap | None = None
         self._made_for = None
 
     def _make(self) -> QPixmap:
         ratio = self.devicePixelRatioF()
-        key = (self.size(), self.hole, ratio)
+        key = (self.size(), self.hole, tuple(self.more), ratio)
         if self._picture is None or self._made_for != key:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             picture.setDevicePixelRatio(ratio)
@@ -242,14 +436,15 @@ class _Shade(QWidget):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             shade = QPainterPath()
             shade.addRect(QRectF(self.rect()))
-            if self.hole is not None:
+            holes = [h for h in (self.hole, *self.more) if h is not None]
+            for spot in holes:
                 hole = QPainterPath()
-                hole.addRoundedRect(QRectF(self.hole), 16, 16)
+                hole.addRoundedRect(QRectF(spot), 16, 16)
                 shade = shade.subtracted(hole)
             p.fillPath(shade, SHADE)
-            if self.hole is not None:
-                p.setPen(QPen(QColor(theme.ACCENT), 3))
-                p.drawRoundedRect(QRectF(self.hole), 16, 16)
+            p.setPen(QPen(QColor(theme.ACCENT), 3))
+            for spot in holes:
+                p.drawRoundedRect(QRectF(spot), 16, 16)
             p.end()
             self._picture, self._made_for = picture, key
         return self._picture
@@ -332,6 +527,8 @@ class _Card(QFrame):
         self.next.setStyleSheet(pop_look.GO_PILL + f"QPushButton:disabled {{ background: transparent; color: {theme.LABEL};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")
         for button in (self.end, self.back, self.skip, self.next):
+            # their own width, never squeezed: try-it stops show all four and "End Tour" came out "d To" (2026-12-08)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
         row.addWidget(self.end)
@@ -382,6 +579,9 @@ class Tour(QObject):
         self.host: QWidget | None = None
         self.shade: _Shade | None = None
         self.card: _Card | None = None
+        self.opened: list[QLabel] = []  # a menu stop's pictures of the open menus (_open_menus)
+        self._rows: list[QRect | None] = []
+        self._opens: Opens | None = None
         self._settings = None
         self._check = QTimer(self)
         self._check.setInterval(CHECK_MS)
@@ -419,6 +619,11 @@ class Tour(QObject):
         stop = self.stops[index]
         if stop.mode is not None and getattr(self.window, "mode", None) != stop.mode:
             self.window._set_mode(stop.mode)
+        if stop.prepare is not None:
+            try:
+                stop.prepare(self)
+            except Exception:  # noqa: BLE001 (a part that isn't there: the stop is still said)
+                log.debug("tour: couldn't set up %s", stop.title, exc_info=True)
         if stop.settings is None:
             self._leave_settings()
             self._show(stop)
@@ -437,6 +642,7 @@ class Tour(QObject):
         else:
             self._check.stop()
         self.card.show_stop(stop, self.at + 1, len(self.stops), ready=stop.done is None)
+        self._open_menus(stop)
         self._place()
         QTimer.singleShot(0, self, self._place)  # again once a mode switch has laid the window out
         if host is not self.window:
@@ -517,7 +723,7 @@ class Tour(QObject):
                 self.host.removeEventFilter(self)
             except RuntimeError:
                 pass
-        for widget in (self.shade, self.card):
+        for widget in (self.shade, self.card, *self.opened):
             if widget is not None:
                 try:
                     widget.hide()
@@ -525,13 +731,77 @@ class Tour(QObject):
                 except RuntimeError:
                     pass
         self.host = self.shade = self.card = None
+        self.opened = []
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
             QTimer.singleShot(0, self, self._place)
         return False
 
+    def _open_menus(self, stop: Stop) -> None:
+        """A stop with `opens`: its menus as pictures where they'd open, the way there ringed."""
+        for label in self.opened:
+            label.hide()
+            label.deleteLater()
+        self.opened, self._rows, self._opens = [], [], None
+        if stop.opens is None or self.host is not self.window:
+            return
+        opens = None
+        try:
+            opens = stop.opens(self)
+            pictures = _menu_path(opens, stop.path, stop.ring) if opens is not None else []
+        except Exception:  # noqa: BLE001 (the plain spot is lit up instead)
+            log.debug("tour: no menu pictures for %s", stop.title, exc_info=True)
+            pictures = []
+        finally:
+            if opens is not None and opens.owned:
+                opens.menu.deleteLater()
+        if not pictures:
+            return
+        for picture, row in pictures:
+            label = QLabel(self.host)
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            label.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            label.setStyleSheet("background: transparent;")
+            label.setPixmap(picture)
+            label.resize(picture.deviceIndependentSize().toSize())
+            self.opened.append(label)
+            self._rows.append(row)
+        self._opens = opens
+
+    def _place_menus(self) -> QRect | None:
+        """Lay the menu pictures out as the real menus open: the first under its button, each next one beside
+        the row that opens it, all inside the window. Returns the last menu's place (the one being shown)."""
+        if not self.opened or self._opens is None:
+            return None
+        button, area = self._opens.button, self.host.rect().adjusted(8, 8, -8, -8)
+        if button is None:  # the Mac's menu bar is above the window: the menu hangs from the window's top left
+            corner = QPoint(area.left() + 16, area.top() - 6)
+        else:
+            corner = button.mapTo(self.host, button.rect().bottomRight() if self._opens.left
+                                  else button.rect().bottomLeft())
+        first = self.opened[0]
+        x = corner.x() - first.width() if self._opens.left else corner.x()
+        y = corner.y() + 6
+        for at, label in enumerate(self.opened):
+            if at:
+                before, row = self.opened[at - 1], self._rows[at - 1]
+                gap = PAD + 4  # clear of the ring around the one before
+                x = before.x() - label.width() - gap if self._opens.left else before.x() + before.width() + gap
+                y = before.y() + row.top() - 6
+            x = max(area.left(), min(x, area.right() - label.width()))
+            y = max(area.top(), min(y, area.bottom() - label.height()))
+            label.move(x, y)
+        return self.opened[-1].geometry()
+
     def _spot(self) -> QRect | None:
+        """The lit-up spot: the last open menu on a stop that shows menus, else the stop's own part."""
+        opened = self._place_menus()
+        if opened is not None:
+            return opened.adjusted(-PAD, -PAD, PAD, PAD).intersected(self.host.rect().adjusted(2, 2, -2, -2))
+        return self._target_spot()
+
+    def _target_spot(self) -> QRect | None:
         stop = self.stops[self.at]
         if stop.target is None or self.host is None:
             return None
@@ -556,6 +826,13 @@ class Tour(QObject):
         self.shade.setGeometry(area)
         spot = self._spot()
         self.shade.hole = spot
+        self.shade.more = []
+        if self.opened and spot is not None:
+            # the button lit up too, and the card kept clear of every open menu and the button
+            button = self._target_spot()
+            self.shade.more = [button] if button is not None else []
+            for part in [*self.shade.more, *(label.geometry().adjusted(-PAD, -PAD, PAD, PAD) for label in self.opened)]:
+                spot = spot.united(part)
         self.card.fit()
         w, h = self.card.width(), self.card.height()
         if spot is None:  # in the middle
@@ -578,6 +855,9 @@ class Tour(QObject):
         self.card.move(x, y)
         self.shade.show()
         self.shade.raise_()
+        for label in self.opened:  # the open menus over the shade, under the card
+            label.show()
+            label.raise_()
         self.card.show()
         self.card.raise_()
         self.shade.update()

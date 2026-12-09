@@ -149,7 +149,7 @@ def test_right_click_on_a_leaf_in_an_open_sprig(app, tmp_path, monkeypatch):
         w._on_preview_selected(canvas, 0)
         on_item = _texts(w._preview_menu(canvas, 0))
         assert "Properties…" in on_item and "Transform" in on_item and on_item[-1] == "Remove"
-        assert _texts(w._preview_menu(canvas, -1)) == ["Snapping"]
+        assert _texts(w._preview_menu(canvas, -1)) == ["Projector", "Snapping"]
     finally:
         w.close()
         QSettings().clear()

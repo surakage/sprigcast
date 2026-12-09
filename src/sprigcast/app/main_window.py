@@ -999,6 +999,13 @@ class MainWindow(QMainWindow):
 
     def _library_plus(self, key: str) -> None:
         """The round + beside Blooms or Sprigs."""
+        menu = self.library_plus_menu(key)
+        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
+        menu.exec(QCursor.pos())
+        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+
+    def library_plus_menu(self, key: str) -> QMenu:
+        """What the + beside Blooms or Sprigs offers (the tour with Pip shows it too). The caller lets it go."""
         menu = V1Menu("", self)
         if key == SOUND_ROOT:
             self._fill_add_sound_menu(menu)
@@ -1010,9 +1017,7 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             menu.addAction(tt("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
-        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(QCursor.pos())
-        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+        return menu
 
     def _fill_sprig_plus(self, menu: QMenu) -> None:
         """+ beside Sprigs: New sprig, New sprig folder, then Plugins (user 2026-12-06: "plugins are added like
@@ -1557,8 +1562,10 @@ class MainWindow(QMainWindow):
         """Right-click in a preview: the same menu as the Sources list for what's under the mouse.
         In Live (nothing to edit) it offers Projector and this canvas's settings."""
         part = canvas_id.startswith("part:")
-        if part and index < 0:  # an open sprig's empty space: just Snapping
+        if part and index < 0:  # an open sprig's empty space: the sprig's Projector, and Snapping
+            # (PC 2026-12-08: right-click on the open sprig in Build showed only Snapping, so no Projector.)
             menu = V1Menu("", self)
+            self._projector_menu(menu, "bloom", canvas_id[5:])
             self._snap_menu(menu)
             return menu
         if self.mode == "live" and canvas_id in self.previews:
@@ -3597,7 +3604,12 @@ class MainWindow(QMainWindow):
         self.menu_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["menu"]) + MENU_OPEN_STYLE)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
-        bar.addWidget(self.menu_button)
+        menu_slot = bar.addWidget(self.menu_button)
+        if sys.platform == "darwin":
+            # a Mac keeps its own menu bar at the top of the screen, and that alone: the button showed the same
+            # menus a second time in the window (user 2026-12-08). The toolbar's slot is hidden: a toolbar shows
+            # its widgets again by itself
+            menu_slot.setVisible(False)
         self.settings_button = QToolButton()
         self.settings_button.setIcon(icons.icon("gear", "#ffffff", 18))
         self.settings_button.setIconSize(QSize(18, 18))
@@ -10189,11 +10201,12 @@ class MainWindow(QMainWindow):
 
         open_rewards(self)
 
-    def open_chat_bot(self) -> None:
-        """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py)."""
+    def open_chat_bot(self, page: str = "commands") -> None:
+        """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
+        page "ignore": straight to its Ignore List tab."""
         from sprigcast.app.chat_bot_window import open_chat_bot
 
-        open_chat_bot(self)
+        open_chat_bot(self, page=page)
 
     def open_audio_split(self) -> None:
         """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""

@@ -12,6 +12,11 @@
 // loopback 2: everything the PC plays except SprigCast's own sound (Windows' process loopback, 10 2004 and newer),
 // the desktop sound that leaves SprigCast out. Python read it packet by packet before, and on a 4 GB PC that reader
 // took 60-75% of a core whenever a pop-up opened while live (Mikedog151, 2026-12-04, report SC-2MHNVN).
+//
+// loopback 3: the sound of a few apps (App Sound): one process-loopback client per app (its process tree), read on
+// this one thread and added together before the push. sc_capture_set_apps says which apps, and changes them while
+// it runs. Python had a reader thread per app: six on a 4 GB PC, one of them busy through its freezes (Mikedog151,
+// build 48).
 #include "base.h"
 #include "capture_drift.h"
 
@@ -23,6 +28,7 @@
 #include <cstring>
 #include <cwchar>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -32,6 +38,11 @@
 
 #ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+#elif defined(__linux__)
+#include <dlfcn.h>
+#elif defined(__APPLE__)
+#include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/CoreAudio.h>
 #endif
 
 namespace {
@@ -110,6 +121,10 @@ struct sc_capture {
     std::wstring device;  // empty: the Windows default
     bool loopback = false;
     bool others = false;  // loopback 2: every process's sound but this one's
+    bool apps = false;    // loopback 3: the sound of the apps sc_capture_set_apps names
+    std::mutex apps_lock;
+    std::vector<uint32_t> apps_wanted;  // their process ids (each with what it started)
+    bool apps_changed = false;
     int handover_tries = 15;    // quiet quick retries while Python's reader hands "everything but SprigCast" over
     bool quick_retry = false;   // the last others_session() asked for one of them
     std::atomic<bool> stop{false};
@@ -423,7 +438,10 @@ struct sc_capture {
         int mode;     // PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE = 1
     };
 
-    ComPtr<IAudioClient> activate_others(std::string *error) {
+    ComPtr<IAudioClient> activate_others(std::string *error) { return activate_process(GetCurrentProcessId(), true, error); }
+
+    // A process-loopback client for one process tree's sound (exclude: every sound but that tree's).
+    static ComPtr<IAudioClient> activate_process(DWORD pid, bool exclude, std::string *error) {
         using Activate = HRESULT(WINAPI *)(LPCWSTR, REFIID, PROPVARIANT *, IActivateAudioInterfaceCompletionHandler *,
                                            IActivateAudioInterfaceAsyncOperation **);
         static const Activate activate = [] {
@@ -432,10 +450,12 @@ struct sc_capture {
                        : nullptr;
         }();
         if (!activate) {
-            *error = "this Windows can't leave SprigCast out of the desktop sound";
+            *error = exclude ? "this Windows can't leave SprigCast out of the desktop sound"
+                             : "this Windows can't capture one app's sound";
             return {};
         }
-        LoopbackParams params{1, GetCurrentProcessId(), 1};
+        LoopbackParams params{1, pid, exclude ? 1 : 0};
+        const std::string what = exclude ? "the desktop sound without SprigCast" : "the app's sound";
         PROPVARIANT prop{};
         prop.vt = VT_BLOB;
         prop.blob.cbSize = sizeof(params);
@@ -446,11 +466,11 @@ struct sc_capture {
                               operation.GetAddressOf());
         ComPtr<IAudioClient> client;
         if (FAILED(hr)) {
-            *error = "Windows refused the desktop sound without SprigCast (" + std::to_string(hr) + ")";
+            *error = "Windows refused " + what + " (" + std::to_string(hr) + ")";
         } else if (WaitForSingleObject(handler->done, 5000) != WAIT_OBJECT_0) {
-            *error = "Windows didn't hand over the desktop sound without SprigCast";
+            *error = "Windows didn't hand over " + what;
         } else if (FAILED(handler->result)) {
-            *error = "Windows refused the desktop sound without SprigCast (" + std::to_string(handler->result) + ")";
+            *error = "Windows refused " + what + " (" + std::to_string(handler->result) + ")";
         } else {
             client = handler->client;
         }
@@ -547,9 +567,170 @@ struct sc_capture {
         return going;
     }
 
+    // One app's process-loopback client and what it delivered that isn't mixed yet.
+    struct Lane {
+        ComPtr<IAudioClient> client;
+        ComPtr<IAudioCaptureClient> reader;
+        std::vector<float> waiting;  // stereo frames read, not pushed yet
+        std::chrono::steady_clock::time_point heard{}, retry{};
+        std::chrono::milliseconds wait{1000};
+        bool said = false;  // its refusal was logged
+        void close() {
+            if (client) client->Stop();
+            reader.Reset();
+            client.Reset();
+            waiting.clear();
+        }
+    };
+
+    static bool open_lane(DWORD pid, Lane &lane, std::string *error) {
+        ComPtr<IAudioClient> client = activate_process(pid, false, error);
+        if (!client) return false;
+        WAVEFORMATEX want{};
+        want.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+        want.nChannels = 2;
+        want.nSamplesPerSec = RATE;
+        want.wBitsPerSample = 32;
+        want.nBlockAlign = 8;
+        want.nAvgBytesPerSec = RATE * 8;
+        HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                        10000000, 0, &want, nullptr);  // 1 s of room for a PC that stalls
+        ComPtr<IAudioCaptureClient> reader;
+        if (SUCCEEDED(hr))
+            hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void **>(reader.GetAddressOf()));
+        if (SUCCEEDED(hr)) hr = client->Start();
+        if (FAILED(hr)) {
+            *error = "starting its sound failed (" + std::to_string(hr) + ")";
+            return false;
+        }
+        lane.client = client;
+        lane.reader = reader;
+        lane.waiting.clear();
+        lane.heard = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    // Everything waiting in one lane's client into lane.waiting. False when the stream ended (the app closed).
+    static bool read_lane(Lane &lane) {
+        UINT32 waiting = 0;
+        HRESULT hr = lane.reader->GetNextPacketSize(&waiting);
+        while (SUCCEEDED(hr) && waiting) {
+            BYTE *data = nullptr;
+            UINT32 frames = 0;
+            DWORD got = 0;
+            hr = lane.reader->GetBuffer(&data, &frames, &got, nullptr, nullptr);
+            if (FAILED(hr)) break;
+            const size_t at = lane.waiting.size();
+            lane.waiting.resize(at + static_cast<size_t>(frames) * 2, 0.0f);
+            if (!(got & AUDCLNT_BUFFERFLAGS_SILENT) && data && frames)
+                std::memcpy(lane.waiting.data() + at, data, static_cast<size_t>(frames) * 2 * sizeof(float));
+            lane.reader->ReleaseBuffer(frames);
+            if (frames) lane.heard = std::chrono::steady_clock::now();
+            hr = lane.reader->GetNextPacketSize(&waiting);
+        }
+        constexpr size_t MOST = RATE * 2;  // 1 s: an app nobody mixes for that long loses its oldest
+        if (lane.waiting.size() > MOST)
+            lane.waiting.erase(lane.waiting.begin(),
+                               lane.waiting.begin() + static_cast<std::ptrdiff_t>(lane.waiting.size() - MOST));
+        return SUCCEEDED(hr);
+    }
+
+    void apps_loop() {
+        using clock = std::chrono::steady_clock;
+        constexpr auto QUIET = std::chrono::milliseconds(100);  // a lane with nothing for this long counts as silent
+        static const std::wstring name = L"app sound";
+        std::map<uint32_t, Lane> lanes;
+        std::vector<float> mixed;
+        int shown = -1;  // lanes open when the state was last set
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        drift_name = narrow(name);
+        while (!stop) {
+            std::vector<uint32_t> wanted;
+            bool changed = false;
+            {
+                std::lock_guard<std::mutex> hold(apps_lock);
+                if (apps_changed) {
+                    wanted = apps_wanted;
+                    apps_changed = false;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                for (auto it = lanes.begin(); it != lanes.end();) {
+                    if (std::find(wanted.begin(), wanted.end(), it->first) == wanted.end()) {
+                        it->second.close();
+                        it = lanes.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+                for (uint32_t pid : wanted) lanes.try_emplace(pid);
+            }
+            const auto now = clock::now();
+            int open = 0;
+            for (auto &[pid, lane] : lanes) {
+                if (!lane.client && now >= lane.retry) {
+                    std::string error;
+                    if (open_lane(static_cast<DWORD>(pid), lane, &error)) {
+                        lane.wait = std::chrono::milliseconds(1000);
+                        lane.said = false;
+                    } else {
+                        lane.retry = now + lane.wait;
+                        lane.wait = std::min(lane.wait * 2, std::chrono::milliseconds(30000));
+                        if (!lane.said) {
+                            lane.said = true;
+                            sc::log_line(SC_LOG_INFO, "sound capture: app " + std::to_string(pid) + ": " + error +
+                                                          ", trying again");
+                        }
+                        continue;
+                    }
+                }
+                if (!lane.client) continue;
+                if (!read_lane(lane)) {  // the app closed or Windows reset its stream: asked again in a second
+                    lane.close();
+                    lane.retry = now + std::chrono::milliseconds(1000);
+                    continue;
+                }
+                ++open;
+            }
+            // Add the apps together: as far as every app still playing has delivered; one gone quiet is silence.
+            size_t n = SIZE_MAX;
+            for (auto &[pid, lane] : lanes)
+                if (lane.client && now - lane.heard < QUIET) n = std::min(n, lane.waiting.size() / 2);
+            if (n == SIZE_MAX) {  // none playing: what the quiet ones left goes out as it is
+                n = 0;
+                for (auto &[pid, lane] : lanes) n = std::max(n, lane.waiting.size() / 2);
+            }
+            if (n) {
+                mixed.assign(n * 2, 0.0f);
+                for (auto &[pid, lane] : lanes) {
+                    const size_t take = std::min(n * 2, lane.waiting.size());
+                    for (size_t i = 0; i < take; ++i) mixed[i] += lane.waiting[i];
+                    lane.waiting.erase(lane.waiting.begin(), lane.waiting.begin() + static_cast<std::ptrdiff_t>(take));
+                }
+                push(mixed.data(), n, 2, RATE);
+            }
+            if (open != shown) {
+                shown = open;
+                // Capturing even with no app open yet: an app that isn't running is ordinary, not a lost device.
+                set_state(SC_CAPTURE_CAPTURING, "", name);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        for (auto &[pid, lane] : lanes) lane.close();
+    }
+
     void capture() {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (others) {
+        if (apps) {
+            apps_loop();
+        } else if (others) {
             while (!stop) {
                 quick_retry = false;
                 if (!others_session()) wait(quick_retry ? HANDOVER_RETRY : RETRY);
@@ -568,8 +749,231 @@ struct sc_capture {
         }
         if (SUCCEEDED(com)) CoUninitialize();
     }
+#elif defined(__linux__)
+    // Linux: PulseAudio's simple API (libpulse-simple, loaded at run time; PipeWire serves it too through
+    // pipewire-pulse). The device is a source's name as sources/pulse.py finds it ("" = the default microphone,
+    // or the default output's sound with loopback). Python read these through a parec or pw-record process and a
+    // reader thread of its own per device.
+    struct PaSpec {
+        int format;  // PA_SAMPLE_FLOAT32LE = 5
+        uint32_t rate;
+        uint8_t channels;
+    };
+    struct PaAttr {
+        uint32_t maxlength, tlength, prebuf, minreq, fragsize;
+    };
+    struct Pulse {
+        using New = void *(*)(const char *, const char *, int, const char *, const char *, const PaSpec *,
+                              const void *, const PaAttr *, int *);
+        using Read = int (*)(void *, void *, size_t, int *);
+        using Free = void (*)(void *);
+        using Text = const char *(*)(int);
+        New open = nullptr;
+        Read read = nullptr;
+        Free free = nullptr;
+        Text text = nullptr;
+    };
+    static const Pulse &pulse() {
+        static const Pulse loaded = [] {
+            Pulse p;
+            void *lib = dlopen("libpulse-simple.so.0", RTLD_NOW | RTLD_LOCAL);
+            void *core = lib ? dlopen("libpulse.so.0", RTLD_NOW | RTLD_LOCAL) : nullptr;  // pa_strerror is here
+            if (!lib || !core) return p;
+            p.open = reinterpret_cast<Pulse::New>(dlsym(lib, "pa_simple_new"));
+            p.read = reinterpret_cast<Pulse::Read>(dlsym(lib, "pa_simple_read"));
+            p.free = reinterpret_cast<Pulse::Free>(dlsym(lib, "pa_simple_free"));
+            p.text = reinterpret_cast<Pulse::Text>(dlsym(core, "pa_strerror"));
+            return p;
+        }();
+        return loaded;
+    }
+
+    // One session on the device, until it fails or stop. False when it couldn't start.
+    bool pulse_session() {
+        const Pulse &pa = pulse();
+        if (!pa.open || !pa.read || !pa.free) {
+            set_state(SC_CAPTURE_FAILED, "PulseAudio's library (libpulse-simple) isn't on this system");
+            return false;
+        }
+        const std::string wanted = narrow(device);
+        const std::string source = !wanted.empty() ? wanted : loopback ? "@DEFAULT_MONITOR@" : "";
+        const std::wstring name = device.empty() ? (loopback ? L"the default output" : L"the default microphone")
+                                                 : device;
+        const PaSpec spec{5, static_cast<uint32_t>(RATE), 2};
+        constexpr uint32_t BLOCK = RATE / 50;  // 20 ms a read
+        const PaAttr attr{static_cast<uint32_t>(-1), static_cast<uint32_t>(-1), static_cast<uint32_t>(-1),
+                          static_cast<uint32_t>(-1), BLOCK * 8};
+        int error = 0;
+        void *stream = pa.open(nullptr, "SprigCast", 2 /* PA_STREAM_RECORD */, source.empty() ? nullptr : source.c_str(),
+                               loopback ? "desktop sound" : "microphone", &spec, nullptr, &attr, &error);
+        if (!stream) {
+            const std::string why = pa.text ? pa.text(error) : std::to_string(error);
+            // "No such entity": unplugged or renamed (Python's list may know it by another name)
+            set_state(error == 5 ? SC_CAPTURE_NOT_FOUND : SC_CAPTURE_FAILED,
+                      narrow(name) + " didn't open (" + why + ")", name);
+            return false;
+        }
+        set_state(SC_CAPTURE_CAPTURING, "", name);
+        drift.reset();
+        converter.ratio = 1.0;
+        drift_name = narrow(name);
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        std::vector<float> block(static_cast<size_t>(BLOCK) * 2);
+        bool going = true;
+        while (!stop) {
+            if (pa.read(stream, block.data(), block.size() * sizeof(float), &error) < 0) {
+                set_state(SC_CAPTURE_LOST, narrow(name) + " went away (" +
+                                               (pa.text ? std::string(pa.text(error)) : std::to_string(error)) +
+                                               "), retrying", name);
+                going = false;
+                break;
+            }
+            for (float &v : block)  // anything that isn't sound is silence (a restarting server, row 1316)
+                if (!std::isfinite(v) || v > 8.0f || v < -8.0f) v = 0.0f;
+            push(block.data(), BLOCK, 2, RATE);
+        }
+        pa.free(stream);
+        return going;
+    }
+
+    void capture() {
+        if (others || apps) {
+            set_state(SC_CAPTURE_FAILED, "leaving SprigCast out or one app's sound works on Windows only");
+            return;
+        }
+        while (!stop) {
+            if (!pulse_session()) wait(RETRY);
+        }
+    }
+#elif defined(__APPLE__)
+    // A Mac: a microphone through Core Audio's AudioQueue (Python read it through FFmpeg's AVFoundation input in
+    // PyAV: ~9% of a core on a 2018 MacBook Pro, 2026-12-06). The device by its name as AVFoundation lists it ("" =
+    // the default input); the desktop sound stays with SprigCast's Mac sound reader (sources/mac_desktop_sound.py).
+    static std::string cf_text(CFStringRef text) {
+        if (!text) return {};
+        char out[512] = {};
+        CFStringGetCString(text, out, sizeof out, kCFStringEncodingUTF8);
+        return out;
+    }
+
+    // The input device's UID for a name, "" when no input has that name.
+    static std::string mac_input_uid(const std::string &wanted) {
+        AudioObjectPropertyAddress where{kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
+                                         kAudioObjectPropertyElementMain};
+        UInt32 bytes = 0;
+        if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &where, 0, nullptr, &bytes) != noErr) return {};
+        std::vector<AudioObjectID> ids(bytes / sizeof(AudioObjectID));
+        if (ids.empty() ||
+            AudioObjectGetPropertyData(kAudioObjectSystemObject, &where, 0, nullptr, &bytes, ids.data()) != noErr)
+            return {};
+        for (AudioObjectID id : ids) {
+            AudioObjectPropertyAddress inputs{kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput,
+                                              kAudioObjectPropertyElementMain};
+            UInt32 size = 0;
+            if (AudioObjectGetPropertyDataSize(id, &inputs, 0, nullptr, &size) != noErr || size == 0) continue;
+            CFStringRef text = nullptr;
+            UInt32 n = sizeof text;
+            AudioObjectPropertyAddress named{kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+                                             kAudioObjectPropertyElementMain};
+            if (AudioObjectGetPropertyData(id, &named, 0, nullptr, &n, &text) != noErr) continue;
+            const std::string got = cf_text(text);
+            if (text) CFRelease(text);
+            if (got != wanted) continue;
+            CFStringRef uid = nullptr;
+            n = sizeof uid;
+            AudioObjectPropertyAddress uids{kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal,
+                                            kAudioObjectPropertyElementMain};
+            if (AudioObjectGetPropertyData(id, &uids, 0, nullptr, &n, &uid) != noErr) continue;
+            const std::string out = cf_text(uid);
+            if (uid) CFRelease(uid);
+            return out;
+        }
+        return {};
+    }
+
+    static void on_input(void *self, AudioQueueRef queue, AudioQueueBufferRef buffer, const AudioTimeStamp *,
+                         UInt32 packets, const AudioStreamPacketDescription *) {
+        auto *c = static_cast<sc_capture *>(self);
+        if (packets && !c->stop) c->push(static_cast<const float *>(buffer->mAudioData), packets, 2, RATE);
+        if (!c->stop) AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
+    }
+
+    bool mac_session() {
+        const std::wstring name = device.empty() ? L"the default microphone" : device;
+        AudioStreamBasicDescription fmt{};
+        fmt.mSampleRate = RATE;
+        fmt.mFormatID = kAudioFormatLinearPCM;
+        fmt.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+        fmt.mFramesPerPacket = 1;
+        fmt.mChannelsPerFrame = 2;
+        fmt.mBitsPerChannel = 32;
+        fmt.mBytesPerFrame = fmt.mBytesPerPacket = 8;
+        std::string uid;
+        if (!device.empty()) {
+            uid = mac_input_uid(narrow(device));
+            if (uid.empty()) {
+                set_state(SC_CAPTURE_NOT_FOUND, narrow(name) + " isn't plugged in, retrying", name);
+                return false;
+            }
+        }
+        drift.reset();
+        converter.ratio = 1.0;
+        drift_name = narrow(name);
+        AudioQueueRef queue = nullptr;
+        OSStatus st = AudioQueueNewInput(&fmt, on_input, this, nullptr, kCFRunLoopCommonModes, 0, &queue);
+        if (st == noErr && !uid.empty()) {
+            CFStringRef id = CFStringCreateWithCString(nullptr, uid.c_str(), kCFStringEncodingUTF8);
+            st = AudioQueueSetProperty(queue, kAudioQueueProperty_CurrentDevice, &id, sizeof id);
+            CFRelease(id);
+        }
+        constexpr UInt32 BLOCK = RATE / 50;  // 20 ms a buffer, three of them
+        for (int i = 0; st == noErr && i < 3; ++i) {
+            AudioQueueBufferRef buffer = nullptr;
+            st = AudioQueueAllocateBuffer(queue, BLOCK * 8, &buffer);
+            if (st == noErr) st = AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
+        }
+        if (st == noErr) st = AudioQueueStart(queue, nullptr);
+        if (st != noErr) {
+            if (queue) AudioQueueDispose(queue, true);
+            set_state(SC_CAPTURE_FAILED, narrow(name) + " didn't open (" + std::to_string(st) + ")", name);
+            return false;
+        }
+        set_state(SC_CAPTURE_CAPTURING, "", name);
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        bool going = true;
+        while (!stop) {
+            wait(std::chrono::milliseconds(250));
+            UInt32 running = 0, size = sizeof running;
+            if (AudioQueueGetProperty(queue, kAudioQueueProperty_IsRunning, &running, &size) == noErr && !running) {
+                set_state(SC_CAPTURE_LOST, narrow(name) + " went away, retrying", name);
+                going = false;
+                break;
+            }
+        }
+        AudioQueueStop(queue, true);  // waits for the callbacks: none after this
+        AudioQueueDispose(queue, true);
+        return going;
+    }
+
+    void capture() {
+        if (loopback || others || apps) {
+            set_state(SC_CAPTURE_FAILED, "a Mac's desktop and app sound are read by SprigCast's Mac sound reader");
+            return;
+        }
+        while (!stop) {
+            if (!mac_session()) wait(RETRY);
+        }
+    }
 #else
-    void capture() { set_state(SC_CAPTURE_FAILED, "sound capture needs Windows"); }
+    void capture() { set_state(SC_CAPTURE_FAILED, "sound capture needs Windows, a Mac or Linux"); }
 #endif
 
     void run() {
@@ -598,6 +1002,7 @@ SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, i
         c->device = device ? device : L"";
         c->loopback = loopback != 0;
         c->others = loopback == 2;
+        c->apps = loopback == 3;
         c->stats.state = SC_CAPTURE_STARTING;
         c->thread = std::thread([p = c.get()] { p->run(); });
         *out = c.release();
@@ -608,6 +1013,17 @@ SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, i
 SC_API int sc_audio_windows_ducking(int opt_out) {
     no_windows_ducking.store(opt_out ? 1 : 0);  // captures opened from now on (and reopened ones) follow it
     return SC_OK;
+}
+
+SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int count) {
+    return sc::guarded("sc_capture_set_apps", [&]() -> int {
+        if (!capture || count < 0 || (count && !pids))
+            return sc::fail(SC_ERR_ARGUMENT, "sc_capture_set_apps: nothing given");
+        std::lock_guard<std::mutex> hold(capture->apps_lock);
+        capture->apps_wanted.assign(pids, pids + count);
+        capture->apps_changed = true;
+        return SC_OK;
+    });
 }
 
 SC_API int sc_capture_stats_get(sc_capture *capture, sc_capture_stats *out) {
