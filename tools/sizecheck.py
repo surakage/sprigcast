@@ -287,6 +287,14 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     def record(window) -> None:
         problems = check(window, screen_name)
+        for _ in range(3):  # (a slow CI runner caught Settings half laid out) only what stays cut counts
+            if not problems:
+                break
+            settle(1.5)
+            again = check(window, screen_name)
+            problems = [p for p in again if p in problems] if again != problems else again
+            if again == problems:
+                break
         if window is not w:
             problems = [f"[{type(window).__name__}] {p}" for p in problems]
         results.setdefault(current["name"], []).extend(problems)
