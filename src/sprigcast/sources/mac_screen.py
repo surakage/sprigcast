@@ -35,6 +35,9 @@ REFUSED = ("refused: allow SprigCast under System Settings > Privacy & Security 
 EXITS = {2: "waiting for target", 3: REFUSED}
 
 _lock = threading.Lock()
+# Guards _refreshing only: _lock is held by a listing while the helper runs (0.5-1 s), and the UI thread waited on
+# it here (Maple, 0.6 test build 4: the Display Capture pop-up froze 751 ms in _refresh_later).
+_refresh_lock = threading.Lock()
 _listed: dict[bool, tuple[float, dict]] = {}
 _refreshing: set[bool] = set()
 _said: set[str] = set()
@@ -77,7 +80,7 @@ def _on_ui_thread() -> bool:
 
 def _refresh_later(include_own: bool) -> None:
     """A new listing on a worker; the next ask gets it."""
-    with _lock:
+    with _refresh_lock:
         if include_own in _refreshing:
             return
         _refreshing.add(include_own)
@@ -86,7 +89,7 @@ def _refresh_later(include_own: bool) -> None:
         try:
             listing(include_own, fresh=True)
         finally:
-            with _lock:
+            with _refresh_lock:
                 _refreshing.discard(include_own)
 
     threading.Thread(target=job, name="mac-screen-list", daemon=True).start()

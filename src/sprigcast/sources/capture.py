@@ -654,6 +654,7 @@ class _CaptureSource(Source):
         fps = max(1, min(60, int(float(self.settings.get("fps_limit", 0) or 0) or self.canvas_fps or 30)))
         own_most = int(self.settings.get("max_height", 0) or 0)
         max_height, grow = mac_shrunk(self._size, self.shrink, own_most)
+        self._mac_grow = grow  # engine_layout: the engine draws the shrunk picture at the screen's own size
         if grow != 1.0:
             log.info("%s: the screen is shown at %g of its size: captured at %d pixels high, not %d",
                      self.id, self.shrink, max_height, self._size[1])
@@ -755,6 +756,15 @@ class DisplayCaptureSource(_CaptureSource):
         """Mac: captured as small as it's shown (mac_shrunk). Screens don't change size while captured, so the
         leaf's size is known from the full-size picture before it's ever shrunk."""
         return mac_screen.here()
+
+    @property
+    def engine_layout(self) -> tuple[int, int] | None:
+        """A Mac screen captured smaller than it is (mac_shrunk) and handed to the engine as it comes: the size the
+        engine draws its pictures at, the screen's own, as Python's compositor does from the layout. Unset, the
+        engine drew the shrunk picture at its own size: a quarter of the leaf (Maple, 0.6 test build 4)."""
+        if getattr(self, "_mac_grow", 1.0) == 1.0 or not self._size[0] or not self._size[1]:
+            return None
+        return (int(self._size[0]), int(self._size[1]))
 
     def update(self, settings: dict[str, Any]) -> None:
         if settings != self.settings and self.shrink != 1.0:
