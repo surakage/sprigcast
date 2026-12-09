@@ -558,6 +558,15 @@ def run() -> None:
     changed = apply_pending_video(collection)  # canvas size / fps changed in Settings → Video last time
     changed = lean_recording(collection) or changed
     changed = lean_stream(collection) or changed
+    try:
+        from sprigcast.plugin_store import plugin_kinds
+
+        filed = collection.file_plugin_sprigs(plugin_kinds())  # older plugin sprigs go in the Plugins folder
+        if filed:
+            logging.info("garden: %d plugin sprig%s filed in the Plugins folder", filed, "" if filed == 1 else "s")
+        changed = bool(filed) or changed
+    except Exception:  # noqa: BLE001 (only the list's tidiness: never stops SprigCast from opening)
+        logging.warning("could not file plugin sprigs", exc_info=True)
     if changed:
         collection.save(scenes_path)
     broken = scenes_path.with_suffix(".broken.json") in SET_ASIDE  # unreadable: a backup or a fresh start

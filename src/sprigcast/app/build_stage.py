@@ -560,15 +560,6 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.restore()
 
 
-def kind_word(kind: str) -> str:
-    """A leaf's kind in a word or two, as its row says it: "Text", "Color", "Camera"."""
-    if not kind:
-        return ""
-    if kind == "scene":
-        return tr("Sprig")
-    words = KIND_NAMES.get(kind)
-    return tr(" ".join(w[:1].upper() + w[1:] for w in words.split())) if words else ""  # Title Case
-
 
 BADGE = 22  # one status tile's room on a row
 

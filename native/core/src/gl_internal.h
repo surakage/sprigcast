@@ -174,6 +174,7 @@ struct sc_canvas {
     sc::gl::Target target;
     sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame
     sc::gl::Target y_plane, uv_plane;   // sc_canvas_read_nv12's planes, at the last size asked for
+    std::vector<sc::MoveDraw> move_draws;  // a Move's pieces this frame (kept: no allocation each frame)
 };
 
 namespace sc::gl {
@@ -184,6 +185,10 @@ int draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, i
 
 // Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current.
 int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time);
+
+// One frame of a Move (move.h) onto the canvas, `progress` 0 .. 1 of the way through, its sprigs drawn first. The
+// context must be current.
+int render_move(sc_canvas &canvas, const sc::MovePlan &plan, double time, float progress);
 
 // The crash gate for calls on a device (internal.h's device_call, for OpenGL): a faulted device refuses work, a
 // fault inside marks it faulted, and the device's context is current for the call (one thread at a time).

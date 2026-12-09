@@ -9,7 +9,6 @@ no font file opened. Elsewhere (tests) the usual font folders are looked through
 
 from __future__ import annotations
 
-import os
 import re
 import sys
 import time
@@ -23,9 +22,6 @@ _STYLE_WORDS = (  # the end of a registry name -> which file it is; longest firs
 )
 FONT_FILES = (".ttf", ".otf", ".ttc")
 
-
-def _windows_fonts_folder() -> Path:
-    return Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
 
 
 def split_name(name: str) -> tuple[str, str]:

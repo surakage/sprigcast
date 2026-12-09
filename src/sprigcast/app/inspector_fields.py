@@ -281,11 +281,6 @@ class InspectorTabs(QWidget):
         if remember:
             QSettings().setValue(self.KEY, name)
 
-    def set_tab_visible(self, name: str, on: bool) -> None:
-        self.buttons[name].setVisible(on)
-        if not on and self.buttons[name].isChecked():
-            self.show_tab(self.names[0], remember=False)
-
 
 class UsedIn(QWidget):
     """The other blooms a sprig is in, without a wall of links: one quiet pill, "Also in 5 blooms ▾" (or the
