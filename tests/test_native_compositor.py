@@ -541,3 +541,17 @@ def test_a_streamers_shader_file_is_drawn_by_the_engine_with_its_settings(device
     want = (10, 40, 200) if swapped else (200, 40, 10)
     assert np.abs(got - np.array(want)).max() <= 2, got
     device.forget("a")
+
+
+@needs_drawing
+@pytest.mark.skipif(sys.platform == "win32", reason="the switch is the OpenGL engine's")
+def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path):
+    from tests.test_shader_files import SWAP
+
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_PRISM", "1")
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (16, 16))],
+                                  {"a": VideoEffects(shader=str(path))})
+    assert not built.shaders

@@ -11,6 +11,8 @@ drawn once to its own picture, which the scenes that place it then show, as rend
 from __future__ import annotations
 
 import ctypes
+import os
+import sys
 import logging
 from dataclasses import dataclass, field
 
@@ -46,6 +48,12 @@ class Built:
     masks: set[str] = field(default_factory=set)
     backdrops: set[str] = field(default_factory=set)  # the Background filter's pictures
     shaders: set[str] = field(default_factory=set)    # items' own shaders (the Prism plugin)
+
+
+def _shaders_off() -> bool:
+    """SPRIGCAST_NO_NATIVE_PRISM=1: the OpenGL engine (macOS, Linux) draws items with their own shader as they are,
+    as before it drew them (Windows' engine always draws them)."""
+    return sys.platform != "win32" and bool(os.environ.get("SPRIGCAST_NO_NATIVE_PRISM"))
 
 
 def _floats(target, values) -> None:
@@ -90,7 +98,7 @@ def effects_struct(fx: VideoEffects) -> sprigcore.Effects:
     e.tilt_depth, e.tilt_spin = float(fx.tilt[3]), float(fx.tilt[4])
     e.blur_kind, e.blur_angle = int(fx.blur_kind), float(fx.blur_angle)
     _floats(e.blur_area, fx.blur_area)
-    if fx.shader:
+    if fx.shader and not _shaders_off():
         shader, _why = shader_files.load(fx.shader)
         if shader is not None:  # one that can't be read is left out: the picture is drawn as it is
             e.shader = sprigcore.key(SHADER + fx.shader)
@@ -175,7 +183,7 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
                     used_masks.add(fx.mask)
                 if fx.bg_mode and fx.bg_picture:
                     used_backdrops.add(fx.bg_picture)
-                if fx.shader:
+                if fx.shader and not _shaders_off():
                     used_shaders.add(fx.shader)
         fade = draw.fades.get(item.source, 1.0) if draw.fades else 1.0
         held = holds.get(item_key(draw.scene.id, item.source)) if holds else None
