@@ -54,6 +54,7 @@ class CameraSender extends ChangeNotifier {
   /// reconnected, because a fresh capture needs a new "Start now" tap (Android gives each yes for one share), so a
   /// retry while nobody looks at the phone used to sit in "starting" until someone tapped it.
   Future<void> start({bool again = false}) async {
+    if (!again) _tries = 0;
     if (again && screen && !iPhone && !androidDirect && _stream != null && _stream!.getVideoTracks().isNotEmpty) {
       _running = true;
       _beat?.cancel();
@@ -68,9 +69,22 @@ class CameraSender extends ChangeNotifier {
       _ready = true;
     }
     _running = true;
+    lost = false;
     _again?.cancel();
     _beat?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
+    // the leaf first, before the screen or camera is captured: a SprigCast that was reset or a deleted leaf stops
+    // here with "link it again", instead of capturing and retrying against a leaf that isn't there
+    if (!again) {
+      try {
+        await signal.check();
+      } on CameraError catch (e) {
+        lost = e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone';
+        _running = false;
+        await _set(Sending.failed, e.message);
+        return;
+      }
+    }
     if (screen && iPhone && await _iPhoneDirect()) return;
     if (screen && !iPhone && await _androidDirect()) return;
     try {
@@ -171,6 +185,8 @@ class CameraSender extends ChangeNotifier {
         'key': signal.link.key,
         'fingerprint': signal.link.fingerprint,
         'audio': true,
+        // lighter on the PC and Wi-Fi when SprigCast plays HEVC; the extension falls back to H.264 by itself
+        if (formats.contains('mpegts-hevc')) 'video': 'hevc',
       });
       await _share.invokeMethod('showPicker');
     } on MissingPluginException {
@@ -203,6 +219,7 @@ class CameraSender extends ChangeNotifier {
         _wasSharing = false;
         _running = false;
         final note = '${status['note'] ?? ''}';
+        if (status['forget'] == true) lost = true; // the extension got 401/404: the link is dead
         await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
       }
     } catch (_) {}
@@ -217,7 +234,8 @@ class CameraSender extends ChangeNotifier {
   Future<bool> _androidDirect() async {
     androidDirect = false;
     final caps = await signal.caps();
-    if (!((caps?['stream'] as List?) ?? const []).contains('mpegts-h264')) return false;
+    final formats = (caps?['stream'] as List?) ?? const [];
+    if (!formats.contains('mpegts-h264')) return false;
     try {
       _direct.setMethodCallHandler(_onDirect);
       if (await _direct.invokeMethod<bool>('consent', {'sound': mic}) != true) {
@@ -237,6 +255,8 @@ class CameraSender extends ChangeNotifier {
               'sound': mic,
               'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
               'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
+              // HEVC when SprigCast plays it and the phone has a hardware encoder (else H.264, decided on the phone)
+              'hevc': formats.contains('mpegts-hevc'),
             }) ==
             true;
       }
@@ -269,6 +289,7 @@ class CameraSender extends ChangeNotifier {
         androidDirect = false;
         _running = false;
         await _background(false);
+        if (args['forget'] == true) lost = true;
         // stopped from Android's own controls (status bar chip, Quick Settings): a stop, not a failure
         if (args['stopped'] == true) {
           await _set(Sending.off, 'Screen sharing stopped.');
@@ -359,6 +380,7 @@ class CameraSender extends ChangeNotifier {
     }
     pc.onConnectionState = (s) {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _tries = 0;
         _set(Sending.live, 'Live in SprigCast');
         signal.state('live');
         // SprigCast's leaf counts the phone as there only while it hears "live" every few seconds (6 s), like the
@@ -394,17 +416,36 @@ class CameraSender extends ChangeNotifier {
       }
       if (_running && mine == _offer) _retry("SprigCast didn't answer. Is the Phone Camera leaf in a bloom?");
     } on CameraError catch (e) {
-      if (e.kind == 'unpaired' || e.kind == 'changedCertificate') {
+      if (e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone') {
+        // SprigCast was reset, the leaf deleted, or the PC forgot this phone: stop for good and drop the old link
+        // (CameraSlot forgets it), instead of retrying forever while the screen keeps being captured
+        lost = true;
         await stop(quiet: true);
         await _set(Sending.failed, e.message);
-        rethrow;
+        return;
       }
       _retry(e.message);
     }
   }
 
+  /// The leaf link no longer works (SprigCast reset, leaf deleted, phone forgotten): the slot forgets it.
+  bool lost = false;
+
+  /// Retries in a row without going live. Past [_mostTries] (about a minute) the share stops instead of capturing the
+  /// screen for nothing.
+  int _tries = 0;
+  static const _mostTries = 10;
+
   void _retry(String text) {
     debugPrint('CameraSender: retrying: $text');
+    if (++_tries > _mostTries) {
+      _tries = 0;
+      stop(quiet: true).then(
+        (_) =>
+            _set(Sending.failed, "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again."),
+      );
+      return;
+    }
     _set(Sending.retrying, text);
     _again?.cancel();
     _beat?.cancel();

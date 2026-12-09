@@ -1122,7 +1122,7 @@ void Core::open(Held &held, const std::string &file) {
     if (!held.pkt || !held.frame) throw std::bad_alloc();
 }
 
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 // SPRIGCAST_CAMERA_READER=ffmpeg reads every camera through FFmpeg's input, as before SprigCast had its own (to
 // compare the two on one PC). Asked at each open.
 bool own_reader_wanted() {
@@ -1153,8 +1153,9 @@ bool Core::open_own(Held &held) {
         choices = device_choices;
         gap = live_gap;
     }
-    // Windows: DirectShow; Linux: V4L2 (PyAV's FFmpeg there has no V4L2 input, so it is the only reader).
-    if ((format != "dshow" && format != "v4l2") || !own_reader_wanted() || choices.empty() ||
+    // Windows: DirectShow; Linux: V4L2 (PyAV's FFmpeg there has no V4L2 input, so it is the only reader); a Mac:
+    // AVFoundation (camera_reader_mac.mm).
+    if ((format != "dshow" && format != "v4l2" && format != "avfoundation") || !own_reader_wanted() || choices.empty() ||
         !sc::cam::reader_takes(choices.front().first, choices.front().second))
         return false;
     bool first_try;
@@ -1197,6 +1198,9 @@ bool Core::open_own(Held &held) {
         if (refused.size() < 240)
             refused += (refused.empty() ? "" : "; ") + (options.empty() ? std::string("its own mode") : options) + ": " + why;
         if (outcome == sc::cam::Outcome::refused && why == "not found") missing = name;
+        // A Mac camera whose start never came back: FFmpeg's open would hang the same way. Tried again in 2 s, as an
+        // unplugged one (the stuck start is let go by itself).
+        if (outcome == sc::cam::Outcome::busy && why == "the camera isn't answering") throw Error(CAMERA_NOT_ANSWERING);
         if (outcome == sc::cam::Outcome::broken) {
             sc::log_line(SC_LOG_WARNING, "media: SprigCast's own camera reader failed (" + why +
                                              "); FFmpeg reads this camera from now on");
@@ -1217,7 +1221,7 @@ bool Core::open_own(Held &held) {
                                       "); FFmpeg's input tries every mode");
     return false;
 }
-#endif  // _WIN32 || __linux__
+#endif  // _WIN32 || __linux__ || __APPLE__
 
 // One JPEG picture from SprigCast's own reader (a Linux webcam's MJPEG) into held.frame, with FFmpeg's MJPEG decoder
 // (held.vdec, made at the first). False: a broken picture, left out.
@@ -1860,7 +1864,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
         if (held.own) {
             // a camera already open in SprigCast's own reader (a jump): read on
         } else if (!held.fmt) {
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
             if (!camera || !open_own(held)) open(held, file);
 #else
             open(held, file);

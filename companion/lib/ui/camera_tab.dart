@@ -294,6 +294,22 @@ class _CameraTabState extends State<CameraTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
+        // the old link stopped working (SprigCast reset, leaf deleted): say why it's asking again
+        if (slot.lostNote != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Canopy.section,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Canopy.warn, width: 1.5),
+            ),
+            child: Text(
+              slot.lostNote!,
+              style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700, height: 1.3),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Section(
           title: screen ? 'Pick a Screen Leaf' : 'Pick a Camera Leaf',
           child: Text(
