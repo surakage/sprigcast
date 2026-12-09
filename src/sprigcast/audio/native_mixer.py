@@ -797,7 +797,7 @@ class NativeMixer:
             why = "SPRIGCAST_NO_NATIVE_CAPTURE is set"
         elif _python_chain(source, sound) is not None:
             why = "it has filters only Python has (" + ", ".join(_python_only(source)) + ")"
-        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
+        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform not in ("win32", "darwin"):
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
             why = "the engine doesn't read this kind of sound here"
