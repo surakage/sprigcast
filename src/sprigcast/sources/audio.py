@@ -324,15 +324,27 @@ class _WasapiSource(Source):
 
     @property
     def engine_reads_here(self) -> bool:
-        """The engine reads sound devices itself only on Windows (WASAPI); elsewhere Python captures them."""
-        return sys.platform == "win32"
+        """The engine reads sound devices itself: Windows (WASAPI), Linux (PulseAudio/PipeWire, mics and desktop
+        sound) and Mac mics (CoreAudio). A Mac's desktop sound stays with its own reader (mac_desktop_sound).
+        SPRIGCAST_NO_NATIVE_CAPTURE=1 keeps every device in Python."""
+        if sys.platform == "win32" or sys.platform.startswith("linux"):
+            return True
+        return sys.platform == "darwin" and not self.loopback
 
     def native_capture(self) -> tuple[str, bool]:
-        """(device name or "" for the Windows default, desktop sound?) for the engine to capture itself."""
-        if sys.platform != "win32":
-            raise RuntimeError("the engine reads sound devices only on Windows")
+        """(device or "" for the default, desktop sound?) for the engine to capture itself. Windows and Mac: the
+        device's name. Linux: PulseAudio's name for the saved label (Python's capture took 1-3% of a core in parec
+        plus a reader thread per device)."""
+        if not self.engine_reads_here:
+            raise RuntimeError("the engine doesn't read this sound here")
         device = str(self.settings.get("device", DEFAULT))
-        return ("" if device == DEFAULT else device, self.loopback)
+        if device == DEFAULT:
+            return ("", self.loopback)
+        if sys.platform.startswith("linux"):
+            from sprigcast.sources import pulse
+
+            device = pulse.find(device) or device  # not plugged in: the engine says so and Python takes over
+        return (device, self.loopback)
 
     def engine_captures(self, on: bool) -> None:
         """The engine reads the device itself (on): this source's own capture closes, and opens again when off."""
@@ -477,6 +489,10 @@ class _WasapiSource(Source):
         said = None
         while not self._stop.is_set():
             self._restart.clear()
+            if self._engine_has_it:  # the engine captures it: nothing open here until it hands it back
+                self.ring.read(len(self.ring))
+                self._restart.wait()
+                continue
             wanted = str(self.settings.get("device", DEFAULT))
             if not pulse.available():
                 reason = "unavailable: " + pulse.NEEDS
@@ -528,6 +544,10 @@ class _WasapiSource(Source):
         failed_with = None
         while not self._stop.is_set():
             self._restart.clear()
+            if self._engine_has_it:  # the engine captures it: nothing open here until it hands it back
+                self.ring.read(len(self.ring))
+                self._restart.wait()
+                continue
             wanted = str(self.settings.get("device", DEFAULT))
             container = avfoundation.open_microphone("default" if wanted == DEFAULT else wanted)
             if container is None:

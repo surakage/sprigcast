@@ -32,6 +32,8 @@ if(NOT WIN32)
   target_link_libraries(sprigcore PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   if(APPLE)
     set_target_properties(sprigcore PROPERTIES INSTALL_NAME_DIR "@loader_path")
+    # Microphones through Core Audio (capture.cpp).
+    target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
   else()
     target_link_options(sprigcore PRIVATE -static-libstdc++ -static-libgcc)
   endif()
