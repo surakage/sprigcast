@@ -80,6 +80,9 @@ enum ShareChannel {
         defaults?.removeObject(forKey: key)
         result(nil)
       case "showPicker":
+        // A finished share leaves {state: "ended"} behind; cleared here, or the app's first status check (before
+        // Start Broadcast is tapped) reads it as this new share ending and stops watching.
+        defaults?.removeObject(forKey: "screenShareState")
         showPicker()
         result(nil)
       case "status":
