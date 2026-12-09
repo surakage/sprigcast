@@ -331,7 +331,8 @@ def _stops() -> list[Stop]:
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
-        Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live."),
+        Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
+             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),
@@ -391,7 +392,8 @@ def _stops() -> list[Stop]:
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
-             "switch."), _chip_or_menu(tr("Gardens"))),
+             "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
+             _chip_or_menu(tr("Gardens"))),
         Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
              "The Plugin store adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and "
              "pictures so every overlay matches.", where=_menus_at()), _menu(tr("Tools")),
