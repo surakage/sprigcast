@@ -48,6 +48,7 @@ log = logging.getLogger(__name__)
 
 SEGMENT_S = 170.0  # screenrecord's own limit is 180 s: the next one starts before that
 RETRY_S = 2.0
+IPHONE_REOPEN_MOST_S = 30.0  # an iPhone screen that opens but gives no picture: reopened at most this often
 IPHONE_LOOK_S = 5.0  # a Mac leaf's look for its iPhone, then doubling while none is there ...
 IPHONE_LOOK_MOST_S = 120.0  # ... up to this
 # The leaf's line with no phone there. A Mac shows iPhones too (Maple, 0.6 build 4: "no Android phone" on a Mac).
@@ -443,6 +444,7 @@ class AndroidScreenSource(Source):
         self._iphones: list[str] = []  # a Mac's last look for iPhones (_iphone), and when to look again
         self._iphone_next = 0.0
         self._iphone_misses = 0
+        self._iphone_empty = 0  # iPhone screen opens in a row that gave no picture (reopen backs off)
         self.status = "starting"
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -841,13 +843,19 @@ class AndroidScreenSource(Source):
             mine = self._current + 1
         longest = int(self.settings.get("longest") or 1280)
 
+        came = [0]
+
         def frames():
             stream = container.streams.video[0]
             stream.codec_context.thread_count = 1
-            for packet in container.demux(stream):
+            # "Nothing yet" (EAGAIN, errno 35) between pictures isn't an unplugged iPhone: read straight through it
+            # (it closed and reopened the screen every ~2.2 s for good and held the phone's USB link busy,
+            # Hawthorn, 0.6 build 5).
+            for packet in avfoundation.packets(container, stream, self._stop.is_set):
                 if self._stop.is_set():
                     return
                 for frame in packet.decode():
+                    came[0] += 1
                     w, h = frame.width, frame.height
                     if max(w, h) > longest:
                         scale = longest / max(w, h)
@@ -864,7 +872,10 @@ class AndroidScreenSource(Source):
             container.close()
         if not self._stop.is_set():
             self.status = "iPhone disconnected, retrying"
-            self._stop.wait(RETRY_S)
+            # Opened but no picture: wait longer each time (up to IPHONE_REOPEN_MOST_S), so a screen that won't
+            # give pictures isn't reopened every 2 s.
+            self._iphone_empty = 0 if came[0] else self._iphone_empty + 1
+            self._stop.wait(min(RETRY_S * 2 ** min(self._iphone_empty, 4), IPHONE_REOPEN_MOST_S))
 
     def _run(self) -> None:
         segment = failed = 0

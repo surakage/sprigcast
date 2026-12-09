@@ -422,3 +422,37 @@ def test_web_links_and_both_doors_mark_the_device_seen(monkeypatch):
     server._mark_seen(by_password)
     assert marks == [device.key] * 3
     server.deleteLater()
+
+
+def test_a_phone_removed_in_phone_companion_stays_removed_after_a_restart_or_reset(monkeypatch, tmp_path):
+    """User 2026-12-09: phones stay linked after a SprigCast reset, unless they were unlinked in Tools > Phone
+    Companion; an unlinked one never comes back (not on restart, not from the kept copy of the settings)."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import control_server, settings_keeper
+    from test_control_api import _api as _obs_api, _qt
+
+    _qt()
+    monkeypatch.setattr(secret_store, "available", lambda: True)
+    monkeypatch.setattr(secret_store, "protect", lambda v: "dpapi:" + v[::-1] if v else v)
+    monkeypatch.setattr(secret_store, "unprotect", lambda v: v[6:][::-1] if v.startswith("dpapi:") else v)
+    monkeypatch.setenv(settings_keeper.ENV_HERE, "1")
+    q = QSettings()
+    before = q.value(control_server.DEVICES)
+    q.remove(control_server.DEVICES)
+    try:
+        first = control_server.ControlServer(_obs_api()[0])
+        phone, other = _pair(first, "SprigCast Companion"), _pair(first, "Stream Deck")
+        settings_keeper.keep(tmp_path)  # the kept copy, made while the phone was still linked
+        gone = next(d.id for d in first.pairing.devices if d.key == phone)
+        assert first.pairing.remove(gone)  # Phone Companion's Remove
+        first.deleteLater()
+        settings_keeper.restore(tmp_path)  # a reset or a lost registry: the kept copy puts settings back
+        again = control_server.ControlServer(_obs_api()[0])  # SprigCast opened again
+        assert [d.name for d in again.pairing.devices] == ["Stream Deck"]
+        assert not _key_works(again, phone) and _key_works(again, other)
+    finally:
+        if before is None:
+            q.remove(control_server.DEVICES)
+        else:
+            q.setValue(control_server.DEVICES, before)

@@ -844,3 +844,24 @@ def test_a_refused_stream_reads_its_answer_not_a_reset(server, path, status):
         reply += more
     assert reply.startswith(f"HTTP/1.0 {status}".encode()) or reply.startswith(f"HTTP/1.1 {status}".encode())
     conn.close()
+
+
+def test_a_phone_turned_away_on_signalling_is_logged_once_a_minute(server, caplog):
+    """Hawthorn, Mac 0.6 build 5: after a reset the phone looped against a gone leaf with nothing in the log."""
+    import logging
+    import urllib.error
+
+    base = f"https://127.0.0.1:{server.phone_port}/phone"
+    with caplog.at_level(logging.INFO, logger=phone_server.log.name):
+        for _ in range(3):
+            with pytest.raises(urllib.error.HTTPError) as gone:
+                _get(base + "/gonecode/answer?id=1", key="k")
+            assert gone.value.code == 404
+            with pytest.raises(urllib.error.HTTPError) as unpaired:
+                _get(base + "/code1/offer", b"sdp", key="wrong")
+            assert unpaired.value.code == 401
+    lines = [r.getMessage() for r in caplog.records if "turned away" in r.getMessage()]
+    assert len(lines) == 2  # one each, not one per request
+    assert any("(code gone…) was turned away (404)" in line for line in lines)
+    assert any("offer (code code…) was turned away (401)" in line for line in lines)
+    assert not any("gonecode" in line for line in lines)  # only the code's start
