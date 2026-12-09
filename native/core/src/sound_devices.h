@@ -1,6 +1,7 @@
 // What capture.cpp and playback.cpp share about Windows sound devices.
 #pragma once
 
+#include <cstdlib>
 #include <string>
 
 #ifdef _WIN32
@@ -51,6 +52,57 @@ inline std::wstring default_id(IMMDeviceEnumerator *devices, bool render) {
     Microsoft::WRL::ComPtr<IMMDevice> now;
     if (FAILED(devices->GetDefaultAudioEndpoint(render ? eRender : eCapture, eConsole, &now))) return L"";
     return id_of(now.Get());
+}
+
+// A device opened in its own mix format, and how to read that format.
+struct Opened {
+    Microsoft::WRL::ComPtr<IAudioClient> client;
+    int channels = 2, rate = 48000, bits = 32;
+    bool is_float = true;
+    UINT32 period = 0;  // frames per Windows sound period (short-period opens only)
+};
+
+inline bool read_format(const WAVEFORMATEX *mix, Opened &out) {
+    out.channels = mix->nChannels;
+    out.rate = static_cast<int>(mix->nSamplesPerSec);
+    out.bits = mix->wBitsPerSample;
+    out.is_float = mix->wFormatTag == WAVE_FORMAT_IEEE_FLOAT;
+    if (mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE && mix->cbSize >= 22) {
+        const auto *ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE *>(mix);
+        static const GUID float_format = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+        out.is_float = IsEqualGUID(ext->SubFormat, float_format) != 0;
+    }
+    return out.channels >= 1 && (out.is_float ? out.bits == 32 : (out.bits == 16 || out.bits == 32));
+}
+
+// Low-latency shared mode (IAudioClient3, Windows 10 1607+): the device's smallest Windows sound period (often
+// 2.5-3 ms on an audio interface instead of 10 ms), in the device's own mix format, which this mode needs. Other
+// apps keep sharing the device. Used only for low-delay monitoring; false when the device or its driver can't
+// (the caller opens it the usual way) or SPRIGCAST_NO_LOW_LATENCY_WASAPI=1. The short period lasts while it's
+// open and costs a little CPU, so it's never the default.
+inline bool short_period_allowed() {
+    const char *off = std::getenv("SPRIGCAST_NO_LOW_LATENCY_WASAPI");
+    return !(off && *off && *off != '0');
+}
+
+inline bool open_short_period(IMMDevice *device, DWORD flags, Opened &out) {
+    if (!device || !short_period_allowed()) return false;
+    Microsoft::WRL::ComPtr<IAudioClient3> client;
+    if (FAILED(device->Activate(__uuidof(IAudioClient3), CLSCTX_ALL, nullptr,
+                                reinterpret_cast<void **>(client.GetAddressOf()))) || !client)
+        return false;
+    WAVEFORMATEX *mix = nullptr;
+    if (FAILED(client->GetMixFormat(&mix)) || !mix) return false;
+    UINT32 standard = 0, step = 0, shortest = 0, longest = 0;
+    bool ok = read_format(mix, out) &&
+              SUCCEEDED(client->GetSharedModeEnginePeriod(mix, &standard, &step, &shortest, &longest)) &&
+              shortest > 0 && shortest < standard &&
+              SUCCEEDED(client->InitializeSharedAudioStream(flags, shortest, mix, nullptr));
+    CoTaskMemFree(mix);
+    if (!ok) return false;
+    out.period = shortest;
+    out.client = client;
+    return true;
 }
 #endif
 
