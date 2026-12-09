@@ -98,3 +98,44 @@ def test_leaves_rows_keep_the_scroll_bar_room(qapp):
     assert short.viewport().width() == long.viewport().width()
     short.close()
     long.close()
+
+
+def test_back_from_a_sprig_lands_on_the_shown_canvas(qapp, tmp_path, monkeypatch):
+    """(Dew, 0.6 test build 4) a sprig open, the tabs switched to the other shape: Back goes to that shape's bloom
+    (the one linked to the bloom you came from), never the other canvas's."""
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepBackCanvas")
+    try:
+        w.show()
+        ids = [c.id for c in col.canvases]
+        if len(ids) < 2:
+            pytest.skip("one canvas in the starter garden")
+        show = col.active_scene(ids[0])
+        w.selected_scene_id = show.id
+        w.last_bloom_id = show.id
+        w._add_part()
+        w.canvas_tabs.setCurrentIndex(1)  # Vertical, the sprig still open
+        w._close_part()
+        back = w._scene()
+        assert back is not None and back.kind == "show" and back.canvas == ids[1]
+        twins = [s.id for s in col.linked_with(show.id) if s.canvas == ids[1]]
+        if twins:
+            assert back.id == twins[0]
+    finally:
+        w.close()
+
+
+def test_source_settings_on_a_plugin_sprig_opens_its_leaf(qapp, tmp_path, monkeypatch):
+    """(Dew, 0.6 test build 4) Source Settings on a one-leaf sprig in a bloom: the leaf's settings, not the sprig."""
+    from sprigcast.app import main_window as mw
+
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepSourceSettings")
+    try:
+        w.show()
+        show, row = _sprig_in_bloom(w, col, 1)
+        opened = []
+        monkeypatch.setattr(mw, "modal", lambda dialog, *a, **k: opened.append(dialog) or False)
+        monkeypatch.setattr(w, "_open_part_item", lambda: opened.append("sprig"))
+        w._edit_source_settings()
+        assert opened and "sprig" not in opened and w.in_place is None
+    finally:
+        w.close()

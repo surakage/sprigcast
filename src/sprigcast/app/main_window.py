@@ -4704,7 +4704,9 @@ class MainWindow(QMainWindow):
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
-                self.source_idle = getattr(event, "idle", frozenset())
+                # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
+                self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
+                    sid for sid, st in event.statuses.items() if st == "waiting for chat")
                 desk = frozenset(sid for sid, st in event.statuses.items() if st == DESKTOP_SOUND)
                 if desk != getattr(self, "_desktop_sounds", frozenset()):
                     self._desktop_sounds = desk  # a page's sound went to desktop audio: the Sound card says so
@@ -6833,11 +6835,20 @@ class MainWindow(QMainWindow):
 
     def _close_part(self) -> None:
         """Back to the bloom you came from (or the one on air)."""
-        canvas_id = self.collection.canvases[0].id
-        back = getattr(self, "last_bloom_id", None)
-        if back not in {s.id for s in self.collection.scenes if s.kind == "show"}:
-            back = self.collection.active_scenes.get(canvas_id)
-        self.selected_scene_id = back
+        # The bloom on the canvas the tabs show (Dew, 0.6 test build 4: after switching Horizontal/Vertical with a
+        # sprig open, Back went to the other canvas's bloom, or to the first canvas's on-air one)
+        canvas_id = self.build_canvas
+        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
+        back = shows.get(getattr(self, "last_bloom_id", None) or "")
+        if back is not None and back.canvas != canvas_id:
+            back = next((s for s in self.collection.linked_with(back.id) if s.canvas == canvas_id), None)
+        if back is None:
+            back = self.collection.active_scene(canvas_id)
+        if back is None:
+            back = next((s for s in self.collection.scenes_for(canvas_id)), None)
+        self.selected_scene_id = back.id if back is not None else None
+        if back is not None:
+            self.last_bloom_id = back.id
         self._refresh_scenes()
         self._refresh_sources()
         self._show_part_editor()
@@ -8229,8 +8240,14 @@ class MainWindow(QMainWindow):
                 return False
             config = self.collection.source(item.source)
         if config.kind == PART_KIND:
-            self._open_part_item()
-            return False
+            # a plugin's own sprig (one leaf): its settings, like its row's gear (Dew, 0.6 test build 4: Source
+            # Settings on Alerts in a bloom opened the sprig the first time)
+            scene = self._scene()
+            inner = self._sprig_settings_leaf(config, scene.canvas) if scene is not None else None
+            if inner is None:
+                self._open_part_item()
+                return False
+            config = inner
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
         if config.kind == "app_audio":
