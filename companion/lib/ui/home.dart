@@ -5,6 +5,7 @@
 // 600 dp or more) get two panes: the picked tab on the left and Chat always on the right, split at the hinge when
 // there is one. Short screens (the Z Flip cover screen) get a slimmer top bar and icon-only tabs.
 import 'dart:async';
+import 'dart:math' show max;
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:material_ui/material_ui.dart';
@@ -80,51 +81,58 @@ class _HomeState extends State<Home> {
         color: Canopy.chrome,
         border: Border(top: BorderSide(color: Canopy.edge)),
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: short ? EdgeInsets.fromLTRB(6, 4, 6, 4) : EdgeInsets.fromLTRB(8, 8, 8, 8),
-          child: Row(
-            children: [
-              for (final i in shown)
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => tab = i),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
-                      decoration: BoxDecoration(
-                        color: i == at ? Canopy.pick : Colors.transparent,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            tabs[i].$2,
-                            size: short ? 22 : 24,
-                            color: i == at ? Canopy.pickText : Canopy.text,
-                            semanticLabel: short ? tabs[i].$1 : null,
-                          ),
-                          if (!short) ...[
-                            SizedBox(height: 2),
-                            Text(
-                              tabs[i].$1,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: i == at ? Canopy.pickText : Canopy.text,
-                              ),
+      // No SafeArea here: its full home-indicator inset (34 pt on Face ID iPhones) left a big gap under the labels.
+      // Tab bars sit partly in that inset, like iOS's own; phones without one keep the usual padding.
+      child: Builder(
+        builder: (context) {
+          final inset = MediaQuery.viewPaddingOf(context).bottom;
+          final apple = Theme.of(context).platform == TargetPlatform.iOS;
+          // iPhone: into the home-indicator inset like iOS's own tab bars. Android: just above the gesture bar.
+          final below = inset <= 0 ? (short ? 4.0 : 8.0) : (apple ? max(inset - 18, 6.0) : inset + 4);
+          return Padding(
+            padding: short ? EdgeInsets.fromLTRB(6, 4, 6, below) : EdgeInsets.fromLTRB(8, 8, 8, below),
+            child: Row(
+              children: [
+                for (final i in shown)
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => tab = i),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
+                        decoration: BoxDecoration(
+                          color: i == at ? Canopy.pick : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              tabs[i].$2,
+                              size: short ? 22 : 24,
+                              color: i == at ? Canopy.pickText : Canopy.text,
+                              semanticLabel: short ? tabs[i].$1 : null,
                             ),
+                            if (!short) ...[
+                              SizedBox(height: 2),
+                              Text(
+                                tabs[i].$1,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: i == at ? Canopy.pickText : Canopy.text,
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -177,7 +185,7 @@ class _HomeState extends State<Home> {
                                   maxLines: 1,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    fontSize: short ? 16 : 18,
+                                    fontSize: short ? 17 : 20,
                                     color: Canopy.bright,
                                   ),
                                 ),
@@ -297,7 +305,7 @@ class _TwoPanes extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           'Chat',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                         ),
                       ],
                     ),
@@ -330,7 +338,7 @@ class _LinkBar extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Text(
         text,
-        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 13.5),
+        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14.5),
       ),
     );
   }

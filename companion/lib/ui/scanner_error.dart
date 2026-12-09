@@ -17,7 +17,7 @@ Widget scannerError(BuildContext context, MobileScannerException error) {
               ? 'SprigCast may not use the camera. Type the code instead.'
               : 'No camera here. Type the code instead.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700, height: 1.4),
+          style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700, height: 1.4),
         ),
       ),
     ),

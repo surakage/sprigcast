@@ -141,7 +141,7 @@ class _MyButtonsState extends State<MyButtons> {
           if (buttons.isEmpty) {
             return Text(
               'None yet.',
-              style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
+              style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w700),
             );
           }
           return Wrap(
@@ -213,12 +213,12 @@ class _Tile extends StatelessWidget {
                   maxLines: sub == null ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 13, height: 1.2),
+                  style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 14, height: 1.2),
                 ),
                 if (sub != null)
                   Text(
                     sub!,
-                    style: TextStyle(color: ink.withValues(alpha: 0.75), fontWeight: FontWeight.w700, fontSize: 11),
+                    style: TextStyle(color: ink.withValues(alpha: 0.75), fontWeight: FontWeight.w700, fontSize: 12),
                   ),
               ],
             ),
@@ -267,10 +267,10 @@ class _PickerState extends State<_Picker> {
             children: [
               Text(
                 'My Buttons',
-                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 18),
+                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 19),
               ),
               const SizedBox(height: 4),
-              Text('${picked.length} of ${ButtonsKeeper.most}', style: TextStyle(color: Canopy.muted, fontSize: 13)),
+              Text('${picked.length} of ${ButtonsKeeper.most}', style: TextStyle(color: Canopy.muted, fontSize: 14)),
               const SizedBox(height: 12),
               Row(
                 children: [

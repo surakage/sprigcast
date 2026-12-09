@@ -189,7 +189,7 @@ class _CameraTabState extends State<CameraTab> {
                               const SizedBox(height: 10),
                               Text(
                                 sending ? 'Your screen is going to SprigCast' : 'Your phone screen',
-                                style: TextStyle(color: Canopy.muted, fontSize: 15),
+                                style: TextStyle(color: Canopy.muted, fontSize: 16),
                               ),
                             ],
                           ),
@@ -201,7 +201,7 @@ class _CameraTabState extends State<CameraTab> {
                           objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                         )
                       : Center(
-                          child: Text('Camera preview', style: TextStyle(color: Canopy.muted, fontSize: 15)),
+                          child: Text('Camera preview', style: TextStyle(color: Canopy.muted, fontSize: 16)),
                         ),
                 ),
                 if (s.state == Sending.live)
@@ -236,7 +236,7 @@ class _CameraTabState extends State<CameraTab> {
           textAlign: TextAlign.center,
           style: TextStyle(
             color: s.state == Sending.failed ? Canopy.warn : Canopy.muted,
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -255,7 +255,7 @@ class _CameraTabState extends State<CameraTab> {
                 ? 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.'
                 : 'Phone sound comes in a later build. Android shows a notification while you share.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.muted, fontSize: 12.5),
+            style: TextStyle(color: Canopy.muted, fontSize: 13.5),
           ),
         ],
         TextButton(
@@ -311,7 +311,7 @@ class _CameraTabState extends State<CameraTab> {
                 : kinds
                 ? 'Add a Phone Screen (Wi-Fi) leaf in SprigCast.'
                 : 'Add a Phone Camera leaf named Phone Screen in SprigCast.',
-            style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
+            style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
           ),
         ),
         const SizedBox(height: 12),
@@ -366,7 +366,7 @@ class _CameraTabState extends State<CameraTab> {
                     keyboardType: TextInputType.number,
                     maxLength: 6,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: TextStyle(color: Canopy.bright, fontSize: 18, fontWeight: FontWeight.w800),
+                    style: TextStyle(color: Canopy.bright, fontSize: 19, fontWeight: FontWeight.w800),
                     decoration: InputDecoration(
                       hintText: '6-digit code',
                       counterText: '',
@@ -389,7 +389,7 @@ class _CameraTabState extends State<CameraTab> {
           Text(
             note!,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.warn, fontSize: 14),
+            style: TextStyle(color: Canopy.warn, fontSize: 15),
           ),
         ],
       ],
@@ -430,7 +430,7 @@ class _LeafRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   name,
-                  style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: Canopy.text),

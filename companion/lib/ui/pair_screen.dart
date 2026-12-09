@@ -57,7 +57,7 @@ class _PairScreenState extends State<PairScreen> {
             Text(
               'Connect To SprigCast',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Canopy.bright),
+              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Canopy.bright),
             ),
             SizedBox(height: 8),
             Text.rich(
@@ -72,7 +72,7 @@ class _PairScreenState extends State<PairScreen> {
                 ],
               ),
               textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.muted, fontSize: 15, height: 1.4),
+              style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
             ),
             SizedBox(height: 18),
             if (showCamera)
@@ -98,7 +98,7 @@ class _PairScreenState extends State<PairScreen> {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Canopy.warn, fontSize: 14),
+                style: TextStyle(color: Canopy.warn, fontSize: 15),
               ),
             ],
             SizedBox(height: 12),
@@ -114,7 +114,7 @@ class _PairScreenState extends State<PairScreen> {
             Text(
               'Home Wi-Fi only. No account, nothing leaves your network.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.muted, fontSize: 12.5),
+              style: TextStyle(color: Canopy.muted, fontSize: 13.5),
             ),
           ],
         ),
@@ -128,7 +128,7 @@ class _PairScreenState extends State<PairScreen> {
       children: [
         Text(
           label,
-          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright, fontSize: 14),
+          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright, fontSize: 15),
         ),
         SizedBox(height: 6),
         TextField(
@@ -136,7 +136,7 @@ class _PairScreenState extends State<PairScreen> {
           keyboardType: type,
           maxLength: digits ? 6 : null,
           inputFormatters: digits ? [FilteringTextInputFormatter.digitsOnly] : null,
-          style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(color: Canopy.bright, fontSize: 18, fontWeight: FontWeight.w700),
           decoration: InputDecoration(
             hintText: hint,
             counterText: '',
