@@ -15,7 +15,8 @@ def test_one_plugin_waits_while_another_holds_the_stage():
     community.stage_hold("punishments", 8.0, now=100.0)
     assert community.stage_busy("text_to_speech", on, now=104.0)
     assert not community.stage_busy("punishments", on, now=104.0)  # its own hold never stops it
-    assert not community.stage_busy("text_to_speech", on, now=108.5)
+    assert community.stage_busy("text_to_speech", on, now=109.0)  # a short gap after it (TURN_GAP_S)
+    assert not community.stage_busy("text_to_speech", on, now=110.5)
     assert not community.stage_busy("text_to_speech", {**on, "wait_for_redeems": False}, now=104.0)
     community.stage_hold("punishments", 8.0, now=110.0)
     community.stage_free("punishments")
@@ -57,7 +58,7 @@ def test_punishments_effects_wait_for_the_stage(monkeypatch):
     community.stage_hold("text_to_speech", 5.0, now=1000.0)
     p.tick(object(), settings, 1002.0)
     assert ran == []  # Text to Speech is still talking
-    p.tick(object(), settings, 1006.0)
+    p.tick(object(), settings, 1004.0 + community.TURN_GAP_S + 2.5)  # after it and the short gap
     assert ran == [effect.name]
     assert community.stage_busy("text_to_speech", {"wait_for_redeems": True, "other_redeem_wait": 0}, now=1007.0)
     p.TRACK.effects.clear()
@@ -122,6 +123,28 @@ def test_a_redemption_alert_waits_its_turn(monkeypatch):
     wall._waiting.append(alerts.Showing(sample("redeem")))
     community.stage_hold("punishments", 5.0, now=100.0)
     assert wall._next(101.0) is None  # Punishments' effect is on screen
-    shown = wall._next(106.0)
+    assert wall._next(106.0) is None  # the short gap after it (TURN_GAP_S)
+    shown = wall._next(105.0 + community.TURN_GAP_S + 0.5)
     assert shown is not None and shown.event.kind == "redeem"
     assert community.stage_busy("text_to_speech", {"queue": "Redemptions", "other_redeem_wait": 0}, now=107.0)
+
+
+def test_redemption_cards_take_turns_with_a_gap():
+    """(user 2026-12-08) "implement the rewards queue so that they do not overlap or trigger the same time": Roll
+    Call, Fan Crown and First Five cards wait their turn in the queue, one at a time, a short gap between."""
+    community.stage_clear()
+    on = {"other_redeem_wait": 10}
+    gap = community.TURN_GAP_S
+    roll = community.take_turn("roll_call", 20, on, now=1000.0)
+    crown = community.take_turn("fan_crown", 20, on, now=1001.0)
+    five = community.take_turn("first_five", 15, on, now=1002.0)
+    assert roll == (1000.0, 1020.0)
+    assert crown == (1020.0 + gap, 1040.0 + gap)
+    assert five == (crown[1] + gap, crown[1] + gap + 15)
+    assert community.stage_busy("punishments", on, now=five[1] - 1)  # the effects wait for the cards too
+    assert not community.stage_busy("punishments", on, now=five[1] + gap + 0.1)
+    assert community.take_turn("roll_call", 20, {**on, community.QUEUE_KEY: ""}, now=1003.0) == (1003.0, 1023.0)
+    turns = community.Turns()
+    turns.add(crown)
+    assert not turns.on(1010.0) and turns.on(1030.0) and not turns.on(crown[1])
+    community.stage_clear()

@@ -45,14 +45,14 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 12, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 13, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Each place uses a reward you pick (made in Tools > Rewards) instead of making its own; the ones it "
-                 "made before stay picked."}
+          "new": "Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
 
 KIND = "first_five"
+TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
 EVENT_READERS.add(KIND)
 H = cards.H
 W = 900
@@ -228,7 +228,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         REWARDS[place + 1].change(_title(settings, place + 1), paused=False, enabled=True)  # the next place appears
     community.say(community.words(str(settings.get("claimed_words") or CLAIMED), name=event.user,
                                   place=PLACES[place], points=points))
-    BOARD.shown_until = time.monotonic() + number(settings, "card_seconds", 15, 0, 300)
+    TURNS.add(community.take_turn(KIND, number(settings, "card_seconds", 15, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "taken"
 
 
@@ -290,21 +290,22 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class FirstFiveSource(Source):
     label = "First Five"
-    defaults = {"places": 5, "monthly_reset": True, "cost": 100, "claim_title": CLAIM_TITLE, "claimed_title": CLAIMED_TITLE, "claimed_words": CLAIMED,
+    defaults = {**community.WAIT_DEFAULTS, "places": 5, "monthly_reset": True, "cost": 100, "claim_title": CLAIM_TITLE, "claimed_title": CLAIMED_TITLE, "claimed_words": CLAIMED,
                 "say_refunds": True, "refund_words": REFUND, "say_winner": True, "winner_words": WINNER,
                 "on_screen": showing.HIDE, "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
-    ranges = {"cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
-    choices = {"on_screen": showing.CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
+    ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
+    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
+        ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
     reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
-    labels = {f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}
+    labels = {**community.WAIT_LABELS, **{f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}}
     shows_when = {**{f"reward_id_{n}": ("places", tuple(range(n, len(PLACES) + 1))) for n in range(2, len(PLACES) + 1)},
                   "card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
@@ -377,7 +378,7 @@ class FirstFiveSource(Source):
         has = bool(BOARD.places)
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
         want = (trial is not None or showing.stays(settings) or self._show.placing()
-                or (has and time.monotonic() < BOARD.shown_until))
+                or (has and TURNS.on()))
         self._show.step(want)
         if self._show.hidden:
             self._show.gone()
