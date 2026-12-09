@@ -53,6 +53,7 @@ HANDSHAKE_S = 15.0
 REQUEST_S = 30.0
 TRIES = 5  # wrong pairing codes before a new code is made
 PAUSE_S = 30.0  # and pairing waits this long
+VIEW_QUIET_S = 5.0  # the leaf's page asks every half second: this long without, it isn't running
 WRONG_S = 1.0  # each wrong code is answered this late
 KEYS_KEPT = 8  # phones paired with one leaf
 
@@ -103,6 +104,8 @@ class Session:
         self.report_at = 0.0  # when a report line was last logged
         self.video = (0, 0)  # the phone's picture as it arrives, turned the way the phone is held
         self.video_at = 0.0
+        self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
+        self.unheard_said = False  # "no leaf page is asking" logged for this run of unanswered offers
 
 
 def _plain_ssl_context() -> type:
@@ -453,11 +456,37 @@ def _handler(server: PhoneServer, phone: bool):
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
 
         def _body(self) -> str | None:
+            if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                # The iPhone app sent its offer in chunks: read as no body, the empty offer was stored and the
+                # chunk bytes left over broke the next request with a 400 (Maple/Hawthorn, 0.6 build 4).
+                return self._chunked()
             size = int(self.headers.get("Content-Length") or 0)
             if size > MAX_SDP:
                 self._send(413)
                 return None
             return self.rfile.read(size).decode("utf-8", errors="replace")
+
+        def _chunked(self) -> str | None:
+            data = b""
+            try:
+                while True:
+                    size = int(self.rfile.readline(64).split(b";", 1)[0].strip() or b"0", 16)
+                    if size == 0:
+                        while self.rfile.readline(1024).strip():  # trailers, then the blank line
+                            pass
+                        break
+                    if len(data) + size > MAX_SDP:
+                        self._send(413)
+                        self.close_connection = True
+                        return None
+                    data += self.rfile.read(size)
+                    self.rfile.readline(8)  # the chunk's own line end
+            except (ValueError, OSError):
+                log.info("phone camera: a request's chunked body couldn't be read")
+                self._send(400)
+                self.close_connection = True
+                return None
+            return data.decode("utf-8", errors="replace")
 
         def do_GET(self) -> None:
             route = self._route()
@@ -486,6 +515,10 @@ def _handler(server: PhoneServer, phone: bool):
                 self._send(200, VIEW_PAGE.encode("utf-8"), "text/html; charset=utf-8")
                 return
             with server.lock:
+                if what == "offer":
+                    if not session.view_asked:
+                        log.info("phone camera: the leaf's page is listening for its phone")
+                    session.view_asked, session.unheard_said = time.monotonic(), False
                 newer = what == "offer" and session.offer_id > after and session.offer
                 body = json.dumps({"id": session.offer_id, "sdp": session.offer}) if newer else ""
             self._send(200, body.encode(), "application/json") if newer else self._send(204)
@@ -546,6 +579,17 @@ def _handler(server: PhoneServer, phone: bool):
                 self._send(200, reply, "application/json")
             if phone and what == "offer":
                 log.info("phone camera: a phone is connecting")
+                with server.lock:
+                    quiet = time.monotonic() - session.view_asked if session.view_asked else None
+                    say = (quiet is None or quiet > VIEW_QUIET_S) and not session.unheard_said
+                    if say:
+                        session.unheard_said = True
+                if say:
+                    # The phone's offers went unanswered for good on a Mac and the log only said "a phone is
+                    # connecting" (Maple, 0.6 build 4): whether the leaf's page was asking at all is now said.
+                    log.warning("phone camera: no leaf page is asking for this phone's offers (%s): is its leaf in "
+                                "the garden and its page running?",
+                                "never since SprigCast started" if quiet is None else f"for {quiet:.0f} s")
 
     return Handler
 
