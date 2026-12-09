@@ -1,6 +1,6 @@
 // SprigCast Companion: a small MPEG-TS packer for the direct stream to SprigCast's engine.
 //
-// One program: H.264 video (PID 0x100, carries the clock) and, when there is sound, AAC in ADTS (PID 0x101).
+// One program: H.264 or HEVC video (PID 0x100, carries the clock) and, when there is sound, AAC in ADTS (PID 0x101).
 // PAT and PMT go before every keyframe, so SprigCast can join or rejoin within one keyframe gap (2 s).
 // Times are in 90 kHz ticks. Nothing here touches the network; it only turns frames into 188-byte packets.
 import Foundation
@@ -15,6 +15,10 @@ struct TSMuxer {
   /// Whether the PMT lists a sound track. Set before the first frame; changing it later bumps the PMT version.
   var hasAudio: Bool {
     didSet { if hasAudio != oldValue { pmtVersion = (pmtVersion + 1) & 0x1F } }
+  }
+  /// HEVC (stream type 0x24) instead of H.264 (0x1B). Changing it bumps the PMT version like hasAudio.
+  var hevc = false {
+    didSet { if hevc != oldValue { pmtVersion = (pmtVersion + 1) & 0x1F } }
   }
   private var counters: [UInt16: UInt8] = [:]
   private var pmtVersion: UInt8 = 0
@@ -62,7 +66,7 @@ struct TSMuxer {
     body.append(contentsOf: [0x00, 0x00])
     body.append(contentsOf: [0xE0 | UInt8(Self.videoPID >> 8), UInt8(Self.videoPID & 0xFF)])  // PCR PID
     body.append(contentsOf: [0xF0, 0x00])  // no program descriptors
-    body.append(contentsOf: [0x1B, 0xE0 | UInt8(Self.videoPID >> 8), UInt8(Self.videoPID & 0xFF), 0xF0, 0x00])
+    body.append(contentsOf: [hevc ? 0x24 : 0x1B, 0xE0 | UInt8(Self.videoPID >> 8), UInt8(Self.videoPID & 0xFF), 0xF0, 0x00])
     if hasAudio {
       body.append(contentsOf: [0x0F, 0xE0 | UInt8(Self.audioPID >> 8), UInt8(Self.audioPID & 0xFF), 0xF0, 0x00])
     }

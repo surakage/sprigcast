@@ -16,9 +16,11 @@ func ticks(_ t: Double) -> UInt64 {
   return UInt64((t - zero!) * 90_000)
 }
 
-let video = VideoEncoder(longSide: 1280, bitrate: 3_000_000)
+// HEVC=1 ./run.sh checks the HEVC path (stream type 0x24) instead of H.264
+let useHEVC = ProcessInfo.processInfo.environment["HEVC"] == "1"
+let video = VideoEncoder(longSide: 1280, bitrate: 3_000_000, hevc: useHEVC)
 video.onFrame = { data, time, key in
-  lock.lock(); out.append(muxer.video(data, pts: ticks(time), keyframe: key)); lock.unlock()
+  lock.lock(); muxer.hevc = video.hevc; out.append(muxer.video(data, pts: ticks(time), keyframe: key)); lock.unlock()
 }
 let audio = AudioEncoder()
 audio.onFrame = { data, time in

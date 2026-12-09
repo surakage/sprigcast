@@ -14,6 +14,7 @@ struct DirectLink {
   let key: String
   let fingerprint: String  // sha256 of SprigCast's certificate, lowercase hex
   let audio: Bool
+  let hevc: Bool  // the app saw "mpegts-hevc" in SprigCast's caps
 
   static func load(group: String) -> DirectLink? {
     guard let saved = UserDefaults(suiteName: group)?.dictionary(forKey: defaultsKey),
@@ -21,14 +22,15 @@ struct DirectLink {
       let key = saved["key"] as? String, !key.isEmpty,
       let print = saved["fingerprint"] as? String, !print.isEmpty
     else { return nil }
-    return DirectLink(url: url, key: key, fingerprint: print, audio: (saved["audio"] as? Bool) ?? true)
+    return DirectLink(url: url, key: key, fingerprint: print, audio: (saved["audio"] as? Bool) ?? true,
+      hevc: (saved["video"] as? String) == "hevc")
   }
 }
 
 final class DirectStream {
   var onEnd: ((String) -> Void)?
 
-  private let video = VideoEncoder()
+  private let video: VideoEncoder
   private let audio: AudioEncoder?
   private let upload: StreamUploader
   private let lock = NSLock()  // guards muxer + zero (video and sound call in from different threads)
@@ -45,6 +47,7 @@ final class DirectStream {
   private var summaryAt = ProcessInfo.processInfo.systemUptime
 
   init(link: DirectLink) {
+    video = VideoEncoder(hevc: link.hevc)
     upload = StreamUploader(link: link)
     audio = link.audio ? AudioEncoder() : nil
     muxer = TSMuxer(hasAudio: link.audio)
@@ -118,6 +121,7 @@ final class DirectStream {
   private func packVideo(_ data: Data, time: Double, keyframe: Bool) {
     lock.lock()
     guard let pts = ticks(time) else { return lock.unlock() }
+    muxer.hevc = video.hevc
     let packets = muxer.video(data, pts: pts, keyframe: keyframe)
     lock.unlock()
     upload.send(packets)

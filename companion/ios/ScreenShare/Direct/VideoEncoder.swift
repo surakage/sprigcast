@@ -1,4 +1,5 @@
-// SprigCast Companion: the phone's hardware H.264 encoder for the direct stream.
+// SprigCast Companion: the phone's hardware H.264 or HEVC encoder for the direct stream.
+// HEVC (when SprigCast's caps offer "mpegts-hevc") looks the same at about 60% of the bitrate.
 //
 // Each screen frame is turned upright and scaled (long side up to 1920) on the graphics chip, then encoded by
 // VideoToolbox: Main/High profile with no frame reordering (no B-frames), real time, a keyframe every 2 s.
@@ -12,16 +13,20 @@ final class VideoEncoder {
   var onFrame: ((Data, Double, Bool) -> Void)?
 
   private let longSide: CGFloat
-  private let bitrate: Int
+  private var bitrate: Int
   private let context = CIContext(options: [.cacheIntermediates: false])
   private var session: VTCompressionSession?
   private var size: CGSize = .zero
   private var forceKey = false
   private(set) var last: CVPixelBuffer?  // the newest upright picture, re-sent while the screen is still
 
-  init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000) {
+  /// HEVC in use. Starts as asked; drops to H.264 for good if this phone's HEVC encoder won't open.
+  private(set) var hevc: Bool
+
+  init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000, hevc: Bool = false) {
     self.longSide = longSide
-    self.bitrate = bitrate
+    self.hevc = hevc
+    self.bitrate = hevc ? bitrate * 6 / 10 : bitrate
   }
 
   deinit { close() }
@@ -98,17 +103,27 @@ final class VideoEncoder {
       kCVPixelBufferHeightKey: Int(want.height),
       kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
     ]
-    let status = VTCompressionSessionCreate(
-      allocator: nil, width: Int32(want.width), height: Int32(want.height), codecType: kCMVideoCodecType_H264,
+    var status = VTCompressionSessionCreate(
+      allocator: nil, width: Int32(want.width), height: Int32(want.height),
+      codecType: hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
       encoderSpecification: nil, imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
       outputCallback: nil, refcon: nil, compressionSessionOut: &made)
+    if status != noErr && hevc {
+      ShareLog.write("HEVC encoder didn't start (\(status)); using H.264")
+      hevc = false
+      bitrate = bitrate * 10 / 6
+      status = VTCompressionSessionCreate(
+        allocator: nil, width: Int32(want.width), height: Int32(want.height), codecType: kCMVideoCodecType_H264,
+        encoderSpecification: nil, imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
+        outputCallback: nil, refcon: nil, compressionSessionOut: &made)
+    }
     guard status == noErr, let made else {
       ShareLog.write("the video encoder didn't start (\(status)) at \(Int(want.width))x\(Int(want.height))")
       return false
     }
     func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(made, key: key, value: value) }
     set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
-    set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
+    set(kVTCompressionPropertyKey_ProfileLevel, hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
     set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
     set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 2 as CFNumber)
     set(kVTCompressionPropertyKey_MaxKeyFrameInterval, 60 as CFNumber)
@@ -120,7 +135,7 @@ final class VideoEncoder {
     session = made
     size = want
     forceKey = true
-    ShareLog.write("video encoder: H.264 \(Int(want.width))x\(Int(want.height)), \(bitrate / 1000) kbps")
+    ShareLog.write("video encoder: \(hevc ? "HEVC" : "H.264") \(Int(want.width))x\(Int(want.height)), \(bitrate / 1000) kbps")
     return true
   }
 
@@ -145,18 +160,29 @@ final class VideoEncoder {
     guard let block = CMSampleBufferGetDataBuffer(sample) else { return }
     let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
     let keyframe = !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
-    var out = Data(Self.startCode + [0x09, 0xF0])  // access unit delimiter
+    // access unit delimiter: H.264 type 9; HEVC type 35 (header 0x46 0x01, any picture type)
+    let hevc = CMSampleBufferGetFormatDescription(sample).map {
+      CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_HEVC
+    } ?? false
+    var out = Data(Self.startCode + (hevc ? [0x46, 0x01, 0x50] : [0x09, 0xF0]))
     if keyframe, let format = CMSampleBufferGetFormatDescription(sample) {
+      // H.264: SPS, PPS. HEVC: VPS, SPS, PPS (and any SEI the encoder keeps there)
+      func parameterSet(_ i: Int, _ pointer: UnsafeMutablePointer<UnsafePointer<UInt8>?>?,
+                        _ length: UnsafeMutablePointer<Int>?, _ count: UnsafeMutablePointer<Int>?) -> OSStatus {
+        hevc
+          ? CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+            format, parameterSetIndex: i, parameterSetPointerOut: pointer, parameterSetSizeOut: length,
+            parameterSetCountOut: count, nalUnitHeaderLengthOut: nil)
+          : CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+            format, parameterSetIndex: i, parameterSetPointerOut: pointer, parameterSetSizeOut: length,
+            parameterSetCountOut: count, nalUnitHeaderLengthOut: nil)
+      }
       var count = 0
-      CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-        format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil,
-        parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
+      _ = parameterSet(0, nil, nil, &count)
       for i in 0..<count {
         var pointer: UnsafePointer<UInt8>?
         var length = 0
-        if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-          format, parameterSetIndex: i, parameterSetPointerOut: &pointer, parameterSetSizeOut: &length,
-          parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr, let pointer
+        if parameterSet(i, &pointer, &length, nil) == noErr, let pointer
         {
           out.append(contentsOf: Self.startCode)
           out.append(pointer, count: length)
