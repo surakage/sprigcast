@@ -9,8 +9,10 @@ heaviest other apps once (then at most every WARN_EVERY_S).
 from __future__ import annotations
 
 import os
+import sys
 import time
 
+MACHINE = "Mac" if sys.platform == "darwin" else "PC"  # what the streamer calls it (Maple: "Your PC is busy" on a Mac)
 BUSY_PCT = 80.0
 BUSY_FOR_S = 60.0
 WARN_EVERY_S = 600.0
@@ -49,7 +51,8 @@ BACKGROUND_PCT = 10.0  # of the whole PC: a background job using this much is wo
 BLAME_PCT = 25.0  # ... once it uses this much, or more than any other app (a tester's note blamed Defender at 10%
 # of a CPU pinned by other things, 2026-11-27)
 HEAVY_PCT = 25.0  # any other program using this much is named in the Stream doctor
-IGNORE = {"system idle process", "idle", "system", "sprigcast.exe", "python.exe", "pythonw.exe"}
+IGNORE = {"system idle process", "idle", "system", "sprigcast.exe", "sprigcast", "python.exe",
+          "pythonw.exe"}
 
 
 class BusyWatch:
@@ -103,7 +106,7 @@ def spike_watch(clock=time.monotonic) -> BusyWatch:
 
 def cpu_by_app(wait: float = 1.0) -> dict[str, float] | None:
     """Each other app's CPU over `wait` seconds, in % of one core, by the name people know. Two looks at everything
-    running (core/processes.py), one call each; None where Windows can't be asked that way."""
+    running (core/processes.py), one call each; None where it can't be asked that way (Linux)."""
     from sprigcast.core import processes
 
     try:
@@ -117,11 +120,14 @@ def cpu_by_app(wait: float = 1.0) -> dict[str, float] | None:
     mine = _own_family(os.getpid(), {p.pid: p.parent for p in after})
     use: dict[str, float] = {}
     for proc in after:
-        was = before.get(proc.pid)
-        if was is None or was.name != proc.name or proc.pid in mine or not proc.name or proc.name.lower() in IGNORE:
+        if proc.pid in mine or not proc.name or proc.name.lower() in IGNORE:
             continue
+        was = before.get(proc.pid)
+        # One that started during the look used all of its time in it. Skipping those named "make 1%" while the
+        # compilers it started every second had the Mac's CPU (Maple, 0.6 build 3).
+        used = proc.cpu_s if was is None or was.name != proc.name else proc.cpu_s - was.cpu_s
         label = friendly(proc.name)
-        use[label] = use.get(label, 0.0) + 100.0 * max(0.0, proc.cpu_s - was.cpu_s) / took
+        use[label] = use.get(label, 0.0) + 100.0 * max(0.0, used) / took
     return use
 
 
@@ -157,6 +163,16 @@ def _cpu_by_app_psutil(wait: float) -> dict[str, float]:
             continue
     time.sleep(wait)
     use: dict[str, float] = {}
+    seen = {proc.pid for proc in procs} | mine
+    for proc in psutil.process_iter(["name"]):  # started during the look: all of its time was in it
+        try:
+            if proc.pid not in seen and (proc.info.get("name") or "").lower() not in IGNORE:
+                times = proc.cpu_times()
+                label = friendly(proc.info.get("name") or "")
+                if label:
+                    use[label] = use.get(label, 0.0) + 100.0 * (times.user + times.system) / wait
+        except (psutil.Error, OSError):
+            continue
     for proc in procs:
         try:
             name = proc.info.get("name") or ""
@@ -173,7 +189,7 @@ def heavy_apps(limit: int = 3, wait: float = 1.0, with_use: bool = False) -> lis
     """The other apps using the most CPU right now, by the names people know (takes `wait` seconds).
     with_use: (name, % of the whole PC) pairs, heaviest first, whatever they are."""
     use = cpu_by_app(wait)
-    if use is None:  # not Windows: one process at a time
+    if use is None:  # Linux: one process at a time
         try:
             use = _cpu_by_app_psutil(wait)
         except ImportError:
@@ -207,7 +223,7 @@ def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: flo
     apps = [a for a in apps if a in ADVICE or a.lower().removesuffix(".exe") not in WINDOWS_PARTS]
     cpu_busy = cpu is not None and cpu >= BUSY_PCT
     if cpu_busy and own is not None and own >= cpu / 2:
-        return (f"Your PC is busy (CPU {cpu:.0f}%), and SprigCast is {own:.0f}% of that. Optimize can pick "
+        return (f"Your {MACHINE} is busy (CPU {cpu:.0f}%), and SprigCast is {own:.0f}% of that. Optimize can pick "
                 "lighter settings for this PC.")
     parts = []
     if cpu is not None and cpu >= BUSY_PCT:
@@ -221,23 +237,23 @@ def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: flo
         # 100%, while SprigCast drew on the laptop's small chip). Other apps (games, OBS) may well be drawing.
         apps = [a for a in apps if a not in ADVICE]
         if not apps:
-            return (f"Your PC is busy ({load}). Turning Preview off (right-click a canvas) or using fewer canvases "
+            return (f"Your {MACHINE} is busy ({load}). Turning Preview off (right-click a canvas) or using fewer canvases "
                     "gives it room.")
     if not apps:
-        return f"Your PC is busy ({load}) with other work, which can cost SprigCast frames."
+        return f"Your {MACHINE} is busy ({load}) with other work, which can cost SprigCast frames."
     if apps[0] in ADVICE:  # Windows' own job (heavy_apps puts it first): what to do about that one
         advice = ADVICE[apps[0]]
-        return f"Your PC is busy ({load}): {apps[0]} is using it. {advice[:1].upper()}{advice[1:]}."
+        return f"Your {MACHINE} is busy ({load}): {apps[0]} is using it. {advice[:1].upper()}{advice[1:]}."
     names = apps[0] if len(apps) == 1 else ", ".join(apps[:-1]) + " and " + apps[-1]
     verb = "is" if len(apps) == 1 else "are"
-    return (f"Your PC is busy ({load}): {names} {verb} using it too. "
+    return (f"Your {MACHINE} is busy ({load}): {names} {verb} using it too. "
             "Closing them helps if frames start dropping.")
 
 
 def spike_line(apps: list[tuple[str, float]], cpu: float | None) -> str:
     """The log line for a pinned CPU: who had it."""
     who = ", ".join(f"{name} {pct:.0f}%" for name, pct in apps) or "no single app stood out"
-    return f"PC CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more (SprigCast not counted); heaviest: {who}"
+    return f"{MACHINE} CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more (SprigCast not counted); heaviest: {who}"
 
 
 # Another app using the graphics card in bursts while SprigCast misses frames. On the user's PC (2026-12-05, build

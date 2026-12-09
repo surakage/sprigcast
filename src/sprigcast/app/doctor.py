@@ -493,8 +493,29 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
                                         capture_output=True, text=True, timeout=2).stdout
         except (OSError, subprocess.SubprocessError):
             return None
-    found = [int(v) for v in _MAC_BUSY.findall(ioreg_text or "")]
+    global mac_cards
+    cards = mac_card_loads(ioreg_text or "")
+    mac_cards = cards
+    found = [pct for _name, pct in cards]
     return float(min(100, max(found))) if found else None
+
+
+mac_cards: list[tuple[str, int]] = []  # each graphics chip's load at the last read: the "by card" log lines
+
+
+def mac_card_loads(ioreg_text: str) -> list[tuple[str, int]]:
+    """(chip, busy %) for each IOAccelerator in `ioreg -c IOAccelerator` output. A 2018 MacBook Pro has two (Intel
+    UHD 630 and AMD 555X); its log said "graphics card at 100% ... by card: unknown" on a quiet Mac, then "only 8%
+    used" (Maple, 0.6 build 3), so the log now says which chip read what."""
+    out: list[tuple[str, int]] = []
+    for block in re.split(r"(?m)^[ |]*\+-o ", ioreg_text)[1:]:
+        name = block.split(None, 1)[0] if block.strip() else "?"
+        found = [int(v) for v in _MAC_BUSY.findall(block)]
+        if found:
+            out.append((name.removesuffix("Accelerator") or name, min(100, max(found))))
+    if not out:  # not ioreg's tree shape: just the figures
+        out = [("graphics", min(100, int(v))) for v in _MAC_BUSY.findall(ioreg_text)]
+    return out
 
 
 def linux_gpu_load(drm: Path = Path("/sys/class/drm")) -> float | None:

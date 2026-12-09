@@ -993,17 +993,21 @@ class Engine:
                             from sprigcast.app.gpu_usage import log_gpu_users_later
 
                             log_gpu_users_later(1000 * gpu_waited)
+                        woke_late = max(0.0, woke - (next_tick - interval))
                         if now - late_logged >= LATE_LOG_EVERY_S:
                             late_logged = now
-                            log.info("%s (%d missed): woke %.1f ms late, %scommands %.1f ms, frame %.1f ms%s%s%s%s",
-                                     LATE_CARRIED if carried else "late frame",
-                                     missed, 1000 * max(0.0, woke - (next_tick - interval)),
-                                     f"graphics card behind {1000 * gpu_waited:.1f} ms, " if gpu_waited >= 0.001
-                                     else "",
-                                     1000 * (started - woke - gpu_waited), 1000 * (render_times[-1]), self._where(),
-                                     pacing.pause_since(next_tick - 2 * interval),
-                                     f"; held up at {held_at}" if held_at else "",
-                                     f"; {late_held - 1} more late since the last line" if late_held > 1 else "")
+                            # No frame lost and Python woke under a frame late: nothing to see (Maple's Mac log, 0.6
+                            # build 3: 188 such lines, 67 under 10 ms), kept for a debug log.
+                            log.log(logging.INFO if not carried or woke_late >= interval else logging.DEBUG,
+                                    "%s (%d missed): woke %.1f ms late, %scommands %.1f ms, frame %.1f ms%s%s%s%s",
+                                    LATE_CARRIED if carried else "late frame",
+                                    missed, 1000 * woke_late,
+                                    f"graphics card behind {1000 * gpu_waited:.1f} ms, " if gpu_waited >= 0.001
+                                    else "",
+                                    1000 * (started - woke - gpu_waited), 1000 * (render_times[-1]), self._where(),
+                                    pacing.pause_since(next_tick - 2 * interval),
+                                    f"; held up at {held_at}" if held_at else "",
+                                    f"; {late_held - 1} more late since the last line" if late_held > 1 else "")
                             late_held = 0
                         next_tick += missed * interval
                 else:

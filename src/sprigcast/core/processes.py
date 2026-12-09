@@ -1,4 +1,4 @@
-"""Every running process from one call to Windows: id, parent, name and CPU time used.
+"""Every running process from one call to Windows (or one `ps` run on a Mac): id, parent, name and CPU time used.
 
 psutil reads one process at a time, and for a process it may not open (Windows Defender, services) it falls back to
 a walk over every process on the PC with Python's lock held, about 17 ms each. Naming the heaviest apps while the
@@ -43,10 +43,53 @@ def parse(raw: bytes, text_at) -> list[Running]:
     return out
 
 
+def cpu_seconds(text: str) -> float:
+    """ps's TIME column ("[dd-][hh:]mm:ss[.cc]") in seconds."""
+    days, _, rest = text.strip().rpartition("-")
+    total = 0.0
+    for part in rest.split(":"):
+        total = total * 60 + float(part)
+    return total + 86400 * int(days or 0)
+
+
+def parse_ps(text: str) -> list[Running]:
+    """`ps -axo pid=,ppid=,time=,comm=` lines: comm is the program's path (spaces and all), its last part the name."""
+    out: list[Running] = []
+    for line in text.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4:
+            continue
+        try:
+            pid, parent, cpu = int(parts[0]), int(parts[1]), cpu_seconds(parts[2])
+        except ValueError:
+            continue
+        out.append(Running(pid, parent, parts[3].strip().rsplit("/", 1)[-1], cpu))
+    return out
+
+
+def _mac_snapshot() -> list[Running]:
+    """A Mac: one `ps` run (about 20 ms, Python free meanwhile). psutil asks the system once per process with
+    Python's lock held, and every App sound row's scan behind it froze the whole window for 3-4 s on the 2018
+    MacBook Pro (Maple, 0.6 build 3)."""
+    import subprocess
+
+    try:
+        done = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,time=,comm="], capture_output=True, text=True,
+                              timeout=5)
+    except (subprocess.SubprocessError, ValueError) as exc:
+        raise OSError(f"ps failed: {exc}") from exc
+    found = parse_ps(done.stdout)
+    if not found:
+        raise OSError(f"ps gave nothing (exit {done.returncode})")
+    return found
+
+
 def snapshot() -> list[Running]:
-    """Everything running now. Raises OSError where Windows can't be asked this way (other systems: psutil)."""
+    """Everything running now. Raises OSError where it can't be asked this way (Linux: psutil and /proc)."""
+    if sys.platform == "darwin":
+        return _mac_snapshot()
     if sys.platform != "win32" or struct.calcsize("P") != 8:
-        raise OSError("only asked on 64-bit Windows")
+        raise OSError("only asked on 64-bit Windows and Macs")
     import ctypes
 
     ntdll = ctypes.WinDLL("ntdll")

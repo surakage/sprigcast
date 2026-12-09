@@ -53,3 +53,15 @@ def test_windows_gives_this_process_and_its_parent_in_one_call():
 def test_elsewhere_it_says_so():
     with pytest.raises(OSError):
         processes.snapshot()
+
+
+def test_a_macs_list_comes_from_one_ps_run():
+    """Maple's Mac (0.6 build 3): psutil's per-process walk under every App sound row froze the window 3-4 s."""
+    text = ("    1     0   12:03.45 /sbin/launchd\n"
+            "  812     1    0:01.50 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n"
+            "  900   812 1-02:00:00 clang\n"
+            "  bad line\n")
+    found = processes.parse_ps(text)
+    assert [(p.pid, p.parent, p.name) for p in found] == [(1, 0, "launchd"), (812, 1, "Google Chrome"),
+                                                           (900, 812, "clang")]
+    assert found[0].cpu_s == 723.45 and found[1].cpu_s == 1.5 and found[2].cpu_s == 86400 + 7200
