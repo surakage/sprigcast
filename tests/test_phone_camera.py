@@ -748,3 +748,23 @@ def test_quick_back_and_forth_turns_refit_the_leaf_once_it_settles(server, monke
     assert phone_camera.turned(garden) == []
     clock[0] += phone_camera.TURN_SETTLE_S
     assert [(old, new) for _c, old, new in phone_camera.turned(garden)] == [((720, 1280), (1280, 720))]
+
+
+def test_a_phone_leafs_sound_shows_on_the_live_sound_card(server, monkeypatch):
+    """User 2026-12-09: "no sound shows in the sound area": the phone's sound reached the mix as a "Browser" sound,
+    which Live keeps under More. A Phone Screen's sound sits with Game (10 dB down: it comes at full volume), a
+    Phone Camera's mic with Voice; leaves made before get their home when the garden syncs."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    screen = phone_camera.new_settings(screen=True)
+    assert screen["group"] == "Game" and screen["volume_db"] == phone_camera.SCREEN_SOUND_DB
+    assert phone_camera.new_settings()["group"] == "Voice" and "volume_db" not in phone_camera.new_settings()
+    monkeypatch.setattr(phone_camera, "_server", server)
+    old = SimpleNamespace(kind="browser", settings={"phone": "code1", phone_camera.KIND_KEY: "screen",
+                                                    "url": server.view_url("code1", True)})
+    mine = SimpleNamespace(kind="browser", settings={"phone": "code1", "group": "Music",
+                                                     "url": server.view_url("code1")})
+    assert phone_camera.sync(SimpleNamespace(sources=[old, mine]))
+    assert old.settings["group"] == "Game" and "volume_db" not in old.settings  # its level stays as set
+    assert mine.settings["group"] == "Music"  # moved by hand: stays
