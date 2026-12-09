@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../camera/camera_slot.dart';
 import '../log.dart';
 import 'client.dart';
 
@@ -70,6 +71,11 @@ class CompanionModel extends ChangeNotifier {
 
   final SprigCastClient client;
   late final logs = LogSender(client.ask, () => features);
+  final Map<bool, CameraSlot> _slots = {};
+
+  /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
+  CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
+      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper);
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
@@ -218,6 +224,9 @@ class CompanionModel extends ChangeNotifier {
   void dispose() {
     _healthTimer?.cancel();
     logs.dispose();
+    for (final slot in _slots.values) {
+      slot.dispose();
+    }
     for (final s in _subs) {
       s.cancel();
     }
