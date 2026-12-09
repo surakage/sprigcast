@@ -40,7 +40,7 @@ final class VideoEncoder {
 
   /// A new screen frame: turn it upright, scale it, encode it.
   func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
-    var image = CIImage(cvPixelBuffer: pixels).oriented(orientation)
+    var image = CIImage(cvPixelBuffer: pixels).oriented(Self.upright(orientation))
     let full = image.extent.size
     let scale = min(1, longSide / max(full.width, full.height))
     // even sizes for the encoder
@@ -122,6 +122,19 @@ final class VideoEncoder {
     forceKey = true
     ShareLog.write("video encoder: H.264 \(Int(want.width))x\(Int(want.height)), \(bitrate / 1000) kbps")
     return true
+  }
+
+  /// ReplayKit's orientation tag says which way the phone is turned, not the EXIF way to fix the picture: its
+  /// .left needs a quarter turn clockwise (what WebRTC does with it), which CIImage calls .right, and the
+  /// other way round. Without the swap, a landscape screen came out upside down.
+  static func upright(_ tag: CGImagePropertyOrientation) -> CGImagePropertyOrientation {
+    switch tag {
+    case .left: return .right
+    case .right: return .left
+    case .leftMirrored: return .rightMirrored
+    case .rightMirrored: return .leftMirrored
+    default: return tag
+    }
   }
 
   // MARK: AVCC -> Annex B
