@@ -519,6 +519,43 @@ def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
 _STEADY_SIZES: dict[str, QSize] = {}  # a tabbed pop-up's pages size, kept for this run (it opens at it next time)
 
 
+def _pill_look(picks: QWidget, pad: int) -> None:
+    """(user 2026-12-06 "use the live and build style for the tabs") the header's Live | Build pill: a sunken
+    strip with an edge, bold words, the picked tab in the silver "where you are" fill; `pad` each side of a word."""
+    picks.setStyleSheet(
+        f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+        f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px {pad}px;"
+        f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+        f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
+        + theme.pick_checked("#segmented QPushButton"))
+
+
+def _snug_pill(picks: QWidget, room: int) -> None:
+    """A tab pill with more tabs than its column has room for at the usual spacing (Alerts' All Alerts: Sound,
+    Queue, Looks, Before/After, Colors, Text, Rules needed 520 px in a 500 px column, and longer words in Spanish
+    more) gets less room around each word, never cut words: the most padding that fits, down to 4 px."""
+    from sprigcast.app.segmented import LIT_WEIGHT
+
+    chips = picks.group.buttons()
+    if not chips:
+        return
+    font = QFont(chips[0].font())
+    font.setWeight(LIT_WEIGHT)
+    font.setBold(True)
+    words = [QFontMetrics(font).horizontalAdvance(c.text().replace("&&", "&")) + (c.iconSize().width() + 6
+             if not c.icon().isNull() else 0) for c in chips]
+    margins = picks.layout().contentsMargins()
+    around = margins.left() + margins.right() + picks.layout().spacing() * (len(chips) - 1) + 2
+    for pad in (14, 11, 8, 6, 4):
+        if sum(words) + len(chips) * (2 * pad + 4) + around <= room:
+            break
+    if pad == 14:
+        return
+    _pill_look(picks, pad)
+    for chip, word in zip(chips, words):
+        chip.setMinimumWidth(word + 2 * pad + 4)
+
+
 class _FitTabs(QTabWidget):
     """The pages with their own bar hidden (the pill above picks): as big as the page shown, not the biggest."""
 
@@ -1350,14 +1387,8 @@ class SettingsDialog(CardDialog):
 
     def _picks(self, names: list[str], pages: QTabWidget, logos: bool = False) -> QWidget:
         picks = Choice(tuple(enumerate(names)), 0, pill=True)
-        # (user 2026-12-06 "use the live and build style for the tabs") the header's Live | Build pill: a sunken
-        # strip with an edge, bold words, the picked tab in the silver "where you are" fill
-        picks.setStyleSheet(
-            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 14px;"
-            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
-            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
-            + theme.pick_checked("#segmented QPushButton"))
+        picks.setProperty("tabPill", True)
+        _pill_look(picks, 14)
         picks.layout().setContentsMargins(4, 4, 4, 4)
         from sprigcast.app.segmented import room_for_bold
         from sprigcast.app import platform_logos
@@ -1432,6 +1463,11 @@ class SettingsDialog(CardDialog):
     def _steady_size(self) -> None:
         from sprigcast.app.card import screen_room
 
+        if self.tabs is not None:  # tab pills inside the tabs fit the tabs' width: tighter, never past the edge
+            for pill in self.tabs.findChildren(Choice):
+                if pill.property("tabPill"):
+                    _snug_pill(pill, self.tabs.maximumWidth())
+
         tabs, shown = self.tabs, self.tabs.currentIndex()
         top_left = self.pos()
         self.setUpdatesEnabled(False)  # each tab is laid out once, unseen, to learn the size it needs
@@ -1449,6 +1485,7 @@ class SettingsDialog(CardDialog):
                 widest, tallest = max(widest, hint.width()), max(tallest, hint.height())
             room = screen_room(self)
             self._steady = QSize(widest, tallest).expandedTo(_STEADY_SIZES.get(self._steady_key(), QSize()))
+            self._steady = self._steady.boundedTo(tabs.maximumSize())  # the width the tabs were made, at most
             tabs.setMinimumSize(self._steady)
             self.adjustSize()
             over = self.frameGeometry().height() - room.height() if room is not None else 0
@@ -1495,6 +1532,9 @@ class SettingsDialog(CardDialog):
         keep_on_screen(self)  # only if the taller tab would run off the screen
         if self.tabs is not None and getattr(self, "_steady", None) is not None:  # grown: it stays this big now
             self._steady = self._steady.expandedTo(self.tabs.size()).expandedTo(self.tabs.sizeHint())
+            # never wider than the tabs were made: a wide page's hint (Alerts' Style, 520) ran the column 20 px past
+            # the card's right edge and cut its last chip off (Poppy, 2026-12-09)
+            self._steady = self._steady.boundedTo(self.tabs.maximumSize())
             self.tabs.setMinimumSize(self._steady)
             _STEADY_SIZES[self._steady_key()] = self._steady
 
