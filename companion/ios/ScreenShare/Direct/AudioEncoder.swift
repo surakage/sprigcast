@@ -52,10 +52,24 @@ final class AudioEncoder {
     guard copied == noErr else { return }
     let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
     let uptime = ProcessInfo.processInfo.systemUptime
+    let sincePrevious = uptime - lastArrival
+    let wasQuiet = lastArrival > 0 && sincePrevious > Self.quietFor
+    lastArrival = uptime
+    // When music stops, iOS holds back its last ~0.5 s and then hands it all over within a few ms, after the
+    // filler has already covered that time. Playing any of it put stray scraps of music after the stop. So once
+    // the filler is on, a burst that starts behind the stream is dropped whole, up to its last buffer; sound only
+    // comes back with a buffer that arrives at the normal pace (or on time after a real pause).
+    if silent, firstTime != nil {
+      if swallowing, sincePrevious < Self.burstGap { return }
+      if at < sentUpTo - 0.005 {
+        if !swallowing { ShareLog.write(String(format: "sound: dropped iOS's late burst (%.0f ms behind)", (sentUpTo - at) * 1000)) }
+        swallowing = true
+        return
+      }
+    }
+    swallowing = false
     // how far iOS's sound times run behind the host clock when they reach us; filler follows the same times
     lag = CMClockGetTime(CMClockGetHostTimeClock()).seconds - at
-    let wasQuiet = lastArrival > 0 && uptime - lastArrival > Self.quietFor
-    lastArrival = uptime
     if firstTime == nil {
       firstTime = at
     } else if at - sentUpTo > Self.gapLimit {
@@ -73,7 +87,6 @@ final class AudioEncoder {
       offClock(at - sentUpTo, wasQuiet: wasQuiet)
     }
     let resuming = silent
-    silent = false
     // the stream is already past part of this buffer (filler covered it, or iOS sent it twice): skip that part.
     // Sound is always sent at iOS's own times, so nothing piles up ahead of or behind SprigCast's clock.
     let overlap = Int((sentUpTo - at) * Double(Self.sampleRate))
@@ -108,7 +121,7 @@ final class AudioEncoder {
       }
     }
     if overlap > 0 {
-      guard overlap < Int(out.frameLength) else { return }
+      guard overlap < Int(out.frameLength) else { return }  // all of it already covered: still silent
       let left = Int(out.frameLength) - overlap
       for ch in 0..<Int(pcm.channelCount) {
         let p = out.floatChannelData![ch]
@@ -116,6 +129,7 @@ final class AudioEncoder {
       }
       out.frameLength = AVAudioFrameCount(left)
     }
+    silent = false
     if resuming { fade(out, from: 0, count: Int(out.frameLength), rising: true) }
     append(out)
     pack()
@@ -126,6 +140,8 @@ final class AudioEncoder {
   static let gapFill = 0.03  // fill a gap longer than this with silence
   static let quietFor = 0.12  // iOS counts as quiet once no sound has come for this long (its own delay is less)
   private var lastArrival: TimeInterval = 0
+  private var swallowing = false  // dropping a late burst after the filler started
+  static let burstGap = 0.008  // buffers this close together are one burst (the normal pace is ~23 ms)
   private var offClockLogged = 0
 
   /// Log (first 20 per share) a real buffer whose time isn't where the stream is, to see how iOS behaves.
