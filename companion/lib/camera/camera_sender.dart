@@ -40,6 +40,7 @@ class CameraSender extends ChangeNotifier {
   bool _running = false;
   int _offer = 0;
   bool _ready = false;
+  Timer? _beat;
 
   Future<void> _set(Sending next, String text) async {
     state = next;
@@ -54,6 +55,7 @@ class CameraSender extends ChangeNotifier {
     }
     _running = true;
     _again?.cancel();
+    _beat?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
     try {
       await _stopMedia();
@@ -192,8 +194,15 @@ class CameraSender extends ChangeNotifier {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _set(Sending.live, 'Live in SprigCast');
         signal.state('live');
+        // SprigCast's leaf counts the phone as there only while it hears "live" every few seconds (6 s), like the
+        // browser page's 2 s check-in; without it the leaf said "Waiting for your phone" while showing the screen
+        _beat?.cancel();
+        _beat = Timer.periodic(const Duration(seconds: 2), (_) {
+          if (_running && state == Sending.live) signal.state('live');
+        });
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        _beat?.cancel();
         signal.state('ended');
         _retry('Lost SprigCast. Trying again…');
       }
@@ -231,6 +240,7 @@ class CameraSender extends ChangeNotifier {
     debugPrint('CameraSender: retrying: $text');
     _set(Sending.retrying, text);
     _again?.cancel();
+    _beat?.cancel();
     if (_running) _again = Timer(const Duration(seconds: 3), start);
   }
 
@@ -249,6 +259,7 @@ class CameraSender extends ChangeNotifier {
   Future<void> stop({bool quiet = false}) async {
     _running = false;
     _again?.cancel();
+    _beat?.cancel();
     await _stopMedia();
     await _background(false);
     if (_ready) preview.srcObject = null;
@@ -270,6 +281,7 @@ class CameraSender extends ChangeNotifier {
   void dispose() {
     _running = false;
     _again?.cancel();
+    _beat?.cancel();
     _stopMedia();
     _background(false);
     if (_ready) preview.dispose();

@@ -52,6 +52,7 @@ object ScreenSound {
         val audioInput: Any = module.audioInput ?: return false
         if (!setCallback(audioInput, Callback(projection))) return false
         input = audioInput
+        Log.i(TAG, "phone sound on: swapping WebRTC's mic blocks for the phone's playback")
         return true
     }
 
@@ -71,6 +72,10 @@ object ScreenSound {
     }
 
     private class Callback(val projection: MediaProjection) : JavaAudioDeviceModule.AudioBufferCallback {
+        private var blocks = 0
+        private var peak = 0
+        private var empty = 0
+
         override fun onBuffer(
             buffer: ByteBuffer, audioFormat: Int, channelCount: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long,
         ): Long {
@@ -86,9 +91,16 @@ object ScreenSound {
                         readAt = (readAt + 1) % ring.size
                         filled--
                         s
-                    } else 0
+                    } else 0.also { empty++ }
                     shorts.putShort(i * 2, sample)
+                    peak = maxOf(peak, kotlin.math.abs(sample.toInt()))
                 }
+            }
+            // once every ~5 s (500 blocks of 10 ms): how loud the phone's sound was and how often it ran dry
+            if (++blocks % 500 == 0) {
+                Log.i(TAG, "sent ${blocks} blocks, ${sampleRate} Hz x${channelCount}, peak ${peak}, empty samples ${empty}")
+                peak = 0
+                empty = 0
             }
             return captureTimeNs
         }
@@ -134,6 +146,7 @@ object ScreenSound {
             return
         }
         capture.startRecording()
+        Log.i(TAG, "playback capture open: ${sampleRate} Hz x${channelCount}, state ${capture.recordingState}")
         record = capture
         val thread = Thread({
             val chunk = ShortArray(sampleRate * channelCount / 100) // 10 ms
