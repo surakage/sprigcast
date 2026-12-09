@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
 import secrets
 import socket
 import socketserver
@@ -99,6 +100,7 @@ class Session:
         self.state = ""
         self.seen = 0.0  # when the phone last asked anything
         self.report = ""  # what the leaf's page last said it receives (logged when it changes)
+        self.report_at = 0.0  # when a report line was last logged
         self.video = (0, 0)  # the phone's picture as it arrives, turned the way the phone is held
         self.video_at = 0.0
 
@@ -136,9 +138,21 @@ def _report_line(text: str) -> str:
     pictures = number("frames")
     if r.get("cleared") is True:
         return "the phone stopped sending; picture cleared (nothing new for 2 s)"
+    rate = (f", {number('fps')} fps, {number('dropped')} dropped" if pictures and "fps" in r else "")  # (Maple: no fps to measure)
     return (f"connection {word('connection')}, video {word('codec')}, "
-            f"{'pictures arriving' if pictures else 'no pictures yet'} ({number('width')}x{number('height')}), "
+            f"{'pictures arriving' if pictures else 'no pictures yet'} ({number('width')}x{number('height')}{rate}), "
             f"sound {word('audio')} (heard by the page: {word('ears')}), player {word('player')}")
+
+
+_RATE = re.compile(r", \d+ fps, \d+ dropped")
+REPORT_EVERY_S = 60.0  # a report that changed only its frame rate is logged at most this often
+
+
+def report_changed(line: str, before: str, logged_at: float, now: float) -> bool:
+    """Log this report line? When something other than its rate changed, or its rate after REPORT_EVERY_S."""
+    if _RATE.sub("", line) != _RATE.sub("", before):
+        return True
+    return line != before and now - logged_at >= REPORT_EVERY_S
 
 
 def _report_size(text: str) -> tuple[int, int] | None:
@@ -513,8 +527,10 @@ def _handler(server: PhoneServer, phone: bool):
                     size = _report_size(text)
                     if size:
                         session.video, session.video_at = size, time.monotonic()
-                    changed = line != session.report
+                    changed = report_changed(line, session.report, session.report_at, time.monotonic())
                     session.report = line
+                    if changed:
+                        session.report_at = time.monotonic()
                     reply = b"{}"
                     if line and changed:
                         log.info("phone camera: on this PC: %s", line)
@@ -782,20 +798,26 @@ canvas { position: fixed; inset: 0; visibility: hidden; }</style></head>
   const STALE_MS = 2000;
   let last = performance.now(), when = -1;
   setInterval(() => {
-    if (!v.requestVideoFrameCallback && v.currentTime !== when) { when = v.currentTime; last = performance.now(); seen = true; }
+    if (!v.requestVideoFrameCallback && v.currentTime !== when) { when = v.currentTime; last = performance.now(); seen = true; cleared = false; }
     const stale = performance.now() - last > STALE_MS;
     v.style.visibility = stale ? "hidden" : "visible";
     if (stale) held.style.visibility = "hidden";
     if (stale !== cleared) { cleared = stale; report(); }  // said in SprigCast's log as it happens
   }, 250);
   const look = () => {
-    if (v.requestVideoFrameCallback) { last = performance.now(); seen = true; v.style.visibility = "visible"; }
+    // A picture: not cleared any more, before anything reports (the first picture's resize report said "cleared"
+    // on every connect, Maple 0.6 build 4).
+    if (v.requestVideoFrameCallback) { last = performance.now(); seen = true; cleared = false; v.style.visibility = "visible"; }
     const pic = wide(v.videoWidth, v.videoHeight), page = wide(innerWidth, innerHeight);
     const turning = pic !== 0 && page !== 0 && pic !== page;
+    // One picture at a time (user, Mac 0.6 build 4: on a turn the upright and sideways pictures showed together
+    // for a moment): the held one alone until the page has turned too, then the live one alone, in one step.
     if (turning) {
       held.style.visibility = held.width ? "visible" : "hidden";
+      v.style.opacity = held.width ? "0" : "1";
     } else {
       held.style.visibility = "hidden";
+      v.style.opacity = "1";
       if (v.videoWidth && n++ % 3 === 0) {  // every third picture: light, and at most a tenth of a second old
         if (held.width !== v.videoWidth || held.height !== v.videoHeight) {
           held.width = v.videoWidth; held.height = v.videoHeight;
@@ -848,7 +870,10 @@ async function answer(offer) {
   await pc.setRemoteDescription({type: "offer", sdp: offer.sdp});
   try {  // VP8 first: decoded in software the same way everywhere (H.264's path varies with the page engine)
     const codecs = RTCRtpReceiver.getCapabilities("video").codecs;
-    const rank = (c) => /vp8/i.test(c.mimeType) ? 0 : /vp9/i.test(c.mimeType) ? 1 : 2;
+    // A Mac decodes H.264 on its own chip when the page engine has H.264 at all (iPhones encode it on theirs):
+    // then it goes first there (Maple: VP8 from an iPhone cost ~80% of a core on the 2018 MacBook Pro).
+    const mac = /Mac/.test(navigator.platform) && codecs.some((c) => /h264/i.test(c.mimeType));
+    const rank = (c) => mac && /h264/i.test(c.mimeType) ? -1 : /vp8/i.test(c.mimeType) ? 0 : /vp9/i.test(c.mimeType) ? 1 : 2;
     const ordered = codecs.slice().sort((a, b) => rank(a) - rank(b));
     for (const t of pc.getTransceivers()) {
       if (t.receiver.track && t.receiver.track.kind === "video") t.setCodecPreferences(ordered);
@@ -877,6 +902,8 @@ async function report() {  // what this PC receives, for SprigCast's log
     stats.forEach((s) => {
       if (s.type === "inbound-rtp" && s.kind === "video") {
         out.frames = s.framesDecoded || 0;
+        out.fps = Math.round(s.framesPerSecond || 0);
+        out.dropped = s.framesDropped || 0;
         const c = s.codecId && stats.get(s.codecId);
         if (c) out.codec = c.mimeType;
       }
