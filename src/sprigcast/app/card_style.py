@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -433,22 +434,53 @@ class BrandKitCard(CardDialog):
                                    " border-radius: 12px; padding: 10px; }")
         self.preview.setMinimumHeight(76)
         top.addWidget(self.preview)
+        # (user 2026-12-08 "not one long list, utilize tabs") Colors, Fonts and Pictures each on a tab under the
+        # preview, picked by the house's pill; the stack keeps the tallest tab's size so the pop-up never jumps
+        from sprigcast.app.leaf_pops import crisp_pill
+        from sprigcast.app.media_dialog import Choice
+
+        self.tab_names = ("Colors", "Fonts", "Pictures")
+        self.tab_picker = crisp_pill(Choice(tuple(enumerate(self.tab_names)), 0, pill=True))
+        for chip in self.tab_picker.group.buttons():
+            chip.setMinimumHeight(30)
+        self.body.addWidget(self.tab_picker)
+        self.pages = QStackedWidget()
+        self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.body.addWidget(self.pages)
+        self.tab_picker.group.idClicked.connect(self.show_tab)
+
+        def page(title: str) -> QVBoxLayout:
+            frame, box = section(tr(title), 8)
+            holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            lay = QVBoxLayout(holder)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(frame)
+            lay.addStretch(1)
+            self.pages.addWidget(holder)
+            return box
+
         # colours
-        colours = self.section("Colors", 8)
+        colours = page("Colors")
         self.colour_rows: list[tuple[QLineEdit, QLineEdit]] = []
+        # (Dew's sweep 47) one line per colour, its colour then its name; an unnamed one shows "Color 1" (kept
+        # as brand-1, the name cards use for it), not "brand-1" in the box
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
         named = list((kit.get("colors") or {}).items())
         for i in range(style.MOST_BRAND_COLOURS):
             label, value = named[i] if i < len(named) else (f"brand-{i + 1}", "")
-            name = QLineEdit(label)
+            name = QLineEdit("" if label == f"brand-{i + 1}" else label)
             name.setMaxLength(24)
-            name.setPlaceholderText(f"brand-{i + 1}")
+            name.setPlaceholderText(tt(f"Color {i + 1}"))
+            name.setProperty("fallback", f"brand-{i + 1}")
+            name.setFixedHeight(38)  # the colour pill's height: one even line
+            name.setToolTip(tr("Its name in card Styles (empty: brand-{n})", n=i + 1))
             code = QLineEdit(value)
             self.colour_rows.append((name, code))
-            grid.addWidget(name, i // 2 * 2, i % 2)
-            grid.addWidget(self._colour_pill(code), i // 2 * 2 + 1, i % 2)
+            grid.addWidget(self._colour_pill(code), i, 0)
+            grid.addWidget(name, i, 1)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         colours.addLayout(grid)
@@ -457,7 +489,7 @@ class BrandKitCard(CardDialog):
         self.from_logo = from_logo
         colours.addWidget(from_logo, 0, Qt.AlignmentFlag.AlignLeft)
         # fonts
-        fonts = self.section("Fonts", 8)
+        fonts = page("Fonts")
         self.fonts: dict[str, tuple[QComboBox, FileChip]] = {}
         for key, words in (("title_font", "Title Font"), ("body_font", "Body Font")):
             value = str(kit.get(key) or "")
@@ -478,7 +510,7 @@ class BrandKitCard(CardDialog):
             fonts.addWidget(chip)
             self.fonts[key] = (box, chip)
         # pictures
-        pictures = self.section("Pictures", 8)
+        pictures = page("Pictures")
         self.pictures: dict[str, FileChip] = {}
         for key, words in (("logo", "Logo"), ("frame", "Frame"), ("background", "Background")):
             pictures.addWidget(section_title(tt(words)))
@@ -501,6 +533,11 @@ class BrandKitCard(CardDialog):
         self._timer.start()
         self._drawn = None
         self._refresh()
+
+    def show_tab(self, index: int) -> None:
+        """Colors, Fonts or Pictures."""
+        self.pages.setCurrentIndex(index)
+        self.tab_picker.set_value(index)
 
     def _colour_pill(self, code: QLineEdit) -> QWidget:
         from sprigcast.app.color_picker import Swatch, color_of, hex_of, pick_color
@@ -538,7 +575,7 @@ class BrandKitCard(CardDialog):
         colours = {}
         for name, code in self.colour_rows:
             if code.text().strip():
-                colours[name.text().strip() or name.placeholderText()] = code.text().strip()
+                colours[name.text().strip() or name.property("fallback")] = code.text().strip()
         out: dict[str, Any] = {"name": self.name.text().strip(), "colors": colours}
         for key, (box, chip) in self.fonts.items():
             out[key] = chip.path or box.currentText().strip()
@@ -560,7 +597,7 @@ class BrandKitCard(CardDialog):
                  if code.text().strip() and name.text().strip().lower() in style.NAMED]
         if taken:  # a name that's already a colour word (gold, red…) is kept as "<name>-brand": say so
             self._say(tr("“{name}” is already a color word, so it's saved as “{name}-brand”.", name=taken[0]))
-        names = [n for n, _c in ((name.text().strip() or name.placeholderText(), code.text().strip())
+        names = [n for n, _c in ((name.text().strip() or name.property("fallback"), code.text().strip())
                                  for name, code in self.colour_rows) if _c]
         if not names:
             self.preview.setText(tr("Add a color to see your card"))
@@ -630,7 +667,7 @@ class BrandKitCard(CardDialog):
         named = list((kit.get("colors") or {}).items())
         for i, (name, code) in enumerate(self.colour_rows):
             label, value = named[i] if i < len(named) else (f"brand-{i + 1}", "")
-            name.setText(label)
+            name.setText("" if label == f"brand-{i + 1}" else label)
             code.setText(value)
         for key, (box, chip) in self.fonts.items():
             value = str(kit.get(key) or "")

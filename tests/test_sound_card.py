@@ -243,7 +243,7 @@ def test_a_new_set_of_sounds_reuses_the_rows(app):
                      Sound("music", "Music", group="Game", muted=True), Sound("x", "Extra", group="Game")])
     assert set(map(id, card.rows.values())) == rows  # the same widgets, showing the new sounds
     assert card.names["mic2"].text() == "Other mic" and card.notes["mic2"].text() == "-6 dB"
-    assert card.notes["music"].text() == "muted" and card.notes["x"].text() == ""
+    assert card.notes["music"].text() == "muted" and card.notes["x"].text() == "0 dB"  # (Dew's sweep 45) every row says its volume
     assert card.parts["Game"]["count"] == 2 and card.parts["Game"]["ids"] == ["music", "x"]
     meter = card.meters["x"]
     QTest.mouseClick(meter, Qt.MouseButton.LeftButton, pos=QPoint(6, meter.height() // 2))

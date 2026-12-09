@@ -66,11 +66,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 13, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 14, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Just the Critter: it jumps in, breathes, blinks and calls out. Jars are now Woven Baskets that fall "
+          "new": "Each basket uses a reward you pick (made in Tools > Rewards). Just the Critter: it jumps in, breathes, blinks and calls out. Jars are now Woven Baskets that fall "
                  "from the sky, pull the critter up in a beam of light, and crack or get thrown aside when it breaks "
                  "out. Every moment has its own sound. Baskets use rewards you pick (made in Tools > Rewards)."}
 
@@ -1790,17 +1790,27 @@ class CritterCatchSource(Source):
     cards = (
         ("On Screen", ("look",)),
         ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_only", "catch_again")),
-        ("Channel Point Baskets", ("jar_cost", "honey_cost", "moon_cost", "kick_jars")),
+        # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
+        # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
+        ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
+                                   "kick_jar_reward_id", "kick_honey_reward_id", "kick_moon_reward_id")),
         ("Visits", ("wait_min", "wait_max", "common_share", "uncommon_share", "rare_share", "guardian_share",
                     "guardians_per_month", "glimmer_odds")),
-        ("Catch Chance", ("catch_cap", "guardian_cap")),
-        ("Chat", ("chat_replies", "journal_entry", "say_misses", "monthly_reset")),
+        ("Catch Chance", ("catch_cap", "guardian_cap", "monthly_reset")),  # (sweep 48) the month's reset is the
+        ("Chat", ("chat_replies", "journal_entry", "say_misses")),           # Field Journal's, not chat's
         ("Sound", ("spawn_sound", "sound_level")),
     )
     card_switches = {"Channel Point Baskets": "jar_rewards"}
+    reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
+                    **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
+    form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
     labels = {"chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_jars": "Kick Baskets",
+              "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
+              "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
+              "kick_moon_reward_id": "Kick Moon Basket",
               "spawn_sound": "Sounds", "look": "Look"}
-    shows_when = {"jar_cost": ("jar_rewards", (True,)),
+    shows_when = {**{f"kick_{jar}_reward_id": ("kick_jars", (True,)) for jar in JARS},
+                  "jar_cost": ("jar_rewards", (True,)),
                   "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,)),
                   "sound_level": ("spawn_sound", (True,))}
     sleeps = True

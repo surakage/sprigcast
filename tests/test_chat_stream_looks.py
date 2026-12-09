@@ -36,7 +36,7 @@ def test_the_look_is_a_drop_down_on_the_style_tab():
     from sprigcast.core import style
 
     labels = [label for _key, label in chat.ChatSource.choices["chat_look"]]
-    assert labels == sorted(labels) and "Leaf Bubbles" in labels and "Bottom Ticker" in labels
+    assert labels == sorted(labels) and "Leaf Bubbles" in labels and "Ticker" in labels
     assert style.is_style_key("chat_look") and chat.DEFAULTS["chat_look"] == "card"
     assert set(chat.TILE_ORDER) == set(chat.LOOKS) - {"big"}
 

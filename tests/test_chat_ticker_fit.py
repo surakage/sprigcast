@@ -1,4 +1,4 @@
-"""A Bottom Ticker chat runs the full width of its canvas and stays slim (user 2026-12-08: "i would like the chat to
+"""A Ticker chat runs the full width of its canvas and stays slim (user 2026-12-08: "i would like the chat to
 always fill the width of the canvas its added to while keeping the slim look")."""
 
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
@@ -39,3 +39,29 @@ def test_other_chat_looks_and_turned_places_are_left_alone():
     assert not col.fit_tickers() and placed.scale == 1.6
     col, placed = _world(rotation=90.0)
     assert not col.fit_tickers() and placed.scale == 1.6
+
+
+def test_at_the_top_its_box_flips_to_hang_from_the_top_edge():
+    """(user 2026-12-08) "a top version and bottom so the box flips to accommodate what side it's on"."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.chat import ChatMessage
+    from sprigcast.chat.feed import Line
+    from sprigcast.sources.chat import ChatBox
+
+    col, placed = _world()
+    col.fit_tickers()
+    assert col.source("chat").settings.get("ticker_edge", "bottom") == "bottom"
+    placed.y = 10  # moved up to the top
+    assert col.fit_tickers() and col.source("chat").settings["ticker_edge"] == "top" and placed.y == 10
+
+    line = [Line(ChatMessage("twitch", "Moplet", "hi garden!"), 0.0)]
+    corners = {}
+    for edge in ("top", "bottom"):
+        frame = ChatBox({"chat_look": "ticker", "width": 800, "height": 64, "ticker_edge": edge}).draw(line, 0.0)
+        alpha = np.asarray(frame)[..., 3]
+        corners[edge] = (int(alpha[0, -1]), int(alpha[-1, -1]))  # the right end's top and bottom corner
+    assert corners["top"][0] > 0 and corners["top"][1] == 0  # flat on the top edge, round below
+    assert corners["bottom"][0] == 0 and corners["bottom"][1] > 0
