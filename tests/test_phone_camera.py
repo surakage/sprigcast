@@ -416,12 +416,22 @@ def test_a_turned_phone_reshapes_without_waiting_for_the_source_report():
     from sprigcast.app.main_window import MainWindow
 
     calls = []
-    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _changed=lambda: calls.append("changed"))
+    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _send_to_engine=lambda: calls.append("engine"),
+                          _changed_later=lambda: calls.append("saved later"))
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]  # the new shape reaches the engine first (Hawthorn, 0.6 build 5)
     win._turn_phone_cameras = lambda: False
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]
+
+
+def test_a_new_stream_size_wakes_the_window_at_once(tmp_path):
+    """The refit runs on the first frame of the new size, not on the next quarter-second look."""
+    woke = []
+    server = phone_server.PhoneServer(tmp_path)
+    server.on_new_size = lambda: woke.append(1)
+    server.note_stream_size("nobody", (1920, 888))
+    assert woke == [1]
 
 
 def test_the_view_goes_blank_when_the_phone_stops_sending():
