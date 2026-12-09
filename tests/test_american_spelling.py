@@ -13,7 +13,7 @@ BRITISH = re.compile(r"(?i)\b(centre[sd]?|centring|colour(s|ed|ful|ing)?|behavio
 KEEP = {
     "output/nvenc_d3d11.py:417",  # a log line
     # custom looks also accept the British words when people type them (aliases, never shown)
-    "core/style.py:83", "core/style.py:94", "core/style.py:95", "core/style.py:107", "core/style.py:115", "core/style.py:487",  # (eyebrow-colour: a CSS-style alias, never shown)
+    "core/style.py:83", "core/style.py:94", "core/style.py:95", "core/style.py:107", "core/style.py:115", "core/style.py:496",  # (eyebrow-colour: a CSS-style alias, never shown)
     "app/restyle.py:207",  # the `colour` attribute sound dots and meters keep (an attribute name, never shown)
 }
 

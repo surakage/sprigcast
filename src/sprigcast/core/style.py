@@ -114,6 +114,7 @@ ALIASES = {
     "bar-track": "track", "track": "track",
     "eyebrow": "eyebrow", "top-line": "eyebrow", "eyebrow-color": "eyebrow", "eyebrow-colour": "eyebrow",
     "rivets": "rivets", "studs": "rivets",
+    "season": "season", "holiday": "season", "theme": "season",
     "gradient": "gradient", "background-gradient": "gradient", "fill": "gradient",
 }
 BADGES = ("round", "square", "off")
@@ -181,6 +182,7 @@ class Style:
     card_image_fit: str = "cover"  # cover, tile or stretch
     eyebrow: str | None = None  # the top line's colour ("AD BREAK"); None: the label colour, else the accent
     rivets: str | None = None  # (Village Post, from StreamBridge's noticeboard) brass studs in the corners
+    season: str | None = None  # a seasonal or holiday look (core/seasons.py id, or "auto" by the calendar)
     # (cards have no icon: user 2026-12-04 "remove the icons", "dont switch remove")
 
     @property
@@ -195,7 +197,7 @@ class Style:
                 self.small_weight, self.big_italic, self.small_italic, self.big_spacing, self.small_spacing,
                 self.big_case, self.small_case, self.align, self.big_outline, self.badge_side, self.small_position,
                 self.bar_color, self.bar_gradient, self.bar_ends, self.bar_position, self.padding,
-                self.card_image, self.card_image_fit, self.eyebrow, self.rivets)
+                self.card_image, self.card_image_fit, self.eyebrow, self.rivets, self.season)
 
     def shows(self, part: str, settings: dict[str, Any] | None = None, default: bool = True) -> bool:
         """Whether a part (date, dot, label...) is drawn: the custom look wins, then show_<part>, then default."""
@@ -423,6 +425,13 @@ def _rule(what: str, value: str) -> Any:
         return (width if width is not None else (3.0 if what == "inner" else 10.0), col)
     if what in ("label", "track", "eyebrow", "rivets"):
         return colour(v)
+    if what == "season":
+        from sprigcast.core import seasons
+
+        low = v.strip().lower().replace("'", "").replace(" ", "-")
+        low = {"valentines-day": "valentines", "valentine": "valentines", "veterans-day": "veterans",
+               "black-history-month": "black-history", "autumn": "fall", "seasonal": "auto"}.get(low, low)
+        return low if low == seasons.AUTO or low in seasons.SEASONS else None
     if what == "digits":
         words = v.lower().replace("px", " ").split()
         if len(words) >= 2 and all(re.fullmatch(r"-?\d+(?:\.\d+)?", w) for w in words[:-1]) and colour(words[-1]) \
@@ -637,7 +646,7 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
                  padding=rules.get("padding", 0.0),
                  card_image=brand_file(rules.get("card-image", ("", ""))[0]),
                  card_image_fit=rules.get("card-image", ("", "cover"))[1] or "cover",
-                 eyebrow=rules.get("eyebrow"), rivets=rules.get("rivets"))
+                 eyebrow=rules.get("eyebrow"), rivets=rules.get("rivets"), season=rules.get("season"))
 
 
 def look_problems(text: str) -> list[str]:
@@ -920,6 +929,24 @@ LOOKS: dict[str, dict[str, str]] = {
                      "custom_look": "border: none\nshadow: off\nhide: vine, label, date, line, eyebrow\n"
                                     "digits-shadow: 0 3 8 #000000b3\npadding: 8"},
 }
+def _season_look(season: str, card: str, edge: str, accent: str) -> dict[str, str]:
+    """A seasonal or holiday Look (user 2026-12-08): the family cards draw it with core/seasons.py's art; the
+    other cards get its colours and edge. Generic, so any streamer can use it."""
+    return {"text_color": "#ffffff", "card_color": card, "accent_color": accent, "font": "", "font_file": "",
+            "corners": "", "custom_look": f"season: {season}\nborder: 3 {edge}\neyebrow: {accent}\nbar: solid"}
+
+
+def _add_season_looks() -> None:
+    from sprigcast.core import seasons
+
+    LOOKS[seasons.LOOK_NAMES[seasons.AUTO]] = _season_look(seasons.AUTO, "#0c1828f2", "#cfe9ff", "#7cc4ff")
+    for s in seasons.SEASONS.values():
+        LOOKS[s.name] = _season_look(s.id, s.card, s.edge, s.accent)
+
+
+_add_season_looks()
+
+
 MY_LOOKS_KEY = "style/my_looks"
 MOST_MY_LOOKS = 30
 
