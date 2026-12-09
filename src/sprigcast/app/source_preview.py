@@ -464,7 +464,7 @@ def wide_shape(grab, settings: Callable[[], dict | None]) -> tuple[int, int] | N
     """(Dew, 0.6 build 1) the sample's size with its margin when it is a wide card, else None. In the left column
     a 1400 px alert was drawn at a fifth of its size, its small words a few pixels tall."""
     cls = getattr(grab, "cls", None)
-    if cls is None:
+    if cls is None or getattr(cls, "preview_in_column", False):  # (user 2026-12-08 "not overbearing") Alerts
         return None
     try:
         now = settings() or {}

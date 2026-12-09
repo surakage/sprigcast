@@ -47,7 +47,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 11, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 12, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
@@ -585,6 +585,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
+    preview_in_column = True  # its snug card previews beside the settings, not across the top
     defaults = {**{place_key(p, k, "on"): True for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
                 **{place_key(p, k, "media"): "" for p, k in _ALL},
                 **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
