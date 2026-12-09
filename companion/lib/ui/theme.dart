@@ -490,3 +490,38 @@ Color readable(Color color, Color on, {double least = 4.5}) {
   }
   return hsl.toColor();
 }
+
+/// A name on one line, never wrapped (iPhone check 2026-12-09: "Starting / Soon"): shrinks to as little as [least]
+/// of its size to fit, and only past that ends in "…".
+class OneLine extends StatelessWidget {
+  const OneLine(this.text, {super.key, required this.style, this.least = 0.8});
+  final String text;
+  final TextStyle style;
+  final double least;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+        )..layout();
+        final wide = painter.width;
+        painter.dispose();
+        final size = style.fontSize ?? 16;
+        final fit = wide <= box.maxWidth ? 1.0 : (box.maxWidth / wide).clamp(least, 1.0);
+        return Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(fontSize: size * fit),
+        );
+      },
+    );
+  }
+}

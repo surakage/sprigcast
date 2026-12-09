@@ -357,10 +357,8 @@ class _BloomTile extends StatelessWidget {
                     ),
                     SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: OneLine(
                         bloom.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: ink, height: 1.15),
                       ),
                     ),

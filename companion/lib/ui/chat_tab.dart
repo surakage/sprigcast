@@ -250,7 +250,7 @@ class _Line extends StatelessWidget {
                 children: [
                   if (line.user.isNotEmpty)
                     TextSpan(
-                      text: line.action ? '${line.user} ' : '${line.user}  ',
+                      text: line.action ? '${_short(line.user)} ' : '${_short(line.user)}  ',
                       style: TextStyle(fontWeight: FontWeight.w800, color: name),
                     ),
                   TextSpan(
@@ -270,3 +270,6 @@ class _Line extends StatelessWidget {
     );
   }
 }
+
+/// A very long name is cut with "…" so it never breaks across lines mid-word (iPhone check 2026-12-09).
+String _short(String name) => name.characters.length > 20 ? '${name.characters.take(19)}…' : name;

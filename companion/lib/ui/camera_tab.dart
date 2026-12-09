@@ -304,7 +304,7 @@ class _CameraTabState extends State<CameraTab> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
         Section(
-          title: screen ? 'Pick Where Your Screen Goes' : 'Connect a Phone Camera Leaf',
+          title: screen ? 'Pick a Screen Leaf' : 'Pick a Camera Leaf',
           child: Text(
             !screen
                 ? 'Add a Phone Camera leaf in SprigCast.'
