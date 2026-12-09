@@ -154,7 +154,12 @@ class PhoneChatWindow(CardDialog):
             self._new_code()
 
     def _turn_on(self) -> None:
-        from sprigcast.app.control_server import ENABLED, LAN, USE_PASSWORD, apply_settings
+        from sprigcast.app.control_server import (
+            ENABLED,
+            LAN,
+            USE_PASSWORD,
+            apply_settings,
+        )
 
         q = QSettings()
         q.setValue(ENABLED, True)

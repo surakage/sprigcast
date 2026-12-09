@@ -2,7 +2,6 @@
 
 import pytest
 from PySide6.QtCore import QObject, Signal
-
 from test_control_api import FakeHost, _collection, _qt
 
 from sprigcast.chat import ChatMessage, to_apps
