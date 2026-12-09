@@ -1,6 +1,10 @@
-// Sends the phone's camera (and mic) to a Phone Camera leaf over WebRTC, the same way SprigCast's own phone page
-// does: home network only (no outside servers, not even to find a route), one whole offer, SprigCast answers.
+// Sends the phone's camera (and mic), or its screen, to a Phone Camera leaf over WebRTC, the same way SprigCast's
+// own phone page does: home network only (no outside servers, not even to find a route), one whole offer,
+// SprigCast answers.
 import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter_background/flutter_background.dart';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,9 +14,15 @@ import 'camera_link.dart';
 enum Sending { off, starting, waiting, live, retrying, failed }
 
 class CameraSender extends ChangeNotifier {
-  CameraSender(this.signal);
+  CameraSender(this.signal, {this.screen = false});
 
   final CameraSignal signal;
+
+  /// The phone's screen (Android MediaProjection) instead of its camera.
+  final bool screen;
+
+  /// The screen's long side in pixels, so a screen share is scaled down to [height]'s size, not sent full size.
+  int screenLongSide = 0;
   final RTCVideoRenderer preview = RTCVideoRenderer();
   Sending state = Sending.off;
   String note = 'Not sending';
@@ -40,32 +50,88 @@ class CameraSender extends ChangeNotifier {
     }
     _running = true;
     _again?.cancel();
-    await _set(Sending.starting, 'Starting the camera…');
+    await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
     try {
       await _stopMedia();
-      final width = (height * 16 / 9).round();
-      _stream = await navigator.mediaDevices.getUserMedia({
-        'video': {
-          'facingMode': back ? 'environment' : 'user',
-          'width': {'ideal': width},
-          'height': {'ideal': height},
-          'frameRate': {'ideal': 30, 'max': 30},
-        },
-        'audio': mic ? {'echoCancellation': false, 'noiseSuppression': false, 'autoGainControl': false} : false,
-      });
+      _stream = screen ? await _shareScreen() : await _openCamera();
     } catch (_) {
       _running = false;
-      await _set(Sending.failed, 'The camera couldn\'t start. Allow the camera (and mic) for SprigCast.');
+      await _background(false);
+      await _set(
+        Sending.failed,
+        screen
+            ? "Screen sharing didn't start. Press Start Now when Android asks."
+            : "The camera couldn't start. Allow the camera (and mic) for SprigCast.",
+      );
       return;
     }
     preview.srcObject = _stream;
+    await _connect();
+  }
+
+  Future<MediaStream> _openCamera() {
+    final width = (height * 16 / 9).round();
+    return navigator.mediaDevices.getUserMedia({
+      'video': {
+        'facingMode': back ? 'environment' : 'user',
+        'width': {'ideal': width},
+        'height': {'ideal': height},
+        'frameRate': {'ideal': 30, 'max': 30},
+      },
+      'audio': mic ? {'echoCancellation': false, 'noiseSuppression': false, 'autoGainControl': false} : false,
+    });
+  }
+
+  /// Android needs a running foreground service (with its notification) before the screen can be captured.
+  Future<MediaStream> _shareScreen() async {
+    if (!await _background(true)) throw StateError('no foreground service');
+    return navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+  }
+
+  bool _backgroundReady = false;
+
+  Future<bool> _background(bool on) async {
+    if (!screen) return true;
+    try {
+      if (on) {
+        _backgroundReady =
+            _backgroundReady ||
+            await FlutterBackground.initialize(
+              androidConfig: const FlutterBackgroundAndroidConfig(
+                notificationTitle: 'SprigCast',
+                notificationText: 'Sharing your screen with SprigCast',
+                notificationImportance: AndroidNotificationImportance.normal,
+                enableWifiLock: true,
+                showBadge: false,
+                shouldRequestBatteryOptimizationsOff: false,
+              ),
+            );
+        return _backgroundReady && await FlutterBackground.enableBackgroundExecution();
+      }
+      if (FlutterBackground.isBackgroundExecutionEnabled) await FlutterBackground.disableBackgroundExecution();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _connect() async {
     final pc = await createPeerConnection({'iceServers': <Map<String, dynamic>>[], 'sdpSemantics': 'unified-plan'});
     _pc = pc;
     for (final track in _stream!.getTracks()) {
       final sender = await pc.addTrack(track, _stream!);
       if (track.kind == 'video') {
         final p = sender.parameters;
-        p.encodings = [RTCRtpEncoding(maxBitrate: height >= 1080 ? 6000000 : 3500000, maxFramerate: 30)];
+        // a screen goes at the chosen size (long side 1280 or 1920), not the phone's full resolution
+        final longSide = height >= 1080 ? 1920 : 1280;
+        final scale = screen && screenLongSide > longSide ? screenLongSide / longSide : 1.0;
+        p.encodings = [
+          RTCRtpEncoding(
+            maxBitrate: height >= 1080 ? 6000000 : 3500000,
+            maxFramerate: 30,
+            scaleResolutionDownBy: max(1.0, scale),
+          ),
+        ];
         p.degradationPreference = RTCDegradationPreference.MAINTAIN_FRAMERATE;
         await sender.setParameters(p).catchError((_) => false);
       }
@@ -129,6 +195,7 @@ class CameraSender extends ChangeNotifier {
     _running = false;
     _again?.cancel();
     await _stopMedia();
+    await _background(false);
     if (_ready) preview.srcObject = null;
     if (!quiet) await signal.state('ended');
     await _set(Sending.off, 'Not sending');
@@ -149,6 +216,7 @@ class CameraSender extends ChangeNotifier {
     _running = false;
     _again?.cancel();
     _stopMedia();
+    _background(false);
     if (_ready) preview.dispose();
     signal.close();
     super.dispose();

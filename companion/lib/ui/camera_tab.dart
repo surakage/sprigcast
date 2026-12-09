@@ -1,5 +1,6 @@
-// Camera: the phone's camera (and mic) into a Phone Camera leaf in SprigCast. Connect the leaf once (picked from
-// SprigCast's list when it offers one, else by its QR code and 6-digit code), then Start Sending.
+// Camera and Screen: the phone's camera (and mic), or its screen, into a Phone Camera leaf in SprigCast. Connect the
+// leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
+// Camera and Screen each keep their own leaf, so both can go at once to two leaves.
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -15,35 +16,39 @@ import 'theme.dart';
 
 /// Keeps the camera leaf link in the phone's secure storage.
 class CameraKeeper {
-  const CameraKeeper();
+  const CameraKeeper([this.prefix = 'camera']);
+  final String prefix;
   static const _s = FlutterSecureStorage();
   static const _keys = ['url', 'key', 'fingerprint'];
 
-  Future<CameraLink?> load() async => CameraLink.fromMap({for (final k in _keys) k: await _s.read(key: 'camera.$k')});
+  Future<CameraLink?> load() async => CameraLink.fromMap({for (final k in _keys) k: await _s.read(key: '$prefix.$k')});
 
   Future<void> save(CameraLink link) async {
     for (final e in link.toMap().entries) {
-      await _s.write(key: 'camera.${e.key}', value: e.value);
+      await _s.write(key: '$prefix.${e.key}', value: e.value);
     }
   }
 
   Future<void> forget() async {
     for (final k in _keys) {
-      await _s.delete(key: 'camera.$k');
+      await _s.delete(key: '$prefix.$k');
     }
   }
 }
 
 class CameraTab extends StatefulWidget {
-  const CameraTab({super.key, required this.model, this.keeper = const CameraKeeper()});
+  const CameraTab({super.key, required this.model, this.screen = false, this.keeper});
   final CompanionModel model;
-  final CameraKeeper keeper;
+  final bool screen;
+  final CameraKeeper? keeper;
 
   @override
   State<CameraTab> createState() => _CameraTabState();
 }
 
 class _CameraTabState extends State<CameraTab> {
+  late final CameraKeeper keeper = widget.keeper ?? CameraKeeper(widget.screen ? 'screen' : 'camera');
+  bool get screen => widget.screen;
   CameraLink? link;
   CameraSender? sender;
   bool loading = true;
@@ -54,7 +59,7 @@ class _CameraTabState extends State<CameraTab> {
   @override
   void initState() {
     super.initState();
-    widget.keeper.load().then((saved) {
+    keeper.load().then((saved) {
       if (!mounted) return;
       setState(() => loading = false);
       if (saved != null && saved.key.isNotEmpty) _use(saved);
@@ -72,7 +77,7 @@ class _CameraTabState extends State<CameraTab> {
     sender?.dispose();
     setState(() {
       link = l;
-      sender = CameraSender(CameraSignal(l))..addListener(_changed);
+      sender = CameraSender(CameraSignal(l), screen: screen)..addListener(_changed);
     });
   }
 
@@ -81,14 +86,14 @@ class _CameraTabState extends State<CameraTab> {
     if (s == null) return;
     s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
     // the certificate is remembered on first use: keep it
-    if (link != null) widget.keeper.save(link!);
+    if (link != null) keeper.save(link!);
     if (mounted) setState(() {});
   }
 
   Future<void> _forget() async {
     await sender?.stop();
     sender?.dispose();
-    await widget.keeper.forget();
+    await keeper.forget();
     setState(() {
       sender = null;
       link = null;
@@ -101,7 +106,7 @@ class _CameraTabState extends State<CameraTab> {
       final got = await widget.model.client.ask('phone.cameraKey', {'source': camera['sourceId'] ?? camera['source']});
       final l = CameraLink(url: Uri.parse('${got['url']}'), key: '${got['key']}');
       if (!isHomeAddress(l.url.host)) throw ApiError('failed', 'SprigCast has no home network address right now.');
-      await widget.keeper.save(l);
+      await keeper.save(l);
       _use(l);
     } on ApiError catch (e) {
       setState(() => note = e.message);
@@ -139,7 +144,7 @@ class _CameraTabState extends State<CameraTab> {
     final signal = CameraSignal(l);
     try {
       await signal.pair(pin.text);
-      await widget.keeper.save(l);
+      await keeper.save(l);
       pin.clear();
       _use(l);
     } on CameraError catch (e) {
@@ -155,6 +160,8 @@ class _CameraTabState extends State<CameraTab> {
     final s = sender;
     if (s == null) return _connect();
     final sending = s.state != Sending.off && s.state != Sending.failed;
+    final shown = MediaQuery.of(context);
+    s.screenLongSide = (shown.size.longestSide * shown.devicePixelRatio).round();
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
       children: [
@@ -170,7 +177,21 @@ class _CameraTabState extends State<CameraTab> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: sending
+                  child: screen
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.smartphone_rounded, size: 64, color: Canopy.muted),
+                              const SizedBox(height: 10),
+                              Text(
+                                sending ? 'Your screen is going to SprigCast' : 'Your phone screen',
+                                style: TextStyle(color: Canopy.muted, fontSize: 15),
+                              ),
+                            ],
+                          ),
+                        )
+                      : sending
                       ? RTCVideoView(
                           s.preview,
                           mirror: !s.back,
@@ -189,14 +210,16 @@ class _CameraTabState extends State<CameraTab> {
         const SizedBox(height: 10),
         Row(
           children: [
-            Chip2(label: s.back ? 'Back' : 'Front', on: true, onTap: s.flip),
-            const SizedBox(width: 7),
-            Chip2(
-              label: s.mic ? 'Mic On' : 'Mic Off',
-              on: s.mic,
-              onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
-            ),
-            const SizedBox(width: 7),
+            if (!screen) ...[
+              Chip2(label: s.back ? 'Back' : 'Front', on: true, onTap: s.flip),
+              const SizedBox(width: 7),
+              Chip2(
+                label: s.mic ? 'Mic On' : 'Mic Off',
+                on: s.mic,
+                onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
+              ),
+              const SizedBox(width: 7),
+            ],
             Chip2(
               label: s.height >= 1080 ? '1080p' : '720p',
               on: true,
@@ -217,13 +240,21 @@ class _CameraTabState extends State<CameraTab> {
         const SizedBox(height: 10),
         CanopyButton(
           big: true,
-          label: sending ? 'Stop Sending' : 'Start Sending',
+          label: screen ? (sending ? 'Stop Sharing' : 'Share My Screen') : (sending ? 'Stop Sending' : 'Start Sending'),
           fill: sending ? Canopy.pearl : Canopy.accent,
           ink: sending ? Canopy.pearlText : Canopy.accentText,
           edge: sending ? Canopy.buttonEdge : Canopy.accent,
           onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
         ),
         const SizedBox(height: 8),
+        if (screen) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Phone sound comes in a later build. Android shows a notification while you share.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.muted, fontSize: 12.5),
+          ),
+        ],
         TextButton(
           onPressed: _forget,
           child: Text(
@@ -242,10 +273,13 @@ class _CameraTabState extends State<CameraTab> {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
       children: [
         Section(
-          title: 'Connect A Phone Camera Leaf',
+          title: screen ? 'Pick Where Your Screen Goes' : 'Connect A Phone Camera Leaf',
           child: Text(
-            'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
-            'Then pick it here, and your phone becomes that camera.',
+            screen
+                ? 'In SprigCast, add a Phone Camera leaf for your screen (+ Add → Phone Camera, '
+                      'name it Phone Screen). Then pick it here.'
+                : 'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
+                      'Then pick it here, and your phone becomes that camera.',
             style: TextStyle(color: Canopy.muted, fontSize: 14, height: 1.4),
           ),
         ),
