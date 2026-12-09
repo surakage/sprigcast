@@ -18,6 +18,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastStorefront") {
       StorefrontChannel.register(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLogs") {
+      LogsChannel.register(messenger: registrar.messenger())
+    }
   }
 }
 
@@ -36,6 +39,54 @@ enum StorefrontChannel {
         let code = await Storefront.current?.countryCode
         await MainActor.run { result(code) }
       }
+    }
+  }
+}
+
+/// The iPhone's own log for screen sharing: the ScreenShare extension and the keep-awake below write
+/// "screen-share.log" in the App Group folder (rolling, under 256 KB). Channel "sprigcast/logs":
+///   read  -> the whole log as text ("" when there is none)
+///   clear -> empties it
+enum LogsChannel {
+  static func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "sprigcast/logs", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard let url = PhoneLog.url else {
+        result("")
+        return
+      }
+      switch call.method {
+      case "read":
+        result((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+      case "clear":
+        try? FileManager.default.removeItem(at: url)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+}
+
+/// Adds the app's own lines to the shared screen-share log.
+enum PhoneLog {
+  static var url: URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.slothbloom.sprigcastCompanion")?
+      .appendingPathComponent("screen-share.log")
+  }
+
+  static func write(_ text: String) {
+    guard let url else { return }
+    let stamp = DateFormatter()
+    stamp.locale = Locale(identifier: "en_US_POSIX")
+    stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+    let line = Data("\(stamp.string(from: Date())) app: \(text)\n".utf8)
+    if let handle = try? FileHandle(forWritingTo: url) {
+      handle.seekToEndOfFile()
+      handle.write(line)
+      try? handle.close()
+    } else {
+      try? line.write(to: url, options: .atomic)
     }
   }
 }
@@ -82,12 +133,15 @@ final class ScreenShareKeeper {
       silent.volume = 0
       silent.play()
       player = silent
+      PhoneLog.write("in the background while the screen is shared: staying awake")
     } catch {
       player = nil
+      PhoneLog.write("couldn't stay awake in the background: \(error.localizedDescription)")
     }
   }
 
   private func stop() {
+    if player != nil { PhoneLog.write("back in front or the share ended: no longer keeping awake") }
     player?.stop()
     player = nil
   }

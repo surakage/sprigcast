@@ -22,6 +22,41 @@ private let minGap: TimeInterval = 1.0 / 30.0
 private let idleGap: TimeInterval = 0.5 // resend the last frame this often while the screen stays still
 private let turnSettle: TimeInterval = 0.5 // after the phone turns, wait this long for iOS's rotation to finish
 
+/// A small rolling log in the App Group folder ("screen-share.log"), so the app can read it and send it to
+/// SprigCast or a report (channel sprigcast/logs). Kept under 256 KB: the older half goes when it's full.
+enum ShareLog {
+  static let name = "screen-share.log"
+  private static let limit = 256 * 1024
+  private static let lock = NSLock()
+  private static let stamp: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+    return f
+  }()
+
+  static func write(_ text: String) {
+    guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else { return }
+    let url = folder.appendingPathComponent(name)
+    lock.lock()
+    defer { lock.unlock() }
+    let line = Data("\(stamp.string(from: Date())) screen share: \(text)\n".utf8)
+    if var old = try? Data(contentsOf: url), old.count + line.count > limit {
+      old = old.suffix(limit / 2)
+      if let cut = old.firstIndex(of: 10) { old = old.suffix(from: old.index(after: cut)) }
+      try? (old + line).write(to: url, options: .atomic)
+      return
+    }
+    if let handle = try? FileHandle(forWritingTo: url) {
+      handle.seekToEndOfFile()
+      handle.write(line)
+      try? handle.close()
+    } else {
+      try? line.write(to: url, options: .atomic)
+    }
+  }
+}
+
 final class SampleHandler: RPBroadcastSampleHandler {
   private var socket: Int32 = -1
   private let queue = DispatchQueue(label: "sprigcast.screenshare.send", qos: .userInitiated)
@@ -34,9 +69,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private var lastFrame: Data? // only touched on [queue]
   private var lastSent: TimeInterval = 0 // only touched on [queue]
   private var idle: DispatchSourceTimer?
+  // counts for the log, summed every 10 s (sent/resent only on [queue]; seen/skipped on ReplayKit's thread)
+  private var seen = 0, skipped = 0, sent = 0, resent = 0, size = ""
+  private var summaryAt: TimeInterval = 0
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+    ShareLog.write("started")
     guard connect() else {
+      ShareLog.write("couldn't reach the app's socket (Screen tab not sharing?)")
       finish("Open SprigCast's Screen tab and tap Share My Screen first.")
       return
     }
@@ -48,6 +88,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func broadcastFinished() {
+    ShareLog.write("finished by the user")
     idle?.cancel()
     idle = nil
     queue.sync { closeSocket() }
@@ -58,7 +99,23 @@ final class SampleHandler: RPBroadcastSampleHandler {
     guard socket >= 0, let frame = lastFrame,
       ProcessInfo.processInfo.systemUptime - lastSent >= idleGap
     else { return }
+    resent += 1
     deliver(frame)
+    summarize()
+  }
+
+  /// On [queue]: one line every 10 s with what went out, so lag and freezes can be read from the log.
+  private func summarize() {
+    let now = ProcessInfo.processInfo.systemUptime
+    if summaryAt == 0 { summaryAt = now }
+    guard now - summaryAt >= 10 else { return }
+    let span = now - summaryAt
+    ShareLog.write(
+      String(
+        format: "%.1f fps sent (%d new, %d repeats of a still screen), %d of %d frames skipped (busy or turning), %@",
+        Double(sent + resent) / span, sent, resent, skipped, seen, size))
+    seen = 0; skipped = 0; sent = 0; resent = 0
+    summaryAt = now
   }
 
   /// On [queue]: write one frame, or end the broadcast if the app stopped listening.
@@ -66,6 +123,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     if send(frame) {
       lastSent = ProcessInfo.processInfo.systemUptime
     } else {
+      ShareLog.write("the app stopped reading (errno \(errno)); ending the broadcast")
       idle?.cancel()
       closeSocket()
       lastFrame = nil
@@ -76,13 +134,23 @@ final class SampleHandler: RPBroadcastSampleHandler {
   override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
     guard sampleBufferType == .video, socket >= 0 else { return }
     let now = ProcessInfo.processInfo.systemUptime
-    guard now - last >= minGap, !busy, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+    seen += 1
+    guard now - last >= minGap, !busy, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+      skipped += 1
+      return
+    }
     // While iOS animates a turn, its frames are half-turned and the side they're on flips mid-way. Keep showing
     // the last upright picture (the idle resend) until the turn has settled, then send the new way up.
     let orientation = Self.orientation(of: sampleBuffer)
-    if let before = self.orientation, before != orientation { turnedAt = now }
+    if let before = self.orientation, before != orientation {
+      turnedAt = now
+      ShareLog.write("the phone turned (orientation \(before) -> \(orientation))")
+    }
     self.orientation = orientation
-    if now - turnedAt < turnSettle { return }
+    if now - turnedAt < turnSettle {
+      skipped += 1
+      return
+    }
     last = now
     busy = true
     queue.async { [weak self] in
@@ -90,7 +158,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
       defer { self.busy = false }
       guard self.socket >= 0, let frame = self.frame(from: pixels, orientation: orientation) else { return }
       self.lastFrame = frame
+      self.sent += 1
       self.deliver(frame)
+      self.summarize()
     }
   }
 
@@ -100,11 +170,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
   /// (Content-Length, Buffer-Width, Buffer-Height, Buffer-Orientation) followed by the JPEG bytes.
   private func frame(from pixels: CVPixelBuffer, orientation: UInt32) -> Data? {
     var image = CIImage(cvPixelBuffer: pixels)
-    let size = image.extent.size
-    let scale = min(1, longSide / max(size.width, size.height))
+    let full = image.extent.size
+    let scale = min(1, longSide / max(full.width, full.height))
     if scale < 1 { image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) }
     let width = Int(image.extent.width.rounded())
     let height = Int(image.extent.height.rounded())
+    if size != "\(width)x\(height)" {
+      size = "\(width)x\(height)"
+      ShareLog.write("frames are \(size) (screen \(Int(full.width))x\(Int(full.height)))")
+    }
     guard
       let jpeg = context.jpegRepresentation(
         of: image, colorSpace: colorSpace,
