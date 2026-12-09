@@ -43,6 +43,8 @@ _cached: tuple[float, tuple[list[tuple[int, str]], list[tuple[int, str]]]] | Non
 
 _PHONE = re.compile(r"\b(iphone|ipad)\b", re.IGNORECASE)
 _allowed = False
+_allow_tried = float("-inf")  # when asking failed: asked again after ALLOW_RETRY_S
+ALLOW_RETRY_S = 30.0
 
 
 def is_phone_screen(name: str) -> bool:
@@ -53,8 +55,8 @@ def is_phone_screen(name: str) -> bool:
 def allow_phone_screens() -> bool:
     """Ask Core Media IO to list plugged-in iPhones and iPads as video devices (off by default for every app).
     Once per run; True when macOS took it."""
-    global _allowed
-    if _allowed or sys.platform != "darwin":
+    global _allowed, _allow_tried
+    if _allowed or sys.platform != "darwin" or time.monotonic() - _allow_tried < ALLOW_RETRY_S:
         return _allowed
     import ctypes
 
@@ -72,10 +74,12 @@ def allow_phone_screens() -> bool:
         status = cmio.CMIOObjectSetPropertyData(ctypes.c_uint32(1), ctypes.byref(where), ctypes.c_uint32(0), None,
                                                 ctypes.c_uint32(4), ctypes.byref(yes))
     except Exception as exc:  # noqa: BLE001
-        log.info("Mac devices: iPhone screens can't be listed (%s)", exc)
-        _allowed = True  # not asked again
+        log.info("Mac devices: iPhone screens can't be listed (%s); asked again in %.0f s", exc, ALLOW_RETRY_S)
+        _allow_tried = time.monotonic()  # tried again later this run, not never (Maple, 0.6 build 3)
         return False
-    _allowed = True
+    _allowed = status == 0
+    if not _allowed:
+        _allow_tried = time.monotonic()
     log.info("Mac devices: iPhone and iPad screens over USB %s", "listed" if status == 0 else f"refused ({status})")
     return status == 0
 
@@ -196,7 +200,11 @@ def packets(container, stream, stopped, give_up_s: float = NOTHING_YET_GIVE_UP_S
 
 def phone_screens() -> list[str]:
     """Plugged-in iPhones and iPads whose screens can be shown, by name."""
-    return [name for _i, name in list_devices(fresh=True)[0] if is_phone_screen(name)]
+    cameras = list_devices(fresh=True)[0]
+    phones = [name for _i, name in cameras if is_phone_screen(name)]
+    # Each look said (Maple, 0.6 build 3: repeated "none" left no trace of what the pop-up saw).
+    log.info("Mac devices: phone screen look: %s (of %d video devices)", ", ".join(phones) or "none", len(cameras))
+    return phones
 
 
 def phone_modes(fps: int) -> list[dict[str, str]]:

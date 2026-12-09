@@ -57,3 +57,27 @@ def test_stopping_ends_it_while_waiting(monkeypatch):
     calls = []
     monkeypatch.setattr(avfoundation.time, "sleep", lambda _s: calls.append(1))
     assert list(avfoundation.packets(Container(["a"], waits=100), None, lambda: len(calls) >= 2)) == []
+
+
+def test_a_refused_phone_screen_ask_is_tried_again_later(monkeypatch):
+    """Maple (0.6 build 3): a failed ask to list iPhone screens was never tried again that run."""
+    import ctypes
+
+    from sprigcast.sources import avfoundation
+
+    monkeypatch.setattr(avfoundation, "sys", type("S", (), {"platform": "darwin"}))
+    monkeypatch.setattr(avfoundation, "_allowed", False)
+    monkeypatch.setattr(avfoundation, "_allow_tried", float("-inf"))
+
+    def no_framework(*_a, **_k):
+        raise OSError("no CoreMediaIO here")
+
+    monkeypatch.setattr(ctypes, "CDLL", no_framework)
+    clock = [100.0]
+    monkeypatch.setattr(avfoundation.time, "monotonic", lambda: clock[0])
+    assert avfoundation.allow_phone_screens() is False and avfoundation._allow_tried == 100.0
+    clock[0] = 110.0
+    assert avfoundation.allow_phone_screens() is False and avfoundation._allow_tried == 100.0  # not yet
+    clock[0] = 100.0 + avfoundation.ALLOW_RETRY_S + 1
+    avfoundation.allow_phone_screens()
+    assert avfoundation._allow_tried == clock[0]  # asked again

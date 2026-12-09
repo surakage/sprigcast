@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
@@ -25,6 +26,10 @@ def _row(label: str, widget: QWidget) -> QHBoxLayout:
     from sprigcast.app.game_dialog import _row as row  # one look for every leaf pop-up's rows
 
     return row(label, widget)
+
+
+MAC_LOOK_FOR_S = 30.0  # a Mac's pop-up keeps looking for an iPhone this long after it opens
+MAC_LOOK_EVERY_S = 3.0
 
 
 class AdbDownloadCard(CardDialog):
@@ -129,6 +134,7 @@ class AndroidScreenDialog(CardDialog):
         self._lister = lister or android_screen.list_phones
         self._found: list | None = None
         self._asked = False  # the download card is offered once per pop-up
+        self._opened = time.monotonic()
 
         phone = self.section(tt("Phone"))
         self.phone = combo(14)
@@ -246,8 +252,21 @@ class AndroidScreenDialog(CardDialog):
             self.status.setText(tr("{value} phone{value2} ready", value=len(ready), value2='s' if len(ready) > 1 else ''))
         elif any(p["state"] == "unauthorized" for p in found):
             self.status.setText(tr("Tap Allow on your phone, then Look again."))
+        elif sys.platform == "darwin":
+            # macOS adds a plugged-in iPhone about 20 s after SprigCast asks for phone screens (Maple, 0.6 build 3:
+            # the first look missed it), so the pop-up keeps looking for a while.
+            self.status.setText(tr("No phone found yet. Unlock your iPhone, tap Trust, and plug it in again: it can "
+                                   "take about 20 seconds to show up. An Android phone needs USB debugging on."))
+            if time.monotonic() - self._opened < MAC_LOOK_FOR_S and self._lister is android_screen.list_phones:
+                QTimer.singleShot(int(MAC_LOOK_EVERY_S * 1000), self, self._look_again_quietly)
         else:
             self.status.setText(tr("No phone found. Plug it in with USB debugging on, then Look again."))
+
+    def _look_again_quietly(self) -> None:
+        if self.phone.count() == 0 and self._found is None and not self._poll.isActive():
+            text = self.status.text()
+            self.look()
+            self.status.setText(text)
 
     def _offer_adb(self) -> None:
         from sprigcast.app.modal import modal
