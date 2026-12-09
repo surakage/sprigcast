@@ -413,12 +413,15 @@ def run() -> None:
         # written later, the first start's "is ready" notice still said "sprigcast" with no icon (test build 18).
         with resources.as_file(resources.files("sprigcast.data").joinpath("logo.svg")) as logo:
             linux_desktop.keep_entry(str(logo))
-    app = QApplication(sys.argv)
+    # (Maple, 0.6 test build 3) macOS names the app menu ("About …", "Quit …") from the program's first word when
+    # the bundle's name doesn't reach Qt: it read "main.py". The menus are in the Mac's own bar since #1396.
+    qt_args = ["SprigCast", *sys.argv[1:]] if systems.is_mac() else sys.argv
+    app = QApplication(qt_args)
     refit = systems.shrink_after_start(app.primaryScreen())  # Linux and macOS: the screen is only known now
     if refit:  # Qt reads the scale when an app is made: this one goes, before it has made anything
         app.shutdown()
         del app
-        app = QApplication(sys.argv)
+        app = QApplication(qt_args)
         # The app that went took SprigCast's desktop name with it: GNOME's "is ready" notice then said "python3"
         # with a plain icon on a scaled screen (Ubuntu test PC, build 23, row 100).
         linux_desktop.name_app()
