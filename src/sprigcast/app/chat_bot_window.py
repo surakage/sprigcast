@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import platform_logos, theme
-from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, section
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, screen_room, section
 from sprigcast.app.leaf_pops import _number, field_label
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -56,6 +56,16 @@ WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole L
 SEND_AS = (("bot", "Bot"), ("main", "You"))
 LIST_W, EDIT_W = 470, 470
 WIDTH = LIST_W + EDIT_W + 16 + 2 * 24 + 8
+# (U1 size check, 1024x768: the window met the screen's edge and its body showed 960 px of 1000) on a narrow
+# screen the list and the editor each give up 20 px
+SNUG_W = 450
+
+
+def _widths(parent: QWidget | None) -> tuple[int, int]:
+    room = screen_room(parent)
+    if room is not None and room.width() < WIDTH + 2 * 24 + 40:
+        return SNUG_W, SNUG_W
+    return LIST_W, EDIT_W
 NOTE_CSS = "background: transparent; font-weight: 700;"
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
@@ -291,7 +301,8 @@ class ChatBotWindow(CardDialog):
     """Tools → Chat Bot."""
 
     def __init__(self, parent: QWidget | None = None, run: Callable | None = None, page: str = "commands"):
-        super().__init__("Chat Bot", parent, width=WIDTH)
+        self.list_w, self.edit_w = _widths(parent)
+        super().__init__("Chat Bot", parent, width=WIDTH - (LIST_W - self.list_w) - (EDIT_W - self.edit_w))
         self.add_close("pack:chat", theme.ACCENT)
         self.run = run or _Runner(self)
         self.data: dict[str, Any] = _bot().load()
@@ -465,7 +476,7 @@ class ChatBotWindow(CardDialog):
         row.setSpacing(16)
 
         frame, box = section("", 10)
-        frame.setFixedWidth(LIST_W)
+        frame.setFixedWidth(self.list_w)
         top = QHBoxLayout()
         title = QLabel(tt("Commands"))
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
@@ -490,7 +501,7 @@ class ChatBotWindow(CardDialog):
         row.addWidget(frame)
 
         frame, box = section("", 8)
-        frame.setFixedWidth(EDIT_W)
+        frame.setFixedWidth(self.edit_w)
         self.edit_title = QLabel()
         self.edit_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
                                       " background: transparent;")

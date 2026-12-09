@@ -1,0 +1,52 @@
+name: Size check (every window, five screens)
+
+# U1 (upgrade list 2026-12-09): every window and pop-up is opened at 1024x768, 1280x800, 1366x768, 1920x1080 and 4K
+# and the check fails on anything cut or off its screen (tools/sizecheck.py). Runs on each system's own fonts,
+# because a word that fits on Linux can be cut on Windows. Pictures of anything cut come back as an artifact.
+on:
+  pull_request:
+    paths:
+      - "src/sprigcast/app/**"
+      - "src/sprigcast/store/**"
+      - "src/sprigcast/sources/**"
+      - "src/sprigcast/core/lang*"
+      - "tools/sizecheck.py"
+      - ".github/workflows/size-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sizes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt's libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libportaudio2 fonts-dejavu
+      - name: Install SprigCast
+        run: python -m pip install -e .
+      - name: Every window at every screen
+        timeout-minutes: 35
+        shell: bash
+        env:
+          PYTHONPATH: src
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
+        run: python tools/sizecheck.py --pictures size-pictures
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: size-pictures-${{ runner.os }}
+          path: size-pictures
+          retention-days: 14

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast import rewards
 from sprigcast.app import icons, platform_logos, reward_folders, theme
-from sprigcast.app.card import FIELD_STYLE, CardDialog, section, section_title
+from sprigcast.app.card import FIELD_STYLE, CardDialog, screen_room, section, section_title
 from sprigcast.app.leaf_pops import NUMBER_STYLE, ColorPill, _number, field_label
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -44,6 +44,17 @@ log = logging.getLogger(__name__)
 PLACE_NAMES = {"twitch": "Twitch", "kick": "Kick"}
 DEFAULT_COLOR = {"twitch": "#9147FF", "kick": "#53FC18"}
 LIST_W, FORM_W, CARD_W = 290, 480, 236
+# (U1 size check, 1024x768: the window was 1126 wide) on a screen narrower than the full window, the list, the
+# editor and What Viewers See each give up a little room
+SNUG_W = (252, 446, 190)
+EXTRA_W = 2 * 16 + 48 + 40  # the gaps between the cards and the window's own edges
+
+
+def _widths(parent: QWidget | None) -> tuple[int, int, int]:
+    room = screen_room(parent)
+    if room is not None and room.width() < LIST_W + FORM_W + CARD_W + EXTRA_W:
+        return SNUG_W
+    return LIST_W, FORM_W, CARD_W
 COST_MOST = 1_000_000  # points
 LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "Viewer", "each", 9_999),
           ("cooldown_s", "Cooldown", "sec", 604_800))  # "Limits" heads them: per stream, per viewer, a wait  # Twitch only; a week of seconds at most
@@ -543,7 +554,8 @@ class RewardsWindow(CardDialog):
     """Tools → Rewards."""
 
     def __init__(self, parent: QWidget | None = None, run: Callable | None = None):
-        super().__init__("Rewards", parent, width=LIST_W + FORM_W + CARD_W + 2 * 16 + 48 + 40)
+        self.list_w, self.form_w, self.card_w = _widths(parent)
+        super().__init__("Rewards", parent, width=self.list_w + self.form_w + self.card_w + EXTRA_W)
         self.add_close("pack:star", theme.ACCENT)
         self.run = run or _Runner(self)
         self.place = "twitch"
@@ -599,7 +611,7 @@ class RewardsWindow(CardDialog):
         # contents at the top
         row.addWidget(self._form_card())
         card_frame, card_box = section(tt("What Viewers See"), 10)
-        card_frame.setFixedWidth(CARD_W)
+        card_frame.setFixedWidth(self.card_w)
         self.viewer_frame = card_frame
         self.viewer = ViewerCard()
         card_box.addWidget(self.viewer)
@@ -643,7 +655,7 @@ class RewardsWindow(CardDialog):
 
     def _list_card(self) -> QFrame:
         frame, box = section("", 8)
-        frame.setFixedWidth(LIST_W)
+        frame.setFixedWidth(self.list_w)
         # (user 2026-12-06 "refresh just need to be an icon only and move them in the rewards area") the list's
         # own tools beside its title: Refresh and Add as tiles
         head = QHBoxLayout()
@@ -683,7 +695,7 @@ class RewardsWindow(CardDialog):
 
     def _form_card(self) -> QFrame:
         frame, box = section("", 10)
-        frame.setFixedWidth(FORM_W)
+        frame.setFixedWidth(self.form_w)
         self.form_frame = frame
         self.form_title = QLabel()
         self.form_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
@@ -844,9 +856,9 @@ class RewardsWindow(CardDialog):
     def _room_for_bar(self, _low: int, high: int) -> None:
         bar = self.BAR if high > 0 else 0
         self.fields.layout().setContentsMargins(0, 0, bar, 0)
-        if self.form_frame.width() != FORM_W + bar:  # (What Viewers See gives up the room: the window keeps its width)
-            self.viewer_frame.setFixedWidth(CARD_W - bar)
-            self.form_frame.setFixedWidth(FORM_W + bar)
+        if self.form_frame.width() != self.form_w + bar:  # (What Viewers See gives up the room: the window keeps its width)
+            self.viewer_frame.setFixedWidth(self.card_w - bar)
+            self.form_frame.setFixedWidth(self.form_w + bar)
 
     def _fit_screen(self) -> None:
         """(Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the three cards ran under the screen's bottom edge) on

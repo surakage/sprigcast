@@ -110,7 +110,7 @@ def test_a_tall_pop_up_scrolls_instead_of_running_past_a_short_screen(app, monke
     from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
     room = card.screen_room(None)
-    monkeypatch.setattr(card.FitScroll, "_room", lambda self: 600 - self.chrome)
+    monkeypatch.setattr(card.FitScroll, "_room", lambda self: 600 - self.around())
     d = TextLeafDialog("Deaths", {"text": "Hi"})
     d.show()
     app.processEvents()
@@ -169,7 +169,7 @@ def test_a_scroll_bar_only_when_the_screen_is_too_small(app, monkeypatch):
     assert bar.maximum() == 0 and d._scroll.widget().height() <= d._scroll.viewport().height()
     d.close()
 
-    monkeypatch.setattr(card.FitScroll, "_room", lambda self: 500 - self.chrome)
+    monkeypatch.setattr(card.FitScroll, "_room", lambda self: 500 - self.around())
     tall = card.CardDialog("Too tall")
     tall.body.addWidget(QWidget(minimumHeight=900))
     tall.show()

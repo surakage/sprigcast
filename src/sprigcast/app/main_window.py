@@ -275,6 +275,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
     return title_case(label or fallback or kind.replace("_", " ").capitalize())
 
 
+SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
 
@@ -9394,7 +9395,9 @@ class MainWindow(QMainWindow):
                 self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
                 self.live_side.garden.set_compact(min(level, 6) - 1)
                 # Then tighter gaps, then the logo without its name.
-                spacing = 10 if level >= 4 else 18
+                # (a toolbar's spacing is also the room above and below its items: on a short window, 18 kept the
+                # header 16 px taller than Live's, and Build ran off a 1024x768 screen: U1 size check, 2026-12-09)
+                spacing = 10 if level >= 4 or self.height() < SHORT_WINDOW else 18
                 if getattr(self, "_bar_spacing", 18) != spacing:
                     self._bar_spacing = spacing
                     bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.CHROME}; border: none;"
@@ -9442,7 +9445,7 @@ class MainWindow(QMainWindow):
     def _header_key(self) -> tuple:
         """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
         which header parts show (not their changing words)."""
-        said = [self.width(), self.font().key(), theme.mode_in_use]
+        said = [self.width(), self.height() < SHORT_WINDOW, self.font().key(), theme.mode_in_use]
         said += [widget.isHidden() for widget in self._header_parts]
         return tuple(said)
 

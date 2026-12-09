@@ -289,6 +289,9 @@ class FitScroll(QScrollArea):
     def __init__(self, chrome: int, parent: QWidget | None = None):
         super().__init__(parent)
         self.chrome = chrome  # the window's height around this scroll area (margins, shadow)
+        # (U1 size check: Help SprigCast Grow ran 5 px under a 768 screen's taskbar) rows under the scrolling part,
+        # measured as they are now: a button row that grows after it's added (a taller Send) still leaves its room
+        self.below: list[tuple[QWidget, int]] = []
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -367,7 +370,14 @@ class FitScroll(QScrollArea):
 
     def _room(self) -> int:
         room = screen_room(self.window())
-        return room.height() - self.chrome if room is not None and not room.isEmpty() else 100_000
+        if room is None or room.isEmpty():
+            return 100_000
+        return room.height() - self.around()
+
+    def around(self) -> int:
+        """The window's height around this scroll area: margins, shadow and the rows under it as they are now."""
+        return self.chrome + sum(max(w.sizeHint().height(), w.height() if w.isVisible() else 0) + gap
+                                 for w, gap in self.below if not w.isHidden())
 
     def sizeHint(self) -> QSize:  # noqa: N802
         inner = self.widget()
@@ -539,7 +549,7 @@ class CardDialog(QDialog):
         row.setContentsMargins(24, 10, 24, 0)
         bar.setLayout(row)
         self._card.layout().addWidget(bar)
-        self._scroll.chrome += bar.sizeHint().height() + max(0, self._card.layout().spacing())
+        self._scroll.below.append((bar, max(0, self._card.layout().spacing())))
         self.button_row = row
         return yes
 
