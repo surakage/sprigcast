@@ -5,13 +5,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
-import '../main.dart' show look;
 import '../api/model.dart';
+import '../main.dart' show look;
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
 import 'soon_tab.dart';
 import 'theme.dart';
+import 'tip.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.model, required this.onForget, this.startTab = 0});
@@ -88,6 +89,7 @@ class _HomeState extends State<Home> {
                       ),
                     ),
                     _pill(m),
+                    const TipButton(),
                     PopupMenuButton<String>(
                       icon: Icon(Icons.more_vert_rounded, color: Canopy.muted),
                       color: Canopy.panel,
@@ -111,14 +113,15 @@ class _HomeState extends State<Home> {
                 child: switch (tab) {
                   0 => LiveTab(model: m),
                   1 => ChatTab(model: m),
-                  2 => CameraTab(model: m),
-                  _ => SoonTab(
-                    icon: Icons.smartphone_rounded,
-                    title: 'Share Your Phone Screen',
-                    text:
-                        'Mobile games and apps into SprigCast over Wi-Fi, with their sound. '
-                        'Coming in a later companion build.',
-                  ),
+                  2 => CameraTab(key: const ValueKey('camera'), model: m),
+                  _ =>
+                    Theme.of(context).platform == TargetPlatform.android
+                        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true)
+                        : SoonTab(
+                            icon: Icons.smartphone_rounded,
+                            title: 'Share Your Phone Screen',
+                            text: 'Mobile games and apps into SprigCast over Wi-Fi. Coming to iPhone in a later build.',
+                          ),
                 },
               ),
             ],
