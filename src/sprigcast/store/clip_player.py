@@ -52,12 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 14, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 15, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "A new clip player's sprig is filed in the Plugins folder, with every other plugin's."}
+          "new": "Build shows the clip's frame as a sample too, not a plain box, and a new player's sprig is filed in the Plugins folder."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -795,6 +795,22 @@ class ClipFrameSource(Source):
 
     def sleep(self) -> None:
         self._frame.release()
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The frame round a clip that isn't playing (Build's sample): its border and cover in the player's look.
+        It had none, so Build drew a plain "Shows here when it has something" box over the clip's sample (Dew's
+        app sweep, 12-08)."""
+        from PySide6.QtCore import QRectF
+
+        from sprigcast.community import sample_art
+
+        image, p = painted.canvas(FRAME_W, FRAME_H, detail)
+        frame = paint_frame(dict(FRAME), sample_art("pumpkit"), detail,
+                            ("Moplet's perfect no-hit run on the final boss", "Clipped by Kettlekit", False))
+        p.drawImage(QRectF(0, 0, FRAME_W, FRAME_H), frame)
+        p.end()
+        return image
 
     def video_frame(self) -> np.ndarray | None:
         now, look = NOW, FRAME
