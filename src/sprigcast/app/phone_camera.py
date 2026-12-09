@@ -114,6 +114,10 @@ def fitted(video: tuple[int, int], long_side: int = 1280) -> tuple[int, int]:
     return max(2, round(long_side * w / h / 2) * 2), long_side
 
 
+TURN_SETTLE_S = 0.4  # a turned phone's new shape must hold this long before the leaf turns (Briar/user 2026-12-09)
+_settling: dict[str, tuple[tuple[int, int], float]] = {}  # leaf code -> (shape seen, since when)
+
+
 def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
     """Phone Camera leaves that follow the phone and whose picture now comes the other way up (the phone was
     turned): each one's shape is set to match, and (leaf, old size, new size) is returned so the window turns
@@ -126,6 +130,14 @@ def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
             continue
         video = _server.video_size(config.settings["phone"])
         if video is None or video[0] == video[1]:
+            continue
+        code = config.settings["phone"]
+        seen, since = _settling.get(code, (None, 0.0))
+        now = time.monotonic()
+        if video != seen:  # a new shape: wait until it holds, so quick back-and-forth turns don't refit each time
+            _settling[code] = (video, now)
+            since = now
+        if now - since < TURN_SETTLE_S:
             continue
         old = (int(config.settings.get("width", 1280)), int(config.settings.get("height", 720)))
         if _server.stream_live(config.settings["phone"]):  # the engine draws the stream at the leaf's size: take

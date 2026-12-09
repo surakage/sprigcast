@@ -371,6 +371,8 @@ def test_a_leaf_that_follows_the_phone_turns_with_it(server, monkeypatch):
     from sprigcast.core.scene import SourceConfig
 
     monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "TURN_SETTLE_S", 0.0)
+    monkeypatch.setattr(phone_camera, "_settling", {})
     view = server.view_url("code1")
     leaf = SourceConfig(id="browser-1", kind="browser", name="Phone Camera",
                         settings={**phone_camera.new_settings(vertical=True), "phone": "code1"})
@@ -681,6 +683,8 @@ def test_a_streamed_phone_gives_the_engine_its_own_shape(server, monkeypatch):
     server.note_stream_size("code1", (1080, 2340))
     assert server.video_size("code1") == (1080, 2340)
     monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "TURN_SETTLE_S", 0.0)
+    monkeypatch.setattr(phone_camera, "_settling", {})
     leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", "width": 1280, "height": 720,
                                                      phone_camera.FOLLOW: True})
     assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
@@ -717,6 +721,33 @@ def test_the_engine_gets_whole_ts_packets_only(caplog):
         engine.close()
     finally:
         relay.close()
+
+
+def test_quick_back_and_forth_turns_refit_the_leaf_once_it_settles(server, monkeypatch):
+    """User 2026-12-09 (S25): turning the phone was "chaotic": every size flip refit the leaf. The new shape now
+    has to hold TURN_SETTLE_S first."""
+    from sprigcast.app import phone_camera
+    from sprigcast.core.scene import SourceConfig
+
+    clock = [100.0]
+    monkeypatch.setattr(phone_camera.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "_settling", {})
+    monkeypatch.setattr(server, "video_size", lambda code: size[0])
+    monkeypatch.setattr(server, "stream_live", lambda code: False)
+    leaf = SourceConfig(id="browser-1", kind="browser", name="Phone Screen",
+                        settings={**phone_camera.new_settings(vertical=True), "phone": "code1"})
+    garden = type("Garden", (), {"sources": [leaf]})
+    size = [(2340, 1080)]
+    assert phone_camera.turned(garden) == []  # just turned: wait
+    clock[0] += 0.2
+    size[0] = (1080, 2340)  # turned back before it settled
+    assert phone_camera.turned(garden) == []
+    clock[0] += 0.2
+    size[0] = (2340, 1080)
+    assert phone_camera.turned(garden) == []
+    clock[0] += phone_camera.TURN_SETTLE_S
+    assert [(old, new) for _c, old, new in phone_camera.turned(garden)] == [((720, 1280), (1280, 720))]
 
 
 def test_a_phone_leafs_sound_shows_on_the_live_sound_card(server, monkeypatch):
