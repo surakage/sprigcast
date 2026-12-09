@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -170,10 +171,11 @@ def taken_by(combo: str) -> str:
     return TAKEN.get(low, "")
 
 
-def native_grabber(bindings):
+def native_grabber(bindings, names: dict[str, str] | None = None):
     """A Mac's or Linux's own global hotkeys for {combo: (on_press, on_release or None)} (app/hotkeys_mac.py,
-    app/hotkeys_x11.py), or None where there are none (Windows uses pynput; Wayland lets no app hear keys meant
-    for another). Raises when the system turns them down."""
+    app/hotkeys_x11.py, and under Wayland the desktop's shortcuts portal, app/hotkeys_portal.py), or None where
+    there are none (Windows uses pynput). `names` are the words the desktop shows beside each combo (Wayland).
+    Raises when the system turns them down."""
     if sys.platform == "darwin":
         from sprigcast.app.hotkeys_mac import Grabber
 
@@ -181,8 +183,34 @@ def native_grabber(bindings):
     if sys.platform.startswith("linux"):
         from sprigcast.app import hotkeys_x11
 
-        return hotkeys_x11.Grabber(bindings) if hotkeys_x11.supported() else None
+        if hotkeys_x11.supported():
+            return hotkeys_x11.Grabber(bindings)
+        from sprigcast.sources import wayland_screen
+
+        if wayland_screen.session():
+            from sprigcast.app import hotkeys_portal
+
+            return hotkeys_portal.Grabber(bindings, names)
     return None
+
+
+def heard_everywhere() -> bool:
+    """Whether hotkeys reach SprigCast while a game or another app is in front on this desktop. Not under Wayland
+    without the desktop's Global Shortcuts portal (GNOME 46 on Ubuntu 24.04, for one): there they work only while
+    SprigCast is focused, and the Hotkeys window says so."""
+    if not sys.platform.startswith("linux"):
+        return True
+    from sprigcast.app import hotkeys_x11
+
+    if hotkeys_x11.supported():
+        return True
+    from sprigcast.sources import wayland_screen
+
+    if not wayland_screen.session():
+        return False
+    from sprigcast.app import hotkeys_portal
+
+    return hotkeys_portal.available()
 
 
 def to_pynput(combo: str) -> str | None:
@@ -222,6 +250,7 @@ class Hotkeys(QObject):
         self.mode = "off"  # "global", "window" (fallback) or "off"
         self._listener = None
         self._shortcuts: list[QShortcut] = []
+        self._last_fired = ("", "", 0.0)
 
     def apply(self, hotkeys: dict[str, str]) -> None:
         self.stop()
@@ -256,13 +285,18 @@ class Hotkeys(QObject):
         """A Mac's or Linux's own global hotkeys; any combo they don't take works while SprigCast is focused."""
         try:
             grabber = native_grabber({combo: (lambda a=action: self._fire(a, "global"), None)
-                                      for combo, action in bindings.items()})
+                                      for combo, action in bindings.items()},
+                                     {combo: f"SprigCast: {action}" for combo, action in bindings.items()})
         except Exception as exc:  # noqa: BLE001 (no X connection, Carbon refused)
             log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
             grabber = None
         self._listener = grabber
         grabbed = set(grabber.grabbed) if grabber is not None else set()
-        self._window_shortcuts({combo: action for combo, action in bindings.items() if combo not in grabbed})
+        # The desktop's portal binds after the person answers (Wayland): until then, or if it never does, the same
+        # combos work while SprigCast is focused (a bound one is the desktop's, so it doesn't reach the window too).
+        window_too = grabber is not None and getattr(grabber, "also_window", False)
+        self._window_shortcuts({combo: action for combo, action in bindings.items()
+                                if window_too or combo not in grabbed})
         self.mode = "global" if grabbed and len(grabbed) == len(bindings) else "window"
         if grabbed:
             log.info("global hotkeys: %d of %d", len(grabbed), len(bindings))
@@ -275,7 +309,13 @@ class Hotkeys(QObject):
             self._shortcuts.append(shortcut)
 
     def _fire(self, action: str, how: str) -> None:
-        """A press (on pynput's or the grabber's thread for a global one): the signals hand it to the UI thread."""
+        """A press (on pynput's or the grabber's thread for a global one): the signals hand it to the UI thread.
+        One press heard both ways at once (the desktop's shortcut and the window's) counts once."""
+        now = time.monotonic()
+        last = self._last_fired
+        if last[0] == action and last[1] != how and now - last[2] < 0.15:
+            return
+        self._last_fired = (action, how, now)
         self.pressed.emit(action, how)
         self.triggered.emit(action)
 
@@ -357,7 +397,7 @@ class PushKey:
                 self.on_change(down)
 
         try:
-            grabber = native_grabber({combo: (lambda: held(True), lambda: held(False))})
+            grabber = native_grabber({combo: (lambda: held(True), lambda: held(False))}, {combo: "SprigCast: push to talk"})
         except Exception as exc:  # noqa: BLE001
             log.info("push to talk unavailable (%s)", exc)
             grabber = None
