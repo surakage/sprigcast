@@ -721,7 +721,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(1) == ["Undo", "Redo"]
         assert texts(2)[-2:] == ["Web Panels…", "Reset Panels"]
         assert "Stats" not in texts(2) and "Projector" not in texts(2)
-        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing Files…",
+        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Restore Earlier Version", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
         assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Phone Companion…",

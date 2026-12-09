@@ -1846,6 +1846,69 @@ class StageCard(QFrame):
 
 
 
+    def show_muted(self, name: str, unmute: Callable[[], None] | None = None) -> None:
+        """(upgrade Q1) "You're Muted": an amber note at the top of the canvases when a muted mic hears you talk
+        on air, with Unmute beside the words. It goes away after 10 s, or at once on Unmute or ×."""
+        note = getattr(self, "muted_note", None)
+        if note is None:
+            note = self.muted_note = QFrame(self)
+            note.setObjectName("mutedNote")
+            note.setStyleSheet(
+                f"#mutedNote {{ background: {theme.CHROME}; border: 1px solid {theme.WARN}; border-radius: 18px; }}"
+                f"#mutedNote QLabel {{ background: transparent; color: {theme.WARN}; font-weight: 800; }}"
+                f"#mutedNote QLabel#mutedWords {{ color: {theme.TEXT}; font-weight: 600; }}")
+            row = QHBoxLayout(note)
+            row.setContentsMargins(14, 4, 6, 4)
+            row.setSpacing(8)
+            icon = QLabel()
+            icon.setPixmap(icons.icon("mic", theme.WARN, 16).pixmap(16, 16))
+            row.addWidget(icon)
+            title = QLabel(tt("You're Muted"))
+            row.addWidget(title)
+            note.words = QLabel()
+            note.words.setObjectName("mutedWords")
+            row.addWidget(note.words)
+            note.unmute = QPushButton(tt("Unmute"))
+            note.unmute.setCursor(Qt.CursorShape.PointingHandCursor)
+            note.unmute.setFixedHeight(26)
+            note.unmute.setStyleSheet(
+                f"QPushButton {{ background: {theme.WARN}; color: #1b1405; border: none; border-radius: 13px;"
+                " padding: 3px 14px; font-weight: 800; }")
+            row.addWidget(note.unmute)
+            close = QPushButton()
+            close.setIcon(icons.icon("close", theme.LABEL, 14))
+            close.setIconSize(QSize(14, 14))
+            close.setAccessibleName(tt("Close"))
+            close.setToolTip(tt("Close"))
+            close.setCursor(Qt.CursorShape.PointingHandCursor)
+            close.setFixedSize(26, 26)
+            close.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 13px; }}"
+                                f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}")
+            close.clicked.connect(note.hide)
+            row.addWidget(close)
+            note.timer = QTimer(note)
+            note.timer.setSingleShot(True)
+            note.timer.timeout.connect(note.hide)
+            note.unmute.clicked.connect(lambda: (note.hide(), note.act and note.act()))
+        note.act = unmute
+        note.unmute.setVisible(unmute is not None)
+        note.words.setText(tr("{name} hears you talking.", name=name))
+        note.setAccessibleName(tr("You're muted. {name} hears you talking but is muted.", name=name))
+        self._place_muted()
+        note.show()
+        note.raise_()
+        note.timer.start(10_000)
+
+    def _place_muted(self) -> None:
+        note = getattr(self, "muted_note", None)
+        if note is None:
+            return
+        note.adjustSize()
+        width = min(note.sizeHint().width(), max(160, self.width() - 80))
+        note.resize(width, max(36, note.sizeHint().height()))
+        top = 56 + (self.notice.height() + 8 if self.notice.isVisible() else 0)  # under the place banner
+        note.move((self.width() - width) // 2, top)
+
     def set_notice(self, text: str, level: str = "warning") -> None:
         """Show (or with "" hide) the banner: amber for a lowered bitrate, red while reconnecting, green for a
         moment once a place is back."""
@@ -1884,6 +1947,8 @@ class StageCard(QFrame):
         super().resizeEvent(event)
         if self.notice.isVisible():
             self._place_notice()
+        if getattr(self, "muted_note", None) is not None and self.muted_note.isVisible():
+            self._place_muted()
         QTimer.singleShot(0, self, self.center_bar)  # once the canvases have their new sizes
 
 class LiveStage(QWidget):
