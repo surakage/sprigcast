@@ -619,3 +619,29 @@ def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path)
     built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (16, 16))],
                                   {"a": VideoEffects(shader=str(path))})
     assert not built.shaders
+
+
+@needs_engine
+def test_a_long_first_frame_is_told_as_start_up_and_a_later_one_as_stuck(caplog):
+    """Lichen's VM (0.6 test build 3, llvmpipe): the first frame took 2.2 s while the driver built its shaders, and
+    the log said ERROR "the frame thread is stuck". The first frames are told as start-up (INFO); later ones stay
+    errors."""
+    import logging
+
+    caplog.set_level(logging.INFO)
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.debug_fault(4)  # the first frame drawn sticks for 3 s
+        eng.set_canvas(0, 64, 36)
+        time.sleep(3.6)
+        sprigcore.drain_log()
+        first = [r for r in caplog.records if "more than 2 s" in r.getMessage()]
+        assert first and all(r.levelno == logging.INFO for r in first), [r.getMessage() for r in first]
+        assert "first frames" in first[0].getMessage()
+        caplog.clear()
+        eng.read_bgra(0)
+        time.sleep(0.5)  # a few frames drawn by now
+        eng.debug_fault(4)
+        time.sleep(3.6)
+        sprigcore.drain_log()
+        later = [r for r in caplog.records if "more than 2 s" in r.getMessage()]
+        assert later and later[0].levelno == logging.ERROR and "stuck" in later[0].getMessage()
