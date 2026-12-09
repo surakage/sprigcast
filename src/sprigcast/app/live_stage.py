@@ -1962,6 +1962,10 @@ class LiveStage(QWidget):
         than the one you dragged in goes back to the default shares until there's room again)."""
         if not self._custom or self.bottom.width() <= 0:
             return bool(self._custom)
+        if not self.bottom.isVisible():
+            # In Build or behind Settings the cards aren't shown, and "every shown card fits" was always true then:
+            # the row came back with other widths (Lichen, 0.6 test build 5). Keep the last call until it shows.
+            return getattr(self, "_use_custom", True)
         cards = [c for c in self._named_cards().values() if self.bottom_row.indexOf(c) >= 0 and c.isVisible()]
         names = {c: n for n, c in self._named_cards().items()}
         room = self.bottom.width() - self.bottom_row.spacing() * max(0, len(cards) - 1)
@@ -2188,6 +2192,17 @@ class LiveStage(QWidget):
             card.layout().activate()
         need = max((c.minimumSizeHint().width() for c in cards), default=0)
         self.side.setFixedWidth(max(side, need))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        # Back from Build or Settings: measure the row again now its cards are on screen, so it comes back as it
+        # was shown before, not as measured while hidden (Lichen, 0.6 test build 5).
+        QTimer.singleShot(0, self, self._remeasure_row)
+
+    def _remeasure_row(self) -> None:
+        if self.isVisible():
+            self._set_least()
+            self._apply_shares()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
