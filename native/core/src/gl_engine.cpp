@@ -757,6 +757,30 @@ void warm(sc_device &dev) {
         if (sc_canvas_render(canvas, WARM_SCENE, 0.0) == SC_OK) {
             Target y, uv;
             draw_nv12(*canvas, y, uv, 16, 16, 0);
+            // Read back as the outputs and previews do (into a pack buffer, RED + RG planes, then RGBA): a driver
+            // may build its copy path on the first such read (Maple's Mac, 0.6 test build 4: a 394-476 ms frame
+            // right as the virtual camera's first output started).
+            if (y.fbo && uv.fbo) {
+                GLuint buffer = 0;
+                glGenBuffers(1, &buffer);
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+                glBufferData(GL_PIXEL_PACK_BUFFER, 16 * 16 * 4, nullptr, GL_STREAM_READ);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, y.fbo);
+                glReadPixels(0, 0, 16, 16, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, uv.fbo);
+                glReadPixels(0, 0, 8, 8, GL_RG, GL_UNSIGNED_BYTE, reinterpret_cast<void *>(16 * 16));
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, canvas->target.fbo);
+                glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                if (const void *mapped = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, 16 * 16 * 4, GL_MAP_READ_BIT)) {
+                    (void)mapped;
+                    glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+                }
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                glDeleteBuffers(1, &buffer);
+            }
         }
         glFinish();
         sc_canvas_destroy(canvas);
@@ -1353,6 +1377,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         }
         still.valid = false;
         still.why = run.on ? SC_REDRAW_SWITCH : 0;
+        at(e, "drawing a bloom", static_cast<uint64_t>(i));  // (the steps before it: what changed, who reads it)
         if (run.on) {
             const double progress = (seconds - run.start) / std::max(0.001, static_cast<double>(run.how.seconds));
             if (progress < 1.0 && run.how.mode == SC_TRANSITION_MOVE) {
