@@ -173,6 +173,18 @@ class _NameEdit(QLineEdit):
             done(text)
 
 
+_TAG_HEIGHTS: dict[str, int] = {}
+
+
+def _tag_height(font) -> int:
+    """The small tag line's height, measured once per font: on the 2018 MacBook Pro a garden switch froze 398 ms
+    with the window making strips, sampled measuring this (Maple, 0.6 build 3); every strip asks the same."""
+    key = font.key()
+    if key not in _TAG_HEIGHTS:
+        _TAG_HEIGHTS[key] = QFontMetrics(font).height()
+    return _TAG_HEIGHTS[key]
+
+
 class Strip(QFrame):
     """One sound: its name, fader, volume and mute, on a rounded card."""
 
@@ -216,7 +228,7 @@ class Strip(QFrame):
         small.setPixelSize(10)  # on the font, not in the style sheet, so measuring it gives the size it's shown at
         self.tag.setFont(small)
         self.tag_text: str | None = None  # set_tag fills it
-        self.tag.setFixedHeight(QFontMetrics(self.tag.font()).height())  # kept when empty, so strips line up
+        self.tag.setFixedHeight(_tag_height(small))  # kept when empty, so strips line up
         col.addWidget(self.tag)
         # (user 2026-12-04 "place the db up the slider to show instead of being bare") the level in a small chip
         # over the slider
