@@ -224,8 +224,10 @@ class Hotkeys(QObject):
         self._shortcuts: list[QShortcut] = []
 
     def apply(self, hotkeys: dict[str, str]) -> None:
-        self.stop()
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
+        if bindings and sys.platform == "win32" and self._swap(bindings):
+            return
+        self.stop()
         if not bindings:
             return
         if sys.platform != "win32":
@@ -251,6 +253,28 @@ class Hotkeys(QObject):
             self._listener = None
             self._window_shortcuts(bindings)
             self.mode = "window"
+
+    def _swap(self, bindings: dict[str, str]) -> bool:
+        """Windows: the running listener takes the new keys in place. A new listener works out the keyboard layout
+        on the window's thread (pynput's win32 _generate_layout): 725 ms of a garden switch (PC, 0.6 build 5).
+        False when there is none running to hand them to."""
+        listener = self._listener
+        if listener is None or not hasattr(listener, "_hotkeys") or not listener.is_alive():
+            return False
+        try:
+            from pynput import keyboard
+
+            fresh = []
+            for combo, action in bindings.items():
+                key = to_pynput(combo)
+                if key is None:
+                    log.warning("hotkey %r for %s can't be used globally", combo, action)
+                    continue
+                fresh.append(keyboard.HotKey(keyboard.HotKey.parse(key), lambda a=action: self._fire(a, "global")))
+        except Exception:  # noqa: BLE001 - a key pynput can't parse: start afresh the usual way
+            return False
+        listener._hotkeys = fresh  # one assignment: its thread sees the old list or the new one, never half
+        return True
 
     def _apply_native(self, bindings: dict[str, str]) -> None:
         """A Mac's or Linux's own global hotkeys; any combo they don't take works while SprigCast is focused."""
