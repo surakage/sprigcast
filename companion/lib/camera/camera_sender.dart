@@ -140,8 +140,32 @@ class CameraSender extends ChangeNotifier {
       return false;
     }
     direct = true;
-    await _set(Sending.live, 'Sharing from iOS. Stop it from the red bar or Control Center.');
+    await _set(Sending.waiting, 'Tap Start Broadcast when your iPhone asks.');
+    _watch?.cancel();
+    _watch = Timer.periodic(const Duration(seconds: 1), (_) => _directStatus());
     return true;
+  }
+
+  Timer? _watch;
+  bool _wasSharing = false;
+
+  /// The extension's own word on the direct share: sharing, and why it ended.
+  Future<void> _directStatus() async {
+    try {
+      final status = ((await _share.invokeMethod<Map>('status')) ?? const {}).cast<String, dynamic>();
+      final sharing = status['sharing'] == true;
+      if (sharing) {
+        _wasSharing = true;
+        if (state != Sending.live) await _set(Sending.live, 'Live in SprigCast');
+      } else if (status['state'] == 'ended' || _wasSharing) {
+        _watch?.cancel();
+        direct = false;
+        _wasSharing = false;
+        _running = false;
+        final note = '${status['note'] ?? ''}';
+        await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+      }
+    } catch (_) {}
   }
 
   static const _sound = MethodChannel('sprigcast/screen_sound');
@@ -283,10 +307,12 @@ class CameraSender extends ChangeNotifier {
 
   Future<void> stop({bool quiet = false}) async {
     if (direct) {
-      // the app can't end an iOS broadcast: only the red bar or Control Center can
+      _watch?.cancel();
       direct = false;
+      _wasSharing = false;
       _running = false;
-      await _set(Sending.off, 'If the broadcast is still on, stop it from the red bar or Control Center.');
+      await _share.invokeMethod('stop').catchError((_) => null);
+      await _set(Sending.off, 'Not sending');
       return;
     }
     _running = false;
@@ -310,6 +336,7 @@ class CameraSender extends ChangeNotifier {
 
   @override
   void dispose() {
+    _watch?.cancel();
     _running = false;
     _again?.cancel();
     _stopMedia();
