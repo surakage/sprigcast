@@ -71,6 +71,12 @@ def test_a_card_plugin_gets_looks_before_after_and_a_font_file(form):
     assert form.extras is not None
     names = [form.extras.picker.itemData(i) for i in range(form.extras.picker.count())]
     assert set(style.LOOKS) <= set(names) and card_style.BRAND not in names  # no kit yet: no Brand
+    # (user 2026-12-09) grouped: a heading over each kind, which can't be picked
+    picker = form.extras.picker
+    headings = [i for i in range(picker.count()) if str(picker.itemData(i) or "").startswith(card_style.HEADING)]
+    assert [picker.itemText(i) for i in headings][:5] == ["SPRIGCAST", "SIMPLE", "BOLD", "SEASONS", "HOLIDAYS"]
+    assert not any(picker.model().item(i).isEnabled() for i in headings)
+    assert picker.itemData(headings[3] + 1) == "Seasonal (Auto)"
     assert form.extras.picker.currentData() == "Night Canopy"  # what a new card is
     assert "show_badge" not in form.fields and "font_file" not in form.fields
     assert form.values()["font_file"] == ""

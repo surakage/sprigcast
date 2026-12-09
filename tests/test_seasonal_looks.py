@@ -23,6 +23,16 @@ def test_every_season_is_a_look_and_parses():
     assert cards.look_of(style.apply_look({}, style.LOOKS["Seasonal (Auto)"])).season == "auto"
 
 
+def test_the_looks_list_comes_in_groups():
+    """User 2026-12-09: "the looks dropdown organize them by category"."""
+    groups = dict(style.look_groups())
+    assert list(groups)[:5] == ["SprigCast", "Simple", "Bold", "Seasons", "Holidays"]
+    assert groups["Seasons"] == ["Seasonal (Auto)", "Winter", "Spring", "Summer", "Fall"]
+    assert groups["Holidays"] == ["Christmas", "Valentine's Day", "Black History Month", "Easter", "Veterans Day"]
+    listed = [name for names in groups.values() for name in names]
+    assert sorted(listed) == sorted(style.LOOKS)  # each ready-made look once
+
+
 def test_no_birthday_and_no_names():
     words = " ".join(seasons.LOOK_NAMES.values()).lower()
     assert "birthday" not in words and "sloth" not in words and "village" not in words

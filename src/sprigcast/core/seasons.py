@@ -39,6 +39,8 @@ SEASONS: dict[str, Season] = {s.id: s for s in (
     Season("veterans", "Veterans Day", "#0c1222f2", "#f6f8fa", "#7896e680", "#ff4a5e", "snow"),
 )}
 IDS = tuple(SEASONS)
+SEASONAL_IDS = ("winter", "spring", "summer", "fall")  # the Looks list's Seasons group (Auto first)
+HOLIDAY_IDS = tuple(i for i in IDS if i not in SEASONAL_IDS)  # its Holidays group, the calendar's order
 # The look names, the way the Looks list shows them ("Seasonal (Auto)" first, then the calendar's order)
 LOOK_NAMES = {AUTO: "Seasonal (Auto)", **{s.id: s.name for s in SEASONS.values()}}
 
@@ -132,8 +134,11 @@ CORNER_IN = 6.0  # how far it sits in from the bottom right corner
 SPOTS = ((0.52, 0.32, 12.0), (0.70, 0.64, 9.0), (0.86, 0.42, 11.0))
 
 
-def decorate(p, season: Season, w: float, h: float, radius: float) -> None:
-    """The topper, corner piece and particles, inside the card's picture (cards never change size)."""
+def decorate(p, season: Season, w: float, h: float, radius: float, past: float = 14.0,
+             corner_h: float | None = None) -> None:
+    """The topper, corner piece and particles, inside the card's picture (cards never change size). past: how far
+    the corner piece reaches past the card's bottom right corner (a card drawn to its picture's edge wants none);
+    corner_h: its height (default: a share of the card's), smaller where words come close to the corner."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainterPath
 
@@ -156,8 +161,8 @@ def decorate(p, season: Season, w: float, h: float, radius: float) -> None:
         x += one
     p.restore()
     corner = f"{season.id}-corner"
-    ch = max(36.0, min(64.0, CORNER_H * h))
+    ch = corner_h if corner_h else max(36.0, min(64.0, CORNER_H * h))
     cw = ch * ratio(corner)
     p.save()
-    draw(p, corner, w - cw - CORNER_IN + 14, h - ch - CORNER_IN + 12, ch, 0.9)
+    draw(p, corner, w - cw - CORNER_IN + past, h - ch - CORNER_IN + 12 * past / 14.0, ch, 0.9)
     p.restore()

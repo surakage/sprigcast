@@ -947,6 +947,26 @@ def _add_season_looks() -> None:
 _add_season_looks()
 
 
+def look_groups() -> list[tuple[str, list[str]]]:
+    """The Looks list by kind (user 2026-12-09: "organize them by category"): (heading, look names) in order.
+    A ready-made look no group names goes under Other, so a new one is never lost from the list."""
+    from sprigcast.core import seasons
+
+    seasonal = [seasons.LOOK_NAMES[seasons.AUTO]] + [seasons.SEASONS[s].name for s in seasons.SEASONAL_IDS]
+    holidays = [seasons.SEASONS[s].name for s in seasons.HOLIDAY_IDS]
+    groups = [("SprigCast", ["Night Canopy", "Night Canopy Pixel", "Village Post"]),
+              ("Simple", ["Glass", "Plain", "Clean", "Just Numbers"]),
+              ("Bold", ["Neon", "Cozy"]),
+              ("Seasons", seasonal),
+              ("Holidays", holidays)]
+    named = {name for _title, names in groups for name in names}
+    other = [name for name in LOOKS if name not in named]
+    out = [(title, [name for name in names if name in LOOKS]) for title, names in groups]
+    if other:
+        out.append(("Other", other))
+    return [(title, names) for title, names in out if names]
+
+
 MY_LOOKS_KEY = "style/my_looks"
 MOST_MY_LOOKS = 30
 

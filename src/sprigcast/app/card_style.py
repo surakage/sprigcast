@@ -48,6 +48,7 @@ PICTURE_FILES = "Pictures (*.png *.jpg *.jpeg *.webp *.svg)"
 PREVIEW_W = 136  # each of Before and After, at most this wide on the card
 SAMPLE_H = 96  # a plugin's own picture (its sample) in Before and After, at most this tall
 BRAND = "Brand"  # the Looks list's entry made from the Brand kit
+HEADING = "\x00heading:"  # a Looks list heading's data (no look is called this)
 
 
 def menu_button(tip: str) -> QPushButton:
@@ -219,12 +220,17 @@ class StyleExtras:
         self.picker.blockSignals(True)
         self.picker.clear()
         self.looks = every_look()
-        for name in self.looks:
-            if name in style.LOOKS or name == BRAND:
+        # (user 2026-12-09 "organize them by category") a heading over each kind of look
+        for title, names in style.look_groups():
+            self._heading(title)
+            for name in names:
                 self.picker.addItem(tr(name), name)
+        if BRAND in self.looks:
+            self._heading("Brand Kit")
+            self.picker.addItem(tr(BRAND), BRAND)
         mine = [name for name in self.looks if name not in style.LOOKS and name != BRAND]
         if mine:
-            self.picker.insertSeparator(self.picker.count())
+            self._heading("My Looks")
             for name in mine:
                 self.picker.addItem(name, name)
         current = picked or self._matching()
@@ -234,6 +240,22 @@ class StyleExtras:
             index = 0
         self.picker.setCurrentIndex(index)
         self.picker.blockSignals(False)
+
+    def _heading(self, title: str) -> None:
+        """A group's heading in the Looks list: small capitals, not pickable (its data is never a look's name)."""
+        from PySide6.QtGui import QBrush, QColor
+
+        self.picker.addItem(tr(title).upper(), HEADING + title)
+        item = self.picker.model().item(self.picker.count() - 1)
+        if item is not None:
+            item.setEnabled(False)
+            item.setSelectable(False)
+            font = item.font()
+            font.setPixelSize(11)
+            font.setBold(True)
+            font.setLetterSpacing(font.SpacingType.AbsoluteSpacing, 1.2)
+            item.setFont(font)
+            item.setForeground(QBrush(QColor(theme.LABEL)))
 
     def settings(self) -> dict[str, Any]:
         return {**self.opened, **self.form.values(), "font_file": self.font_file.path}
