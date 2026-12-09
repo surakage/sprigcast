@@ -57,8 +57,10 @@ def server():
 
 
 def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]:
-    """A new Phone Camera leaf's settings: a page of its own (the view on this PC), its sound to the mixer, kept
-    running while hidden (the phone stays connected between blooms). screen: a Phone Screen (Wi-Fi) leaf, which the
+    """A new Phone Camera leaf's settings: a page of its own (the view on this PC), its sound to the mixer, asleep
+    while no bloom on screen shows it (user 2026-12-09 "Sleep when off screen": nothing uses resources when it isn't
+    shown; the phone takes a few seconds to come back when shown again; Keep running per leaf for instant switches).
+    screen: a Phone Screen (Wi-Fi) leaf, which the
     companion app's Screen tab sends the phone's screen to; its sound is the phone's, not a mic."""
     from sprigcast.app.phone_server import VIEW_PORT, new_code
     from sprigcast.sources.browser import DEFAULTS
@@ -66,7 +68,7 @@ def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]
     code = new_code()
     w, h = SHAPES[1 if vertical else 0][1]
     return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}" + ("?screen=1" if screen else ""), "width": w, "height": h,
-            FOLLOW: True, "keep_running": True, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
+            FOLLOW: True, "keep_running": False, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
             "duck_voice": not screen,  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
             KIND_KEY: SCREEN if screen else "camera", **sound_home(screen),
             **({"monitor": True} if screen else {})}  # the phone's game/app sound: heard here too, like a capture card
