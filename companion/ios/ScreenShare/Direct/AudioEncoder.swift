@@ -65,14 +65,18 @@ final class AudioEncoder {
       firstTime = at
       packed = 0
       pending = nil
-    } else if wasQuiet, at - sentUpTo > Self.gapFill {
-      // iOS sent nothing for a moment: fill it with silence so SprigCast's sound never runs dry
+    } else if at - sentUpTo > Self.gapFill {
+      // iOS sent nothing for a moment (or its times jumped ahead): silence up to this buffer keeps the times true
+      offClock(at - sentUpTo, wasQuiet: wasQuiet)
       padSilence(frames: Int((at - sentUpTo) * Double(Self.sampleRate)))
+    } else if sentUpTo - at > Self.gapFill {
+      offClock(at - sentUpTo, wasQuiet: wasQuiet)
     }
     let resuming = silent
     silent = false
-    // filler may have covered the start of this buffer (it came in late): skip that part, keep the times true
-    let overlap = resuming ? Int((sentUpTo - at) * Double(Self.sampleRate)) : 0
+    // the stream is already past part of this buffer (filler covered it, or iOS sent it twice): skip that part.
+    // Sound is always sent at iOS's own times, so nothing piles up ahead of or behind SprigCast's clock.
+    let overlap = Int((sentUpTo - at) * Double(Self.sampleRate))
     if resamplerFrom != from {
       resampler = AVAudioConverter(from: from, to: pcm)
       resamplerFrom = from
@@ -122,6 +126,15 @@ final class AudioEncoder {
   static let gapFill = 0.03  // fill a gap longer than this with silence
   static let quietFor = 0.12  // iOS counts as quiet once no sound has come for this long (its own delay is less)
   private var lastArrival: TimeInterval = 0
+  private var offClockLogged = 0
+
+  /// Log (first 20 per share) a real buffer whose time isn't where the stream is, to see how iOS behaves.
+  private func offClock(_ by: Double, wasQuiet: Bool) {
+    guard offClockLogged < 20 else { return }
+    offClockLogged += 1
+    ShareLog.write(String(format: "sound: a buffer came %+.0f ms off the stream's clock (%@)", by * 1000,
+      wasQuiet ? "after a quiet spell" : "mid-sound"))
+  }
   private var lag: Double = 0  // host time minus the sound time of the last buffer, as it arrived
   static let gapLimit = 2.0  // after a longer gap the clock starts again instead
   static let fadeFrames = 240  // 5 ms fades where real sound stops or starts
