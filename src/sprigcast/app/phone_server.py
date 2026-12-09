@@ -50,6 +50,11 @@ MAX_SDP = 64 * 1024
 STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
 # Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
+# A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
+# REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
+# saw "connection reset" 8 ms after connecting, never the 401/404 (Hawthorn, 0.6 build 5).
+REFUSE_DRAIN = 512 * 1024
+REFUSE_DRAIN_S = 1.0
 STREAM_LIVE_S = 5.0  # a phone stream with no piece for this long (and no request open) has stopped
 TS_PACKET = 188  # MPEG-TS packet size: the relay passes and drops whole packets only
 STREAM_SYNC_LOOK = 64 * 1024  # bytes looked through for the first TS packet before saying it isn't MPEG-TS
@@ -668,6 +673,28 @@ def _handler(server: PhoneServer, phone: bool):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def _refuse_stream(self, code: int) -> None:
+            """Turn a /stream away so the phone reads the answer: send it, say we're done writing, read (and drop)
+            what the phone already sent for a moment, then close."""
+            self.close_connection = True
+            try:
+                self._send(code)
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                return
+            ends = time.monotonic() + REFUSE_DRAIN_S
+            left = REFUSE_DRAIN
+            try:
+                while left > 0 and time.monotonic() < ends:
+                    self.connection.settimeout(max(0.05, ends - time.monotonic()))
+                    piece = self.connection.recv(min(left, STREAM_PIECE))
+                    if not piece:
+                        break
+                    left -= len(piece)
+            except (OSError, ValueError):
+                pass
+
         def _route(self):
             if not is_home(self.client_address[0]):
                 self._send(403)
@@ -683,6 +710,8 @@ def _handler(server: PhoneServer, phone: bool):
             if session is None:
                 if len(parts) > 2 and parts[2] == "stream":  # said: a refused stream closed with nothing in the log
                     log.info("phone camera: a phone's stream was turned away: no Phone leaf has its code now (404)")
+                    self._refuse_stream(404)
+                    return None
                 self._send(404)
                 return None
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
@@ -733,7 +762,7 @@ def _handler(server: PhoneServer, phone: bool):
                 # 0.6 build 5): a stream with an old key is turned away here.
                 log.info("phone camera: a phone's stream was turned away: its key isn't one this computer paired "
                          "(401); the phone pairs again")
-                self._send(401)
+                self._refuse_stream(401)
                 return
             mine = relay.begin()
             with server.lock:

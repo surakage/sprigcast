@@ -812,3 +812,25 @@ def test_a_streamed_phone_turns_the_leaf_at_once(server, monkeypatch):
                                                      phone_camera.FOLLOW: True})
     assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
         [((592, 1280), (1280, 592))]
+
+
+@pytest.mark.parametrize(("path", "status"), [("code1", 401), ("nobody", 404)])
+def test_a_refused_stream_reads_its_answer_not_a_reset(server, path, status):
+    """Hawthorn 0.6 build 5: the iPhone's first stream got a reset 8 ms after connecting, never the 401/404, because
+    the answer was sent and the connection closed with the phone's video still unread."""
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    raw = socket.create_connection(("127.0.0.1", server.phone_port), timeout=5)
+    conn = context.wrap_socket(raw, server_hostname="127.0.0.1")
+    conn.sendall(f"POST /phone/{path}/stream HTTP/1.1\r\nHost: x\r\nX-Key: old\r\n"
+                 "Transfer-Encoding: chunked\r\n\r\n".encode())
+    piece = b"\x47" + bytes(187)
+    for _ in range(200):  # ~37 KB of video already on its way, as a phone sends before reading anything
+        conn.sendall(b"%x\r\n%s\r\n" % (len(piece), piece))
+    reply = b""
+    while b"\r\n" not in reply:
+        more = conn.recv(4096)
+        assert more, "closed with no answer"
+        reply += more
+    assert reply.startswith(f"HTTP/1.0 {status}".encode()) or reply.startswith(f"HTTP/1.1 {status}".encode())
+    conn.close()
