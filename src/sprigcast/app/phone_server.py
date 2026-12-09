@@ -681,6 +681,8 @@ def _handler(server: PhoneServer, phone: bool):
             with server.lock:
                 session = server.session(parts[1])
             if session is None:
+                if len(parts) > 2 and parts[2] == "stream":  # said: a refused stream closed with nothing in the log
+                    log.info("phone camera: a phone's stream was turned away: no Phone leaf has its code now (404)")
                 self._send(404)
                 return None
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
@@ -727,6 +729,10 @@ def _handler(server: PhoneServer, phone: bool):
                 if known:
                     session.state, session.seen = "live", time.monotonic()
             if relay is None:
+                # The Mac closed a phone's first stream 26 ms after it opened with no line saying why (Hawthorn,
+                # 0.6 build 5): a stream with an old key is turned away here.
+                log.info("phone camera: a phone's stream was turned away: its key isn't one this computer paired "
+                         "(401); the phone pairs again")
                 self._send(401)
                 return
             mine = relay.begin()
@@ -734,6 +740,7 @@ def _handler(server: PhoneServer, phone: bool):
                 relay.open += 1
             log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
             sent = 0
+            began = time.monotonic()
             try:
                 for piece in self._pieces():
                     if not relay.send(mine, piece):
@@ -742,11 +749,13 @@ def _handler(server: PhoneServer, phone: bool):
                     sent += len(piece)
                     session.seen = time.monotonic()
             except (OSError, ValueError) as exc:
-                log.info("phone camera: the phone's stream ended (%s)", type(exc).__name__)
+                log.info("phone camera: the phone's stream ended after %.1f s (%s: %s)", time.monotonic() - began,
+                         type(exc).__name__, str(exc)[:120])
             with server.lock:
                 relay.open -= 1
             self.close_connection = True
-            log.info("phone camera: the phone stopped streaming (%.1f MB received)", sent / 1e6)
+            log.info("phone camera: the phone stopped streaming after %.1f s (%.1f MB received)",
+                     time.monotonic() - began, sent / 1e6)
             try:
                 self._send(200, b"{}", "application/json")
             except OSError:
