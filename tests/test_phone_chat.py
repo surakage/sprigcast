@@ -219,3 +219,43 @@ def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
 def test_phone_cameras_with_none():
     api = NativeApi(FakeHost(_collection()))
     assert api.run("phone.cameras", {}) == {"cameras": []}
+
+
+def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
+    """phone.log: the companion app's lines in its own rolling file, cleaned again, in the logs folder."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_logs
+    from sprigcast.control.pairing import Device
+
+    monkeypatch.setenv("SPRIGCAST_LOG_DIR", str(tmp_path))
+    api = NativeApi(FakeHost(_collection()))
+    pairing = SimpleNamespace(devices=[Device(id="d1", name="Companion", key="k1", added="2026-12-09")])
+    api.caller = SimpleNamespace(pairing=pairing, key="k1", name="Phone chat")
+    out = api.run("phone.log", {"lines": ["12:00:01 camera started", "two\nlines", "x" * 5000], "all": True})
+    assert out == {"saved": 3}
+    text = (tmp_path / "phone-companion.log").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert lines[0] == "12:00:01 camera started" and lines[1] == "two lines" and len(lines[2]) == phone_logs.MAX_CHARS
+    with pytest.raises(ApiError):
+        api.run("phone.log", {"lines": ["a"] * (phone_logs.MAX_LINES + 1)})
+    with pytest.raises(ApiError):
+        api.run("phone.log", {"lines": [1, 2]})
+    api.caller = None  # a web link: no paired name
+    api.run("phone.log", {"lines": ["from a link"]})
+    assert (tmp_path / "phone-app.log").is_file()
+    assert "phone.log" in FEATURES
+
+
+def test_phone_log_rolls_over_and_goes_into_reports(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from sprigcast.app import phone_logs, tester_report
+
+    monkeypatch.setattr(phone_logs, "MAX_BYTES", 100)
+    phone_logs.save("Companion", ["a" * 80, "b" * 80], tmp_path)
+    phone_logs.save("Companion", ["c"], tmp_path)  # past 100 bytes: the old file becomes .1
+    assert (tmp_path / "phone-companion.log.1").is_file()
+    assert (tmp_path / "phone-companion.log").read_text() == "c\n"
+    picked = tester_report._log_files(tmp_path, datetime.now(), 3)  # noqa: DTZ005 (the reports' own local time)
+    assert tmp_path / "phone-companion.log" in picked
