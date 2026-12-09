@@ -44,6 +44,7 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted
+from sprigcast.core.scene import CARD_START
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -51,11 +52,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 15, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 16, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
+          "new": "A new card starts at the same base size as the others. Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
                  "the ones it made before stay picked."}
 
 KIND = "punishments"
@@ -524,9 +525,9 @@ class PunishmentsSource(Source):
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (W, H)
+    own_sprig = (round(H * 560 / 220), H)  # the family card's own shape (560 x 220), drawn H tall
     own_sprig_corner = "top_right"
-    own_sprig_height = 0.14
+    own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
     tab_samples = {"Screen Effects": "tab:effects", "Exercises": "tab:exercises"}  # the Preview follows the tab

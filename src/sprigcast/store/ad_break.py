@@ -31,17 +31,18 @@ import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted
+from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 7, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "A new card starts at the same base size as the others. New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "ad_break"
 H = cards.H
@@ -219,9 +220,9 @@ class AdBreakSource(Source):
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (W, H)
+    own_sprig = (round(H * 440 / 170), H)  # the family card's own shape (440 x 170), drawn H tall
     own_sprig_corner = "top_right"
-    own_sprig_height = 0.14
+    own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
