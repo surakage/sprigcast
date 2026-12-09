@@ -189,3 +189,24 @@ def test_a_mac_shows_its_menus_once(tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_on_a_mac_the_tour_says_mac_keys_and_shows_the_menus_from_the_top(window, monkeypatch):
+    """(user 2026-12-09) the tour fits each system: ⌘ keys and the Mac's menu bar on a Mac, Ctrl and ☰ elsewhere."""
+    import sys
+
+    from sprigcast.app import tour
+
+    every = {s.title: s for s in tour.stops()}
+    assert "Ctrl+K" in every["Search"].text and "☰" in every["Tools"].text
+    monkeypatch.setattr(sys, "platform", "darwin")
+    mac = {s.title: s for s in tour.stops()}
+    assert "Ctrl" not in mac["Search"].text and "⌘" in mac["Search"].text
+    assert "⌘" in mac["The canvas"].text and "Mac" in mac["Record"].text
+    assert "menu bar at the top of your screen" in mac["Tools"].text
+    t = tour.Tour(window, [mac["Rewards and Chat Bot"]])
+    t.start()
+    _settle()
+    assert len(t.opened) == 1  # just the Tools menu, hanging from the top of the window
+    assert t.shade.hole is not None and t.shade.hole.contains(t.opened[0].geometry().center())
+    t.end()

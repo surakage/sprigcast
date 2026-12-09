@@ -17,7 +17,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -48,10 +48,11 @@ class Opens:
     """A button and the menu it opens. `left`: the menu opens leftward from the button's right edge (a button at
     the right of the window) and its submenus open to the left, as the real ones there do. `owned`: the menu was
     made for the tour and is let go after."""
-    button: QWidget
+    button: QWidget | None  # None: the Mac's menu bar, at the top of the screen (above the window)
     menu: QMenu
     left: bool = True
     owned: bool = True
+    skip_first: bool = False  # the first menu isn't drawn (the Mac's menu bar is the first step there)
 
 
 @dataclass
@@ -106,6 +107,8 @@ def _menu(title: str):
     """A menu's title in the menu bar (Gardens, Paths, Tools, Help); off a Mac the menus sit behind the header's
     menu button (Version 1), so that's what lights up."""
     def find(tour: Tour):
+        if _on_mac():  # the Mac's own menu bar is outside the window: nothing in it to light up
+            return None
         bar = tour.window.menuBar()
         button = getattr(tour.window, "menu_button", None)
         if not bar.isVisible() and button is not None:
@@ -201,15 +204,51 @@ def _menu_path(opens: Opens, path: tuple[str, ...], ring: tuple[str, ...]) -> li
         pictures.append((_ringed(menu, [on]), menu.actionGeometry(on)))
         menu = on.menu()
         menu.aboutToShow.emit()
+    if opens.skip_first and len(pictures) > 1:
+        return pictures[1:]
     return pictures
 
 
 def _menu_button_list(tour: Tour) -> Opens | None:
-    """The header's menu button and its list (Version 1, off a Mac; a Mac keeps its menu bar)."""
+    """The header's menu button and its list (Version 1, off a Mac). A Mac has its menus in its own menu bar at
+    the top of the screen (no menu button, user 2026-12-08): the menu is drawn open at the window's top left,
+    under where that bar is, and the card says where to look."""
+    if _on_mac():
+        return Opens(None, tour.window.menus_popup(), left=False, skip_first=True)
     button = getattr(tour.window, "menu_button", None)
     if tour.window.menuBar().isVisible() or _shown(button) is None:
         return None
     return Opens(button, tour.window.menus_popup())
+
+
+def _on_mac() -> bool:
+    import sys
+
+    return sys.platform == "darwin"
+
+
+def _key(keys: str) -> str:
+    """A shortcut as this system writes it: Ctrl+K here, ⌘K on a Mac (Qt's Ctrl is the Mac's Command key)."""
+    if not _on_mac():
+        return keys
+    signs = {"Ctrl": "⌘", "Shift": "⇧", "Alt": "⌥", "Meta": "⌃"}  # the Mac's own order and signs: ⌃⌥⇧⌘
+    *mods, last = keys.split("+")
+    order = "⌃⌥⇧⌘"
+    return "".join(sorted((signs.get(m, m) for m in mods), key=lambda m: order.find(m))) + last
+
+
+def _hold() -> str:
+    """The key held to place freely (Qt's Ctrl, the Mac's Command)."""
+    return "⌘" if _on_mac() else "Ctrl"
+
+
+def _computer() -> str:
+    return tr("Mac") if _on_mac() else tr("PC")
+
+
+def _menus_at() -> str:
+    """Where the menus are, said at the start of a menu stop."""
+    return tr("In the menu bar at the top of your screen,") if _on_mac() else tr("Under ☰ at the top right,")
 
 
 def _library_plus(sprigs: bool):
@@ -273,17 +312,20 @@ def stops() -> list[Stop]:
 
 
 def _stops() -> list[Stop]:
+    from sprigcast.core import systems
+
     blooms_tab, sprigs_tab = _library_tab(False), _library_tab(True)
     return [
         # Live: running the show
         Stop(tr("Live"), tr("Live and Build"), tr("SprigCast has two sides. Build is where you set up your show, and Live is where "
-             "you run it. Switch any time, or press Ctrl+1 and Ctrl+2."), _named("modePills"), mode="live", pip="pip-hello"),
+             "you run it. Switch any time, or press {live} and {build}.", live=_key("Ctrl+1"), build=_key("Ctrl+2")), _named("modePills"), mode="live", pip="pip-hello"),
         Stop(tr("Live"), tr("What viewers see"), tr("Your canvases, as they go out: horizontal, and vertical if you use it. On a "
              "slower PC, right-click a canvas and switch Preview off; your stream looks the same."),
              _attr("live_stage", "card"), mode="live"),
         Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
-        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this PC. It can run with or without a stream."),
+        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream.",
+             computer=_computer()),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
@@ -313,13 +355,15 @@ def _stops() -> list[Stop]:
              "your camera. Next lights up once it's in."), _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "camera"), opens=_add_menu, path=("Camera",), ring=("New…",)),
         Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again, then Display Capture, then New…, for your "
-             "screen. Game Capture, just below, is for a game."), _attr("add_button"), mode="build",
+             "screen. Game Capture, just below, is for a game.") if systems.has("game_capture") else tr(
+             "Try it: press the green + again, then Display Capture, then New…, for your screen. A game shows "
+             "the same way, or pick Window Capture for just its window."), _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "screen"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
         Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
              "to scan, and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
              mode="build", opens=_add_menu, ring=("Phone Camera", "Phone Screen")),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
-             "things snap to the edges and to each other; hold Ctrl to place freely."), _attr("center"), mode="build"),
+             "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()), _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
              _named("inspectorCard"), mode="build"),
@@ -329,34 +373,38 @@ def _stops() -> list[Stop]:
              prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",)),
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
              "filters, who hears it, and where it goes."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press Ctrl+K."),
+        Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
         # Settings
-        Stop(tr("Settings"), tr("This PC"), tr("Optimize for this PC picks the settings that fit your PC and your upload. Preview "
-             "while live and other ways to save your PC's work are here too."),
+        Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
+             "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
+             computer2=_computer()),
              _settings_tab("General"), settings="General/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
         Stop(tr("Settings"), tr("Audio"), tr("Pick your mic and the sounds SprigCast hears."),
              _settings_tab("Audio"), settings="Audio"),
-        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong PC."),
+        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
+             computer=_computer()),
              _settings_tab("Video"), settings="Video"),
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch."), _chip_or_menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. The Plugin store "
-             "adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and pictures so every "
-             "overlay matches."), _menu(tr("Tools")),
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
+             "The Plugin store adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and "
+             "pictures so every overlay matches.", where=_menus_at()), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
-        Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("Also in Tools. Rewards makes your channel point rewards on Twitch and "
+        Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
              "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
-             "bot account."), _menu(tr("Tools")),
+             "bot account.", where=_menus_at()), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Rewards…", "Chat Bot…")),
-        Stop(tr("Menus"), tr("Audio Split"), tr("Also in Tools. Give games, music, Discord and more their own sound channel, then "
-             "pick Stream, Me or Both for each, with a separate headphone level. No extra drivers needed."),
+        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Give games, music, Discord and more their own sound "
+             "channel, then pick Stream, Me or Both for each, with a separate headphone level. No extra drivers needed.",
+             where=_menus_at()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
-        Stop(tr("Menus"), tr("Help"), tr("Shortcuts, help on Discord, reporting a problem, and this tour again."), _menu(tr("Help")),
+        Stop(tr("Menus"), tr("Help"), tr("{where} Help has shortcuts, help on Discord, reporting a problem, and this tour "
+             "again.", where=_menus_at()), _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
              "with Pip shows it again."), pip="pip-live"),
@@ -727,7 +775,11 @@ class Tour(QObject):
         if not self.opened or self._opens is None:
             return None
         button, area = self._opens.button, self.host.rect().adjusted(8, 8, -8, -8)
-        corner = button.mapTo(self.host, button.rect().bottomRight() if self._opens.left else button.rect().bottomLeft())
+        if button is None:  # the Mac's menu bar is above the window: the menu hangs from the window's top left
+            corner = QPoint(area.left() + 16, area.top() - 6)
+        else:
+            corner = button.mapTo(self.host, button.rect().bottomRight() if self._opens.left
+                                  else button.rect().bottomLeft())
         first = self.opened[0]
         x = corner.x() - first.width() if self._opens.left else corner.x()
         y = corner.y() + 6
