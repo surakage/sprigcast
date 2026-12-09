@@ -122,3 +122,20 @@ def test_back_from_a_sprig_lands_on_the_shown_canvas(qapp, tmp_path, monkeypatch
             assert back.id == twins[0]
     finally:
         w.close()
+
+
+def test_source_settings_on_a_plugin_sprig_opens_its_leaf(qapp, tmp_path, monkeypatch):
+    """(Dew, 0.6 test build 4) Source Settings on a one-leaf sprig in a bloom: the leaf's settings, not the sprig."""
+    from sprigcast.app import main_window as mw
+
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepSourceSettings")
+    try:
+        w.show()
+        show, row = _sprig_in_bloom(w, col, 1)
+        opened = []
+        monkeypatch.setattr(mw, "modal", lambda dialog, *a, **k: opened.append(dialog) or False)
+        monkeypatch.setattr(w, "_open_part_item", lambda: opened.append("sprig"))
+        w._edit_source_settings()
+        assert opened and "sprig" not in opened and w.in_place is None
+    finally:
+        w.close()

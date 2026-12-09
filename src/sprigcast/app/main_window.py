@@ -8240,8 +8240,14 @@ class MainWindow(QMainWindow):
                 return False
             config = self.collection.source(item.source)
         if config.kind == PART_KIND:
-            self._open_part_item()
-            return False
+            # a plugin's own sprig (one leaf): its settings, like its row's gear (Dew, 0.6 test build 4: Source
+            # Settings on Alerts in a bloom opened the sprig the first time)
+            scene = self._scene()
+            inner = self._sprig_settings_leaf(config, scene.canvas) if scene is not None else None
+            if inner is None:
+                self._open_part_item()
+                return False
+            config = inner
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
         if config.kind == "app_audio":
