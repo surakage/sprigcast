@@ -383,17 +383,30 @@ class SavedNote(QWidget):
         self.setObjectName("savedNote")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(notice.card_style("savedNote"))
-        row = QHBoxLayout(self)
-        row.setContentsMargins(16, 14, 14, 14)
-        row.setSpacing(12)
+        # (user 2026-12-09 "align the icons") the icon sits on the title's line, the close × at its end; the
+        # line under it and the buttons start under the title
+        column = QVBoxLayout(self)
+        column.setContentsMargins(16, 12, 12, 14)
+        column.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(12)
         self.tick = notice.disc("done", 30)
-        row.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignTop)
-        words = QVBoxLayout()
-        words.setSpacing(3)
+        top.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignVCenter)
         self.title = QLabel("")
         self.title.setWordWrap(True)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 16px; font-weight: 800; background: transparent;")
-        words.addWidget(self.title)
+        top.addWidget(self.title, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.close_button = QPushButton()
+        self.close_button.setToolTip(tr("Close"))
+        self.close_button.setAccessibleName(tr("Close"))
+        self.close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        theme.make_cross(self.close_button, 26, red=True)
+        self.close_button.clicked.connect(lambda: self._fade_to(0.0, 200))
+        top.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        column.addLayout(top)
+        words = QVBoxLayout()
+        words.setContentsMargins(30 + 12, 0, 0, 0)  # under the title, not under the icon
+        words.setSpacing(3)
         self.detail = QLabel("")  # a line under the title (the file's name, what's new in an updated plugin)
         self.detail.setWordWrap(True)
         self.detail.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
@@ -417,14 +430,7 @@ class SavedNote(QWidget):
             buttons.addWidget(button)
         buttons.addStretch(1)
         words.addLayout(buttons)
-        row.addLayout(words, 1)
-        self.close_button = QPushButton()
-        self.close_button.setToolTip(tr("Close"))
-        self.close_button.setAccessibleName(tr("Close"))
-        self.close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        theme.make_cross(self.close_button, 26, red=True)
-        self.close_button.clicked.connect(lambda: self._fade_to(0.0, 200))
-        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+        column.addLayout(words)
         self.folder = None
         self.file = None
         self.on_click = None
@@ -437,7 +443,7 @@ class SavedNote(QWidget):
         self.hide()
 
     def say(self, title: str, folder=None, detail: str = "", link: str = "", on_click=None, ms: int | None = None,
-            kind: str = "done", file=None) -> None:
+            kind: str = "done", file=None, icon: str | None = None) -> None:
         """Show the note. `file`: a file just saved (Show in Explorer picks it, Open opens it; its name goes under
         the title when there's no detail). Else Open Folder opens `folder`, or `link` runs `on_click`. kind:
         "done" (green ✓), "info", "warn" (amber !, the PC is busy) or "bad" (red ×)."""
@@ -445,8 +451,11 @@ class SavedNote(QWidget):
 
         from sprigcast.app import notice
 
-        self.tick.setText(notice.GLYPHS.get(kind, "✓"))
-        self.tick.setStyleSheet(notice.disc_style(kind, 30))
+        if icon is None and file:
+            icon = notice.icon_for_file(file)  # a picture, a film: what was saved
+        elif icon is None and folder is not None and kind == "done":
+            icon = "folder"
+        notice.set_disc(self.tick, kind, 30, icon)
         self.title.setText(tt(tr(title)))  # Title Case, as every pop-up's title
         self.file = Path(file) if file else None
         if self.file is not None and not detail:
@@ -479,8 +488,7 @@ class SavedNote(QWidget):
         parent = self.parentWidget()
         limit = min(self.MAX_W, (parent.width() if parent is not None else self.MAX_W) - 64)
         margins = self.layout().contentsMargins()
-        spacing = self.layout().spacing()
-        fixed = margins.left() + margins.right() + self.tick.width() + self.close_button.width() + 2 * spacing
+        fixed = margins.left() + margins.right() + self.tick.width() + self.close_button.width() + 2 * 12
         room = max(120, limit - fixed)
         row = sum(b.sizeHint().width() + self.buttons.spacing() for b in (self.show_file, self.open)
                   if b.isVisibleTo(self))

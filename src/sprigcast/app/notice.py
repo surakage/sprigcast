@@ -25,6 +25,24 @@ from PySide6.QtWidgets import QLabel
 from sprigcast.app import theme
 
 GLYPHS = {"done": "✓", "info": "i", "ask": "?", "warn": "!", "bad": "×"}
+# (user 2026-12-09 "some of the icons dont make sense... use proper ones") each note's icon says what it is about,
+# drawn from the app's own icons; a kind's own icon where the note names none. "" keeps the drawn mark.
+KIND_ICONS = {"done": "", "info": "pack:info", "ask": "", "warn": "warning", "bad": "warning"}
+PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+VIDEOS = {".mkv", ".mp4", ".mov", ".flv", ".webm", ".ts"}
+SOUNDS = {".wav", ".flac", ".mp3", ".m4a", ".ogg"}
+
+
+def icon_for_file(path) -> str:
+    """The icon a saved file's note wears: a picture, a film, a speaker; else a folder."""
+    suffix = Path(str(path)).suffix.lower()
+    if suffix in PICTURES:
+        return "picture"
+    if suffix in VIDEOS:
+        return "film"
+    if suffix in SOUNDS:
+        return "speaker"
+    return "folder"
 RADIUS = 18  # every pop-up card's corners (card.CardDialog's popCard)
 
 
@@ -39,13 +57,30 @@ def disc_style(kind: str, size: int = 28) -> str:
             f" font-size: {round(size * (0.7 if big else 0.56))}px; font-weight: 900;")
 
 
-def disc(kind: str, size: int = 28) -> QLabel:
+def set_disc(mark: QLabel, kind: str, size: int, icon: str | None = None) -> None:
+    """Paint the disc: the kind's colour, and `icon` (else the kind's own icon, else its drawn mark)."""
+    from PySide6.QtGui import QPixmap
+
+    name = KIND_ICONS.get(kind, "") if icon is None else icon
+    mark.setStyleSheet(disc_style(kind, size))
+    if name:
+        from sprigcast.app import icons
+
+        side = round(size * 0.58)
+        mark.setText("")
+        mark.setPixmap(icons.icon(name, theme.ACCENT_TEXT, side).pixmap(side, side))
+    else:
+        mark.setPixmap(QPixmap())
+        mark.setText(GLYPHS.get(kind, "i"))
+
+
+def disc(kind: str, size: int = 28, icon: str | None = None) -> QLabel:
     """The kind's round mark, the same on every card."""
-    mark = QLabel(GLYPHS.get(kind, "i"))
+    mark = QLabel()
     mark.setObjectName("noticeDisc")
     mark.setFixedSize(size, size)
     mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    mark.setStyleSheet(disc_style(kind, size))
+    set_disc(mark, kind, size, icon)
     mark.setAccessibleName({"done": "Done", "warn": "Heads-up", "bad": "Problem", "ask": "Question"}.get(kind, "Note"))
     return mark
 

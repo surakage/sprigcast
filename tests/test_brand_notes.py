@@ -44,6 +44,6 @@ def test_every_kind_has_its_disc(app):
 
     for kind in ("info", "ask", "warn", "bad"):
         card = MessageCard("Couldn't go live", "Twitch refused the key.", kind=kind)
-        assert card.mark.text() == notice.GLYPHS[kind] and not card.mark.isHidden()
+        assert not card.mark.isHidden() and (card.mark.text() == notice.GLYPHS[kind] or not card.mark.pixmap().isNull())
     plain = MessageCard("SprigCast", "Select a scene first.")
     assert plain.mark.isHidden()

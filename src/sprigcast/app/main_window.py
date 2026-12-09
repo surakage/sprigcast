@@ -9123,7 +9123,7 @@ class MainWindow(QMainWindow):
                     storage.size_text(free) if free is not None else "?")
         self._stop_recording(low_disk=True)
         self._saved_note(tr("Recording stopped: the drive is almost full"), self._recordings_folder(),
-                         detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000)
+                         detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000, icon="disk")
 
     def _stop_recording(self, low_disk: bool = False, wait: bool = False) -> None:
         """Stop recording. The encoders get no more frames at once; waiting for what they still hold to be
