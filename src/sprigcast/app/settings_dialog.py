@@ -661,6 +661,25 @@ class _Lazy(dict):
         raise KeyError(key)
 
 
+# Plugins that leave Ignore List accounts out (Root's PR 1381): their pop-up gets an Edit Ignore List link
+IGNORE_LIST_USERS = frozenset(("alerts", "chat", "chat_walkers", "critter_catch", "emote_wall", "fan_crown",
+                               "first_five", "punishments", "roll_call", "text_to_speech", "word_count"))
+
+
+def uses_ignore_list(cls) -> bool:
+    """A plugin that reads chat or events and skips Ignore List accounts (a class may say so with
+    `uses_ignore_list = True`). Only when Tools > Chat Bot is in this build: that's where the list is kept."""
+    if cls is None:
+        return False
+    own = getattr(cls, "uses_ignore_list", None)
+    module = str(getattr(cls, "__module__", "") or "").rsplit(".", 1)[-1]
+    if not (own if own is not None else module in IGNORE_LIST_USERS):
+        return False
+    from sprigcast.app.chat_bot_window import has_chat_bot
+
+    return has_chat_bot()
+
+
 def _store_plugin(cls) -> bool:
     """A Plugin store plugin: from SprigCast's own store folder, or the copy installed in the plugins folder (loaded
     as sprigcast_plugin_<its store id>, plugins.load_plugin_file)."""
@@ -857,6 +876,8 @@ class SettingsDialog(CardDialog):
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
+        if uses_ignore_list(cls):  # (mockup "Ignore List") one shared list replaces each plugin's Hide box
+            self.button_row.insertWidget(0, self._ignore_link())
         from sprigcast.app.source_preview import wants_preview
 
         if grab is not None and wants_preview(cls):
@@ -867,6 +888,31 @@ class SettingsDialog(CardDialog):
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
+
+    def _ignore_link(self) -> QPushButton:
+        """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat Bot on its
+        Ignore List tab (a link, so no button colour of its own)."""
+        from sprigcast.app import icons
+
+        link = QPushButton(tt("Edit Ignore List"))
+        link.setIcon(icons.tile_icon("chat", theme.TOOL_TILES["chat"], 22))
+        link.setIconSize(QSize(22, 22))
+        link.setCursor(Qt.CursorShape.PointingHandCursor)
+        link.setAutoDefault(False)  # Enter means Save
+        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat Bot) are left out here"))
+        link.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px;"
+            f" color: {theme.TEXT_BRIGHT}; font-weight: 800; padding: 4px 8px; min-height: 0; text-align: left; }}"
+            f"QPushButton:hover {{ text-decoration: underline; background: {theme.CHROME}; }}"
+            f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+        link.clicked.connect(self.open_ignore_list)
+        self.ignore_link = link
+        return link
+
+    def open_ignore_list(self) -> None:
+        from sprigcast.app.chat_bot_window import open_chat_bot
+
+        open_chat_bot(self, page="ignore")
 
     def preview_across(self, frame, view, shape: tuple[int, int]) -> None:
         """(Dew, 0.6 build 1: small words tiny in the Preview) a wide card's Preview across the top of the pop-up,

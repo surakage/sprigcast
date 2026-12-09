@@ -1,8 +1,9 @@
 """Tools → Chat Bot (user 2026-12-08, layout sheet 176): SprigCast's own small chat bot in one V1 window.
 
-Five pages under pill tabs, as Rewards: Bot Account (a second sign-in for the bot on Twitch, YouTube and Kick), Commands (a list and the
+Six pages under pill tabs, as Rewards: Bot Account (a second sign-in for the bot on Twitch, YouTube and Kick), Commands (a list and the
 picked one's editor, made here only: chat never makes or changes commands), Timed Actions (messages sent while
-live), Points and Leaderboards. Done alone at the bottom. The bot itself is sprigcast/chat_bot.py (Root); this file
+live), Points, Leaderboards and Ignore List (user 2026-12-08, mockup "Ignore List": one list every plugin that reads
+chat or events leaves out; the list itself is sprigcast/ignored.py, Root). Done alone at the bottom. The bot itself is sprigcast/chat_bot.py (Root); this file
 only shows and changes its settings. Sign-in calls run on a worker thread; nothing else runs on a timer.
 """
 
@@ -40,9 +41,16 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("points", "Points"),
-         ("leaders", "Leaderboards"))
+         ("leaders", "Leaderboards"), ("ignore", "Ignore List"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
+# The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
+IGNORE_PLACES = (("", "All"), *PLACES)
+# What leaves ignored accounts out (the mockup's Used By card): plugin names as the store shows them, A-Z
+IGNORE_USERS = ("Alerts", "Chat Bot Points", "Chat on Stream", "Chat Walkers", "Critter Catch", "Emote Wall",
+                "Fan Crown", "First Five", "Punishments", "Roll Call", "Text to Speech", "Word Count")
+TAG_CSS = (f"color: {theme.LABEL}; background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
+           " padding: 1px 8px; font-size: 11px; font-weight: 900; letter-spacing: 1px;")
 WHO = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
 WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole Line"))
 SEND_AS = (("bot", "Bot"), ("main", "You"))
@@ -282,7 +290,7 @@ def _scroller(inner: QWidget) -> QScrollArea:
 class ChatBotWindow(CardDialog):
     """Tools → Chat Bot."""
 
-    def __init__(self, parent: QWidget | None = None, run: Callable | None = None):
+    def __init__(self, parent: QWidget | None = None, run: Callable | None = None, page: str = "commands"):
         super().__init__("Chat Bot", parent, width=WIDTH)
         self.add_close("pack:chat", theme.ACCENT)
         self.run = run or _Runner(self)
@@ -312,6 +320,7 @@ class ChatBotWindow(CardDialog):
         self.pages.addWidget(self._timed_page())
         self.pages.addWidget(self._points_page())
         self.pages.addWidget(self._leaders_page())
+        self.pages.addWidget(self._ignore_page())
         self.body.addWidget(self.pages)
         self.tabs.group.idClicked.connect(self.show_page)
 
@@ -333,7 +342,7 @@ class ChatBotWindow(CardDialog):
         self._keep_later.timeout.connect(self._keep_settings)
 
         self.fill_all()
-        self.show_page(1)
+        self.show_page(next((i for i, (key, _w) in enumerate(PAGES) if key == page), 1))
 
     # Pages ------------------------------------------------------------------------------------------------
 
@@ -342,6 +351,8 @@ class ChatBotWindow(CardDialog):
         self.pages.setCurrentIndex(index)
         if PAGES[index][0] == "leaders":
             self.fill_leaders()
+        elif PAGES[index][0] == "ignore":
+            self.fill_ignored(fresh=True)
 
     def _account_page(self) -> QWidget:
         page = QWidget()
@@ -767,6 +778,137 @@ class ChatBotWindow(CardDialog):
         row.addLayout(side, 2)
         return page
 
+    def _ignore_page(self) -> QWidget:
+        """(mockup "Ignore List") Ignored Accounts at the left: a name box with its place (All, Twitch, Kick,
+        YouTube) and + to add, then your bots and the names you added. Also Ignore and Used By at the right."""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section("", 10)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        title = QLabel(tt("Ignored Accounts"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                            " background: transparent;")
+        top.addWidget(title)
+        top.addStretch(1)
+        add = _tile_button("add", theme.TOOL_TILES["add"], tr("Add this name to the Ignore List"), tt("Add"))
+        add.clicked.connect(self._add_ignored)
+        top.addWidget(add)
+        self.ignore_add = add
+        box.addLayout(top)
+        typed = QHBoxLayout()
+        typed.setSpacing(8)
+        self.ignore_name = _line("Type a name")
+        self.ignore_name.setMaxLength(50)
+        self.ignore_name.returnPressed.connect(self._add_ignored)
+        typed.addWidget(self.ignore_name, 1)
+        self.ignore_place = Choice(IGNORE_PLACES, "", pill=True, stretch=False)
+        self.ignore_place.setStyleSheet(self.ignore_place.styleSheet() + theme.pick_checked("#segmented QPushButton"))
+        self.ignore_place.chip("").setToolTip(tr("Every place"))
+        typed.addWidget(self.ignore_place)
+        box.addLayout(typed)
+        inner = QWidget()
+        self.ignore_rows = QVBoxLayout(inner)
+        self.ignore_rows.setContentsMargins(0, 0, 0, 0)
+        self.ignore_rows.setSpacing(6)
+        box.addWidget(_scroller(inner), 1)
+        self.no_ignored = QLabel(tr("No names yet. Type one above and press + (or Enter)."))
+        self.no_ignored.setWordWrap(True)
+        self.no_ignored.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(self.no_ignored)
+        note = QLabel(tr("Your bot accounts join by themselves when you sign them in on the Bot Account tab. "
+                         "A name added for All matches on every place."))
+        note.setWordWrap(True)
+        note.setStyleSheet(QUIET)
+        box.addWidget(note)
+        row.addWidget(frame, 6)
+
+        side = QVBoxLayout()
+        side.setSpacing(16)
+        frame, box = section(tt("Also Ignore"), 8)
+        self.known_bots = _switch_row(box, "Known Chat Bots", "Nightbot, StreamElements and other chat bots")
+        known = QLabel(tr("Nightbot, StreamElements, Streamlabs, Moobot, Fossabot, Sery_Bot, BotRix, Wizebot and "
+                          "others. The list grows with updates."))
+        known.setWordWrap(True)
+        known.setStyleSheet(QUIET)
+        box.addWidget(known)
+        box.addSpacing(4)
+        self.own_account = _switch_row(box, "My Own Account", "Your own lines don't count either")
+        own = QLabel(tr("On: your own lines don't count either (no walker for you, no First Five spot). "
+                        "Your commands still work."))
+        own.setWordWrap(True)
+        own.setStyleSheet(QUIET)
+        box.addWidget(own)
+        self.known_bots.toggled.connect(lambda on: self._keep_ignored({"known_bots": on}))
+        self.own_account.toggled.connect(lambda on: self._keep_ignored({"own_account": on}))
+        side.addWidget(frame)
+
+        frame, box = section(tt("Used By"), 8)
+        from PySide6.QtWidgets import QGridLayout
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+        for i, name in enumerate(IGNORE_USERS):
+            used = QLabel(f"<span style='color:{theme.ACCENT}; font-weight:900'>✓</span>&nbsp; {tt(name)}")
+            used.setObjectName("usedBy")
+            used.setStyleSheet(f"#usedBy {{ color: {theme.TEXT_BRIGHT}; background: {theme.CHROME}; border: 1px solid"
+                               f" {theme.EDGE}; border-radius: 10px; padding: 5px 10px; font-weight: 800; }}")
+            grid.addWidget(used, i // 2, i % 2)
+        box.addLayout(grid)
+        more = QLabel(tr("Any new plugin that reads chat or alerts uses it too. The Chat panel still shows "
+                         "their lines, and no one is blocked or banned."))
+        more.setWordWrap(True)
+        more.setStyleSheet(QUIET)
+        box.addWidget(more)
+        side.addWidget(frame)
+        side.addStretch(1)
+        row.addLayout(side, 5)
+        return page
+
+    def _ignored_row(self, entry: dict) -> QFrame:
+        """One ignored account: its place's tile (All: a plain one), the name, its tag, and Remove when you added it."""
+        card = QFrame()
+        card.setObjectName("ignoredRow")
+        card.setStyleSheet(f"#ignoredRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 10px; }")
+        card.setFixedHeight(42)
+        line = QHBoxLayout(card)
+        line.setContentsMargins(10, 0, 8, 0)
+        line.setSpacing(10)
+        place = entry.get("place") or ""
+        mark = QLabel()
+        if place:
+            mark.setPixmap(platform_logos.tile(place, 22))
+        else:  # every place: the globe on a slate tile
+            from sprigcast.app import icons
+
+            mark.setPixmap(icons.tile_icon("globe", "slate", 22).pixmap(22, 22))
+        mark.setToolTip(tr(dict(IGNORE_PLACES).get(place, "All")) if place else tr("All places"))
+        mark.setStyleSheet("background: transparent;")
+        line.addWidget(mark)
+        name = QLabel(entry["name"])
+        name.setStyleSheet(NAME_CSS)
+        name.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        line.addWidget(name, 1)
+        if not place:
+            every = QLabel(tr("All places"))
+            every.setStyleSheet(QUIET)
+            line.addWidget(every)
+        tag = QLabel(tr("YOUR BOT") if entry.get("tag") == "your bot" else tr("ADDED"))
+        tag.setStyleSheet(TAG_CSS)
+        tag.setFixedHeight(22)
+        line.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
+        if entry.get("tag") != "your bot":
+            remove = _remove_pill("Remove", small=True)
+            remove.setToolTip(tr("Take {name} off the Ignore List", name=entry["name"]))
+            remove.clicked.connect(lambda: self._remove_ignored(entry["name"], place))
+            line.addWidget(remove)
+        return card
+
     # Filling ----------------------------------------------------------------------------------------------
 
     def fill_all(self) -> None:
@@ -796,6 +938,55 @@ class ChatBotWindow(CardDialog):
             self._name_points()
         finally:
             self._filling = False
+
+    def fill_ignored(self, fresh: bool = False) -> None:
+        """The Ignore List tab from the list as kept (fresh: read the file and your bot names again)."""
+        from sprigcast import ignored
+
+        if fresh:
+            ignored.forget()
+        data = ignored.load()
+        for switch, key in ((self.known_bots, "known_bots"), (self.own_account, "own_account")):
+            switch.blockSignals(True)
+            switch.setChecked(bool(data[key]))
+            switch.blockSignals(False)
+        self._clear(self.ignore_rows)
+        shown = ignored.entries()
+        for entry in shown:
+            self.ignore_rows.addWidget(self._ignored_row(entry))
+        self.ignore_rows.addStretch(1)
+        self.no_ignored.setVisible(not shown)
+
+    def _add_ignored(self) -> None:
+        from sprigcast import ignored
+
+        typed = self.ignore_name.text()
+        name = ignored.clean(typed)
+        if not name:
+            if typed.strip():
+                self._say(tr("That isn't a name SprigCast can match. Use letters, numbers, _ . or -"), warn=True)
+            self.ignore_name.setFocus()
+            return
+        place = self.ignore_place.value()
+        if not ignored.add(name, place):
+            self._say(tr("{name} is already on the Ignore List.", name=name))
+        else:
+            self._say("")
+            self.ignore_name.clear()
+        self.fill_ignored()
+        self.ignore_name.setFocus()
+
+    def _remove_ignored(self, name: str, place: str) -> None:
+        from sprigcast import ignored
+
+        ignored.remove(name, place)
+        self._say("")
+        self.fill_ignored()
+
+    def _keep_ignored(self, change: dict) -> None:
+        from sprigcast import ignored
+
+        ignored.save(change)
 
     def _name_points(self) -> None:
         name = self.data["points"]["name"]
@@ -1280,9 +1471,9 @@ def has_chat_bot() -> bool:
     return importlib.util.find_spec("sprigcast.chat_bot") is not None
 
 
-def open_chat_bot(window) -> ChatBotWindow:
+def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:
     from sprigcast.app.modal import modal
 
-    card = ChatBotWindow(window)
+    card = ChatBotWindow(window, page=page)
     modal(card)
     return card
