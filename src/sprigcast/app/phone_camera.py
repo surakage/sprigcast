@@ -137,10 +137,11 @@ def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
         if video != seen:  # a new shape: wait until it holds, so quick back-and-forth turns don't refit each time
             _settling[code] = (video, now)
             since = now
-        if now - since < TURN_SETTLE_S:
+        live = _server.stream_live(code)  # the engine's own picture size: a turn is a new keyframe, never a flicker
+        if not live and now - since < TURN_SETTLE_S:  # of page reports, so it refits at once (Maple: 0.5-0.8 s late)
             continue
         old = (int(config.settings.get("width", 1280)), int(config.settings.get("height", 720)))
-        if _server.stream_live(config.settings["phone"]):  # the engine draws the stream at the leaf's size: take
+        if live:  # the engine draws the stream at the leaf's size: take
             new = fitted(video)  # the phone's own shape, not 16:9 (Oak 2026-12-09)
             if new == old:
                 continue

@@ -855,6 +855,23 @@ class SceneCollection(BaseModel):
         groups += [(f, [s for s in shows if s.folder == f.id]) for f in self.folders_for(canvas_id)]
         return groups
 
+    def mirror_order(self, canvas_id: str) -> None:
+        """After the blooms on one canvas are put in a new order, their linked twins on the other canvases follow
+        it, so a bloom sits in the same place on both lists (Dew, 0.6 test build 5: NC Stream Ending was third in
+        Vertical, last in Horizontal). Each canvas keeps its own folders; twins only swap the slots they hold."""
+        shows = self.scenes_for(canvas_id)
+        for canvas in self.canvases:
+            if canvas.id == canvas_id:
+                continue
+            twins: list[Scene] = []
+            for show in shows:
+                twin = next((t for t in self.linked_with(show.id) if t.canvas == canvas.id), None)
+                if twin is not None and twin not in twins:
+                    twins.append(twin)
+            slots = sorted(self.scenes.index(t) for t in twins)
+            for slot, twin in zip(slots, twins):
+                self.scenes[slot] = twin
+
     def live_scenes(self, canvas_id: str) -> list[tuple[SceneFolder | None, list[Scene]]]:
         """What Live mode shows as buttons: the shows in the canvas's Live folders.
 

@@ -29,6 +29,9 @@ LIGHT_GPU = 40  # % card use under which late frames are another app's work goin
 # for both, a 2018 MacBook idling at 4-12 late frames per 10 s flipped Busy/Smooth about 40 times in 5 minutes
 # (V1 build 7, 2026-12-05); the user wants the word judged over several seconds and accurate.
 LATE_CLEAR, SLOW_CLEAR, HEAVY_CLEAR = LATE / 2, 0.97, 0.5
+# Struggling from the drawing alone lets go only at this share: an Ubuntu VM drawing about 25 of 30 a second with
+# nothing live flipped Busy/Struggling every 20-30 s, 33 times (Lichen, 0.6 build 5).
+VERY_SLOW_CLEAR = 0.9
 STREAM_LOSS = 0.01  # a stream dropping this share of its frames (or more) is Struggling; any at all is Busy
 RECORD_LOSS = 0.05  # a recording missing this share of its frames is Struggling; 1% is Busy
 RECORD_SOME = 0.01
@@ -55,7 +58,8 @@ class Second:
     gpu: float | None = None  # the graphics card's use in % (the meter), None when it can't be read
 
 
-def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False) -> tuple[int, str]:
+def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
+           struggling: bool = False) -> tuple[int, str]:
     """(0 fine, 1 busy, 2 struggling) and the cause, for these seconds taken together."""
     target = max(1.0, seconds[-1].target)
     due = sum(max(1.0, s.target) for s in seconds)
@@ -104,7 +108,7 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False) -
     # information): the drawing alone is Busy at most. Mikedog151's build 39 said Struggling with 0 of 46,525 stream
     # frames dropped, from late-drawn frames.
     worst_drawing = 1 if any(s.live or s.recording for s in seconds) else 2
-    if fps < target * VERY_SLOW and enough:
+    if fps < target * (VERY_SLOW_CLEAR if struggling else VERY_SLOW) and enough:
         causes.append((worst_drawing, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     elif fps < target * (SLOW_CLEAR if holding else SLOW):
         causes.append((1, f"drawing {fps:.0f} of {target:.0f} frames a second"))
@@ -156,6 +160,9 @@ class HealthJudge:
             if held:
                 return self.word, why  # still more than a hitch: Busy holds, with today's why
         if self.word == "Struggling" and level < 2:
+            held, why = _level(list(self.seconds), struggling=True)
+            if held == 2:
+                return self.word, why  # still drawing too few: holds until it's clearly better
             recent = list(self.seconds)[-CLEAR_S:]
             if len(recent) < CLEAR_S or any(_level([s], least=1)[0] == 2 for s in recent):
                 return self.word, self.cause  # not fine for long enough yet: the word holds, with why it came

@@ -7,6 +7,9 @@
 // SprigCast starts it and reads its output:
 //   stdout: the sound, 32-bit float, two channels side by side (L R L R ...)
 //   stderr: one line "format <sample rate> <channels>" once it runs, then only problems
+// A process left out that plays no sound yet has no Core Audio object, so the tap can't leave it out. The helper
+// looks for it every second and ends with code 9 once it plays, so SprigCast starts it again with it left out
+// (the Mac echoed: SprigCast's own listening, started after the tap, came back into the stream, Maple 0.6 build 5).
 // It stops when SprigCast closes its stdin (or goes away). macOS asks the person once before any app may record
 // what the Mac plays (NSAudioCaptureUsageDescription in Info.plist); until then the sound is silence.
 //
@@ -20,6 +23,7 @@
 #import <CoreAudio/CATapDescription.h>
 #import <Foundation/Foundation.h>
 #include <errno.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -83,13 +87,16 @@ int main(int argc, char **argv) {
         // --include-pid N: only these processes' sound (one app and the processes it started)
         NSMutableArray<NSNumber *> *excluded = [NSMutableArray array];
         NSMutableArray<NSNumber *> *included = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *silent = [NSMutableArray array];  // left out, but playing no sound yet
         BOOL only = NO;
         for (int i = 1; i + 1 < argc; i++) {
             BOOL exclude = strcmp(argv[i], "--exclude-pid") == 0, include = strcmp(argv[i], "--include-pid") == 0;
             if (!exclude && !include) continue;
-            AudioObjectID object = process_object((pid_t)atoi(argv[++i]));
+            pid_t pid = (pid_t)atoi(argv[++i]);
+            AudioObjectID object = process_object(pid);
             only = only || include;
             if (object != kAudioObjectUnknown) [(include ? included : excluded) addObject:@(object)];
+            else if (exclude) [silent addObject:@(pid)];
         }
         if (only && included.count == 0) {
             say(@"error: that app plays no sound yet");
@@ -186,13 +193,26 @@ int main(int argc, char **argv) {
             clean_up();
             return 7;
         }
-        // Until SprigCast closes stdin (or goes away).
+        // Until SprigCast closes stdin (or goes away), or a process left out starts playing sound.
         char scratch[64];
+        int code = 0;
         while (!done) {
-            ssize_t got = read(STDIN_FILENO, scratch, sizeof(scratch));
-            if (got == 0 || (got < 0 && errno != EINTR)) break;
+            struct pollfd input = {STDIN_FILENO, POLLIN, 0};
+            int ready = poll(&input, 1, 1000);
+            if (ready < 0 && errno != EINTR) break;
+            if (ready > 0) {
+                ssize_t got = read(STDIN_FILENO, scratch, sizeof(scratch));
+                if (got == 0 || (got < 0 && errno != EINTR)) break;
+            }
+            BOOL plays = NO;
+            for (NSNumber *pid in silent) plays = plays || process_object((pid_t)pid.intValue) != kAudioObjectUnknown;
+            if (plays) {
+                say(@"again: a process left out started playing sound");
+                code = 9;
+                break;
+            }
         }
         clean_up();
+        return code;
     }
-    return 0;
 }

@@ -2523,6 +2523,7 @@ class MainWindow(QMainWindow):
                 scene = by_id[scene_id]
                 scene.folder = folder_id
                 self.collection.scenes[slot] = scene
+        self.collection.mirror_order(self.build_canvas)  # the other shape's twins line up the same way
         for order in (got_shows[1], got_parts[1]):  # folders keep their new order, in the slots they had
             folders = self.collection.folders
             slots = [i for i, f in enumerate(folders) if f.id in order]
@@ -4460,7 +4461,12 @@ class MainWindow(QMainWindow):
             self._gpu_pinned_since = now
         hot = (gpu is not None and gpu >= PREVIEW_EASE_PCT) or behind
         calm = (gpu is None or gpu < PREVIEW_CALM_PCT) and undrawn < PREVIEW_CALM_UNDRAWN
-        why = (f"graphics card behind ({100 * undrawn:.0f}% of frames not drawn)" if behind
+        from sprigcast.app.lowend import software_drawing
+        from sprigcast.render import compositor
+
+        cpu_draws = software_drawing(getattr(compositor, "RENDERER", ""))  # llvmpipe: no card, the CPU draws
+        drawer = f"the CPU's drawing ({cpu_draws})" if cpu_draws else "graphics card"
+        why = (f"{drawer} behind ({100 * undrawn:.0f}% of frames not drawn)" if behind
                else f"graphics card at {gpu or 0:.0f}%")
         if not hot:
             self._gpu_hot_since = None
@@ -4476,8 +4482,9 @@ class MainWindow(QMainWindow):
 
             self._previews_eased = True
             self._eased_behind = behind
-            log.info("%s for %.0f s: previews at 15 a second until it calms down; by card: %s",
-                     why, PREVIEW_EASE_AFTER_S, gpu_usage.cards_line() or "unknown")
+            log.info("%s for %.0f s: previews at 15 a second until it calms down%s",
+                     why, PREVIEW_EASE_AFTER_S,
+                     "" if cpu_draws else f"; by card: {gpu_usage.cards_line() or 'unknown'}")
         elif eased and calm and getattr(self, "_eased_behind", False) and getattr(self, "_previews_slow", False) \
                 and now - self._gpu_calm_since >= PREVIEW_CALM_AFTER_S:
             self._previews_slow = False  # a step at a time: 15 a second now, 30 after another calm spell
@@ -9201,7 +9208,8 @@ class MainWindow(QMainWindow):
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
                 self._space_checked = seconds
-                space = watch.check()
+                written = sum(int(getattr(rec, "bytes_out", 0) or 0) for _, rec in session.recorders)
+                space = watch.check(written or None)
                 if watch.must_stop():
                     self._stop_for_space()
                     return

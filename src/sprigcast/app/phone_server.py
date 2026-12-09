@@ -47,10 +47,12 @@ log = logging.getLogger(__name__)
 PHONE_PORT = 4466  # the phone's page (HTTPS, home network); the next free one when taken
 VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
-STREAM_CAPS = {"stream": ["mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+# Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 STREAM_LIVE_S = 5.0  # a phone stream with no piece for this long (and no request open) has stopped
 TS_PACKET = 188  # MPEG-TS packet size: the relay passes and drops whole packets only
+STREAM_SYNC_LOOK = 64 * 1024  # bytes looked through for the first TS packet before saying it isn't MPEG-TS
 STREAM_FINISH_S = 2.0  # how long a slow engine gets to take the rest of a packet it already has part of
 STREAM_DROP_LOG_S = 5.0  # dropped stream is logged at most this often (with totals)
 STREAM_SEND_S = 0.5  # the engine taking longer than this for a piece: that piece is dropped (the phone's newest wins)
@@ -257,6 +259,10 @@ class StreamRelay:
         self.open = 0  # /stream requests sending now
         self.last = 0.0  # when the last piece came (monotonic)
         self._carry = b""  # the start of a TS packet that came split across pieces
+        self._synced = False  # found the stream's first TS packet
+        self._said_not_ts = False
+        self._looked = 0  # bytes looked through for the first packet
+        self._first = b""  # the stream's first bytes, for the log
         self._drop_bytes = self._drop_count = 0
         self._drop_wait = self._drop_logged = 0.0
         threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
@@ -277,6 +283,8 @@ class StreamRelay:
         with self._lock:
             self.stream += 1
             self._carry = b""
+            self._synced = False
+            self._looked, self._first = 0, b""
             return self.stream
 
     def send(self, stream: int, piece: bytes) -> bool:
@@ -288,8 +296,14 @@ class StreamRelay:
                 return False
             client = self._client
             data = self._carry + piece
-            whole = len(data) - len(data) % TS_PACKET
-            self._carry = data[whole:]
+            if not self._synced:
+                self._looked += len(piece)
+                data = self._find_sync(data)
+            if self._synced:
+                whole = len(data) - len(data) % TS_PACKET
+                self._carry = data[whole:]
+            else:
+                self._carry, whole = data, 0  # nothing to hand on until the first packet
         data = memoryview(data)[:whole]
         start = time.monotonic()
         done = 0
@@ -341,6 +355,24 @@ class StreamRelay:
         self._drop_logged = now
         self._drop_bytes = self._drop_count = 0
         self._drop_wait = 0.0
+
+    def _find_sync(self, data: bytes) -> bytes:
+        """The stream from its first TS packet: a sync byte with more 188 apart, as far as it has come (up to three). Bytes before it are dropped and said once,
+        and a stream that isn't MPEG-TS at all is said with its first bytes (Dew 2026-12-09, S25: the engine read
+        "Invalid data found when processing input"). Call with the lock held."""
+        for at in range(0, max(0, len(data) - TS_PACKET + 1)):
+            if all(data[k] == 0x47 for k in range(at, min(len(data), at + 3 * TS_PACKET), TS_PACKET)):
+                self._synced = True
+                if at:
+                    log.info("phone camera: the phone's stream had %d bytes before its first TS packet (dropped)", at)
+                return data[at:]
+        if not self._first:
+            self._first = bytes(data[:12])
+        if self._looked >= STREAM_SYNC_LOOK and not self._said_not_ts:
+            self._said_not_ts = True
+            log.warning("phone camera: the phone's stream isn't MPEG-TS (no TS packets in its first %d KB; it starts "
+                        "%s); the engine can't read it", self._looked // 1024, self._first.hex(" "))
+        return data[-3 * TS_PACKET:]  # enough to find a packet that starts across the next piece
 
     def behind_ms(self) -> int:
         """How far the engine side is behind the phone, from the last 2 s: time spent waiting on the reader plus

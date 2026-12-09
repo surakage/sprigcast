@@ -135,11 +135,24 @@ def test_linux_lists_its_outputs_and_plays_through_pacat(monkeypatch):
         m.stop()
 
 
-def test_the_engine_plays_monitoring_only_on_windows(monkeypatch):
+def test_the_engine_plays_monitoring_on_all_three(monkeypatch):
+    """A Mac (AudioQueue) and Linux (PulseAudio) play monitoring in the engine as Windows does (WASAPI); Python's
+    Monitor stuttered on a busy Mac. SPRIGCAST_NO_NATIVE_MONITOR=1 keeps Python's."""
     from sprigcast.audio import native_mixer
 
     mixer = types.SimpleNamespace(native=True)
-    monkeypatch.setattr(monitor_mod, "BACKEND", "coreaudio")
+    for backend in ("coreaudio", "pulse", "wasapi"):
+        monkeypatch.setattr(monitor_mod, "BACKEND", backend)
+        assert isinstance(native_mixer.make_monitor(mixer), native_mixer.EngineMonitor), backend
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_MONITOR", "1")
     assert isinstance(native_mixer.make_monitor(mixer), Monitor)
-    monkeypatch.setattr(monitor_mod, "BACKEND", "wasapi")
-    assert isinstance(native_mixer.make_monitor(mixer), native_mixer.EngineMonitor)
+
+
+def test_linux_hands_the_engine_the_sinks_name(monkeypatch):
+    from sprigcast.audio import native_mixer
+    from sprigcast.sources import pulse
+
+    monkeypatch.setattr(monitor_mod, "BACKEND", "pulse")
+    monkeypatch.setattr(pulse, "find_sink", lambda label: "alsa_output.usb-headset" if label == "Headset" else None)
+    assert native_mixer.EngineMonitor(None, "Headset")._engine_device() == "alsa_output.usb-headset"
+    assert native_mixer.EngineMonitor(None, None)._engine_device() == ""

@@ -595,6 +595,28 @@ class _PipeLog(logging.Handler):
             pass
 
 
+def leave(out, out_lock: threading.Lock) -> None:
+    """A helper's way out once its window loop ended: what it said is flushed, then the process ends at once.
+    Python's own shutdown aborted (code -6, "_enter_buffered_busy" in Py_FinalizeEx, Maple's Mac, 0.6 build 5):
+    the daemon thread reading SprigCast's messages still held stdin's lock, and Python gives up on a lock it
+    can't take at exit. Everything worth closing was closed before this."""
+    for handler in logging.getLogger().handlers:
+        try:
+            handler.flush()
+        except Exception:  # noqa: BLE001
+            pass
+    if out_lock.acquire(timeout=1.0):  # not mid-message from another thread
+        try:
+            out.flush()
+        except (OSError, ValueError):
+            pass
+    try:
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
 def _card_text(text: str) -> tuple[int, int] | None:
     """CARD_ENV's "low,high" as numbers, or None."""
     try:
@@ -766,6 +788,10 @@ def serve() -> None:
     def handle(message: dict) -> None:
         op, source_id = message.get("op"), message.get("id", "")
         if op == "quit":
+            # Why it ends goes in SprigCast's log: a Mac helper ended (code -6) with nothing before it saying why
+            # (Maple, 2026-12-09).
+            logging.getLogger(__name__).info("page helper: ending (%s)", message.get("why") or "SprigCast asked")
+            quitting.append(True)
             app.quit()
         elif op == "open":
             host.open(source_id, message.get("settings") or {})
@@ -786,6 +812,7 @@ def serve() -> None:
                 window.raise_()
                 window.activateWindow()
 
+    quitting: list[bool] = []
     inbox.got.connect(handle, Qt.ConnectionType.QueuedConnection)
 
     def listen() -> None:
@@ -794,12 +821,15 @@ def serve() -> None:
                 inbox.got.emit(json.loads(line))
             except ValueError:
                 continue
-        inbox.got.emit({"op": "quit"})  # SprigCast closed (or stopped): the pages go with it
+        inbox.got.emit({"op": "quit", "why": "SprigCast's pipe closed"})  # SprigCast closed: the pages go with it
 
     threading.Thread(target=listen, name="browser-helper-inbox", daemon=True).start()
     try:
         app.exec()
+        if not quitting:
+            logging.getLogger(__name__).warning("page helper: its window loop ended without being asked")
     finally:
         sound_timer.stop()
         host.shutdown()
         blocks.close()
+    leave(out, out_lock)

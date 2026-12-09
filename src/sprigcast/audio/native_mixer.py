@@ -61,6 +61,7 @@ CAPTURE_GIVE_UP_S = 4.0  # a capture that never found its device by then goes ba
 SLOW_SHARE = 0.9
 SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
+PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
 
 
@@ -69,30 +70,35 @@ class SlowDevice:
     once the device has delivered under SLOW_SHARE of its rate for SLOW_FOR_S, "started" the first time it's seen
     slow, "recovered" when it's back, else None. A device that delivers nothing at all (a capture card with no
     signal) isn't slow: it is quiet, and has no gaps to hear. Nor is one that stopped and came back (the sound server
-    restarting): a stop of STOPPED_S or more starts the window again from where it delivers, so the reconnect gap
-    isn't read as choppy sound (L1-Ubuntu 0.6-5: reopened in the same second as the engine's own reconnect, and
+    restarting): while stopped it isn't judged, and a stop of PAUSE_S or more starts the window again from where it
+    delivers, so the reconnect gap isn't read as choppy sound (L1-Ubuntu 0.6-5: reopened in the same second as the engine's own reconnect, and
     twice of four the reconnected sound stayed silent)."""
-
-    STOPPED_S = 1.0
 
     def __init__(self) -> None:
         self.samples: list[tuple[float, int]] = []
+        self.moved_at: float | None = None  # when its count last went up
+        self.paused_s = 0.0  # the last pause's length (said once it delivers again)
         self.slow_since: float | None = None
         self.reopened_at = float("-inf")
         self.reopens = 0
         self.gave_up = False
         self.share = 1.0
-        self.moved_at = float("-inf")  # when its count last went up
 
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
             self.samples.clear()  # a new capture counts from 0
         if self.samples and frames == self.samples[-1][1]:
-            if now - self.moved_at >= self.STOPPED_S:
-                self.samples.clear()  # stopped (a reconnect, no signal): judged from when it delivers again
+            return None  # stopped (a reconnect, no signal): not judged until it delivers again (below: a pause)
+        if not self.samples or frames > self.samples[-1][1]:
+            if self.moved_at is not None and now - self.moved_at >= PAUSE_S and self.samples:
+                # Nothing at all for a while, then sound again: a pause (PipeWire restarting took about 2 s), not
+                # choppy sound. Counted into the 10 s it said "delivers only ~38,000 of 48,000 (choppy sound)"
+                # after every restart (Lichen, 0.6 build 5). Judged afresh from here.
+                self.paused_s = now - self.moved_at
                 self.moved_at = now
-            return None
-        self.moved_at = now
+                self.samples = [(now, frames)]
+                return "paused"
+            self.moved_at = now
         self.samples.append((now, frames))
         while len(self.samples) > 2 and now - self.samples[1][0] >= SLOW_FOR_S:
             self.samples.pop(0)
@@ -149,8 +155,11 @@ def make_monitor(mixer, device: str | None = None):
 
     from sprigcast.audio import monitor
 
-    # The engine plays sound with WASAPI only: a Mac or Linux plays monitoring in Python (audio/monitor.py).
-    if getattr(mixer, "native", False) and monitor.BACKEND == "wasapi" and not os.environ.get("SPRIGCAST_NO_NATIVE_MONITOR"):
+    # The engine plays sound itself on all three: WASAPI, a Mac's Core Audio (AudioQueue) and Linux's PulseAudio
+    # (PipeWire's pulse server too). Python's monitor fed its device from Python and stuttered when the computer
+    # got busy (Mac 0.6 test build 5). SPRIGCAST_NO_NATIVE_MONITOR=1 keeps Python's.
+    if getattr(mixer, "native", False) and monitor.BACKEND in ("wasapi", "coreaudio", "pulse") and not os.environ.get(
+            "SPRIGCAST_NO_NATIVE_MONITOR"):
         return EngineMonitor(mixer, device)
     return Monitor(device)
 
@@ -189,7 +198,7 @@ class EngineMonitor:
             if self._playback is not None or self._python is not None:
                 return self._playback is not None
             try:
-                self._playback = self._mixer._engine.play(what, self.device or "")
+                self._playback = self._mixer._engine.play(what, self._engine_device())
                 return True
             except Exception as exc:  # noqa: BLE001 (Python plays it)
                 log.warning("monitor: the engine can't play it (%s); Python plays it", exc)
@@ -198,6 +207,18 @@ class EngineMonitor:
                 self._python = Monitor(self.device)
                 self._python.start()
                 return False
+
+    def _engine_device(self) -> str:
+        """The device as the engine finds it: Windows and a Mac by the name shown, Linux by its sink's name."""
+        if not self.device:
+            return ""
+        from sprigcast.audio import monitor
+
+        if monitor.BACKEND == "pulse":
+            from sprigcast.sources import pulse
+
+            return pulse.find_sink(self.device) or self.device
+        return self.device
 
     def detach(self) -> None:
         with self._lock:
@@ -932,6 +953,9 @@ class NativeMixer:
             log.warning("sound %s: %s delivers only %s for %.0f s (choppy sound)", sid, device, delivered, SLOW_FOR_S)
         elif said == "recovered":
             log.info("sound %s: %s delivers its full rate again", sid, device)
+        elif said == "paused":
+            log.info("sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
+                     watch.paused_s)
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)

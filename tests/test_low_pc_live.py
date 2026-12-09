@@ -58,7 +58,7 @@ def test_a_device_that_stopped_and_came_back_isnt_slow():
         if not 8.0 <= t < 10.0:  # stopped for 2 s
             frames += 48_000 // 5
         t += 0.2
-    assert set(said) == {None}, said
+    assert set(said) <= {None, "paused"} and said.count("paused") == 1, said
 
 
 def test_a_slow_device_coming_back_is_said():

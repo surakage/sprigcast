@@ -567,7 +567,7 @@ def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
     assert _status(phone + "/caps") == 401
     key = _pair(server)
     caps = json.loads(_get(phone + "/caps", key=key)[1])
-    assert caps["stream"] == ["mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
     assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
     assert _status(phone + "/health") == 401
     assert _status(phone + "/stream", b"x") == 401
@@ -768,3 +768,47 @@ def test_a_phone_leafs_sound_shows_on_the_live_sound_card(server, monkeypatch):
     assert phone_camera.sync(SimpleNamespace(sources=[old, mine]))
     assert old.settings["group"] == "Game" and "volume_db" not in old.settings  # its level stays as set
     assert mine.settings["group"] == "Music"  # moved by hand: stays
+
+
+def test_the_relay_starts_at_the_first_ts_packet_and_says_when_it_isnt_ts(caplog):
+    """Dew 2026-12-09 (S25): the engine said "Invalid data found when processing input". Bytes before the first TS
+    packet are dropped (and said), and a stream that isn't MPEG-TS is said with its first bytes."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    relay = phone_server.StreamRelay()
+    try:
+        engine = socket.create_connection(("127.0.0.1", relay.port), timeout=5)
+        for _ in range(50):
+            if relay._client is not None:
+                break
+            time.sleep(0.02)
+        mine = relay.begin()
+        packet = bytes([0x47]) + bytes(187)
+        relay.send(mine, b"junk!" + packet[:100])
+        relay.send(mine, packet[100:] + packet * 3)
+        got = b""
+        while len(got) < 4 * 188:
+            got += engine.recv(4096)
+        assert got == packet * 4 and "5 bytes before its first TS packet" in caplog.text
+        other = relay.begin()
+        for _ in range(20):
+            relay.send(other, b"\x00\x00\x00\x01\x67" + bytes(4000))  # raw H.264, not TS
+        assert "isn't MPEG-TS" in caplog.text and "00 00 00 01 67" in caplog.text
+        engine.close()
+    finally:
+        relay.close()
+
+
+def test_a_streamed_phone_turns_the_leaf_at_once(server, monkeypatch):
+    """Maple 2026-12-09 (build 5, iPhone direct): the box turned 0.5-0.8 s after the picture, showing the new picture
+    squeezed into the old box. The engine's size is a real turn, not a page flicker: no settling wait."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "_settling", {})
+    monkeypatch.setattr(server, "stream_live", lambda code: True)
+    monkeypatch.setattr(server, "video_size", lambda code: (1920, 888))
+    leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", "width": 592, "height": 1280,
+                                                     phone_camera.FOLLOW: True})
+    assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
+        [((592, 1280), (1280, 592))]

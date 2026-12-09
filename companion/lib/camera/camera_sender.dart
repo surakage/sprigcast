@@ -50,7 +50,19 @@ class CameraSender extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start() async {
+  /// [again]: a retry after the link to SprigCast dropped. An Android screen share that still runs is kept and only
+  /// reconnected, because a fresh capture needs a new "Start now" tap (Android gives each yes for one share), so a
+  /// retry while nobody looks at the phone used to sit in "starting" until someone tapped it.
+  Future<void> start({bool again = false}) async {
+    if (again && screen && !iPhone && !androidDirect && _stream != null && _stream!.getVideoTracks().isNotEmpty) {
+      _running = true;
+      _beat?.cancel();
+      await _pc?.close();
+      _pc = null;
+      await _set(Sending.starting, 'Reconnecting the screen share…');
+      await _connect();
+      return;
+    }
     if (!_ready) {
       await preview.initialize();
       _ready = true;
@@ -212,15 +224,23 @@ class CameraSender extends ChangeNotifier {
         throw StateError('screen capture refused');
       }
       if (!await _background(true)) throw StateError('no foreground service');
-      final started = await _direct.invokeMethod<bool>('start', {
-        'url': signal.link.url.toString(),
-        'key': signal.link.key,
-        'fingerprint': signal.link.fingerprint,
-        'sound': mic,
-        'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
-        'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
-      });
-      if (started != true) throw StateError('direct share did not start');
+      // Android only hands out the capture once the foreground service has fully started, which can lag the start
+      // call a little (first tap failed on the S25 with "require a foreground service"); the "Start now" yes keeps.
+      var started = false;
+      for (var i = 0; i < 5 && !started; i++) {
+        if (i > 0) await Future.delayed(Duration(milliseconds: 300 * i));
+        started =
+            await _direct.invokeMethod<bool>('start', {
+              'url': signal.link.url.toString(),
+              'key': signal.link.key,
+              'fingerprint': signal.link.fingerprint,
+              'sound': mic,
+              'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
+              'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
+            }) ==
+            true;
+      }
+      if (!started) throw StateError('direct share did not start');
     } on MissingPluginException {
       return false;
     } catch (e) {
@@ -249,7 +269,12 @@ class CameraSender extends ChangeNotifier {
         androidDirect = false;
         _running = false;
         await _background(false);
-        await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+        // stopped from Android's own controls (status bar chip, Quick Settings): a stop, not a failure
+        if (args['stopped'] == true) {
+          await _set(Sending.off, 'Screen sharing stopped.');
+        } else {
+          await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+        }
     }
   }
 
@@ -383,7 +408,7 @@ class CameraSender extends ChangeNotifier {
     _set(Sending.retrying, text);
     _again?.cancel();
     _beat?.cancel();
-    if (_running) _again = Timer(const Duration(seconds: 3), start);
+    if (_running) _again = Timer(const Duration(seconds: 3), () => start(again: true));
   }
 
   Future<void> _stopMedia() async {
