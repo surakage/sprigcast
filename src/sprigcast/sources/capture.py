@@ -518,7 +518,7 @@ class _CaptureSource(Source):
             said = self._grab_wayland(target, stop)
             if stop.is_set() or self._restart.is_set():
                 continue
-            if said != wayland_screen.CANCELLED:
+            if said not in (wayland_screen.CANCELLED, wayland_screen.REFUSED):
                 self._closed()
             else:
                 self.status = said
@@ -549,25 +549,34 @@ class _CaptureSource(Source):
                 held[1].close()
         elif held is not None:
             held[1].close()  # another screen, window or pointer setting: a new share
-        share = wayland_screen.Share(key[0], key[1], token)
-        self.status = "starting the screen share" if token else "waiting for your answer to the system's screen-share question"
-        try:
+        for attempt in (1, 2):
+            share = wayland_screen.Share(key[0], key[1], token)
+            self.status = ("starting the screen share" if token
+                           else "waiting for your answer to the system's screen-share question")
             try:
-                fd, node = share.open(stop)
-            except wayland_screen.Cancelled as exc:
-                if stop.is_set() or self._restart.is_set():
-                    return ""
-                log.info("%s: screen share not started (%s)", self.id, exc)
-                if token:  # the kept pick no longer works (the window closed): ask again next time
-                    wayland_screen.keep_token(self.id, pick, "")
-                    return "the kept screen share didn't come back"
-                return wayland_screen.CANCELLED
-            except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
+                try:
+                    fd, node = share.open(stop)
+                    break
+                except wayland_screen.Cancelled as exc:
+                    share.close()
+                    if stop.is_set() or self._restart.is_set():
+                        return ""
+                    log.info("%s: screen share not started (%s)", self.id, exc)
+                    if token:  # the kept pick no longer works (the window closed): ask again next time
+                        wayland_screen.keep_token(self.id, pick, "")
+                        return "the kept screen share didn't come back"
+                    if str(exc) != "refused":
+                        return wayland_screen.CANCELLED  # the person closed the question
+                    if attempt == 2 or stop.wait(wayland_screen.REFUSED_AGAIN_SECONDS) or self._restart.is_set():
+                        return wayland_screen.REFUSED
+                    log.info("%s: the desktop refused without an answer (its share helper may have restarted); "
+                             "asking once more", self.id)
+                except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
+                    share.close()
+                    return f"the screen-share portal can't be reached ({exc})"
+            except BaseException:
                 share.close()
-                return f"the screen-share portal can't be reached ({exc})"
-        except BaseException:
-            share.close()
-            raise
+                raise
         if share.new_token:
             wayland_screen.keep_token(self.id, pick, share.new_token)
             token = share.new_token

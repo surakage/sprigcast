@@ -75,6 +75,10 @@ SCREENCAST = "org.freedesktop.portal.ScreenCast"
 REQUEST = "org.freedesktop.portal.Request"
 
 CANCELLED = "The screen share was canceled. Double-click the leaf to pick again."
+# The desktop said no without the person answering: GNOME's share helper (xdg-desktop-portal-gnome) crashed during
+# quick bloom switches and the portal answered "refused" (Ubuntu test PC, 0.6 test build 3). Asked once more first.
+REFUSED = "Your desktop stopped the screen share before you picked. Double-click the leaf to pick again."
+REFUSED_AGAIN_SECONDS = 2.0
 EXITS = {4: "the screen share stopped"}
 
 
