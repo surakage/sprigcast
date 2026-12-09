@@ -116,6 +116,15 @@ class Canopy {
   static const youtube = Color(0xFFFF0033);
   static const kick = Color(0xFF53FC18);
 
+  // One colour per job, from the main app's colour sheet (icon_pack.TILE / theme.HEADER_HUES), the same in both
+  // looks, so a streamer knows a button by its colour: Chat = lime, Clip = magenta, Menus = violet.
+  static const chat = Color(0xFF8CBF26);
+  static const chatEdge = Color(0xFF3D5A08);
+  static const chatInk = Color(0xFF16230A);
+  static const clip = Color(0xFFC2369B);
+  static const clipEdge = Color(0xFF5E0F48);
+  static const menu = Color(0xFF8A55D6);
+
   static ThemeData theme() {
     final base = ThemeData(
       brightness: dark ? Brightness.dark : Brightness.light,

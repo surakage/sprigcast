@@ -109,7 +109,7 @@ class _LiveTabState extends State<LiveTab> {
                   child: CanopyButton(
                     big: true,
                     label: m.live ? 'End Stream' : 'Go Live',
-                    sub: m.live ? '${places.where((p) => p['state'] == 'live').length} places live' : 'Off',
+                    sub: m.live ? '${places.where((p) => p['state'] == 'live').length} Places Live' : 'Off',
                     fill: m.live ? Canopy.live : Canopy.pearl,
                     ink: m.live ? Colors.white : Canopy.pearlText,
                     edge: m.live ? Canopy.liveEdge : Canopy.buttonEdge,
@@ -142,6 +142,9 @@ class _LiveTabState extends State<LiveTab> {
                   Expanded(
                     child: CanopyButton(
                       label: 'Clip',
+                      fill: Canopy.clip,
+                      ink: Colors.white,
+                      edge: Canopy.clipEdge,
                       onTap: connected
                           ? () => m.client.ask('clip.save').then((r) {
                               _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
@@ -203,7 +206,7 @@ class _LiveTabState extends State<LiveTab> {
           else
             for (final p in notLive)
               row('${p['name'] ?? p['service']}', _stateWord('${p['state']}'), color: Canopy.warn),
-          row('Dropped frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
+          row('Dropped Frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
         ],
       ),
     );
@@ -221,7 +224,7 @@ class _LiveTabState extends State<LiveTab> {
     final shown = m.blooms.where((b) => shape == 'both' || b.shapes.contains(shape)).toList();
     return Section(
       title: 'Blooms',
-      note: 'tap to put on air',
+      note: 'Tap To Put On Air',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

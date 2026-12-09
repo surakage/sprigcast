@@ -101,7 +101,7 @@ class _HomeState extends State<Home> {
                     _pill(m),
                     const TipButton(),
                     PopupMenuButton<String>(
-                      icon: Icon(Icons.more_vert_rounded, color: Canopy.muted),
+                      icon: Icon(Icons.more_vert_rounded, color: Canopy.menu),
                       color: Canopy.panel,
                       onSelected: (picked) => picked == 'forget' ? widget.onForget() : look.value = picked,
                       itemBuilder: (_) => [
