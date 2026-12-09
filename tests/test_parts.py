@@ -374,6 +374,33 @@ def test_main_window_edits_a_part_in_place(app, tmp_path, monkeypatch):
         w._set_mode("live")
         assert w.in_place is None and w._scene() is show
         w._set_mode("build")
+        # a sprig inside the one open in place opens in the part editor, and the canvas lets the old one go
+        inner_part_id = part.id
+        w._on_preview_opened("horizontal", len(show.items) - 1)
+        assert w.engine.editing_part == inner_part_id
+        w._show_part_editor()  # ran again (a leaf's pop-up closing): the open sprig is still read back
+        assert w.engine.editing_part == inner_part_id
+        w._on_preview_opened("horizontal", -1)  # finish, make a sprig to put inside it
+        w._add_part()
+        nested = w._scene()
+        from sprigcast.core.scene import PART_KIND
+
+        col.sources.append(SourceConfig(id="nest-src", kind=PART_KIND, name=nested.name,
+                                        settings={"scene": nested.id}))
+        part.items.append(SceneItem(source="nest-src"))
+        w.selected_scene_id = show.id
+        w._refresh_sources()
+        w._on_preview_opened("horizontal", len(show.items) - 1)
+        assert w.in_place is not None and w._scene() is part
+        for row in range(w.source_list.count()):  # pick the sprig inside it in the Leaves list
+            w.source_list.setCurrentRow(row)
+            if w._item() is part.items[-1]:
+                break
+        assert w._item() is part.items[-1]
+        w._open_part_item()
+        assert w.in_place is None and preview.inner is None and w.engine.editing_part == nested.id
+        w.selected_scene_id = show.id
+        w._refresh_sources()
         # a rotated placement opens the part editor instead
         placement.rotation = 15
         w._on_preview_opened("horizontal", len(show.items) - 1)

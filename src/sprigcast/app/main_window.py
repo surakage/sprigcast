@@ -667,6 +667,8 @@ class MainWindow(QMainWindow):
             preview.zoom_changed.connect(self._zoom_moved)
             preview.selected.connect(self._on_preview_selected)
             preview.edited.connect(self._on_preview_edited)
+            preview.reflows = self._reflows
+            preview.reflowed.connect(self._on_reflowed)
             preview.opened.connect(self._on_preview_opened)
             preview.menu_requested.connect(self._on_preview_menu)
             preview.swap_requested.connect(self._swap_shape)
@@ -684,6 +686,8 @@ class MainWindow(QMainWindow):
         self.part_preview.zoom_changed.connect(self._zoom_moved)
         self.part_preview.selected.connect(self._on_preview_selected)
         self.part_preview.edited.connect(self._on_preview_edited)
+        self.part_preview.reflows = self._reflows
+        self.part_preview.reflowed.connect(self._on_reflowed)
         self.part_preview.sprig_dropped.connect(self._sprig_dropped)
         self.part_preview.menu_requested.connect(self._on_preview_menu)
         # The sprig's canvas gets the whole card: no header, no note (user, 2026-11-20: "the canvas is crowded").
@@ -6110,6 +6114,26 @@ class MainWindow(QMainWindow):
         self._show_spin_values(item)
         self._updating = False
 
+    def _reflows(self, source_id: str) -> bool:
+        """(user 2026-12-08 "chat to be resize freely so it can shape to any chat border") a leaf that lays itself out
+        at any size (its class says `reflows = (width key, height key)`): Chat."""
+        from sprigcast.core.source import source_class
+
+        config = self.collection.source_by_id(source_id)
+        return config is not None and bool(getattr(source_class(config.kind), "reflows", None))
+
+    def _on_reflowed(self, canvas_id: str, source_id: str, width: int, height: int) -> None:
+        """Its handles let go: the size it was dragged to becomes its own Width and Height (at 100%), so it draws its
+        lines again at that size, sharp, instead of stretching the old picture."""
+        from sprigcast.core.source import source_class
+
+        config = self.collection.source_by_id(source_id)
+        keys = getattr(source_class(config.kind), "reflows", None) if config is not None else None
+        if not keys:
+            return
+        config.settings[keys[0]], config.settings[keys[1]] = int(width), int(height)
+        self._settings_changed([config])  # (the drag's own edited signal saves the garden and the Place numbers)
+
     def _row_action(self, row: int, action: str) -> None:
         """An icon at the end of a Leaves row: lock, settings (gear) or remove (bin)."""
         if action == "lock":
@@ -6604,7 +6628,9 @@ class MainWindow(QMainWindow):
         """A selected part opens in place of the canvases (Build mode only); selecting a show closes it."""
         scene = self._scene()
         if scene is None or scene.kind != "part" or self.mode != "build" or self.in_place is not None:
-            self.engine.editing_part = None
+            # A sprig open in place keeps being read back: this ran again after a leaf's pop-up closed (Save, a
+            # new link) and stopped it, so the open sprig's picture froze on its last frame (Dew 2026-12-08)
+            self.engine.editing_part = self.in_place[3] if self.in_place is not None and self.mode == "build" else None
             self.part_preview.canvas_id = "part:"
             self.center.setCurrentIndex(0)
             return
@@ -6698,6 +6724,10 @@ class MainWindow(QMainWindow):
         if self.collection.active_scenes.get(scene.canvas) == scene.id:
             self._enter_in_place(scene.canvas, scene, item)
             return
+        if self.in_place is not None:
+            # A sprig inside the one open in place: finish in place first, else the canvas kept drawing the old
+            # sprig's last picture over the show, frozen (Dew 2026-12-08, Watch Party Video inside NC Watch Party)
+            self._exit_in_place()
         self.selected_scene_id = self.collection.shape_for(part, scene.canvas).id
         self._refresh_scenes()
         self._refresh_sources()
@@ -7826,8 +7856,13 @@ class MainWindow(QMainWindow):
         return out
 
     def _set_item_visible(self, item: SceneItem, visible: bool) -> None:
-        for each in (item, *self._twin_items(item)):
+        twins = self._twin_items(item)
+        for each in (item, *twins):
             each.visible = visible
+        config = self.collection.source(item.source)
+        # In the log (Dew 2026-12-08: a leaf's show / hide left no trace): which kind of leaf, never its name
+        log.info("leaf %s %s by hand (%s, %d twin%s)", item.source, "shown" if visible else "hidden",
+                 config.kind if config is not None else "?", len(twins), "" if len(twins) == 1 else "s")
 
     def _toggle_item_visible(self) -> None:
         item = self._item()

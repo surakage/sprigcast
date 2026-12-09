@@ -13,7 +13,11 @@ dependencies = [
     "pillow>=10.0",
     "av>=12.0",
     "windows-capture>=2.0; sys_platform == 'win32'",  # display and window capture (M3)
-    "opencv-python>=4.9",  # camera capture (M5)
+    # Camera fallback when FFmpeg can't open a camera. Windows (DirectShow) and Linux (V4L2) only: Mac cameras always
+    # open through FFmpeg's AVFoundation, so the Mac download carries no OpenCV (119 MB unpacked). Linux takes the
+    # headless build: the same camera reading without the Qt 5 copy for OpenCV's own windows, which SprigCast never opens.
+    "opencv-python>=4.9; sys_platform == 'win32'",
+    "opencv-python-headless>=4.9; sys_platform == 'linux'",
     "cv2-enumerate-cameras>=1.4; sys_platform == 'win32'",  # camera names and stable device paths
     "PyAudioWPatch>=0.2.12; sys_platform == 'win32'",  # mic and desktop audio over WASAPI (M6)
     "soxr>=0.3",  # resampling to 48 kHz

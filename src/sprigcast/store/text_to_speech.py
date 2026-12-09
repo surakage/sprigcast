@@ -57,12 +57,12 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 8, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 10, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Lines and redemptions from accounts on the Ignore List (Tools > Chat Bot) aren't read; points go "
-                 "back."}
+          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
+                 "stays picked."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -710,8 +710,8 @@ class TextToSpeechSource(Source):
         "backup_on": ("engine", tuple(k for k in ENGINES if k not in FREE)),
         "backup_voice": ("engine", tuple(k for k in ENGINES if k not in FREE)),
         "chat_who": ("chat_on", (True,)), "chat_mode": ("chat_on", (True,)), "chat_command": ("chat_on", (True,)),
-        "reward": ("reward_on", (True,)), "make_reward": ("reward_on", (True,)),
-        "reward_cost": ("make_reward", (True,)), "min_bits": ("alerts_on", (True,)),
+        "reward": ("make_reward", (False,)), "make_reward": ("reward_on", (True,)),
+        "reward_id": ("make_reward", (True,)), "min_bits": ("alerts_on", (True,)),
     }
     cards = (
         ("Voice", ("engine", "voice", "piper_program", "piper_voice_file", "speed")),
@@ -719,11 +719,15 @@ class TextToSpeechSource(Source):
                       "google_key", "watson_key", "watson_url", "gemini_key", "acapela_email", "acapela_password",
                       "cereproc_account", "cereproc_password", "ttsmonster_key", "backup_on", "backup_voice")),
         ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on", "make_reward",
-                            "reward", "reward_cost", "alerts_on", "min_bits")),
+                            "reward_id", "reward", "alerts_on", "min_bits")),
         ("Filters", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
         ("Queue", community.WAIT_KEYS),
     )
-    labels = {"make_reward": "Make My Reward", "reward_cost": "Reward Cost", **community.WAIT_LABELS}
+    # (user 2026-12-08) your own reward is picked from Tools > Rewards (its cost is set there); off: another app's
+    # reward, by its title
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}
+    form_hides = ("reward_cost",)
+    labels = {"make_reward": "Use One of My Rewards", "reward_id": "Reward", "reward": "Reward Title", **community.WAIT_LABELS}
     placeholders = {"reward": "Read My Message", "blocked_words": "Words never read, with commas",
                     "watson_url": "https://api.us-south.text-to-speech.watson.cloud.ibm.com/instances/…",
                     "voice": "Pick one, or type a voice id"}
@@ -921,7 +925,8 @@ def _keep_reward(now: float | None = None) -> None:
     source = next((s for s in list(_SOURCES) if s.settings.get("reward_on", True)
                    and s.settings.get("make_reward", True)), None)
     if source is not None:
-        REWARD.ensure(reward_title(source.settings), int(_n(source.settings, "reward_cost", 300, 1, 1_000_000)))
+        REWARD.ensure(reward_title(source.settings), int(_n(source.settings, "reward_cost", 300, 1, 1_000_000)),
+                      picked=source.settings.get("reward_id"))  # the reward picked (None: the one made before)
 
 
 def _tick(_api=None) -> None:

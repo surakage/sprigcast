@@ -1783,6 +1783,7 @@ def _media_sigs() -> dict:
         "sc_audio_windows_ducking": (c_int, [c_int]),
         "sc_capture_stats_get": (c_int, [vp, ctypes.POINTER(CaptureStats)]),
         "sc_capture_close": (None, [vp]),
+        "sc_capture_set_apps": (c_int, [vp, ctypes.POINTER(ctypes.c_uint32), c_int]),
         "sc_playback_open": (c_int, [vp, c_int, ctypes.c_wchar_p, ctypes.POINTER(vp)]),
         "sc_playback_stats_get": (c_int, [vp, ctypes.POINTER(PlaybackStats)]),
         "sc_playback_close": (None, [vp]),
@@ -1799,6 +1800,7 @@ def _media_sigs() -> dict:
 
 
 OTHERS = 2  # sc_capture_open's loopback: every sound on the PC but this process's own
+APPS = 3  # sc_capture_open's loopback: the sound of the apps SoundCapture.set_apps names (App Sound)
 
 
 @functools.cache
@@ -1903,9 +1905,11 @@ def camera_ready() -> bool:
 
 
 def use_native_camera() -> bool:
-    """True when cameras are read by the engine's own player (SPRIGCAST_ENGINE=native, on Windows);
-    SPRIGCAST_NO_NATIVE_CAMERA=1 keeps reading them in Python."""
-    return (sys.platform == "win32" and engine_choice() == "native" and not os.environ.get(
+    """True when cameras are read by the engine's own player with the native engine: Windows (DirectShow, SprigCast's
+    own reader or FFmpeg's), a Mac (FFmpeg's AVFoundation) and Linux (SprigCast's own V4L2 reader: PyAV's FFmpeg
+    there has no V4L2 input), decoded on the engine's thread, never through Python. SPRIGCAST_NO_NATIVE_CAMERA=1
+    keeps reading them in Python."""
+    return (sys.platform in ("win32", "darwin", "linux") and engine_choice() == "native" and not os.environ.get(
         "SPRIGCAST_NO_NATIVE_CAMERA") and camera_ready())
 
 
@@ -2557,6 +2561,16 @@ class SoundCapture:
             return {"state": state, "device": st.device, "error": st.error.decode("utf-8", "replace"),
                     "frames": int(st.frames), "gaps": int(st.gaps), "channels": st.channels, "rate": st.rate}
 
+    def set_apps(self, pids) -> None:
+        """APPS: which apps (process ids; each with what it started) from now on. The engine opens and closes them on
+        its own thread."""
+        pids = [int(p) for p in pids]
+        with self._lock:
+            if not self._handle:
+                return
+            array = (ctypes.c_uint32 * max(1, len(pids)))(*pids)
+            _check(self._lib.sc_capture_set_apps(self._handle, array, len(pids)))
+
     def close(self) -> None:
         with self._lock:
             handle, self._handle = self._handle, None
@@ -2847,13 +2861,14 @@ class SoundMixer:
 
     def capture(self, source: int, device: str = "", loopback: bool | int = False) -> SoundCapture:
         """Read a microphone or desktop sound (by name; "" = the Windows default) straight into this sound.
-        loopback 2 (OTHERS): everything the PC plays but SprigCast's own sound (device ignored)."""
+        loopback 2 (OTHERS): everything the PC plays but SprigCast's own sound (device ignored); 3 (APPS): the
+        sound of the apps set_apps names, added together (device ignored)."""
         with self._lock:
             handle = self._handle
             if not handle:
                 raise NativeError(-1, "the mixer is closed")
             out = ctypes.c_void_p()
-            _check(self._lib.sc_capture_open(handle, int(source), device or "", int(loopback) if loopback == OTHERS else int(bool(loopback)),
+            _check(self._lib.sc_capture_open(handle, int(source), device or "", int(loopback) if loopback in (OTHERS, APPS) else int(bool(loopback)),
                                              ctypes.byref(out)))
             made = SoundCapture(self._lib, out, self)
             self.__dict__.setdefault("_captures", []).append(made)

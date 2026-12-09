@@ -126,7 +126,10 @@ jobs:
           [ -x "$python" ] || python="$(dirname "$launcher")/../Resources/python/bin/python3.12"
           echo "PY=$python" >> "$GITHUB_ENV"
           echo "LAUNCHER=$launcher" >> "$GITHUB_ENV"
-          "$python" -c "import sprigcast, av, moderngl, PySide6.QtWidgets, numpy, cv2, keyring; print('imports OK', sprigcast.build_label())"
+          "$python" -c "import sprigcast, av, moderngl, PySide6.QtWidgets, numpy, keyring; print('imports OK', sprigcast.build_label())"
+          # OpenCV is the Linux camera fallback; a Mac download carries none (Mac cameras open through FFmpeg).
+          if [ "${{ matrix.system }}" = linux ]; then "$python" -c "import cv2; print('OpenCV', cv2.__version__)"; else
+            ! "$python" -c "import cv2" 2>/dev/null || { echo "OpenCV is still in the Mac download" >&2; exit 1; }; fi
           "$python" -c "from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork, QtSvg, QtWebChannel, QtWebSockets, QtWebEngineCore, QtWebEngineWidgets; print('Qt modules OK')"
       # prune_mac.py: the Mac download keeps one architecture and only the Qt SprigCast uses. Every program and
       # library in it is for this Mac only, and both kinds of web page still open.
