@@ -50,6 +50,7 @@ class Showing:
         self._at = now
         self._full = None  # the last full picture handed over by the card
         self._sent = None  # the step last handed over (None: the full picture as it came)
+        self._for_editing = False  # shown only because Build is open (EDITING)
 
     def placed(self, seconds: float) -> None:
         """Show it for `seconds` from now (just placed, or its settings changed), then fade if it's set to hide."""
@@ -60,9 +61,18 @@ class Showing:
         return time.monotonic() < self.until
 
     def step(self, want: bool) -> float:
-        want = want or EDITING
         now = time.monotonic()
         dt, self._at = min(0.25, now - self._at), now
+        if EDITING:
+            self._for_editing = not want  # up only so Build can show it
+            want = True
+        elif self._for_editing:
+            # (Dew 2026-12-09, 0.6 test build 2) Build closed, or a stream or recording started: a card held up for
+            # editing goes at once rather than fading on Live (a Cut would show the fade)
+            self._for_editing = False
+            if not want:
+                self.level = 0.0
+                return self.level
         if want:
             self.level = min(1.0, self.level + dt / FADE_IN) if FADE_IN > 0 else 1.0
         else:
