@@ -91,7 +91,10 @@ object ScreenSound {
                         readAt = (readAt + 1) % ring.size
                         filled--
                         s
-                    } else 0.also { empty++ }
+                    } else {
+                        empty++
+                        0.toShort()
+                    }
                     shorts.putShort(i * 2, sample)
                     peak = maxOf(peak, kotlin.math.abs(sample.toInt()))
                 }
