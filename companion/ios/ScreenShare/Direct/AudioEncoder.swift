@@ -52,6 +52,8 @@ final class AudioEncoder {
     guard copied == noErr else { return }
     let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
     let uptime = ProcessInfo.processInfo.systemUptime
+    // how far iOS's sound times run behind the host clock when they reach us; filler follows the same times
+    lag = CMClockGetTime(CMClockGetHostTimeClock()).seconds - at
     let wasQuiet = lastArrival > 0 && uptime - lastArrival > Self.quietFor
     lastArrival = uptime
     if firstTime == nil {
@@ -120,6 +122,7 @@ final class AudioEncoder {
   static let gapFill = 0.03  // fill a gap longer than this with silence
   static let quietFor = 0.12  // iOS counts as quiet once no sound has come for this long (its own delay is less)
   private var lastArrival: TimeInterval = 0
+  private var lag: Double = 0  // host time minus the sound time of the last buffer, as it arrived
   static let gapLimit = 2.0  // after a longer gap the clock starts again instead
   static let fadeFrames = 240  // 5 ms fades where real sound stops or starts
   private var silent = false  // the last samples sent were filler
@@ -133,7 +136,8 @@ final class AudioEncoder {
   /// Called from the stream's timer with the current host time: pads silence when iOS has gone quiet.
   func keepGoing(now: Double) {
     guard !failed, firstTime != nil, ProcessInfo.processInfo.systemUptime - lastArrival > Self.quietFor else { return }
-    let behind = now - Self.quietFor - sentUpTo
+    // pad only up to where iOS's own sound clock is now, or filler runs ahead of the next real sound
+    let behind = now - lag - Self.quietFor - sentUpTo
     guard behind > Self.gapFill, behind < Self.gapLimit else { return }
     padSilence(frames: Int(behind * Double(Self.sampleRate)))
   }
