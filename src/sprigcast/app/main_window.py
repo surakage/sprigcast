@@ -1557,8 +1557,10 @@ class MainWindow(QMainWindow):
         """Right-click in a preview: the same menu as the Sources list for what's under the mouse.
         In Live (nothing to edit) it offers Projector and this canvas's settings."""
         part = canvas_id.startswith("part:")
-        if part and index < 0:  # an open sprig's empty space: just Snapping
+        if part and index < 0:  # an open sprig's empty space: the sprig's Projector, and Snapping
+            # (PC 2026-12-08: right-click on the open sprig in Build showed only Snapping, so no Projector.)
             menu = V1Menu("", self)
+            self._projector_menu(menu, "bloom", canvas_id[5:])
             self._snap_menu(menu)
             return menu
         if self.mode == "live" and canvas_id in self.previews:
