@@ -10,6 +10,7 @@ import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../log.dart';
 import 'camera_link.dart';
 
 enum Sending { off, starting, waiting, live, retrying, failed }
@@ -42,6 +43,7 @@ class CameraSender extends ChangeNotifier {
   bool _ready = false;
 
   Future<void> _set(Sending next, String text) async {
+    if (next != state || text != note) PhoneLog.add('${screen ? 'screen' : 'camera'}: ${next.name} ($text)');
     state = next;
     note = text;
     notifyListeners();

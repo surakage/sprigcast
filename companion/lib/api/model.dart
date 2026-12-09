@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../log.dart';
 import 'client.dart';
 
 class ChatLine {
@@ -68,6 +69,7 @@ class CompanionModel extends ChangeNotifier {
   }
 
   final SprigCastClient client;
+  late final logs = LogSender(client.ask, () => features);
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
@@ -89,9 +91,13 @@ class CompanionModel extends ChangeNotifier {
   bool get recording => recordSince != null;
 
   void _onLink(Link next) {
+    if (next != link) PhoneLog.add('link: ${next.name}');
     link = next;
-    if (next == Link.connected) _loadAll();
-    if (next != Link.connected) _healthTimer?.cancel();
+    if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
+    if (next != Link.connected) {
+      _healthTimer?.cancel();
+      logs.connected(false);
+    }
     notifyListeners();
   }
 
@@ -211,6 +217,7 @@ class CompanionModel extends ChangeNotifier {
   @override
   void dispose() {
     _healthTimer?.cancel();
+    logs.dispose();
     for (final s in _subs) {
       s.cancel();
     }
