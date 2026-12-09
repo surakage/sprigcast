@@ -68,8 +68,18 @@ def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]
     return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}" + ("?screen=1" if screen else ""), "width": w, "height": h,
             FOLLOW: True, "keep_running": True, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
             "duck_voice": not screen,  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
-            KIND_KEY: SCREEN if screen else "camera",
+            KIND_KEY: SCREEN if screen else "camera", **sound_home(screen),
             **({"monitor": True} if screen else {})}  # the phone's game/app sound: heard here too, like a capture card
+
+
+def sound_home(screen: bool) -> dict[str, Any]:
+    """Where a phone leaf's sound sits on the Sound card: a phone's screen sound with Game (Live shows it, not
+    under More), its camera's mic with Voice; a screen's sound comes in at the phone's full volume, so it starts
+    10 dB down (user 2026-12-09: "no sound shows in the sound area"; Briar: peaks near -1 dB)."""
+    return {"group": "Game", "volume_db": SCREEN_SOUND_DB} if screen else {"group": "Voice"}
+
+
+SCREEN_SOUND_DB = -10.0
 
 
 def sync(collection) -> bool:
@@ -86,6 +96,9 @@ def sync(collection) -> bool:
         return False
     changed = False
     for config in phones:
+        if not config.settings.get("group"):  # made before phone leaves had a sound home: under More as "Browser"
+            config.settings = {**config.settings, "group": sound_home(phone_kind(config.settings) == SCREEN)["group"]}
+            changed = True
         url = srv.view_url(config.settings["phone"], phone_kind(config.settings) == SCREEN)
         if config.settings.get("url") != url:
             config.settings = {**config.settings, "url": url}
