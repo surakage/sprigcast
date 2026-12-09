@@ -234,6 +234,9 @@ class RemoteHost:
             from sprigcast.core import pacing
 
             pacing.helper_processes["page helper"] = self._pid  # its memory goes in the log next to SprigCast's
+            from sprigcast.core import watchdog
+
+            watchdog.restarters["page helper"] = self._watchdog_restart
             log.info("browser helper started (pid %s%s)", self.proc.pid,
                      ", pages drawn on the engine's card" if self.card is not None else "")
             self._reader = threading.Thread(target=self._read, args=(self.proc,), name="sprigcast-browser-pipe",
@@ -274,6 +277,14 @@ class RemoteHost:
                 except (OSError, ValueError, AttributeError):
                     pass  # it stopped: the pipe reader starts it again
 
+    def _watchdog_restart(self) -> None:
+        """The watchdog's restart (core/watchdog.py): the helper ends; the pipe reader starts it again with its
+        pages, as after any stop."""
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            self._by_watchdog = True
+            proc.kill()
+
     def _pid(self) -> int | None:
         proc = self.proc
         return proc.pid if proc is not None and proc.poll() is None else None
@@ -301,10 +312,14 @@ class RemoteHost:
             self._frames.clear()
             again = bool(self._wanted) and not self._shut
         if again:
-            log.warning("browser helper stopped (code %s): starting it again", proc.returncode)
-            from sprigcast.core import helper_health
+            if getattr(self, "_by_watchdog", False):
+                self._by_watchdog = False
+                log.info("browser helper restarted by the watchdog: opening its pages again")
+            else:
+                log.warning("browser helper stopped (code %s): starting it again", proc.returncode)
+                from sprigcast.core import helper_health
 
-            helper_health.note_restart("page helper", f"code {proc.returncode}")
+                helper_health.note_restart("page helper", f"code {proc.returncode}")
             time.sleep(RESTART_AFTER_S)
             with self._lock:
                 pages = list(self._wanted.items())
