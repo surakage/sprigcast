@@ -413,7 +413,7 @@ def tag_of(event: StreamEvent) -> tuple[str, str]:
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
                  chip: str = ""):
     look = cards.look_of(settings)
-    if family.wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
+    if family.alert_wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
         name, rest = family.split_name(big)
         accent = PLACE_COLOURS.get(chip, family.TWITCH)
         card = family.Card(600, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
@@ -497,7 +497,7 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
                 enter: float = 1.0):
     """The alert's card: the family card in Night Canopy, Village Post and Pixel; the old words card in other looks."""
     look = cards.look_of(settings)
-    if family.wanted(look):
+    if family.alert_wanted(look):
         return family.paint_alert(alert_card(event, settings, left, enter), look, H, detail)
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))

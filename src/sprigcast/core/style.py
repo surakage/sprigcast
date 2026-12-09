@@ -48,7 +48,7 @@ from typing import Any, Iterable
 
 from sprigcast.core import system_fonts
 
-CORNERS = (("round", "Round"), ("leaf", "Leaf"), ("square", "Square"))
+CORNERS = (("round", "Round"), ("square", "Square"))  # (user 2026-12-09) Leaf dropped: a saved "leaf" is Round
 CORNER_NAMES = {key for key, _ in CORNERS}
 
 FONTS = ("Nunito", *system_fonts.choices())  # the Font box's short list: this system's own fonts
@@ -552,9 +552,28 @@ def resolve(settings: dict[str, Any], base: dict[str, Any] | None = None) -> Sty
     anything that isn't valid falls back to the plugin's own look."""
     base = base or {}
     try:
-        return _resolve(_items(settings, base), _items(base, {}))
+        return _resolve(_items(_today(settings), base), _items(base, {}))
     except Exception:  # noqa: BLE001
         return Style()
+
+
+def _today(settings: dict[str, Any]) -> dict[str, Any]:
+    """Seasonal (Auto): the season the calendar says, in its colours (the custom look names "season: auto").
+    Nothing set at all (Night Canopy, every plugin's own look): the Night Canopy glass."""
+    look = str(settings.get("custom_look") or "")
+    if not look.strip():
+        return {**settings, "custom_look": NIGHT_CANOPY}
+    if "season: auto" not in look:
+        return settings
+    from sprigcast.core import seasons
+
+    now = seasons.resolve(seasons.AUTO)
+    if now is None:
+        return settings
+    picked = _season_look(now.id, now.card, now.edge, now.accent)
+    if look.strip() != LOOKS[seasons.LOOK_NAMES[seasons.AUTO]]["custom_look"].strip():
+        return settings  # changed by hand: kept as written
+    return {**settings, **{k: picked[k] for k in ("card_color", "accent_color", "custom_look")}}
 
 
 def _items(settings: dict[str, Any], base: dict[str, Any]) -> tuple:
@@ -593,6 +612,8 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
     pixel, corner_each = 0.0, None
     if corners == "pixel":  # a Looks preset's corners setting, before any custom look line
         corners, pixel = "pixel", 6.0
+    if corners == "square" and isinstance(rules.get("corners"), (int, float)):
+        rules.pop("corners")  # (2026-12-09) Square on the Text tab wins over a look's round "corners: 32"
     if "corners" in rules:
         if isinstance(rules["corners"], str):
             corners = rules["corners"]
@@ -884,64 +905,79 @@ def file_family(path: str) -> str:
 # Looks: ready-made sets, and the streamer's own ------------------------------------------------------------
 
 _LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "font_file", "corners", "custom_look")
-NIGHT_CANOPY_PIXEL = "\n".join((
-    "label: #4fc3f7", "corners: pixel 6", "border: 6 #d8b24c", "inner: 6 #0b1a12", "glow: 10 #4fc3f7",
-    "digits-shadow: pixel #0b1a12", "bar: blocks 18 6", "bar-track: #183526", "eyebrow: #4fc3f7",
-    # The numbers in Press Start 2P: Pixelify's 5 read as an S or an 8 (user, V1 build 7 on the PC, 2026-12-05)
-    "big-font: Press Start 2P", "small-font: Pixelify Sans"))
-LOOKS: dict[str, dict[str, str]] = {
-    "Night Canopy": {"text_color": "", "card_color": "", "accent_color": "", "font": "", "font_file": "",
-                       "corners": "", "custom_look": ""},
-    "Night Canopy Pixel": {"text_color": "#ffd866", "card_color": "#0b1a12e6", "accent_color": "#d8b24c",
-                           "font": "Pixelify Sans", "font_file": "", "corners": "square",
-                           "custom_look": NIGHT_CANOPY_PIXEL},
-    "Neon": {"text_color": "#ffffff", "card_color": "#0a0014e6", "accent_color": "#ff3df2", "font": "",
-             "font_file": "", "corners": "round",
-             "custom_look": "corners: 28\nborder: 3 #ff3df2\nglow: 14 #ff3df2\ndigits-shadow: glow #ff3df2\n"
-                            "label: #7df9ff\neyebrow: #7df9ff\nbar: solid\nbar-track: #ffffff1f"},
-    "Glass": {"text_color": "#ffffff", "card_color": "#ffffff2e", "accent_color": "#ffffff", "font": "",
-              "font_file": "", "corners": "round",
-              "custom_look": "corners: 32\nborder: 1.5 #ffffff80\nshadow: on\ngradient: #ffffff40 #ffffff14\n"
-                             "label: #ffffffd9\neyebrow: #ffffffc0\ndigits-shadow: soft #00000066\nbar: solid\n"
-                             "bar-track: #ffffff33"},
-    "Plain": {"text_color": "#ffffff", "card_color": "#000000b3", "accent_color": "#ffffff", "font": "",
-              "font_file": "", "corners": "square", "custom_look": "bar: solid\neyebrow: #ffffffa8"},
-    "Clean": {"text_color": "#1b1f1d", "card_color": "#ffffffeb", "accent_color": "#2f9e6a", "font": "",
-              "font_file": "", "corners": "round",
-              "custom_look": "corners: 18\nshadow: 0 4 10 #00000040\nlabel: #4c5852\neyebrow: #1f7145\nbar: line\n"
-                             "bar-track: #00000014"},
-    "Cozy": {"text_color": "#fff3e0", "card_color": "#5a3a2ae6", "accent_color": "#f2a65a", "font": "",
-             "font_file": "", "corners": "round",
-             "custom_look": "corners: 40 14 40 14\ngradient: #7a4e36 #4a2f22\nborder: 3 #f2a65a dashed\n"
-                            "label: #ffd8a8\neyebrow: #f2a65a\ndigits-shadow: 0 3 0 #2e1c13\nbar: dots\n"
-                            "bar-track: #ffffff26"},
-    # (user 2026-12-06, from StreamBridge's Village noticeboard overlays) brass studs, a double rim, serif words
-    "Village Post": {"text_color": "#e0c47e", "card_color": "#101b15f2", "accent_color": "#d8b24c",
-                     "font": "", "font_file": "", "corners": "round",
-                     "custom_look": "corners: 8 24 8 24\ngradient: #302719 #101b15 105deg\nborder: 2 #8b713a\n"
-                                    "inner: 4 #100f0b\nrivets: #d8b24c\nshadow: 0 9 22 #00000066\n"
-                                    "label: #f3ead5\neyebrow: #b9a475\nbig-font: Georgia\n"
-                                    "digits-shadow: 0 2 2 #050b07\nbar: solid\nbar-color: gradient #7b9b72 #e0c47e\n"
-                                    "bar-track: #0d1712"},
-    # The numbers by themselves (user 2026-12-05): no card, no bar, no small words; a soft shadow keeps them readable.
-    "Just Numbers": {"text_color": "#ffffff", "card_color": "#00000000", "accent_color": "", "font": "",
-                     "font_file": "", "corners": "square",
-                     "custom_look": "border: none\nshadow: off\nhide: vine, label, date, line, eyebrow\n"
-                                    "digits-shadow: 0 3 8 #000000b3\npadding: 8"},
-}
+# (user 2026-12-09, the first Goal Tracker picture: "i like how the original goal style was before") every Look is
+# the soft glass card: a top-to-bottom wash, a thin light edge, a soft shadow and thin bars; only its colours, its
+# fonts and its corners (Round or Square) change
+def glass(edge: str, top: str, bottom: str, *, label: str = "#ffffffd9", eyebrow: str = "#ffffffc0",
+          track: str = "#ffffff33", square: bool = False, extra: str = "") -> str:
+    lines = ([] if square else ["corners: 32"]) + [
+        f"border: 1.5 {edge}", "shadow: on", f"gradient: {top} {bottom}", f"label: {label}", f"eyebrow: {eyebrow}",
+        "digits-shadow: soft #00000066", "bar: solid", f"bar-track: {track}"]
+    return "\n".join(lines + ([extra] if extra else []))
+
+
+LOOK_GROUPS: dict[str, tuple[str, ...]] = {}  # (user 2026-12-09) the Looks list in groups: Basic, Styles, Seasonal
+
+
+def _look(group: str, name: str, text: str, card: str, accent: str, custom: str, corners: str = "round",
+          font: str = "") -> None:
+    LOOKS[name] = {"text_color": text, "card_color": card, "accent_color": accent, "font": font, "font_file": "",
+                   "corners": corners, "custom_look": custom}
+    LOOK_GROUPS[group] = LOOK_GROUPS.get(group, ()) + (name,)
+
+
+LOOKS: dict[str, dict[str, str]] = {}
+# Night Canopy is every plugin's own look: blank, so a new card matches it; its glass is NIGHT_CANOPY (resolve)
+NIGHT_CANOPY = glass("#d8b24c80", "#2a5a40b3", "#0e1411d9", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26")
+_look("Basic", "Night Canopy", "", "", "", "", corners="")
+_look("Basic", "Glass", "#ffffff", "#ffffff2e", "#ffffff", glass("#ffffff80", "#ffffff40", "#ffffff14"))
+_look("Basic", "Plain", "#ffffff", "#000000b3", "#ffffff",
+      glass("#ffffff40", "#1a1a1acc", "#000000cc", square=True), corners="square")
+_look("Basic", "Clean", "#1b1f1d", "#ffffffeb", "#2f9e6a",
+      glass("#00000014", "#ffffffff", "#eef3f0eb", label="#4c5852", eyebrow="#1f7145", track="#00000014"))
+# The numbers by themselves (user 2026-12-05): no card, no bar, no small words; a soft shadow keeps them readable.
+_look("Basic", "Just Numbers", "#ffffff", "#00000000", "",
+      "border: none\nshadow: off\nhide: vine, label, date, line, eyebrow\ndigits-shadow: 0 3 8 #000000b3\npadding: 8",
+      corners="square")
+_look("Styles", "Neon", "#ffffff", "#0a0014cc", "#ff3df2",
+      glass("#ff3df2", "#2a0040cc", "#0a0014e6", label="#7df9ff", eyebrow="#7df9ff", extra="glow: 8 #ff3df2"))
+_look("Styles", "Cozy", "#fff3e0", "#5a3a2acc", "#f2a65a",
+      glass("#f2a65a99", "#7a4e36e6", "#4a2f22e6", label="#ffd8a8", eyebrow="#f2a65a"))
+# (user 2026-12-06, from StreamBridge's Village noticeboard overlays) brass colours and serif numbers
+_look("Styles", "Village Post", "#e0c47e", "#101b15e6", "#d8b24c",
+      glass("#8b713a", "#302719e6", "#101b15f2", label="#f3ead5", eyebrow="#b9a475", track="#0d1712",
+            extra="big-font: Georgia"))
+# The numbers in Press Start 2P: Pixelify's 5 read as an S or an 8 (user, V1 build 7 on the PC, 2026-12-05)
+_look("Styles", "Night Canopy Pixel", "#ffd866", "#0b1a12cc", "#d8b24c",
+      glass("#d8b24c", "#183526cc", "#0b1a12e6", label="#4fc3f7", eyebrow="#4fc3f7", track="#183526",
+            square=True, extra="big-font: Press Start 2P\nsmall-font: Pixelify Sans"),
+      corners="square", font="Pixelify Sans")
+
+
 def _season_look(season: str, card: str, edge: str, accent: str) -> dict[str, str]:
-    """A seasonal or holiday Look (user 2026-12-08): the family cards draw it with core/seasons.py's art; the
-    other cards get its colours and edge. Generic, so any streamer can use it."""
-    return {"text_color": "#ffffff", "card_color": card, "accent_color": accent, "font": "", "font_file": "",
-            "corners": "", "custom_look": f"season: {season}\nborder: 3 {edge}\neyebrow: {accent}\nbar: solid"}
+    """A seasonal or holiday Look (user 2026-12-08): the glass card in the season's colours (2026-12-09).
+    Generic, so any streamer can use it."""
+    wash = card[:7]
+    return {"text_color": "#ffffff", "card_color": wash + "cc", "accent_color": accent, "font": "", "font_file": "",
+            "corners": "round", "custom_look": f"season: {season}\n" + glass(
+                edge + "b3" if len(edge) == 7 else edge, _lift(wash) + "d9", wash + "e6", eyebrow=accent)}
+
+
+def _lift(rgb: str, by: float = 0.22) -> str:
+    """#rrggbb a little lighter: the top of a season's wash."""
+    r, g, b = (int(rgb[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(c + (255 - c) * by):02x}" for c in (r, g, b))
 
 
 def _add_season_looks() -> None:
     from sprigcast.core import seasons
 
     LOOKS[seasons.LOOK_NAMES[seasons.AUTO]] = _season_look(seasons.AUTO, "#0c1828f2", "#cfe9ff", "#7cc4ff")
+    names = [seasons.LOOK_NAMES[seasons.AUTO]]
     for s in seasons.SEASONS.values():
         LOOKS[s.name] = _season_look(s.id, s.card, s.edge, s.accent)
+        names.append(s.name)
+    LOOK_GROUPS["Seasonal"] = tuple(names)
 
 
 _add_season_looks()
@@ -953,7 +989,10 @@ MOST_MY_LOOKS = 30
 
 def look_settings(settings: dict[str, Any]) -> dict[str, str]:
     """The parts of a plugin's settings a Look is made of."""
-    return {k: str(settings.get(k) or "") for k in _LOOK_KEYS}
+    out = {k: str(settings.get(k) or "") for k in _LOOK_KEYS}
+    if out["corners"] == "leaf":  # (2026-12-09) Leaf is gone: the plugins' own "leaf" reads as Round
+        out["corners"] = "round"
+    return out
 
 
 def apply_look(settings: dict[str, Any], look: dict[str, str], base: dict[str, Any] | None = None) -> dict[str, Any]:
