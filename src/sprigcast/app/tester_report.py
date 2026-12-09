@@ -348,7 +348,10 @@ def _log_files(folder: Path, now: datetime, days: int, limit: int = MAX_LOG_BYTE
     logbook.flush()  # the lines still on their way to the file go in too
     cutoff = (now - timedelta(days=days)).timestamp()
     files = []
-    for path in [*folder.glob("sprigcast *.log"), *folder.glob("stream *.txt")]:
+    from sprigcast.app.phone_logs import GLOB as PHONE_LOGS
+
+    # (the companion app's own logs, phone.log, go in with the PC's)
+    for path in [*folder.glob("sprigcast *.log"), *folder.glob("stream *.txt"), *folder.glob(PHONE_LOGS)]:
         try:
             stat = path.stat()
         except OSError:
