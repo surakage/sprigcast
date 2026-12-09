@@ -1,5 +1,5 @@
-"""Night Canopy Pixel on the overlay card family (user 2026-12-08, 0.6 test build 2: the pixel cards were long
-thin strips, "stretched and look weird"): the same shape as Night Canopy, in pixel letters and a stepped frame."""
+"""Night Canopy Pixel (user 2026-12-09: "give all of them this style round and square"): the pixel look is the
+same glass card as every other look, square, in pixel letters, so its cards keep the same shape as Night Canopy's."""
 
 import pytest
 
@@ -12,14 +12,14 @@ def qt():
     return QApplication.instance() or QApplication([])
 
 
-def test_pixel_cards_take_the_family_shape(qt):
-    from sprigcast.core import family, style
+def test_pixel_cards_are_square_glass_cards_of_the_same_shape(qt):
+    from sprigcast.core import cards, people_card, style
 
     pixel = style.resolve(style.LOOKS["Night Canopy Pixel"])
     canopy = style.resolve(style.LOOKS["Night Canopy"])
-    assert family.kind_of(pixel) == "pixel" and family.wanted(pixel)
-    card = family.Card(560, 220, family.LEAF, "Punishment", (), ("ring", 0.7, "10"), "Pushups in 0:30",
-                       small="From Fernbeetle", foot=("bar", 0.7))
-    a, b = family.paint(card, pixel, 220), family.paint(card, canopy, 220)
-    assert (a.width(), a.height()) == (b.width(), b.height()) == (560, 220)
-    assert not family._pixel()  # only while one is painted
+    assert people_card.is_square(pixel) and not people_card.is_square(canopy)
+    words = cards.Words(cards.marked("Fernbeetle") + " is 1st!", eyebrow="First Five", chip="1 of 5")
+    people = [people_card.Person("Fernbeetle", None, "1st", crown=True), people_card.Person("", None, "2nd", open=True)]
+    a = people_card.paint_podium(780, words, people, pixel)
+    b = people_card.paint_podium(780, words, people, canopy)
+    assert (a.width(), a.height()) == (b.width(), b.height()) == (780, people_card.TALL)

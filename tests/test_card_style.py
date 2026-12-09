@@ -84,7 +84,7 @@ def test_picking_a_look_fills_the_form_and_redraws_after(form):
     before = form.extras.after.pixmap().cacheKey()
     form.extras._use("Night Canopy Pixel")
     values = form.values()
-    assert values["text_color"] == "#ffd866" and values["custom_look"] == style.NIGHT_CANOPY_PIXEL
+    assert values["text_color"] == "#ffd866" and values["custom_look"] == style.LOOKS["Night Canopy Pixel"]["custom_look"]
     assert values["corners"] == "square"
     form.extras.refresh()
     assert form.extras.after.pixmap().cacheKey() != before

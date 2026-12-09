@@ -28,6 +28,14 @@ class Person:
     open: bool = False  # a place not taken yet
 
 
+def face(name: str):
+    """A viewer's picture for a card: their own profile picture once read (core/avatars.py), else their Village
+    Critter (the same one every time)."""
+    from sprigcast.core import avatars, family
+
+    return avatars.by_name(name) or (family.critter_for(name) if name else None)
+
+
 def is_square(look: style.Style) -> bool:
     return look.corners == "square" or look.corners == "pixel" or look.radius == 0
 

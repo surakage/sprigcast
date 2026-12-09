@@ -42,7 +42,7 @@ from sprigcast.community import month_name, month_of
 from sprigcast.community import number as _n
 from sprigcast.community import words as _words
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted, showing
+from sprigcast.core import avatars, cards, family, painted, people_card, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -50,17 +50,18 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 15, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 16, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between. Simulate waits its turn in the Queue too, so you can watch it work."}
+          "new": "The card shows the holder's profile picture with a crown and how long they've held it."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
 EVENT_READERS.add(KIND)
 H = cards.H
-W = 900
+BOX = (780, H)  # (user 2026-12-09) the glass card with the holder's picture
+W = BOX[0]
 TITLE = "Fan Crown"
 HOLDER_TITLE = "{name} holds the Fan Crown"
 CAPTURE = "{name} took the Fan Crown for {cost} points! Next challenge: {next}."
@@ -259,6 +260,7 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
         _say(_words(str(settings.get("refund_words") or REFUND), name=event.user, reason=reason))
         return reason
     cost, upcoming = CROWN.take(event, now, settings)
+    avatars.want(event)  # their picture on the card (user 2026-12-09)
     REWARD.settle(event.ref, True)
     _rename(settings)
     row = CROWN.board.get(event.user_id, {})
@@ -319,15 +321,13 @@ def tiles(settings: dict[str, Any], name: str) -> list[tuple[str, str]]:
 
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+    """(user 2026-12-09) the glass card with the one crowned viewer: their picture, who holds the crown, and the
+    next challenge's cost under it."""
     look = cards.look_of(settings)
-    if family.wanted(look):  # (173) the mockup's card: crest, the holder on their own line, three stat tiles
-        name, rest = family.split_name(big)
-        card = family.Card(600, 290, family.GOLD, EYEBROW, (("Holder" if name else "Up for Grabs", ""),),
-                           ("art", family.critter_for(name or "crown")), family.marked(name) if name else big,
-                           small=(rest or "Holds the crown") if name else small, foot=("tiles", tiles(settings, name)))
-        return family.paint(card, look, H, detail)
-    shown = cards.Words(big, small, eyebrow=EYEBROW, chip="Holder" if cards.MARK in big else "Up for Grabs")
-    return cards.paint(cards.house(shown, look, 24, 30), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
+    name, _rest = family.split_name(big)
+    shown = cards.Words(big, eyebrow=EYEBROW, chip="Holder" if name else "Up for Grabs")
+    person = people_card.Person(name, people_card.face(name), crown=True, open=not name)
+    return people_card.paint_spotlight(BOX[0], shown, person, small, look, detail, height=BOX[1])
 
 
 @register(KIND)
@@ -361,7 +361,7 @@ class FanCrownSource(Source):
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (round(H * 600 / 290), H)  # the family card's own shape (600 x 290), drawn H tall
+    own_sprig = BOX  # the glass card with the holder's picture
     own_sprig_corner = "top_left"
     own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
@@ -441,7 +441,9 @@ class FanCrownSource(Source):
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
         big, small = trial or (card_words(settings) if has else ("The Fan Crown is up for grabs", f"Claim it for {CROWN.price(settings):,} points"))
-        key = (big, small, cards.look_of(settings).key, self.detail, tuple(tiles(settings, holder)))
+        if has and trial is None:  # (user 2026-12-09) how long they've held it, under their name
+            small = f"Held {tiles(settings, holder)[2][1]} · Next challenge {CROWN.price(settings):,} points"
+        key = (big, small, cards.look_of(settings).key, self.detail, avatars.LANDED[0])  # (drawn again as pictures arrive)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)
