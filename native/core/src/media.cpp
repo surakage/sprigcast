@@ -134,6 +134,8 @@ AVBufferRef *hw_device_ref(AVHWDeviceType &type) {
         hw_tried = true;
 #ifdef _WIN32
         const char *name = "d3d11va";
+#elif defined(__APPLE__)
+        const char *name = "videotoolbox";  // a Mac's own decoder (H.264, HEVC; not on the CPU)
 #else
         const char *name = "vaapi";
 #endif
@@ -163,6 +165,9 @@ constexpr double STUCK_OPEN_S = 4.0;
 constexpr const char *CAMERA_NOT_ANSWERING =
     "the camera isn't answering: another app may be using it, or it was just switched off";
 
+// A live input whose sound is kept (a phone's own stream, sources/phone_stream.py): cameras' sound stays out.
+bool live_sound(const std::string &format) { return format == "mpegts"; }
+
 // The decoder's choice of picture format: the graphics card's when it offers it, else the first the CPU makes.
 AVPixelFormat pick_format(AVCodecContext *ctx, const AVPixelFormat *offered) {
     const auto want = static_cast<AVPixelFormat>(reinterpret_cast<intptr_t>(ctx->opaque));
@@ -183,6 +188,8 @@ constexpr double MAX_DELAY_S = 1.0;
 constexpr size_t AHEAD_FRAMES = 3;       // pictures decoded ahead of the one on screen (a 1080p picture is 3-5 MB)
 constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playing
 constexpr double SYNC_S = 0.08;          // sound further off the clock than this is skipped or waited for
+// A live input with sound (a phone's stream): played as it comes, no clock. At most this much waits; older goes.
+constexpr double LIVE_SOUND_MAX_S = 0.25;
 constexpr size_t LOOP_KEEP_BYTES = 48u * 1024 * 1024;  // a silent loop (a GIF) this small is decoded once
 constexpr int MAX_W = 1920, MAX_H = 1920;  // bigger videos are shrunk while decoding: no canvas needs more
 constexpr int RATE = 48000;
@@ -955,7 +962,7 @@ void Core::open(Held &held, const std::string &file) {
         // A sound file's cover picture is not a video.
         if (type == AVMEDIA_TYPE_VIDEO && held.vi < 0 && !(s->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
             held.vi = static_cast<int>(i);
-        } else if (type == AVMEDIA_TYPE_AUDIO && held.ai < 0 && !camera) {
+        } else if (type == AVMEDIA_TYPE_AUDIO && held.ai < 0 && (!camera || live_sound(format))) {
             held.ai = static_cast<int>(i);
         } else {
             s->discard = AVDISCARD_ALL;
@@ -1016,7 +1023,11 @@ void Core::open(Held &held, const std::string &file) {
                 }
                 ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
                 AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
-                AVBufferRef *device = hardware.load() && !camera ? hw_device_ref(type) : nullptr;
+                // A live input asked to (a phone's H.264 or HEVC, sources/phone*.py) decodes on the card too: a
+                // phone's screen in software cost a 2018 MacBook Pro most of a core. A camera's MJPEG stays on the CPU.
+                const bool live_card = camera && (s->codecpar->codec_id == AV_CODEC_ID_H264 ||
+                                                  s->codecpar->codec_id == AV_CODEC_ID_HEVC);
+                AVBufferRef *device = hardware.load() && (!camera || live_card) ? hw_device_ref(type) : nullptr;
                 AVPixelFormat hw_format = AV_PIX_FMT_NONE;
                 for (int i = 0; device; ++i) {  // libvpx (see-through WebM) has none: it stays on the CPU
                     const AVCodecHWConfig *config = ff.avcodec_get_hw_config(codec, i);
@@ -1223,6 +1234,16 @@ bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t seria
 
 bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uint64_t gen, uint64_t serial) {
     std::unique_lock<std::mutex> hold(lock);
+    if (live) {  // a phone's stream: never waits (its pictures would stop); the oldest sound goes instead
+        if (!current(gen, serial)) return false;
+        audio_s += static_cast<double>(samples->size() / 2) / RATE;
+        audio.push_back(Chunk{t, std::move(samples), 0});
+        while (audio.size() > 1 && audio_s > LIVE_SOUND_MAX_S) {
+            audio_s -= static_cast<double>(audio.front().frames()) / RATE;
+            audio.pop_front();
+        }
+        return true;
+    }
     wake.wait(hold, [&] {
         return !current(gen, serial) || audio_s < AHEAD_AUDIO_S || (has_video && frames.size() < 2);
     });
@@ -2459,6 +2480,24 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
         Core &c = *media->core;
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state != SC_MEDIA_PLAYING || asleep) return SC_OK;
+        if (c.live) {  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
+            size_t filled = 0;
+            const size_t want = static_cast<size_t>(count);
+            while (!c.audio.empty() && filled < want) {
+                Chunk &chunk = c.audio.front();
+                const size_t have = chunk.frames();
+                const size_t take = std::min(want - filled, have);
+                std::memcpy(out + filled * 2, chunk.samples->data() + chunk.at * 2, take * 2 * sizeof(float));
+                filled += take;
+                c.audio_s -= static_cast<double>(take) / RATE;
+                if (take == have) {
+                    c.audio.pop_front();
+                } else {
+                    chunk.at += take;
+                }
+            }
+            return SC_OK;
+        }
         c.run_clock();
         const double now = c.position();
         const double step = static_cast<double>(c.speed) / RATE;  // timeline seconds per sample
