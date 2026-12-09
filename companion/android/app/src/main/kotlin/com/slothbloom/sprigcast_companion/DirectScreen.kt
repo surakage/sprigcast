@@ -11,6 +11,7 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -56,7 +57,7 @@ object DirectScreen {
     var consentData: Intent? = null
 
     /** Tells Dart what happened: state live / retrying / ended, with a note for the streamer. */
-    var onEvent: ((String, String, Boolean) -> Unit)? = null
+    var onEvent: ((String, String, Boolean, Boolean) -> Unit)? = null
 
     private class Chunk(val bytes: ByteArray, val video: Boolean, val key: Boolean, val at: Long = System.nanoTime())
 
@@ -68,6 +69,8 @@ object DirectScreen {
     private var audioThread: Thread? = null
     @Volatile private var soundRecord: AudioRecord? = null
     private var inputSurface: Surface? = null
+    /** HEVC when SprigCast's caps offer "mpegts-hevc" and the phone has a hardware HEVC encoder: lighter, ~60% bitrate. */
+    @Volatile private var useHevc = false
     private var sendThread: Thread? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var displays: DisplayManager? = null
@@ -88,12 +91,15 @@ object DirectScreen {
     private val main = Handler(Looper.getMainLooper())
     private var quietContext: Context? = null
 
-    private fun tell(state: String, note: String, stopped: Boolean = false) =
-        main.post { onEvent?.invoke(state, note, stopped) }
+    private fun tell(state: String, note: String, stopped: Boolean = false, forget: Boolean = false) =
+        main.post { onEvent?.invoke(state, note, stopped, forget) }
 
     /** Starts sharing; the foreground service must already run. False when there's no "Start now" yes. */
     @Synchronized
-    fun start(context: Context, url: String, key: String, fingerprint: String?, sound: Boolean, maxLongSide: Int, fps: Int): Boolean {
+    fun start(
+        context: Context, url: String, key: String, fingerprint: String?, sound: Boolean, maxLongSide: Int, fps: Int,
+        hevc: Boolean = false,
+    ): Boolean {
         stop()
         val data = consentData ?: return false
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -114,7 +120,8 @@ object DirectScreen {
                 }
             }
         }, main)
-        mux = TsMuxer(false)
+        useHevc = hevc && hardwareHevc()
+        mux = TsMuxer(false, useHevc)
         openVideo(context, maxLongSide, fps)
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         displayListener = object : DisplayManager.DisplayListener {
@@ -129,7 +136,7 @@ object DirectScreen {
         quietContext = context.applicationContext
         if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && startSound(p)) PhoneQuiet.quiet(context)
         startSending(url, key, fingerprint)
-        Log.i(TAG, "started ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
+        Log.i(TAG, "started ${if (useHevc) "HEVC" else "H.264"} ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
         return true
     }
 
@@ -179,23 +186,20 @@ object DirectScreen {
         val scale = min(1.0, maxLongSide.toDouble() / max(sw, sh))
         width = ((sw * scale).roundToInt() / 2) * 2
         height = ((sh * scale).roundToInt() / 2) * 2
-        target = (width.toLong() * height * fps / 10).toInt().coerceIn(1_500_000, 8_000_000)
-        if (bitrate == 0 || bitrate > target) bitrate = target
         closeVideo()
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            // a still screen gives no new pictures: repeat the last one every 250 ms so SprigCast keeps showing it
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L)
-            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) // no B-frames
-            setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+        val codec = try {
+            if (useHevc) encoder(true, fps) else null
+        } catch (e: Exception) {
+            Log.w(TAG, "HEVC encoder refused, using H.264: $e")
+            null
+        } ?: run {
+            if (useHevc) {
+                useHevc = false
+                mux.hevc = false
+                bitrate = 0
+            }
+            encoder(false, fps)
         }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val surface: Surface = codec.createInputSurface()
         val old = inputSurface
         inputSurface = surface
@@ -215,6 +219,52 @@ object DirectScreen {
         thread.start()
         videoThread = thread
         Log.i(TAG, "screen ${width}x$height (rotation $rotation)")
+    }
+
+    /** A configured (not started) video encoder at the current size, fps and bitrate. Throws if it won't open. */
+    private fun encoder(hevc: Boolean, fps: Int): MediaCodec {
+        val mime = if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        val full = (width.toLong() * height * fps / 10).toInt().coerceIn(1_500_000, 8_000_000)
+        target = if (hevc) (full * 6 / 10).coerceAtLeast(1_000_000) else full
+        if (bitrate == 0 || bitrate > target) bitrate = target
+        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+            // a still screen gives no new pictures: repeat the last one every 250 ms so SprigCast keeps showing it
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L)
+            if (hevc) {
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+            } else {
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) // no B-frames
+                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // the engine's player wants pictures in order
+                setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+            }
+        }
+        val codec = MediaCodec.createEncoderByType(mime)
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (e: Exception) {
+            codec.release()
+            throw e
+        }
+        return codec
+    }
+
+    /** A hardware HEVC encoder (software HEVC would cost the phone more than it saves). */
+    private fun hardwareHevc(): Boolean = try {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+            info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, true) } &&
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isHardwareAccelerated
+                else !info.name.startsWith("OMX.google.") && !info.name.startsWith("c2.android.")
+        }
+    } catch (_: Exception) {
+        false
     }
 
     private fun closeVideo() {
@@ -260,13 +310,13 @@ object DirectScreen {
         }
     }
 
-    /** Whether the access unit already opens with an SPS (NAL type 7). */
+    /** Whether the access unit already opens with its headers (H.264 SPS, NAL 7; HEVC VPS, NAL 32). */
     private fun startsWithSps(b: ByteArray): Boolean {
         var i = 0
         while (i + 4 < b.size && i < 64) {
             if (b[i].toInt() == 0 && b[i + 1].toInt() == 0 && (b[i + 2].toInt() == 1 || (b[i + 2].toInt() == 0 && b[i + 3].toInt() == 1))) {
                 val at = if (b[i + 2].toInt() == 1) i + 3 else i + 4
-                return (b[at].toInt() and 0x1F) == 7
+                return if (mux.hevc) ((b[at].toInt() shr 1) and 0x3F) == 32 else (b[at].toInt() and 0x1F) == 7
             }
             i++
         }
@@ -416,6 +466,7 @@ object DirectScreen {
     private fun startSending(url: String, key: String, fingerprint: String?) {
         val thread = Thread({
             var wait = 1L
+            var tries = 0
             while (running && !Thread.currentThread().isInterrupted) {
                 val note = try {
                     send(url, key, fingerprint)
@@ -423,7 +474,7 @@ object DirectScreen {
                 } catch (e: StopSharing) {
                     if (running) {
                         main.post { stop() }
-                        tell("ended", e.message ?: "SprigCast stopped taking the screen.")
+                        tell("ended", e.message ?: "SprigCast stopped taking the screen.", forget = e.forget)
                     }
                     return@Thread
                 } catch (e: InterruptedException) {
@@ -433,6 +484,13 @@ object DirectScreen {
                     "Lost SprigCast. Trying again…"
                 }
                 if (!running) return@Thread
+                if (connectedOnce) { tries = 0; connectedOnce = false }
+                // about a minute of no SprigCast: stop capturing the screen for nothing (was retrying forever)
+                if (++tries > 10) {
+                    main.post { stop() }
+                    tell("ended", "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again.")
+                    return@Thread
+                }
                 tell("retrying", note ?: "Lost SprigCast. Trying again…")
                 try { Thread.sleep(wait * 1000) } catch (_: InterruptedException) { return@Thread }
                 wait = min(wait * 2, 8)
@@ -442,7 +500,15 @@ object DirectScreen {
         sendThread = thread
     }
 
-    private class StopSharing(message: String) : Exception(message)
+    /** Stop for good. [forget]: the link itself is dead (SprigCast reset, leaf deleted, phone forgotten). */
+    private class StopSharing(message: String, val forget: Boolean = false) : Exception(message)
+
+    @Volatile private var connectedOnce = false
+
+    private fun refused(code: Int) {
+        if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.", forget = true)
+        if (code == 404) throw StopSharing("This leaf isn't in SprigCast anymore. Link it again.", forget = true)
+    }
 
     private fun send(url: String, key: String, fingerprint: String?) {
         val target = URL(url.trimEnd('/') + "/stream")
@@ -460,11 +526,16 @@ object DirectScreen {
             connection.outputStream
         } catch (e: IOException) {
             val code = try { connection.responseCode } catch (_: Exception) { 0 }
-            if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.")
+            refused(code)
+            if (e is javax.net.ssl.SSLPeerUnverifiedException || e.cause is java.security.cert.CertificateException) {
+                // a new certificate: SprigCast was reinstalled or reset, so this link can't be trusted any more
+                throw StopSharing("This PC's camera link changed since you connected. Link the leaf again.", forget = true)
+            }
             throw e
         }
         queue.clear()
         connected = true
+        connectedOnce = true
         askKeyframe()
         tell("live", "Live in SprigCast")
         try {
@@ -480,7 +551,7 @@ object DirectScreen {
                 calm(now)
             }
             out.close() // ends the chunked body: SprigCast sees a clean stop
-            if (connection.responseCode == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.")
+            refused(connection.responseCode)
         } finally {
             connected = false
             connection.disconnect()
