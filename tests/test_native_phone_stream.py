@@ -45,16 +45,20 @@ def devices(player_lib):  # noqa: F811
     return True
 
 
-def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0) -> bytes:
-    """MPEG-TS as a phone sends it: H.264 with no B-frames, SPS/PPS before each keyframe, AAC 48 kHz."""
+def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0, hevc: bool = False) -> bytes:
+    """MPEG-TS as a phone sends it: H.264 (or HEVC) with no B-frames, headers before each keyframe, AAC 48 kHz."""
     import av
 
     out = io.BytesIO()
     box = av.open(out, "w", format="mpegts")
-    video = box.add_stream("libx264", rate=30)
+    video = box.add_stream("libx265" if hevc else "libx264", rate=30)
     video.width, video.height, video.pix_fmt = w, h, "yuv420p"
-    video.options = {"preset": "ultrafast", "tune": "zerolatency", "bframes": "0",
-                     "x264-params": "keyint=15:repeat-headers=1"}
+    if hevc:
+        video.options = {"preset": "ultrafast", "tune": "zerolatency",
+                         "x265-params": "keyint=15:bframes=0:repeat-headers=1:log-level=none"}
+    else:
+        video.options = {"preset": "ultrafast", "tune": "zerolatency", "bframes": "0",
+                         "x264-params": "keyint=15:repeat-headers=1"}
     audio = box.add_stream("aac", rate=48000) if sound else None
     for i in range(count):
         img = np.full((h, w, 3), level, np.uint8)
@@ -270,6 +274,26 @@ def test_a_hidden_phone_leafs_sound_isnt_kept(devices, caplog):
         conn.sendall(_ts(320, 176, 30, 120, start=60))
         heard = []
         assert _wait(lambda: heard.append(float(np.abs(player.read_audio(960)).max())) or heard[-1] > 0.1), max(heard)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phone_stream_in_hevc_shows_and_turns(devices):
+    """\"mpegts-hevc\": HEVC instead of H.264 in the same stream, about 40% fewer bits for the same picture (less
+    Wi-Fi and phone battery). The engine decodes it the same way (on the card where there is one), turns included."""
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_decode(True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (320, 176)), player.info()
+        conn.sendall(_ts(176, 320, 30, 60, start=30, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (176, 320)), player.info()
+        assert player.info().status_text == "ok"
     finally:
         player.close()
         for s in (conn, server):

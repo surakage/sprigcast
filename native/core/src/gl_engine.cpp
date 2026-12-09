@@ -744,14 +744,41 @@ void warm(sc_device &dev) {
     how.width = how.height = 2;
     how.stride = 8;
     if (sc_source_upload(&dev, WARM_SOURCE, pixels, &how) != SC_OK) return;
-    sc_item item{};
-    item.source = WARM_SOURCE;
-    item.scale = 1.0f;
-    item.scale_y = -1.0f;
-    item.fade = 1.0f;
-    item.effects = -1;
-    sc_scene scene{WARM_SCENE, 16, 16, 0, 1};
-    sc_snapshot snap{&scene, 1, &item, 1, nullptr, 0};
+    // And one of each other kind of texture a bloom draws, so the first real bloom finds the driver's versions of
+    // the shader for them made: a camera's or video's planes (one 8-bit channel, I420 and with alpha), a capture's
+    // BGRA (swizzled) and a picture's RGB. Maple's Mac, 0.6 test build 5: the first bloom took 456 ms, "most of it
+    // drawing a bloom", after the warm-up had drawn RGBA only.
+    constexpr uint64_t WARM_I420 = ~0ull - 3, WARM_I420A = ~0ull - 4, WARM_BGRA = ~0ull - 5, WARM_RGB = ~0ull - 6;
+    const uint8_t planes[4 * 10] = {16,  80,  160, 235, 16,  80,  160, 235, 16,  80,  160, 235, 16,  80,
+                                    160, 235, 90,  160, 120, 200, 110, 60,  140, 100, 255, 255, 255, 255,
+                                    255, 200, 150, 100, 255, 255, 255, 255, 128, 128, 128, 128};
+    const uint8_t rgb[2 * 2 * 3] = {200, 120, 40, 40, 200, 120, 120, 40, 200, 255, 255, 255};
+    std::vector<uint64_t> kinds{WARM_SOURCE};
+    auto add = [&](uint64_t id, int format, int width, int height, int stride, const uint8_t *data) {
+        sc_upload other{};
+        other.format = format;
+        other.width = width;
+        other.height = height;
+        other.stride = stride;
+        other.yuv[0] = 0.2126f;
+        other.yuv[1] = 0.0722f;
+        if (sc_source_upload(&dev, id, data, &other) == SC_OK) kinds.push_back(id);
+    };
+    add(WARM_I420, SC_FMT_I420, 4, 6, 4, planes);
+    add(WARM_I420A, SC_FMT_I420A, 4, 10, 4, planes);
+    add(WARM_BGRA, SC_FMT_BGRA, 2, 2, 8, pixels);
+    add(WARM_RGB, SC_FMT_RGB, 2, 2, 6, rgb);
+    std::vector<sc_item> items(kinds.size());
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        sc_item &item = items[i];
+        item.source = kinds[i];
+        item.scale = 1.0f;
+        item.scale_y = -1.0f;
+        item.fade = 1.0f;
+        item.effects = -1;
+    }
+    sc_scene scene{WARM_SCENE, 16, 16, 0, static_cast<int>(items.size())};
+    sc_snapshot snap{&scene, 1, items.data(), static_cast<int>(items.size()), nullptr, 0};
     sc_canvas *canvas = nullptr;
     if (sc_snapshot_set(&dev, &snap) == SC_OK && sc_canvas_create(&dev, 16, 16, &canvas) == SC_OK) {
         if (sc_canvas_render(canvas, WARM_SCENE, 0.0) == SC_OK) {
@@ -787,7 +814,7 @@ void warm(sc_device &dev) {
     }
     const sc_snapshot none{nullptr, 0, nullptr, 0, nullptr, 0};
     sc_snapshot_set(&dev, &none);
-    sc_source_forget(&dev, WARM_SOURCE);
+    for (uint64_t id : kinds) sc_source_forget(&dev, id);
     while (glGetError() != GL_NO_ERROR) {
     }
 }
@@ -809,7 +836,10 @@ bool build(sc_engine &e) {
     }
     e.dev = made;
     e.build_failures = 0;
+    const int64_t warm_from = qpc();
     warm(*made);
+    log_line(SC_LOG_INFO, "engine: the graphics card's shaders made ready in " +
+                              std::to_string(static_cast<int>((qpc() - warm_from) * 1000 / qpf())) + " ms");
     e.holds_made.clear();
     if (e.lost) {
         e.lost = false;

@@ -1,4 +1,5 @@
 // Live: Go Live / End Stream and Record, how each place is doing, which bloom is on air, and quick buttons.
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
@@ -77,7 +78,9 @@ class _LiveTabState extends State<LiveTab> {
     return answer ?? false;
   }
 
+  // a light tap feel on the big buttons, so a press is felt without looking (iPhone Taptic Engine / Android vibrator)
   Future<void> _streamButton() async {
+    HapticFeedback.lightImpact();
     if (m.live) {
       if (await _confirm('End The Stream?', 'Every place goes offline.', 'End Stream')) await _run('stream.stop');
     } else {
@@ -86,6 +89,7 @@ class _LiveTabState extends State<LiveTab> {
   }
 
   Future<void> _recordButton() async {
+    HapticFeedback.lightImpact();
     if (m.recording) {
       if (await _confirm('Stop Recording?', 'The file is saved and closed.', 'Stop')) await _run('record.stop');
     } else {

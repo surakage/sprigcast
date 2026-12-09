@@ -5,6 +5,7 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
@@ -78,6 +79,7 @@ class _MyButtonsState extends State<MyButtons> {
   Future<void> _press(MyButton b) async {
     try {
       if (b.kind == 'sound') {
+        HapticFeedback.lightImpact(); // a mute is felt, not just seen
         await m.client.ask('sound.toggle', {'sound': b.id});
       } else {
         final r = await m.client.ask('hotkey.run', {'hotkey': b.id});
