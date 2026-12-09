@@ -1158,6 +1158,11 @@ typedef struct sc_playback_stats {
 SC_API int sc_playback_open(sc_mixer *mixer, int what, const wchar_t *device, sc_playback **out);
 SC_API int sc_playback_stats_get(sc_playback *playback, sc_playback_stats *out);
 SC_API void sc_playback_close(sc_playback *playback);
+/* Low delay (an instrument or mic heard as it's played): a playback with no mix, fed straight by a capture
+ * (sc_capture_direct) at the source's own volume; at most 20 ms waits and the card is kept 10 ms ahead (Windows,
+ * Linux; 2.5 ms buffers on a Mac). Unlink every capture (sc_capture_direct with NULL) before closing it. */
+SC_API int sc_playback_open_direct(const wchar_t *device, sc_playback **out);
+SC_API int sc_capture_direct(sc_capture *capture, sc_playback *playback, float gain);
 
 /* Audio visualizer (visual.cpp, the store plugin store/audio_visualizer.py drawn in the engine): bars, a wave, a
  * circle or a line that move with one of a mixer's sounds. A thread of its own takes the sound from a mixer tap,

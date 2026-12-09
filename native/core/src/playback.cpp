@@ -10,6 +10,11 @@
 // default moves to the new default when it changes.
 //
 // The device name "sprigcast-test-sink" plays nowhere, taking sound at the real rate (checks).
+//
+// Low delay (sc_playback_open_direct, creator list M3): an instrument or mic heard as it is played. No mix: the
+// capture hands its sound straight here (sc_capture_direct, the source's own volume), and at most DIRECT_LATENCY_S
+// waits, against 120 ms plus a 50 ms card buffer plus the mix's 21 ms blocks for the monitor mix. The card is given
+// DIRECT_AHEAD_S at a time.
 #include "base.h"
 #include "sound_devices.h"
 
@@ -40,6 +45,9 @@ namespace {
 
 constexpr int RATE = 48000;
 constexpr double LATENCY_S = 0.12;
+constexpr double DIRECT_LATENCY_S = 0.02;  // low delay: older sound goes (a capture's burst, the card's drift)
+constexpr double DIRECT_START_S = 0.004;   // low delay: plays again once this much waits after running dry
+constexpr double DIRECT_AHEAD_S = 0.01;    // low delay: what the card is given ahead (Windows, Linux)
 [[maybe_unused]] constexpr auto RETRY = std::chrono::seconds(2);
 [[maybe_unused]] constexpr auto DEFAULT_CHECK = std::chrono::seconds(2);
 const std::wstring TEST_SINK = L"sprigcast-test-sink";
@@ -96,6 +104,19 @@ struct sc_playback {
     std::deque<float> waiting;  // device-rate stereo frames, interleaved
     std::vector<float> block = std::vector<float>(SC_MIXER_BLOCK * 2);
     bool dry = true;  // ran out: waits for a little sound before playing again (no crackle of single blocks)
+    bool direct = false;  // low delay: sound from a capture (direct_in), not the mix
+    std::mutex direct_lock;
+    std::vector<float> direct_in;  // 48 kHz stereo from the capture, taken by pull()
+
+    // From a capture's thread (sc_capture_direct): its 48 kHz stereo, times its volume.
+    void give(const float *frames, size_t count, float gain) {
+        std::lock_guard<std::mutex> hold(direct_lock);
+        const size_t most = static_cast<size_t>(RATE * DIRECT_LATENCY_S * 2) * 2;
+        if (direct_in.size() > most) direct_in.clear();  // nobody took it (no card): not kept
+        const size_t at = direct_in.size();
+        direct_in.resize(at + count * 2);
+        for (size_t i = 0; i < count * 2; ++i) direct_in[at + i] = frames[i] * gain;
+    }
 
     void set_state(int state, const std::string &error = "", const std::wstring &name = L"") {
         std::lock_guard<std::mutex> hold(lock);
@@ -119,11 +140,20 @@ struct sc_playback {
             resampler.reset(rate);
             waiting.clear();
         }
-        int64_t index = 0;
-        uint64_t lost = 0;
-        while (sc_mixer_tap_take(mixer, tap, block.data(), static_cast<int>(block.size()), &index, &lost) == 1)
-            resampler.run(block.data(), SC_MIXER_BLOCK, waiting);
-        const size_t most = static_cast<size_t>(rate * LATENCY_S) * 2;
+        if (direct) {
+            std::vector<float> got;
+            {
+                std::lock_guard<std::mutex> hold(direct_lock);
+                got.swap(direct_in);
+            }
+            resampler.run(got.data(), got.size() / 2, waiting);
+        } else {
+            int64_t index = 0;
+            uint64_t lost = 0;
+            while (sc_mixer_tap_take(mixer, tap, block.data(), static_cast<int>(block.size()), &index, &lost) == 1)
+                resampler.run(block.data(), SC_MIXER_BLOCK, waiting);
+        }
+        const size_t most = static_cast<size_t>(rate * (direct ? DIRECT_LATENCY_S : LATENCY_S)) * 2;
         if (waiting.size() > most) {
             const size_t extra = waiting.size() - most;
             waiting.erase(waiting.begin(), waiting.begin() + static_cast<std::ptrdiff_t>(extra));
@@ -134,7 +164,7 @@ struct sc_playback {
 
     // `frames` frames for a device of `channels` channels into out (float, interleaved); silence when dry.
     void fill(float *out, size_t frames, int channels, int rate) {
-        const size_t start_after = static_cast<size_t>(rate / 50) * 2;  // 20 ms
+        const size_t start_after = static_cast<size_t>(direct ? rate * DIRECT_START_S : rate / 50) * 2;  // 4 / 20 ms
         if (dry && waiting.size() >= start_after + frames * 2) dry = false;
         size_t have = dry ? 0 : std::min(frames, waiting.size() / 2);
         std::fill(out, out + frames * static_cast<size_t>(channels), 0.0f);
@@ -170,12 +200,13 @@ struct sc_playback {
             stats.channels = 2;
             stats.rate = RATE;
         }
-        std::vector<float> out(480 * 2);
+        const size_t step = direct ? 96 : 480;  // 2 ms / 10 ms
+        std::vector<float> out(step * 2);
         auto next = std::chrono::steady_clock::now();
         while (!stop) {
             pull(RATE);
-            fill(out.data(), 480, 2, RATE);
-            next += std::chrono::milliseconds(10);
+            fill(out.data(), step, 2, RATE);
+            next += std::chrono::microseconds(direct ? 2000 : 10000);
             std::this_thread::sleep_until(next);
         }
     }
@@ -217,7 +248,7 @@ struct sc_playback {
             set_state(SC_CAPTURE_LOST, "opening " + narrow(name) + " failed (" + std::to_string(hr) + ")", name);
             return false;
         }
-        const REFERENCE_TIME buffer = 500000;  // 50 ms
+        const REFERENCE_TIME buffer = direct ? 100000 : 500000;  // 10 ms (low delay) or 50 ms
         WAVEFORMATEX want{};
         want.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
         want.nChannels = 2;
@@ -284,8 +315,10 @@ struct sc_playback {
             pull(rate);
             UINT32 padding = 0;
             hr = client->GetCurrentPadding(&padding);
-            if (SUCCEEDED(hr) && padding < size) {
-                const UINT32 frames = size - padding;
+            // Low delay: the card is kept DIRECT_AHEAD_S ahead, not its whole buffer.
+            const UINT32 ahead = direct ? std::min(size, static_cast<UINT32>(rate * DIRECT_AHEAD_S)) : size;
+            if (SUCCEEDED(hr) && padding < ahead) {
+                const UINT32 frames = ahead - padding;
                 BYTE *data = nullptr;
                 hr = writer->GetBuffer(frames, &data);
                 if (SUCCEEDED(hr)) {
@@ -321,7 +354,7 @@ struct sc_playback {
                     break;
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(std::chrono::milliseconds(direct ? 1 : 5));
         }
         client->Stop();
         return going;
@@ -449,7 +482,7 @@ struct sc_playback {
             }
         }
         constexpr int BUFFERS = 3;
-        const UInt32 bytes = static_cast<UInt32>(RATE / 100 * 2 * sizeof(float));  // 10 ms each
+        const UInt32 bytes = static_cast<UInt32>(RATE / (direct ? 400 : 100) * 2 * sizeof(float));  // 2.5 / 10 ms each
         queue_failed = false;
         for (int i = 0; i < BUFFERS; ++i) {
             AudioQueueBufferRef buffer = nullptr;
@@ -541,8 +574,9 @@ struct sc_playback {
         const std::string sink = narrow(device);
         const std::wstring name = device.empty() ? L"the default output" : device;
         const PaSpec spec{5 /* float32le */, static_cast<uint32_t>(RATE), 2};
-        constexpr uint32_t FRAMES = RATE / 100;  // 10 ms a write
-        const uint32_t target = static_cast<uint32_t>(RATE * LATENCY_S / 3) * 2 * sizeof(float);  // ~40 ms queued
+        const uint32_t FRAMES = direct ? RATE / 400 : RATE / 100;  // 2.5 / 10 ms a write
+        const uint32_t target = static_cast<uint32_t>(RATE * (direct ? DIRECT_AHEAD_S : LATENCY_S / 3)) * 2 *
+                                sizeof(float);  // 10 / ~40 ms queued
         const PaAttr attr{static_cast<uint32_t>(-1), target, static_cast<uint32_t>(-1), static_cast<uint32_t>(-1),
                           static_cast<uint32_t>(-1)};
         int error = 0;
@@ -619,6 +653,25 @@ SC_API int sc_playback_open(sc_mixer *mixer, int what, const wchar_t *device, sc
     });
 }
 
+SC_API int sc_playback_open_direct(const wchar_t *device, sc_playback **out) {
+    return sc::guarded("sc_playback_open_direct", [&]() -> int {
+        if (!out) return sc::fail(SC_ERR_ARGUMENT, "sc_playback_open_direct: nowhere to put it");
+        *out = nullptr;
+        auto p = std::make_unique<sc_playback>();
+        p->direct = true;
+        p->tap = -1;
+        p->device = device ? device : L"";
+        p->stats.state = SC_CAPTURE_STARTING;
+        p->thread = std::thread([q = p.get()] { q->run(); });
+        *out = p.release();
+        return SC_OK;
+    });
+}
+
+void sc_playback_give(sc_playback *playback, const float *frames, size_t count, float gain) {
+    if (playback && count) playback->give(frames, count, gain);
+}
+
 SC_API int sc_playback_stats_get(sc_playback *playback, sc_playback_stats *out) {
     return sc::guarded("sc_playback_stats_get", [&]() -> int {
         if (!playback || !out) return sc::fail(SC_ERR_ARGUMENT, "sc_playback_stats_get: nothing given");
@@ -633,7 +686,7 @@ SC_API void sc_playback_close(sc_playback *playback) {
     sc::guarded("sc_playback_close", [&]() -> int {
         playback->stop = true;
         if (playback->thread.joinable()) playback->thread.join();
-        sc_mixer_tap_remove(playback->mixer, playback->tap);
+        if (!playback->direct) sc_mixer_tap_remove(playback->mixer, playback->tap);
         delete playback;
         return SC_OK;
     });

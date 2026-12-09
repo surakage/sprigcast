@@ -349,3 +349,53 @@ def test_a_macs_desktop_sound_is_run_by_the_engine_and_a_new_left_out_list_start
         assert desk.status == "capturing the Mac's sound without SprigCast"
     finally:
         m.stop()
+
+
+def test_low_delay_monitoring_hands_a_captures_sound_straight_to_its_playback(player_lib):  # noqa: F811
+    """Creator list M3 (instruments): the capture's sound goes straight to a playback of its own, not through the
+    mix's 21 ms blocks, 120 ms queue and 50 ms card buffer; at most 20 ms waits there. Closing the playback first
+    lets go of the capture (no sound handed to a closed playback)."""
+    mixer = sprigcore.SoundMixer(clocked=True)
+    try:
+        sound = mixer.add_source(tracks=("stream",))
+        capture = mixer.capture(sound, sprigcore.CAPTURE_TEST_TONE)
+        direct = sprigcore.open_direct_playback(sprigcore.PLAYBACK_TEST_SINK)
+        capture.direct(direct, 0.5)
+        assert _wait(lambda: direct.stats()["state"] == "playing")
+        time.sleep(1.0)
+        st = direct.stats()
+        assert st["frames"] >= 40000 and st["rate"] == 48000, st
+        assert st["dropped"] < 2400, st  # 0.05 s at most over a second: it keeps up
+        direct.close()
+        assert capture.__dict__.get("_direct") is None
+        assert _wait(lambda: capture.stats()["frames"] > 0)  # the capture goes on into the mix
+        capture.close()
+    finally:
+        mixer.close()
+
+
+def test_a_monitored_instrument_with_low_delay_is_heard_straight_from_its_capture(player_lib, monkeypatch):  # noqa: F811
+    """settings "monitor_low_delay": the engine-captured sound gets a playback of its own on the monitor device, and
+    leaves the monitor mix meanwhile (not heard twice); turned off, it's heard through the mix again."""
+    monkeypatch.setattr(native_mixer, "source_tracks", lambda s: ("stream",))
+    m = NativeMixer(lambda levels: None, clocked=False)
+    monitor = native_mixer.EngineMonitor(m, sprigcore.PLAYBACK_TEST_SINK)
+    try:
+        m.add_monitor_tap(monitor.write if hasattr(monitor, "write") else monitor)
+        mic = _Mic(sprigcore.CAPTURE_TEST_TONE)
+        mic.settings = {"tracks": ["stream"], "monitor": True, "monitor_low_delay": True}
+        m.set_sources([mic])
+        m.tick()
+        m.tick()
+        sound = next(iter(m._known.values()))
+        assert sound.capture is not None and sound.direct is not None
+        assert dict(sound.settings)["monitor"] is False  # left out of the monitor mix
+        assert _wait(lambda: sound.direct.stats()["state"] == "playing")
+        assert _wait(lambda: sound.direct.stats()["frames"] > 4800)
+        mic.settings = {"tracks": ["stream"], "monitor": True}
+        m.tick()
+        m.tick()
+        assert sound.direct is None and dict(sound.settings)["monitor"] is True
+    finally:
+        m.stop()
+        monitor.stop()

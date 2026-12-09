@@ -169,3 +169,46 @@ def test_linux_monitoring_plays_through_pulse_in_the_engine(player_lib):  # noqa
         mixer.close()
         if module:
             subprocess.run(["pactl", "unload-module", module], capture_output=True)
+
+
+def test_linux_low_delay_monitoring_is_heard_through_pulse(player_lib):  # noqa: F811
+    """Creator list M3: an instrument's capture handed straight to a low-delay playback (10 ms ahead, 2.5 ms
+    writes) is heard on the sink, at its own volume, with no mix in between."""
+    import subprocess
+
+    import pytest
+
+    if not _pulse_up():
+        pytest.skip("a PulseAudio or PipeWire server")
+    module = subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=sc_direct_check"],
+                            capture_output=True, text=True).stdout.strip()
+    mixer = sprigcore.SoundMixer(clocked=True)
+    direct = None
+    try:
+        sound = mixer.add_source(tracks=("stream",))
+        capture = mixer.capture(sound, sprigcore.CAPTURE_TEST_TONE)
+        direct = sprigcore.open_direct_playback("sc_direct_check")
+        capture.direct(direct, 1.0)
+        assert _wait(lambda: direct.stats()["state"] == "playing", 5.0), direct.stats()
+        ear = sprigcore.SoundMixer(clocked=True)
+        try:
+            listened = ear.add_source(tracks=("stream",))
+            back = ear.capture(listened, "sc_direct_check.monitor")
+            loudest = []
+
+            def heard():
+                loudest.append(ear.levels(listened)[0])
+                return loudest[-1] > -30.0
+
+            assert _wait(heard, 5.0), f"nothing heard on the sink (loudest {max(loudest):.1f} dB)"
+            back.close()
+        finally:
+            ear.close()
+        direct.close()
+        capture.close()
+    finally:
+        if direct is not None:
+            direct.close()
+        mixer.close()
+        if module:
+            subprocess.run(["pactl", "unload-module", module], capture_output=True)
