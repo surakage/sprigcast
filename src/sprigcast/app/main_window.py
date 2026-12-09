@@ -4836,6 +4836,14 @@ class MainWindow(QMainWindow):
             log.info("sound: %s is muted but hears talking", name)
             self.muted_talk_heard.emit(name)
             self._warn_note(tr("You're muted. {name} hears you talking but is muted.", name=name), 8000)
+            self.live_stage.card.show_muted(name, lambda n=name: self._unmute_named(n))
+
+    def _unmute_named(self, name: str) -> None:
+        """Unmute on the "You're Muted" note: the muted sound of that name, as its own mute button would."""
+        for source in self.collection.sources:
+            if (getattr(source, "name", None) or source.id) == name and (source.settings or {}).get("muted"):
+                self._on_sound_changed(source.id, {"muted": False})  # (the Sound card catches up by itself)
+                return
 
     def _send_whole(self) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
