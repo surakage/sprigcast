@@ -127,6 +127,9 @@ class HealthPage(QWidget):
             more.setToolTip(tr("Every 5 seconds of the stream, in the Logs folder"))
             more.clicked.connect(open_logs)
             box.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+        # (user's Windows picture 2026-12-08) the Garden Check page is taller than a stream's lines: spare room
+        # went between the drop-down, the verdict and the tiles as big gaps. It goes under everything now.
+        box.addStretch(1)
         self.pick.currentIndexChanged.connect(self.show_record)
         if fill_later:
             # The page shows (its drop-down and the stack's switch to it), then its tiles and lines next tick:
