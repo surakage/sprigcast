@@ -486,6 +486,8 @@ class RecordingSettings(BaseModel):
     # Sound only (P1): the recording is just the sound, to "wav", "flac" or "mp3" (output/sound_record.py), with no
     # picture and no video encoder. "off": a normal recording.
     sound_only: Literal["off", "wav", "flac", "mp3"] = "off"
+    # Each mic also as its own WAV beside the recording (P2), after its filters and volume, for editing.
+    mic_files: bool = False
     split_minutes: int = 0
     split_gb: float = 0.0
     encoder: EncoderSettings = Field(default_factory=lambda: EncoderSettings(rate_control="vbr", audio_kbps=192, b_frames=0))
