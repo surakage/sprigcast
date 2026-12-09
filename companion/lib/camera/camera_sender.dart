@@ -55,6 +55,7 @@ class CameraSender extends ChangeNotifier {
     _running = true;
     _again?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
+    if (screen && iPhone && await _iPhoneDirect()) return;
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
@@ -107,6 +108,64 @@ class CameraSender extends ChangeNotifier {
     final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
     if (mic) await _addPhoneSound(display);
     return display;
+  }
+
+  static const _share = MethodChannel('sprigcast/share');
+
+  /// iPhone screen straight from the ScreenShare extension to the leaf (H.264 + AAC in MPEG-TS, no WebRTC and no app
+  /// in the path), when the leaf's /caps offers it. Older PCs keep the WebRTC share. iOS owns the broadcast after
+  /// this: it stops from the red bar or Control Center.
+  bool direct = false;
+
+  Future<bool> _iPhoneDirect() async {
+    direct = false;
+    final caps = await signal.caps();
+    final formats = (caps?['stream'] as List?) ?? const [];
+    try {
+      if (!formats.contains('mpegts-h264')) {
+        await _share.invokeMethod('clearDirectLink');
+        return false;
+      }
+      await _share.invokeMethod('setDirectLink', {
+        'url': signal.link.url.toString(),
+        'key': signal.link.key,
+        'fingerprint': signal.link.fingerprint,
+        'audio': true,
+      });
+      await _share.invokeMethod('showPicker');
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      debugPrint('CameraSender: direct iPhone share did not start: $e');
+      return false;
+    }
+    direct = true;
+    await _set(Sending.waiting, 'Tap Start Broadcast when your iPhone asks.');
+    _watch?.cancel();
+    _watch = Timer.periodic(const Duration(seconds: 1), (_) => _directStatus());
+    return true;
+  }
+
+  Timer? _watch;
+  bool _wasSharing = false;
+
+  /// The extension's own word on the direct share: sharing, and why it ended.
+  Future<void> _directStatus() async {
+    try {
+      final status = ((await _share.invokeMethod<Map>('status')) ?? const {}).cast<String, dynamic>();
+      final sharing = status['sharing'] == true;
+      if (sharing) {
+        _wasSharing = true;
+        if (state != Sending.live) await _set(Sending.live, 'Live in SprigCast');
+      } else if (status['state'] == 'ended' || _wasSharing) {
+        _watch?.cancel();
+        direct = false;
+        _wasSharing = false;
+        _running = false;
+        final note = '${status['note'] ?? ''}';
+        await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+      }
+    } catch (_) {}
   }
 
   static const _sound = MethodChannel('sprigcast/screen_sound');
@@ -247,6 +306,15 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> stop({bool quiet = false}) async {
+    if (direct) {
+      _watch?.cancel();
+      direct = false;
+      _wasSharing = false;
+      _running = false;
+      await _share.invokeMethod('stop').catchError((_) => null);
+      await _set(Sending.off, 'Not sending');
+      return;
+    }
     _running = false;
     _again?.cancel();
     await _stopMedia();
@@ -268,6 +336,7 @@ class CameraSender extends ChangeNotifier {
 
   @override
   void dispose() {
+    _watch?.cancel();
     _running = false;
     _again?.cancel();
     _stopMedia();
