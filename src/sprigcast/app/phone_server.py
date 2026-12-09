@@ -411,6 +411,10 @@ class PhoneServer:
         self.codes: set[str] = set()
         self.sessions: dict[str, Session] = {}
         self.lock = threading.Lock()
+        # Called (from the render thread) when a phone's stream picture changes size: the window refits the leaf on
+        # that same first frame. Waiting for its 250 ms look and then a whole save left an iPhone's turned picture in
+        # the old box for 0.5-0.7 s (Hawthorn/user, 0.6 build 5: "vertical for a second holds horizontal").
+        self.on_new_size = None
         self.phone_port = 0
         self.view_port = 0
         self.address = None
@@ -572,6 +576,12 @@ class PhoneServer:
             s = self.sessions.get(code)
             if s is not None and size[0] > 0 and size[1] > 0:
                 s.stream_video = (int(size[0]), int(size[1]))
+        wake = self.on_new_size
+        if wake is not None:  # the window refits now, not on its next quarter-second look
+            try:
+                wake()
+            except Exception:  # noqa: BLE001 (render thread: never)
+                pass
 
     def stream_live(self, code: str) -> bool:
         """A phone is streaming this leaf's picture straight to the engine: a /stream request is open, or a piece

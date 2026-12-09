@@ -605,6 +605,7 @@ MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app
 
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
+    _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
     _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
     muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
@@ -5568,6 +5569,12 @@ class MainWindow(QMainWindow):
         if phone_camera.sync(self.collection):
             QTimer.singleShot(0, self, self._changed)  # a leaf's address moved to the port it got
         has_phone = any(c.kind == "browser" and c.settings.get("phone") for c in self.collection.sources)
+        server = getattr(phone_camera, "_server", None)
+        if server is not None and getattr(server, "on_new_size", 1) is None:
+            if not getattr(self, "_phone_turn_wired", False):
+                self._phone_turn_wired = True
+                self._phone_turn_wake.connect(self._phone_turn_tick, Qt.ConnectionType.QueuedConnection)
+            server.on_new_size = self._phone_turn_wake.emit  # queued to this thread: refit on the first new frame
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -5582,7 +5589,13 @@ class MainWindow(QMainWindow):
 
     def _phone_turn_tick(self) -> None:
         if self._turn_phone_cameras():
-            self._changed()
+            # The new shape goes to the engine at once; saving, undo and the rest follow a moment later (a whole
+            # _changed() first held the refit back behind serialising the garden).
+            self._send_to_engine()
+            self._changed_later()
+
+    def _changed_later(self, ms: int = 300) -> None:
+        QTimer.singleShot(ms, self, self._changed)
 
     @staticmethod
     def _look_kind(config) -> str:
