@@ -113,11 +113,15 @@ def run(screens: list[str], names: list[str], pictures: str | None) -> int:
         args = [sys.executable, str(Path(__file__).resolve()), "--child", screen, str(out),
                 str(Path(pictures).resolve()) if pictures else "", *names]
         started = time.monotonic()
-        done = subprocess.run(args, env=env, timeout=900, cwd=config.parent, stderr=subprocess.PIPE, text=True,
-                              errors="replace")
+        log = config.parent / "child.log"
+        with open(log, "w", encoding="utf-8", errors="replace") as err:
+            try:
+                code = subprocess.run(args, env=env, timeout=1200, cwd=config.parent, stderr=err).returncode
+            except subprocess.TimeoutExpired:
+                code = "timeout"
         if not out.exists():
-            print(done.stderr[-4000:], file=sys.stderr)
-            found[screen] = {"(screen)": [f"the check stopped (exit {done.returncode})"]}
+            print(log.read_text(encoding="utf-8", errors="replace")[-6000:], file=sys.stderr)
+            found[screen] = {"(screen)": [f"the check stopped (exit {code})"]}
             continue
         found[screen] = json.loads(out.read_text())
         print(f"{screen}: {len(found[screen])} windows in {time.monotonic() - started:.0f} s", flush=True)
@@ -341,8 +345,13 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     chosen = [n for n in windows if not names or n in names or any(n.startswith(p.rstrip("*")) for p in names
                                                                     if p.endswith("*"))]
+    import faulthandler
+
     for name in chosen:
         current["name"] = name
+        print(f"open {screen_name} {name}", file=sys.stderr, flush=True)
+        # a window that hangs says where, then the screen stops (CI: Windows ran past 15 minutes with no word)
+        faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
             exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound,
@@ -361,6 +370,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
                 record(top)
                 top.close()
         settle(0.1)
+        faulthandler.cancel_dump_traceback_later()
         results.setdefault(name, [])
     QScreen.availableGeometry = real_free
     Path(out).write_text(json.dumps(results))
