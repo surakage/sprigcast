@@ -277,14 +277,16 @@ public:
 private:
     static Colors colors_of(CVImageBufferRef image, OSType type) {
         Colors c;
-        CFTypeRef m = CVBufferGetAttachment(image, kCVImageBufferYCbCrMatrixKey, nullptr);
+        CFTypeRef m = CVBufferCopyAttachment(image, kCVImageBufferYCbCrMatrixKey, nullptr);
         if (m && CFEqual(m, kCVImageBufferYCbCrMatrix_ITU_R_709_2)) c.matrix = 709;
         else if (m && CFEqual(m, kCVImageBufferYCbCrMatrix_ITU_R_601_4)) c.matrix = 601;
         else if (m && CFEqual(m, kCVImageBufferYCbCrMatrix_ITU_R_2020)) c.matrix = 2020;
-        CFTypeRef t = CVBufferGetAttachment(image, kCVImageBufferTransferFunctionKey, nullptr);
+        if (m) CFRelease(m);
+        CFTypeRef t = CVBufferCopyAttachment(image, kCVImageBufferTransferFunctionKey, nullptr);
         if (t && CFEqual(t, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ)) c.transfer = 2;
         else if (t && CFEqual(t, kCVImageBufferTransferFunction_ITU_R_2100_HLG)) c.transfer = 3;
         else if (t) c.transfer = 1;
+        if (t) CFRelease(t);
         if (type == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) c.range = 1;
         else if (type != kCVPixelFormatType_32BGRA) c.range = 2;
         return c;
