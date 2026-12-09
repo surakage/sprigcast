@@ -116,6 +116,8 @@ class HealthPage(QWidget):
         box.addWidget(self.verdict)
         self.tiles = QGridLayout()
         self.tiles.setSpacing(10)
+        for column in range(3):
+            self.tiles.setColumnStretch(column, 1)  # equal columns, so the second row's tiles match the first
         box.addLayout(self.tiles)
         self.places = QVBoxLayout()
         self.places.setSpacing(6)
@@ -166,8 +168,9 @@ class HealthPage(QWidget):
                 "Reconnects": f"Times a place came back after dropping ({r.reconnects} tries in all)",
                 "Reconnect tries": "Every try to get back while a place was down",
             }.get(label, ""))
-            # five tiles: three, then two (the last one wider) so the grid has no hole
-            self.tiles.addWidget(tile, i // 3, i % 3, 1, 2 if i == len(tiles) - 1 and i % 3 == 1 else 1)
+            # five tiles: three, then two, every tile the same size (user 2026-12-08: the last one stretched wide
+            # was "way too long, too much space")
+            self.tiles.addWidget(tile, i // 3, i % 3)
         while self.places.count():
             item = self.places.takeAt(0)
             if item.widget() is not None:
