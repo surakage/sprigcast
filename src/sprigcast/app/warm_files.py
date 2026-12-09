@@ -22,6 +22,27 @@ CHUNK = 1 << 20
 FIRST = ("app", "store", "output", "sources")  # where the parts loaded later live, read first
 # Loaded within seconds of the window showing, and seen waiting on the scanner there: read before anything else.
 SOONEST = ("app/projector", "app/health_word", "app/garden_check", "app/stats_panel")
+# Other packages SprigCast loads within seconds, read right after SOONEST: the chat card's first sample picture
+# imported PIL's ImageOps on the window's thread and the window stood still 6.8 s, 15 s after start (PC, 0.6 build
+# 5, Dew: "loading main > ImageOps > ImagePalette").
+OTHERS = ("PIL",)
+
+
+def other_files(names: tuple[str, ...] = OTHERS) -> list[Path]:
+    """The code files of these other packages (wherever they are installed), for warm()."""
+    import importlib.util
+
+    out: list[Path] = []
+    for name in names:
+        try:
+            spec = importlib.util.find_spec(name)
+        except (ImportError, ValueError):
+            continue
+        if spec is None or not spec.submodule_search_locations:
+            continue
+        for place in spec.submodule_search_locations:
+            out += sorted(p for p in Path(place).rglob("*") if p.suffix in (".py", ".pyc", ".pyd", ".so"))
+    return out
 
 
 def files_to_warm(package: Path, loaded: set[str]) -> list[Path]:
@@ -44,6 +65,11 @@ def files_to_warm(package: Path, loaded: set[str]) -> list[Path]:
         return (0 if stem in SOONEST else 1), rank.get(rel[0], len(FIRST)), str(path)
 
     return sorted(found, key=order)
+
+
+def _stem(package: Path, path: Path) -> str:
+    rel = path.relative_to(package).parts
+    return "/".join(p for p in rel[:-1] if p != "__pycache__") + "/" + rel[-1].split(".")[0]
 
 
 def warm(files: list[Path], stop: threading.Event | None = None) -> tuple[int, int]:
@@ -71,6 +97,8 @@ def start() -> threading.Thread:
     def run() -> None:
         began = time.monotonic()
         files = files_to_warm(package, set(sys.modules))
+        soonest = [f for f in files if _stem(package, f) in SOONEST]
+        files = soonest + other_files() + [f for f in files if f not in soonest]
         count, total = warm(files)
         log.info("start-up: read %d code files ahead (%.1f MB) in %.1f s", count, total / 2**20,
                  time.monotonic() - began)
