@@ -310,6 +310,13 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     folder = Path(tempfile.mkdtemp(prefix="sizecheck-garden-"))
     col = load_collection(folder / "scenes.json")
+    def startup_exec(dialog) -> int:  # a CI runner has no graphics driver: the "can't start its graphics"
+        print(f"start {screen_name}: answered {dialog.windowTitle()!r} at start", file=sys.stderr, flush=True)
+        dialog.reject() if hasattr(dialog, "reject") else dialog.close()  # message waited for a click forever
+        return 0
+
+    QDialog.exec = startup_exec
+    QDialog.exec_ = startup_exec
     print(f"start {screen_name}: main window", file=sys.stderr, flush=True)
     w = MainWindow(col, folder / "scenes.json")
     print(f"start {screen_name}: shown", file=sys.stderr, flush=True)
