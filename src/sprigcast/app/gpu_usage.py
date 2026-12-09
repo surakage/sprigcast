@@ -239,6 +239,10 @@ def windows_gpu_load() -> float | None:
 
 def cards_line() -> str | None:
     """Each card's load at the GPU meter's last read, said plainly (None when unknown)."""
+    if sys.platform == "darwin":
+        from sprigcast.app import doctor
+
+        return ", ".join(f"{name} {pct}%" for name, pct in doctor.mac_cards) or None
     if not _counter or not getattr(_counter, "cards", None):
         return None
     return describe_cards(_counter.cards, ENGINE_CARD)

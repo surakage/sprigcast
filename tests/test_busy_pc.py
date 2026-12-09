@@ -75,8 +75,32 @@ def test_who_has_the_cpu_comes_from_two_looks_at_everything(monkeypatch):
     clock = iter([0.0, 1.0])
     monkeypatch.setattr(busy_pc, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None))
     use = busy_pc.cpu_by_app(1.0)
-    assert set(use) == {"Windows Defender", "OBS"}  # not SprigCast, not a process id used again by another app
-    assert round(use["Windows Defender"]) == 60 and round(use["OBS"]) == 10  # % of one core
+    # Not SprigCast; a process id used again by another app is a new one, all of its time in the look.
+    assert set(use) == {"Windows Defender", "OBS", "new"}
+    assert round(use["Windows Defender"]) == 60 and round(use["OBS"]) == 10 and round(use["new"]) == 20  # % of a core
+
+
+def test_apps_started_during_the_look_count(monkeypatch):
+    """Maple's Mac (0.6 build 3): "PC CPU 99% ... heaviest: make 1%" while the compilers make started, each living
+    under a second, had the CPU. Those that started during the look used all of their time in it."""
+    from types import SimpleNamespace
+
+    from sprigcast.core import processes
+
+    R = processes.Running
+    looks = [[R(5, 1, "make", 3.0)],
+             [R(5, 1, "make", 3.01), R(6, 5, "clang", 0.7), R(7, 5, "clang", 0.6)]]
+    monkeypatch.setattr(processes, "snapshot", lambda: looks.pop(0))
+    clock = iter([0.0, 1.0])
+    monkeypatch.setattr(busy_pc, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None))
+    use = busy_pc.cpu_by_app(1.0)
+    assert round(use["clang"]) == 130 and round(use["make"]) == 1
+
+
+def test_a_mac_is_called_a_mac(monkeypatch):
+    monkeypatch.setattr(busy_pc, "MACHINE", "Mac")
+    assert busy_pc.busy_message([], 95.0, None).startswith("Your Mac is busy (CPU 95%)")
+    assert busy_pc.spike_line([("clang", 80.0)], 99.0).startswith("Mac CPU 99%")
 
 
 def test_a_job_of_windows_own_is_named_first_with_what_to_do():

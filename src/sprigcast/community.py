@@ -568,12 +568,13 @@ TURN_GAP_S = 2.0  # (user 2026-12-08: redeems "do not overlap or trigger the sam
 
 
 def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
-              now: float | None = None) -> tuple[float, float]:
+              now: float | None = None, simulated: bool = False) -> tuple[float, float]:
     """A redemption card's turn on screen in its queue: (start, end) in time.monotonic(). In a Blocking queue it
     starts TURN_GAP_S after whatever is on screen or booked there ends (another plugin's, or this one's own last
     card), and after a reward SprigCast didn't make has had its Wait After Other Redeems; the queue is then held
     until it ends. None, or a queue that isn't Blocking: now. The claim itself (points, chat, board) happens at once;
-    only the card waits."""
+    only the card waits. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
+    work (Dew, 0.6 build 3: Roll Call and Fan Crown simulated together overlapped), but not counted as shown."""
     name = queue_of(settings) if settings is not None else MAIN_QUEUE
     now = time.monotonic() if now is None else now
     seconds = max(0.0, float(seconds))
@@ -589,10 +590,11 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
         start = max(start, _OTHER_AT[0] + other if _OTHER_AT[0] + other > now else now)
     hold = _HOLDS.setdefault(name, {"who": "", "until": 0.0})
     hold.update(who=who, until=start + seconds)
-    _WAITING.setdefault(name, set()).discard(who)
-    _DONE[name] = _DONE.get(name, 0) + 1
-    log.info("redemption on screen: %s for %.0f s in %.0f s (queue %s)", who, seconds, start - now,
-             "Redemptions" if name == MAIN_QUEUE else "of your own")
+    if not simulated:
+        _WAITING.setdefault(name, set()).discard(who)
+        _DONE[name] = _DONE.get(name, 0) + 1
+    log.info("%s on screen: %s for %.0f s in %.0f s (queue %s)", "simulated redemption" if simulated else "redemption",
+             who, seconds, start - now, "Redemptions" if name == MAIN_QUEUE else "of your own")
     return start, start + seconds
 
 
@@ -828,16 +830,24 @@ def sample_art(name: str = "moplet") -> str:
 
 
 class Trial:
-    """A Simulate moment on a live leaf: the card's words shown for a few seconds, nothing else touched."""
+    """A Simulate moment on a live leaf: the card's words shown for a few seconds, nothing else touched. Given `who`
+    (a redemption card's plugin), it waits its turn in that card's queue like a real redemption (take_turn)."""
 
     def __init__(self):
         self.what = None
-        self.until = 0.0
+        self.start = self.until = 0.0
 
-    def show(self, what, seconds: float) -> None:
-        self.what, self.until = what, time.monotonic() + max(1.0, float(seconds))
+    def show(self, what, seconds: float, who: str = "", settings: dict[str, Any] | None = None) -> None:
+        seconds = max(1.0, float(seconds))
+        if who:
+            self.start, self.until = take_turn(who, seconds, settings, simulated=True)
+        else:
+            self.start = time.monotonic()
+            self.until = self.start + seconds
+        self.what = what
 
     def now(self):
-        if self.what is not None and time.monotonic() >= self.until:
+        at = time.monotonic()
+        if self.what is not None and at >= self.until:
             self.what = None
-        return self.what
+        return self.what if at >= self.start else None

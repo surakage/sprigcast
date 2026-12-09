@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 14, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 15, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
+          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between. Simulate waits its turn in the Queue too, so you can watch it work."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -382,7 +382,7 @@ class FanCrownSource(Source):
         if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
             return False
         s = {**self.defaults, **self.settings}
-        self._trial.show(self._sample_words(s), _n(s, "card_seconds", 20, 1, 300))
+        self._trial.show(self._sample_words(s), _n(s, "card_seconds", 20, 1, 300), KIND, s)  # waits its turn like a real one
         self._hidden_key = None
         return True
 

@@ -148,3 +148,23 @@ def test_redemption_cards_take_turns_with_a_gap():
     turns.add(crown)
     assert not turns.on(1010.0) and turns.on(1030.0) and not turns.on(crown[1])
     community.stage_clear()
+
+
+def test_simulate_waits_its_turn_in_the_queue(monkeypatch):
+    """Dew (0.6 build 3): Simulate on Roll Call and Fan Crown together showed both cards at once; only real
+    redemptions queued. A Simulate press now books its turn like a real one, but isn't counted as shown."""
+    community.stage_clear()
+    clock = [500.0]
+    monkeypatch.setattr(community.time, "monotonic", lambda: clock[0])
+    on = {"other_redeem_wait": 10}
+    first, second = community.Trial(), community.Trial()
+    first.show("roll", 20, "roll_call", on)
+    second.show("crown", 20, "fan_crown", on)
+    assert first.now() == "roll" and second.now() is None
+    clock[0] = 520.0 + community.TURN_GAP_S
+    assert first.now() is None and second.now() == "crown"
+    assert all(q["done"] == 0 for q in community.queues())
+    plain = community.Trial()
+    plain.show("goal", 6)  # no queue named: at once
+    assert plain.now() == "goal"
+    community.stage_clear()

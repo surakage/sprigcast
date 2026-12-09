@@ -1252,7 +1252,7 @@ def memory_line() -> str:
             from sprigcast.app.resources import windows_private_working_set
 
             shown = windows_private_working_set()
-        parts.append(f"Task Manager {(shown or info.rss) / 1e6:.0f} MB")
+        parts.append(f"{'Activity Monitor' if sys.platform == 'darwin' else 'Task Manager'} {(shown or info.rss) / 1e6:.0f} MB")
         committed = getattr(info, "private", None)
         if committed:
             parts.append(f"committed {committed / 1e6:.0f} MB")

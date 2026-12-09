@@ -2624,7 +2624,7 @@
  "YouTube sent something unexpected": "YouTube envió algo inesperado",
  "YouTube's stream key had changed. Using the current one.": "La clave de directo de YouTube había cambiado. Usando la actual.",
  "Your Break bloom goes on air, then SprigCast puts things back.": "Tu bloom de Descanso sale en antena y luego SprigCast lo vuelve a dejar todo como estaba.",
- "Your PC is busy (CPU {cpu}%). ": "Tu PC está ocupado (CPU {cpu}%). ",
+ "Your {machine} is busy (CPU {cpu}%). ": "Tu {machine} está ocupado (CPU {cpu}%). ",
  "Your PNGtuber's folder": "La carpeta de tu PNGtuber",
  "Your Seeds": "Tus Seeds",
  "Your Twitch name": "Tu nombre de Twitch",

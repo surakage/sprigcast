@@ -4545,7 +4545,7 @@ class MainWindow(QMainWindow):
                 jobs = busy_pc.background_jobs(apps) if on_air else []
                 if jobs and time.monotonic() - getattr(self, "_job_said", float("-inf")) >= busy_pc.WARN_EVERY_S:
                     self._job_said = time.monotonic()
-                    self._busy_note = tr("Your PC is busy (CPU {cpu}%). ", cpu=format(cpu or 0, ".0f")) + tr(busy_pc.job_message(*jobs[0]))
+                    self._busy_note = tr("Your {machine} is busy (CPU {cpu}%). ", machine=busy_pc.MACHINE, cpu=format(cpu or 0, ".0f")) + tr(busy_pc.job_message(*jobs[0]))
 
             from sprigcast.core import workers
 

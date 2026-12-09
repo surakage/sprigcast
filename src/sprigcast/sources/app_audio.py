@@ -179,6 +179,13 @@ def running_processes() -> list[tuple[int, int, str]]:
 
 
 def _list_processes() -> list[tuple[int, int, str]]:
+    if sys.platform == "darwin":
+        try:  # one `ps` run: psutil's walk froze the Mac's window 3-4 s (core/processes.py)
+            from sprigcast.core import processes
+
+            return [(p.pid, p.parent, p.name) for p in processes.snapshot() if p.name]
+        except OSError as exc:
+            log.debug("ps failed, asking psutil: %s", exc)
     if sys.platform == "win32":
         try:
             # One call to Windows for all of them. The snapshot walk below asks once per process, ~450 times every

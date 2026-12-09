@@ -67,6 +67,10 @@ def test_a_macs_gpu_reading_is_its_busiest_graphics_chip():
             '+-o AMDRadeonX4000_AMDAccelDevice  <class AMDRadeonX4000>\n'
             '    "PerformanceStatistics" = {"Device Utilization %"=31,"Renderer Utilization %"=29}\n')
     assert mac_gpu_load(text) == 31.0
+    from sprigcast.app import doctor
+
+    # Maple's 2018 MacBook Pro (0.6 build 3): "graphics card at 100% ... by card: unknown". Each chip is named now.
+    assert doctor.mac_cards == [("Intel", 12), ("AMDRadeonX4000_AMDAccelDevice", 31)]
     assert mac_gpu_load("+-o nothing here") is None
 
 
