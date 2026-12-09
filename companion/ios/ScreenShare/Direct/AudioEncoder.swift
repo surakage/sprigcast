@@ -52,7 +52,20 @@ final class AudioEncoder {
     let copied = CMSampleBufferCopyPCMDataIntoAudioBufferList(
       sample, at: 0, frameCount: Int32(frames), into: input.mutableAudioBufferList)
     guard copied == noErr else { return }
-    if firstTime == nil { firstTime = CMSampleBufferGetPresentationTimeStamp(sample).seconds }
+    // iOS skips sound while nothing plays. Counting samples alone would then put every later frame behind real
+    // time and SprigCast would drop or stretch it, so after a gap (or a jump) the clock restarts at the buffer's time.
+    let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    if let firstTime {
+      let expected = firstTime + Double(packed * 1024 + Int(pending?.frameLength ?? 0)) / Double(Self.sampleRate)
+      if abs(at - expected) > 0.1 {
+        ShareLog.write(String(format: "sound: clock restarted (%.0f ms gap)", (at - expected) * 1000))
+        self.firstTime = at
+        packed = 0
+        pending = nil
+      }
+    } else {
+      firstTime = at
+    }
     if resamplerFrom != from {
       resampler = AVAudioConverter(from: from, to: pcm)
       resamplerFrom = from
