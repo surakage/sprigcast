@@ -4690,6 +4690,7 @@ class MainWindow(QMainWindow):
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
+                self.source_idle = getattr(event, "idle", frozenset())
                 desk = frozenset(sid for sid, st in event.statuses.items() if st == DESKTOP_SOUND)
                 if desk != getattr(self, "_desktop_sounds", frozenset()):
                     self._desktop_sounds = desk  # a page's sound went to desktop audio: the Sound card says so
@@ -4712,6 +4713,7 @@ class MainWindow(QMainWindow):
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                     preview.samples = samples
+                    preview.idle_ids = self.source_idle
                     preview.sprig_insides = self._sprig_insides(preview.canvas_id, samples)
                 self._refresh_source_labels()
                 selected = self._item()
@@ -4752,7 +4754,8 @@ class MainWindow(QMainWindow):
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
         painted once per settings and kept; nothing is painted for a leaf that shows something."""
-        idle = {sid for sid, status in self.source_statuses.items() if status == "idle"}
+        idle = {sid for sid, status in self.source_statuses.items() if status == "idle"} | \
+            set(getattr(self, "source_idle", ()))
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}

@@ -117,6 +117,7 @@ class Preview(QWidget):
         # source id -> (its sample picture or None, its name): plugins with nothing to show now ("idle"), drawn
         # where they sit in Build only, so they can be seen, moved and sized (user 2026-12-05). Viewers see nothing.
         self.samples: dict[str, tuple] = {}
+        self.idle_ids: frozenset[str] = frozenset()  # plugins with nothing to show now, whatever their status says
         # sprig placement source id -> the idle plugin leaves inside that sprig (its layout for this canvas): a plugin
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
@@ -551,7 +552,7 @@ class Preview(QWidget):
             # only the picked one's anywhere.
             in_sprig = self.scene.kind == "part"
             sample = (self.show_samples and in_sprig) or index == self.selected_index
-            if status == "idle":
+            if status == "idle" or (item.visible and item.source in self.idle_ids):
                 if sample:
                     self._paint_sample(p, item)
                 continue

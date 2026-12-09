@@ -41,14 +41,15 @@ from typing import Any, Callable
 import numpy as np
 
 from sprigcast.core import painted
+from sprigcast.core.painted import Clear
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 9, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 10, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Cleaner card: a new sentence starts a fresh card. Speech Model: Sharper, for stronger PCs."}
+          "new": "Build shows its sample on the canvas until you speak."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -1110,5 +1111,11 @@ class LiveCaptionsSource(Source):
         else:
             said, hearing = "", ""
         key = (said, hearing, self.detail, tuple(sorted((k, str(v)) for k, v in settings.items())))
-        return self._card.picture(key, paint, said, dict(settings), self.detail, hearing,
-                                  BACKDROP if self.id == DRAFT_ID else "")
+        frame = self._card.picture(key, paint, said, dict(settings), self.detail, hearing,
+                                   BACKDROP if self.id == DRAFT_ID else "")
+        if not said and not hearing and isinstance(frame, np.ndarray) and frame.ndim == 3 \
+                and not isinstance(frame, Clear) and not frame[..., 3].any():
+            # Nothing said yet and nothing drawn: marked clear (same size, nothing moves), so Build shows the
+            # sample where the captions sit (Dew's app sweep, 12-08: the canvas showed nothing).
+            frame = frame.view(Clear)
+        return frame
