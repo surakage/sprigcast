@@ -403,6 +403,15 @@ struct Core : std::enable_shared_from_this<Core> {
     uint64_t live_trimmed = 0, live_dry = 0, live_holes = 0, live_chunks = 0;
     double live_next = -1, live_report_at = 0, live_trimmed_s = 0;
     bool live_reported = false;
+    // Before it first plays (share start, or shown again): what came in a rush then was sent before anyone listened
+    // (4.16 s at once at an iPhone's share start, Hawthorn 2026-12-09); dropped to keep sound with the picture, but
+    // said apart from pieces dropped for coming late in a burst while playing.
+    bool live_played = false;
+    uint64_t live_backlog = 0;
+    double live_backlog_s = 0;
+    // The longest time between two pieces arriving, and the least sound waiting when a read began, in each report:
+    // whether running dry was the network (a long wait between pieces) or the cushion.
+    double live_pushed_at = 0, live_push_gap_max = 0, live_wait_min = -1;
 
     // the clock and the state (sources/media.py MediaSource, field for field)
     int state = SC_MEDIA_PLAYING;
@@ -479,6 +488,7 @@ struct Core : std::enable_shared_from_this<Core> {
         audio.clear();
         audio_s = 0;
         live_primed = false;
+        live_played = false;
         live_next = -1;
     }
     void jump(double seconds, int to) {
@@ -1279,16 +1289,28 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
             audio.clear();
             audio_s = 0;
             live_primed = false;
+            live_played = false;
+            live_pushed_at = 0;
             return true;
         }
         ++live_chunks;
+        {
+            const double at = now_s();
+            if (live_pushed_at > 0) live_push_gap_max = std::max(live_push_gap_max, at - live_pushed_at);
+            live_pushed_at = at;
+        }
         audio_s += span;
         audio.push_back(Chunk{t, std::move(samples), 0});
         while (audio.size() > 1 && audio_s > live_start_s + LIVE_SOUND_MAX_S) {
             const double gone = static_cast<double>(audio.front().frames()) / RATE;
             audio_s -= gone;
-            live_trimmed_s += gone;
-            ++live_trimmed;
+            if (live_played) {
+                live_trimmed_s += gone;
+                ++live_trimmed;
+            } else {
+                live_backlog_s += gone;
+                ++live_backlog;
+            }
             if (live_primed) live_fade_in = LIVE_SOUND_FADE;  // what plays next doesn't follow what played
             audio.pop_front();
         }
@@ -1299,21 +1321,27 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
         const uint64_t bad_pieces = live_bad.exchange(0);
         const bool any = live_trimmed || live_dry || live_holes || bad_pieces;
         if (!any && live_reported) {
-            live_chunks = 0;
+            live_chunks = live_backlog = 0;
+            live_backlog_s = live_push_gap_max = 0;
+            live_wait_min = -1;
             return true;
         }
-        char text[400];
+        char text[600];
         std::snprintf(text, sizeof text,
                       "media: a phone's sound over %.0f s: %llu pieces, %llu dropped for being late (%.2f s), "
+                      "%llu sent before it was played dropped (%.2f s), "
                       "ran dry %llu times, %llu holes in its times, %llu that wouldn't decode, %.0f ms caught up by playing 1%% fast; %.0f ms waiting "
-                      "(plays once %.0f ms waits)",
+                      "(plays once %.0f ms waits; least waiting %.0f ms; longest between pieces %.0f ms)",
                       LIVE_SOUND_REPORT_S, static_cast<unsigned long long>(live_chunks),
                       static_cast<unsigned long long>(live_trimmed), live_trimmed_s,
+                      static_cast<unsigned long long>(live_backlog), live_backlog_s,
                       static_cast<unsigned long long>(live_dry), static_cast<unsigned long long>(live_holes),
-                      static_cast<unsigned long long>(bad_pieces), live_fast_s * 1000.0, audio_s * 1000.0, live_start_s * 1000.0);
+                      static_cast<unsigned long long>(bad_pieces), live_fast_s * 1000.0, audio_s * 1000.0, live_start_s * 1000.0,
+                      std::max(0.0, live_wait_min) * 1000.0, live_push_gap_max * 1000.0);
         live_reported = true;
-        live_chunks = live_trimmed = live_dry = live_holes = 0;
-        live_trimmed_s = live_fast_s = 0;
+        live_chunks = live_trimmed = live_dry = live_holes = live_backlog = 0;
+        live_trimmed_s = live_fast_s = live_backlog_s = live_push_gap_max = 0;
+        live_wait_min = -1;
         hold.unlock();
         sc::log_line(any ? SC_LOG_WARNING : SC_LOG_INFO, text);
         return true;
@@ -2592,8 +2620,10 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
             if (!c.live_primed) {
                 if (c.audio_s < c.live_start_s) return SC_OK;
                 c.live_primed = true;
+                c.live_played = true;
                 c.live_fade_in = LIVE_SOUND_FADE;
             }
+            if (c.live_wait_min < 0 || c.audio_s < c.live_wait_min) c.live_wait_min = c.audio_s;
             // One frame (stereo) k past what plays next, across pieces; false when it hasn't come.
             auto frame = [&c](size_t k, const float *&p) -> bool {
                 for (const Chunk &ch : c.audio) {
