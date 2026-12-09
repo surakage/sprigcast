@@ -1,0 +1,46 @@
+# SprigCast guest link
+
+A small Cloudflare Worker at **https://guest.slothbloom.com** that brings one guest's camera and mic into a
+stream from a plain link, **free**: the picture and sound go straight between the guest's browser and the
+streamer's SprigCast (WebRTC, peer to peer). The Worker only passes the few short messages the two need to
+find each other.
+
+1. SprigCast asks for a room: `POST /v1/rooms` gives `{room, key, guest_url, host_url}`
+   (`src/sprigcast/app/guest.py`).
+2. The streamer sends the guest `https://guest.slothbloom.com/g/<room>`. The guest opens it, types a name and
+   allows camera and mic.
+3. SprigCast adds a web page leaf showing `https://guest.slothbloom.com/h#<room>.<key>` (the key stays in the
+   fragment, so it's never sent in a request line). That page proves the key over its WebSocket.
+4. When both are there the room says `ready`; the guest makes the offer, the host page answers, and ICE
+   candidates pass through until they connect directly. Only `offer`, `answer` and `ice` are passed on.
+5. SprigCast reads the call's state with `GET /v1/rooms/<room>` (header `x-host-key`) and shows it in its own
+   window, so nothing but the guest's picture is ever on stream. `DELETE /v1/rooms/<room>` ends the link;
+   SprigCast removes the leaf at the same time. A link ends by itself after 12 hours.
+
+**No TURN relay, on purpose** (it costs money): on a network that blocks direct calls (some work, school and
+phone networks) the call can't connect. After 20 seconds, or as soon as the browser gives up, the guest sees
+"Couldn't connect: this network blocks direct calls." with tips (another network, VPN off, phone hotspot), and
+SprigCast says the same to the streamer. The only outside help is Cloudflare's free public STUN server
+(`stun:stun.cloudflare.com:3478`).
+
+Light: one small object per link that sleeps between messages (hibernation), keep-alive `ping` answered without
+waking it. It keeps no pictures, sound or call content. The IP is read only for the rate limit (20 new links or
+guest joins a minute per address). Cost: Workers' free plan (Durable Objects with SQLite storage are included).
+
+## Deploy (once)
+
+Needs the Cloudflare account that has slothbloom.com and Node.
+
+```
+cd integrations\guest-link
+npx wrangler login
+npx wrangler deploy
+```
+
+No secrets to add. Check it: https://guest.slothbloom.com/v1/health shows `{"ok":true}`.
+
+## Test
+
+```
+node --test test/*.test.js
+```

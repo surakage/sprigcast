@@ -1,0 +1,27 @@
+# Deploy steps: README.md in this folder.
+name = "sprigcast-guest"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# slothbloom.com's DNS is on Cloudflare: this makes https://guest.slothbloom.com (guests open their link there).
+routes = [{ pattern = "guest.slothbloom.com", custom_domain = true }]
+
+# One small object per guest link. It sleeps between messages (hibernation) and forgets itself after 12 hours
+# or when the streamer ends the link. Free plan only: no TURN relay, no paid add-ons.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# At most 20 new links or guest joins a minute from one address.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "4459"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60

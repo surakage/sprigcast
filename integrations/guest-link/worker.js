@@ -1,0 +1,457 @@
+// SprigCast guest link: brings one guest's camera and mic into a stream, free, with no relay.
+//
+// The picture and sound go straight between the guest's browser and the streamer's SprigCast (WebRTC,
+// peer to peer). This Worker only passes the few short messages the two need to find each other:
+//
+//   SprigCast  --POST /v1/rooms-->  Worker: a new room and its host key (the guest link is made from the room)
+//   Guest page  --wss /v1/room/<room>?role=guest-->  Room object  <--wss ...?role=host--  SprigCast's host page
+//   offer / answer / ice  pass between the two, nothing else
+//
+// Free on purpose (user 2026-12-09 "if its not free then we will hold off on this"): there is NO TURN relay, so
+// on a network that blocks direct calls (some work, school and phone networks) the call can't connect, and both
+// sides say so plainly with tips. The only outside help is Cloudflare's free public STUN server, which tells
+// each side its own public address.
+//
+// Light: a room is one small object that sleeps between messages (hibernation) and forgets itself after
+// ROOM_LIFE_MS or when the streamer ends it. It keeps no pictures, sound or call content. The IP is read only
+// for the rate limit. The host key never leaves the streamer's PC except to this Worker.
+
+const ROOM_LIFE_MS = 12 * 60 * 60 * 1000; // a link works for 12 hours at most
+const STUN = "stun:stun.cloudflare.com:3478";
+const MAX_MESSAGE = 16 * 1024; // an offer with every candidate is ~5 KB
+const ROOM = /^[A-Za-z0-9_-]{16}$/;
+const RELAYED = new Set(["offer", "answer", "ice"]);
+const STATES = new Set(["waiting", "connecting", "connected", "failed", "left"]);
+
+function json(body, status = 200, more = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", ...more },
+  });
+}
+
+export function randomId(bytes) {
+  const raw = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** Constant-time compare, so the key can't be guessed a letter at a time. */
+export function sameKey(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length || !a.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function limited(env, request) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  return env.LIMITER ? !(await env.LIMITER.limit({ key: ip })).success : false;
+}
+
+function roomStub(env, room) {
+  return env.ROOMS.get(env.ROOMS.idFromName(room));
+}
+
+async function newRoom(request, env, url) {
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (await limited(env, request)) return json({ error: "too_many", why: "too many tries, wait a minute" }, 429);
+  const room = randomId(12); // 16 letters
+  const key = randomId(24); // 32 letters
+  const made = await roomStub(env, room).fetch(new Request("https://room/make", {
+    method: "POST", body: JSON.stringify({ key }),
+  }));
+  if (!made.ok) return json({ error: "not_made" }, 500);
+  const base = `${url.protocol}//${url.host}`;
+  return json({
+    room, key, stun: STUN, life_s: ROOM_LIFE_MS / 1000,
+    guest_url: `${base}/g/${room}`,
+    host_url: `${base}/h#${room}.${key}`,
+  });
+}
+
+async function roomCall(request, env, room, path) {
+  if (!ROOM.test(room)) return json({ error: "not_found" }, 404);
+  const inner = new Request(`https://room/${path}`, {
+    method: request.method, headers: request.headers,
+  });
+  return roomStub(env, room).fetch(inner);
+}
+
+async function openSocket(request, env, room, url) {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "websocket_only" }, 426);
+  if (!ROOM.test(room)) return refuse("this guest link isn't right: ask the streamer for it again", 4004);
+  const role = url.searchParams.get("role") === "host" ? "host" : "guest";
+  if (role === "guest" && (await limited(env, request))) return refuse("too many tries, wait a minute", 4029);
+  return roomStub(env, room).fetch(new Request(`https://room/connect?role=${role}`, { headers: request.headers }));
+}
+
+/** Accept a WebSocket only to say why there's no call, then close it (the page shows the reason). */
+function refuse(why, code = 4000) {
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.send(JSON.stringify({ type: "error", why }));
+  server.close(code, why.slice(0, 120));
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+function page(html) {
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "permissions-policy": "camera=(self), microphone=(self)",
+      "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        + "img-src 'self' data:; media-src 'self' blob:; connect-src 'self'",
+    },
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (url.pathname === "/v1/health") return json({ ok: true });
+    if (url.pathname === "/v1/rooms") return newRoom(request, env, url);
+    if (parts[0] === "v1" && parts[1] === "rooms" && parts.length === 3) {
+      if (request.method === "GET") return roomCall(request, env, parts[2], "state");
+      if (request.method === "DELETE") return roomCall(request, env, parts[2], "end");
+      return json({ error: "method_not_allowed" }, 405);
+    }
+    if (parts[0] === "v1" && parts[1] === "room" && parts.length === 3) return openSocket(request, env, parts[2], url);
+    if (parts[0] === "g" && parts.length === 2 && request.method === "GET") return page(GUEST_PAGE);
+    if (url.pathname === "/h" && request.method === "GET") return page(HOST_PAGE);
+    return json({ error: "not_found" }, 404);
+  },
+};
+
+// One guest link --------------------------------------------------------------------------------------------
+
+export class Room {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    if (typeof WebSocketRequestResponsePair !== "undefined") {
+      ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); // keep-alive, no wake
+    }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/make") return this.make(request);
+    const key = await this.ctx.storage.get("key");
+    if (url.pathname === "/connect") return this.connect(url, key);
+    if (!key) return json({ error: "ended" }, 404);
+    if (!sameKey(request.headers.get("x-host-key") || "", key)) return json({ error: "wrong_key" }, 403);
+    if (url.pathname === "/state") return this.state();
+    if (url.pathname === "/end") return this.end();
+    return json({ error: "not_found" }, 404);
+  }
+
+  async make(request) {
+    if (await this.ctx.storage.get("key")) return json({ error: "taken" }, 409);
+    const { key } = await request.json();
+    await this.ctx.storage.put({ key, made: Date.now(), state: "waiting", guest: "" });
+    await this.ctx.storage.setAlarm(Date.now() + ROOM_LIFE_MS);
+    return json({ ok: true });
+  }
+
+  sockets(role) {
+    return this.ctx.getWebSockets(role);
+  }
+
+  async connect(url, key) {
+    const role = url.searchParams.get("role") === "host" ? "host" : "guest";
+    if (!key) return refuse("this guest link has ended: ask the streamer for a new one", 4404);
+    if (role === "guest" && this.sockets("guest").length) {
+      return refuse("someone is already on this guest link", 4409);
+    }
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, [role]);
+    server.serializeAttachment({ role, ok: role === "guest" }); // the host proves itself with the key first
+    if (role === "guest") {
+      server.send(JSON.stringify({ type: "hello", stun: STUN }));
+      await this.ready();
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  hosts() {
+    return this.sockets("host").filter((s) => (s.deserializeAttachment() || {}).ok);
+  }
+
+  /** Both are here: the guest makes the offer. */
+  async ready() {
+    const guests = this.sockets("guest");
+    const hosts = this.hosts();
+    if (!guests.length || !hosts.length) return;
+    const name = (await this.ctx.storage.get("guest")) || "";
+    for (const socket of [...guests, ...hosts]) send(socket, { type: "ready", stun: STUN, name });
+  }
+
+  async webSocketMessage(socket, text) {
+    if (typeof text !== "string" || text.length > MAX_MESSAGE) return;
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return;
+    }
+    const me = socket.deserializeAttachment() || {};
+    if (me.role === "host" && !me.ok) {
+      if (data.type === "key" && sameKey(String(data.key || ""), (await this.ctx.storage.get("key")) || "")) {
+        socket.serializeAttachment({ role: "host", ok: true });
+        send(socket, { type: "hello", stun: STUN });
+        await this.ready();
+      } else {
+        send(socket, { type: "error", why: "this isn't the streamer's link" });
+        socket.close(4403, "wrong key");
+      }
+      return;
+    }
+    if (me.role === "guest" && data.type === "name") {
+      const name = String(data.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
+      await this.ctx.storage.put("guest", name);
+      for (const host of this.hosts()) send(host, { type: "name", name });
+      return;
+    }
+    if (me.role === "host" && data.type === "state" && STATES.has(data.state)) {
+      await this.ctx.storage.put("state", data.state);
+      return;
+    }
+    if (!RELAYED.has(data.type)) return;
+    const others = me.role === "guest" ? this.hosts() : this.sockets("guest");
+    for (const other of others) send(other, data);
+  }
+
+  async webSocketClose(socket) {
+    try {
+      socket.close(1000, "bye");
+    } catch {
+      // already closed
+    }
+    const me = socket.deserializeAttachment() || {};
+    const others = me.role === "guest" ? this.hosts() : this.sockets("guest");
+    for (const other of others) if (other !== socket) send(other, { type: "left", who: me.role });
+    if (me.role === "guest" && (await this.ctx.storage.get("key"))) await this.ctx.storage.put("state", "left");
+  }
+
+  async webSocketError(socket) {
+    await this.webSocketClose(socket);
+  }
+
+  async state() {
+    const [made, state, guest] = await Promise.all(["made", "state", "guest"].map((k) => this.ctx.storage.get(k)));
+    return json({ state: state || "waiting", guest: guest || "", here: this.sockets("guest").length > 0,
+                  ends_in_s: Math.max(0, Math.round(((made || 0) + ROOM_LIFE_MS - Date.now()) / 1000)) });
+  }
+
+  async end() {
+    await this.close("the streamer ended this guest link");
+    return json({ ok: true });
+  }
+
+  async close(why) {
+    for (const socket of this.ctx.getWebSockets()) {
+      send(socket, { type: "ended", why });
+      try {
+        socket.close(4410, "ended");
+      } catch {
+        // already closed
+      }
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  async alarm() {
+    await this.close("this guest link ran out of time: ask the streamer for a new one");
+  }
+}
+
+function send(socket, data) {
+  try {
+    socket.send(JSON.stringify(data));
+  } catch {
+    // one that just went away
+  }
+}
+
+// The two pages ---------------------------------------------------------------------------------------------
+// Plain HTML and a little script, no outside files: quick to load on a phone.
+
+const FAILED = "Couldn't connect: this network blocks direct calls.";
+const TIPS = [
+  "Try another network, like home Wi-Fi instead of work or school.",
+  "Turn off any VPN.",
+  "Use your phone's hotspot.",
+];
+
+// Shared by both pages: one peer connection, the guest offers, the host answers. A call that hasn't connected
+// CONNECT_S after both are here, or whose ICE says failed, can't go direct on this network.
+const CALL = `
+const STUN_URL = ${JSON.stringify(STUN)};
+const CONNECT_S = 20;
+function socketUrl(room, role) {
+  return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/v1/room/" + room + "?role=" + role;
+}
+function call(ws, role, onState, onTrack) {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN_URL }] });
+  let timer = setTimeout(() => onState("failed"), CONNECT_S * 1000);
+  const said = (s) => { if (s === "connected") { clearTimeout(timer); } onState(s); };
+  pc.onicecandidate = (e) => { if (e.candidate) ws.send(JSON.stringify({ type: "ice", candidate: e.candidate })); };
+  pc.oniceconnectionstatechange = () => {
+    const s = pc.iceConnectionState;
+    if (s === "connected" || s === "completed") said("connected");
+    else if (s === "failed") said("failed");
+    else if (s === "disconnected") said("connecting");
+  };
+  if (onTrack) pc.ontrack = (e) => onTrack(e.streams[0]);
+  return { pc, stop() { clearTimeout(timer); try { pc.close(); } catch (e) {} } };
+}
+async function handle(peer, ws, data) {
+  const pc = peer.pc;
+  if (data.type === "offer") {
+    await pc.setRemoteDescription(data.sdp);
+    await pc.setLocalDescription(await pc.createAnswer());
+    ws.send(JSON.stringify({ type: "answer", sdp: pc.localDescription }));
+  } else if (data.type === "answer") {
+    await pc.setRemoteDescription(data.sdp);
+  } else if (data.type === "ice" && data.candidate) {
+    try { await pc.addIceCandidate(data.candidate); } catch (e) {}
+  }
+}
+`;
+
+const TIPS_HTML = TIPS.map((t) => `<li>${t}</li>`).join("");
+
+const GUEST_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join the stream</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f7f2; --fg: #1f2a1f; --soft: #5b6b5b; --accent: #3e8e5a; --bad: #b3402f; }
+@media (prefers-color-scheme: dark) { :root { --bg: #151a15; --fg: #e8eee6; --soft: #a3b1a1; --accent: #6cc58a; --bad: #ff8a78; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 520px; margin: 0 auto; }
+h1 { font-size: 1.4rem; margin: 8px 0 4px; }
+p { margin: 6px 0; color: var(--soft); }
+video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; object-fit: cover; margin: 12px 0; }
+input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--soft); width: 100%; }
+button { background: var(--accent); color: #fff; border: 0; margin-top: 10px; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+#status { font-weight: 600; color: var(--fg); }
+.bad #status { color: var(--bad); }
+ul { margin: 6px 0; padding-left: 20px; color: var(--soft); }
+#tips[hidden], #join[hidden] { display: none; }
+</style></head>
+<body><main>
+<h1>Join the stream</h1>
+<p>The streamer will see and hear you once you join. Your picture and sound go straight to them.</p>
+<video id="me" autoplay muted playsinline></video>
+<div id="join"><input id="name" maxlength="40" placeholder="Your name" autocomplete="nickname">
+<button id="go">Join with camera and mic</button></div>
+<p id="status">Not joined yet.</p>
+<div id="tips" hidden><ul>${TIPS_HTML}</ul></div>
+<button id="leave" hidden>Leave</button>
+</main>
+<script>
+${CALL}
+const room = location.pathname.split("/").pop();
+const $ = (id) => document.getElementById(id);
+let ws = null, peer = null, media = null, done = false;
+function say(text, bad) { $("status").textContent = text; document.body.classList.toggle("bad", !!bad); $("tips").hidden = !bad; }
+function onState(s) {
+  if (s === "connected") say("You're on. The streamer can see and hear you.");
+  else if (s === "connecting") say("Connecting…");
+  else if (s === "failed") { say(${JSON.stringify(FAILED)}, true); end(); again("Try again"); }
+}
+function again(label) {
+  if (media) media.getTracks().forEach((t) => t.stop());
+  $("me").srcObject = null;
+  $("leave").hidden = true;
+  $("join").hidden = false;
+  $("go").disabled = false;
+  $("go").textContent = label;
+}
+function end() { done = true; if (peer) peer.stop(); peer = null; if (ws) try { ws.close(); } catch (e) {} }
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  try {
+    media = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
+  } catch (e) {
+    say("Your browser didn't share the camera or mic. Allow them and try again.", false);
+    $("go").disabled = false;
+    return;
+  }
+  $("me").srcObject = media;
+  $("join").hidden = true;
+  $("leave").hidden = false;
+  say("Waiting for the streamer…");
+  done = false;
+  ws = new WebSocket(socketUrl(room, "guest"));
+  const ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 30000);
+  ws.onopen = () => ws.send(JSON.stringify({ type: "name", name: $("name").value }));
+  ws.onmessage = async (m) => {
+    if (m.data === "pong") return;
+    const data = JSON.parse(m.data);
+    if (data.type === "error" || data.type === "ended") { say(data.why, false); done = true; return; }
+    if (data.type === "left") { if (peer) peer.stop(); peer = null; say("The streamer stepped away. Waiting for them…"); return; }
+    if (data.type === "ready") {
+      if (peer) peer.stop();
+      say("Connecting…");
+      peer = call(ws, "guest", onState, null);
+      media.getTracks().forEach((t) => peer.pc.addTrack(t, media));
+      await peer.pc.setLocalDescription(await peer.pc.createOffer());
+      ws.send(JSON.stringify({ type: "offer", sdp: peer.pc.localDescription }));
+      return;
+    }
+    if (peer) await handle(peer, ws, data);
+  };
+  ws.onclose = () => { clearInterval(ping); if (!done) say("Lost the link to the streamer. Reload to join again.", false); };
+};
+$("leave").onclick = () => { end(); say("You left."); again("Join again"); };
+</script></body></html>`;
+
+// The host page is what SprigCast's leaf shows on stream: just the guest's picture, nothing else, so a failed
+// call never puts words on stream. SprigCast reads the call's state from GET /v1/rooms/<room> and says it there.
+const HOST_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Guest</title>
+<style>html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+video { width: 100%; height: 100%; object-fit: cover; display: block; }
+video[hidden] { display: none; }</style></head>
+<body><video id="guest" autoplay playsinline hidden></video>
+<script>
+${CALL}
+const [room, key] = location.hash.slice(1).split(".");
+const video = document.getElementById("guest");
+let peer = null, wait = 1000;
+function tell(ws, state) { try { ws.send(JSON.stringify({ type: "state", state })); } catch (e) {} }
+function open() {
+  const ws = new WebSocket(socketUrl(room, "host"));
+  const ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 30000);
+  let over = false;
+  ws.onopen = () => { wait = 1000; ws.send(JSON.stringify({ type: "key", key })); };
+  ws.onmessage = async (m) => {
+    if (m.data === "pong") return;
+    const data = JSON.parse(m.data);
+    if (data.type === "error" || data.type === "ended") { over = true; video.hidden = true; return; }
+    if (data.type === "left") { if (peer) peer.stop(); peer = null; video.hidden = true; tell(ws, "left"); return; }
+    if (data.type === "ready") {
+      if (peer) peer.stop();
+      tell(ws, "connecting");
+      peer = call(ws, "host", (s) => { tell(ws, s); if (s === "failed") { video.hidden = true; } },
+                  (stream) => { video.srcObject = stream; video.hidden = false; });
+      return;
+    }
+    if (peer) await handle(peer, ws, data);
+  };
+  ws.onclose = () => { clearInterval(ping); if (!over) { setTimeout(open, wait); wait = Math.min(wait * 2, 30000); } };
+}
+open();
+</script></body></html>`;
+
+// Tests read these; Workers only allow handlers and classes as the module's own exports.
+export function shared() {
+  return { ROOM_LIFE_MS, STUN, MAX_MESSAGE, FAILED, TIPS, GUEST_PAGE, HOST_PAGE };
+}

@@ -4923,6 +4923,7 @@ class MainWindow(QMainWindow):
         """Hand a copy of the collection to the engine after every edit, and save it unless mid-drag."""
         if save:
             self._sync_phones()
+            self._tidy_guests()
         if not save:  # mid-drag: at most one copy per frame, the newest (copying on every mouse move lagged)
             timer = getattr(self, "_drag_send", None)
             if timer is None:
@@ -5120,6 +5121,12 @@ class MainWindow(QMainWindow):
             if timer is not None:
                 timer.stop()
         else:
+            if getattr(self, "_guest_session", None) is not None:  # the guest leaf isn't kept past its link
+                from sprigcast.app import guest
+
+                self._guest_session = None
+                if guest.remove_leaves(self.collection):
+                    self.collection.save(self.scenes_path)  # the guest's page closing tells the guest "left"
             self._save_pending()
             self._save_thumbs()
             self.gardens.close()
@@ -5505,6 +5512,50 @@ class MainWindow(QMainWindow):
             detail += "\nHas filters"
         what = PART if config.kind == PART_KIND else KIND_NAMES.get(self._look_kind(config), config.kind)
         row.setToolTip(tr("{name}  ({what}){detail}", name=config.name, what=what, detail=detail))
+
+    def _tidy_guests(self) -> None:
+        """Guest link (P4): its leaf is there only while a link is in use; one left over (a garden saved mid-call,
+        SprigCast closed) goes. Loaded only when the garden has one."""
+        if getattr(self, "_guest_session", None) is not None:
+            return
+        if not any(c.kind == "browser" and c.settings.get("guest") for c in self.collection.sources):
+            return
+        from sprigcast.app import guest
+
+        if guest.tidy(self.collection):
+            QTimer.singleShot(0, self, self._changed)
+            QTimer.singleShot(0, self, lambda: self._refresh_sources(keep_row=0))
+
+    def start_guest_link(self):
+        """Guest link (P4): a new link with its leaf in the current bloom. Returns the guest.Session (its guest_url
+        is what the streamer sends) or raises guest.GuestError with words to show. One link at a time."""
+        from sprigcast.app import guest
+
+        scene = self._scene()
+        if scene is None:
+            raise guest.GuestError(tr("Select a scene first."))
+        if getattr(self, "_guest_session", None) is not None:
+            return self._guest_session
+        if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
+            scene = self._open_bloom_sprig(scene)
+        self._guest_session = guest.start(self.collection, scene)
+        self._changed()
+        self._refresh_sources(keep_row=0)
+        self._refresh_audio()
+        return self._guest_session
+
+    def end_guest_link(self) -> None:
+        """Ends the link (the guest is told) and removes its leaf."""
+        session = getattr(self, "_guest_session", None)
+        if session is None:
+            return
+        from sprigcast.app import guest
+
+        self._guest_session = None
+        guest.end(self.collection, session)
+        self._changed()
+        self._refresh_sources(keep_row=0)
+        self._refresh_audio()
 
     def _sync_phones(self) -> None:
         """Phone Camera leaves: their page server runs while there is one (app/phone_camera.py). Loaded only once
