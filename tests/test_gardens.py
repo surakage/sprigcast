@@ -492,3 +492,24 @@ def test_a_garden_switch_writes_the_garden_out_once(window, monkeypatch):
     assert len(written) == 2  # the garden left (saved) and the one coming in
     assert w._undo_current == real(w.collection) and not w._undo
     assert w.scenes_path.read_text(encoding="utf-8") == real(w.collection)
+
+
+def test_window_restores_an_earlier_version_of_the_garden(window):
+    """Upgrade list Q4: Gardens > Restore Earlier Version puts a saved copy back, and what was there becomes the
+    last save (so it can be undone the same way)."""
+    from sprigcast.core import backups
+
+    w = window
+    w.collection.save(w.scenes_path)
+    before = {s.name for s in w.collection.scenes if s.kind == "show"}
+    w.collection.scenes[0].name = "Changed Bloom"
+    w.collection.save(w.scenes_path)  # the earlier one is now the last good copy
+    versions = w.gardens.earlier_versions()
+    assert versions and versions[0][0] == backups.last_good(w.scenes_path)
+    assert versions[0][1].startswith("Before the last save")
+    assert w.gardens.restore_earlier(versions[0][0]) is None
+    assert {s.name for s in w.collection.scenes if s.kind == "show"} == before
+    assert "Changed Bloom" in backups.last_good(w.scenes_path).read_text(encoding="utf-8")
+    w.streaming = object()
+    assert "Stop streaming" in w.gardens.restore_earlier(versions[0][0])
+    w.streaming = None
