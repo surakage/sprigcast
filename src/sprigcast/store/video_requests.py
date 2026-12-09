@@ -49,11 +49,11 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu, register_tool
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 1, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 2, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
@@ -967,3 +967,13 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+def _open_window(api) -> None:
+    """Tools → Video Requests…: the list, Play/Pause, Skip, Play Now, Remove and the rules (app/video_requests_window.py)."""
+    from sprigcast.app.video_requests_window import open_video_requests
+
+    open_video_requests(api.host)
+
+
+register_tool("Video Requests…", _open_window)
