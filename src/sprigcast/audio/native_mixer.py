@@ -150,8 +150,11 @@ def make_monitor(mixer, device: str | None = None):
 
     from sprigcast.audio import monitor
 
-    # The engine plays sound with WASAPI only: a Mac or Linux plays monitoring in Python (audio/monitor.py).
-    if getattr(mixer, "native", False) and monitor.BACKEND == "wasapi" and not os.environ.get("SPRIGCAST_NO_NATIVE_MONITOR"):
+    # The engine plays sound itself on all three: WASAPI, a Mac's Core Audio (AudioQueue) and Linux's PulseAudio
+    # (PipeWire's pulse server too). Python's monitor fed its device from Python and stuttered when the computer
+    # got busy (Mac 0.6 test build 5). SPRIGCAST_NO_NATIVE_MONITOR=1 keeps Python's.
+    if getattr(mixer, "native", False) and monitor.BACKEND in ("wasapi", "coreaudio", "pulse") and not os.environ.get(
+            "SPRIGCAST_NO_NATIVE_MONITOR"):
         return EngineMonitor(mixer, device)
     return Monitor(device)
 
@@ -190,7 +193,7 @@ class EngineMonitor:
             if self._playback is not None or self._python is not None:
                 return self._playback is not None
             try:
-                self._playback = self._mixer._engine.play(what, self.device or "")
+                self._playback = self._mixer._engine.play(what, self._engine_device())
                 return True
             except Exception as exc:  # noqa: BLE001 (Python plays it)
                 log.warning("monitor: the engine can't play it (%s); Python plays it", exc)
@@ -199,6 +202,18 @@ class EngineMonitor:
                 self._python = Monitor(self.device)
                 self._python.start()
                 return False
+
+    def _engine_device(self) -> str:
+        """The device as the engine finds it: Windows and a Mac by the name shown, Linux by its sink's name."""
+        if not self.device:
+            return ""
+        from sprigcast.audio import monitor
+
+        if monitor.BACKEND == "pulse":
+            from sprigcast.sources import pulse
+
+            return pulse.find_sink(self.device) or self.device
+        return self.device
 
     def detach(self) -> None:
         with self._lock:
@@ -313,6 +328,8 @@ class LevelLog:
                             device or "the default recording device", minutes + 1,
                             "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
+                            "NVIDIA Broadcast sends silence while it hears no voice (that's normal)" if
+                            "nvidia broadcast" in (device or "").lower() else
                             "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
                             f"is it muted on the device or in {SYSTEM_NAME}?")
 
@@ -810,7 +827,7 @@ class NativeMixer:
             why = "SPRIGCAST_NO_NATIVE_CAPTURE is set"
         elif _python_chain(source, sound) is not None:
             why = "it has filters only Python has (" + ", ".join(_python_only(source)) + ")"
-        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
+        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform not in ("win32", "darwin"):
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
             why = "the engine doesn't read this kind of sound here"
@@ -856,10 +873,17 @@ class NativeMixer:
     def _open_inputs(self) -> dict[str, str]:
         """Sound id -> device name, for the microphones and capture cards the engine has open (not what plays on
         the PC: silence there is ordinary)."""
+        from sprigcast.audio.mixer import source_gain
+
         out = {}
         for source, sound in list(self._sounds):
             key = sound.capture_key
             if sound.capture is not None and key is not None and not key[1]:
+                try:
+                    if source_gain(source) <= 0:
+                        continue  # muted (or at no volume): its meter reads silence however loud it is (PC 0.6 b5)
+                except Exception:  # noqa: BLE001
+                    pass
                 out[str(getattr(source, "id", ""))] = str(key[0] or "")
         return out
 

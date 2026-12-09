@@ -77,7 +77,10 @@ def crash_line(crash) -> str:
 def _summary(kind: str, crash, title: str = "", left_out: list[str] | None = None) -> str:
     from sprigcast.app.logbook import _version
 
-    lines = [f"SprigCast {_version()}", f"{tester_report._system_word()}: {tester_report._windows()}", f"Report: {kind}"]
+    from sprigcast.core import helper_health
+
+    lines = [f"SprigCast {_version()}", f"{tester_report._system_word()}: {tester_report._windows()}", f"Report: {kind}",
+             helper_health.line()]
     if title:
         lines.append(f"Title: {title}")
     if left_out:
