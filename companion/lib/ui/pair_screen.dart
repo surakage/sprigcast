@@ -79,7 +79,11 @@ class _PairScreenState extends State<PairScreen> {
               Center(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24),
-                  child: SizedBox(width: 260, height: 260, child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError)),
+                  child: SizedBox(
+                    width: 260,
+                    height: 260,
+                    child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError),
+                  ),
                 ),
               )
             else ...[
@@ -87,13 +91,7 @@ class _PairScreenState extends State<PairScreen> {
               SizedBox(height: 10),
               _field(code, '6-Digit Code', '123456', TextInputType.number, digits: true),
               SizedBox(height: 14),
-              CanopyButton(
-                label: 'Connect',
-                onTap: _typed,
-                fill: Canopy.accent,
-                ink: Canopy.accentText,
-                edge: Canopy.accent,
-              ),
+              CanopyButton.job(Canopy.save, label: 'Connect', onTap: _typed),
             ],
             if (message != null) ...[
               SizedBox(height: 12),

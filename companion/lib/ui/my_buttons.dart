@@ -142,7 +142,12 @@ class _MyButtonsState extends State<MyButtons> {
     );
   }
 
-  Widget _action(MyButton b, bool connected) => _Tile(label: b.label, onTap: connected ? () => _press(b) : null);
+  Widget _action(MyButton b, bool connected) => _Tile(
+    label: b.label,
+    icon: Icons.bolt_rounded,
+    iconColor: Canopy.muted,
+    onTap: connected ? () => _press(b) : null,
+  );
 
   Widget _mute(MyButton b, bool connected) {
     final s = m.sound(b.id);
@@ -152,7 +157,7 @@ class _MyButtonsState extends State<MyButtons> {
       pearl: true,
       icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
       iconColor: muted ? const Color(0xFFD23A33) : const Color(0xFF1E9B58),
-      sub: s == null ? 'Not found' : (muted ? 'Muted' : 'On'),
+      sub: s == null ? 'Not Found' : (muted ? 'Muted' : 'On'),
       onTap: connected && s != null ? () => _press(b) : null,
     );
   }
@@ -190,7 +195,7 @@ class _Tile extends StatelessWidget {
                 if (icon != null) Icon(icon, size: 22, color: iconColor),
                 Text(
                   label,
-                  maxLines: icon == null ? 3 : 1,
+                  maxLines: sub == null ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 13, height: 1.2),
@@ -229,7 +234,13 @@ class _EditTile extends StatelessWidget {
           onTap: onTap,
           child: Tooltip(
             message: empty ? 'Pick Buttons' : 'Edit Buttons',
-            child: Center(child: Icon(empty ? Icons.add_rounded : Icons.edit_rounded, color: Canopy.muted, size: 26)),
+            child: Center(
+              child: Icon(
+                empty ? Icons.add_rounded : Icons.edit_rounded,
+                color: empty ? Canopy.add : Canopy.edit,
+                size: 28,
+              ),
+            ),
           ),
         ),
       ),
@@ -309,12 +320,7 @@ class _PickerState extends State<_Picker> {
                 ),
               ),
               const SizedBox(height: 14),
-              CanopyButton(
-                label: 'Done',
-                fill: Canopy.accent,
-                ink: Canopy.accentText,
-                onTap: () => Navigator.pop(context, picked),
-              ),
+              CanopyButton.job(Canopy.save, label: 'Done', onTap: () => Navigator.pop(context, picked)),
             ],
           ),
         ),

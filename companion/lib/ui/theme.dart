@@ -108,6 +108,17 @@ class Canopy {
   static String get logo => c.dark ? 'assets/brand/logo.png' : 'assets/brand/logo-light.png';
 
   // The same in both looks: pink for Live and Recording, the off-white pearl buttons, platform colours.
+  // One colour, one job (the main app's colour sheet, user 2026-12-04): a streamer knows what a button does from
+  // its colour alone. Same in Dark and Light, like the main app. Pink stays for on air only.
+  static const save = Job(Color(0xFF5FDD97), Color(0xFF0C2B1A), Color(0xFF2A9A5C)); // Go and keep: Start, Pair, Done
+  static const remove = Job(Color(0xFFD6424A), Color(0xFFFFFFFF), Color(0xFF9C2229)); // Stop, Forget, take away
+  static const apply = Job(Color(0xFF73BDEA), Color(0xFF0B2236), Color(0xFF3A80B5)); // Use or check it now
+  static const clip = Job(Color(0xFFC2369B), Color(0xFFFFFFFF), Color(0xFF5E0F48)); // Clip: magenta
+  static const chat = Job(Color(0xFFB2D858), Color(0xFF1E2C04), Color(0xFF5E8A12)); // Chat: lime
+  static const edit = Color(0xFFD6B10C); // the Edit pencil: yellow
+  static const add = Color(0xFF2FAE6B); // Add: green
+  static const menu = Color(0xFF8A55D6); // menus and More: violet
+
   static const live = Color(0xFFF0477F);
   static const liveEdge = Color(0xFFC2305F);
   static const pearl = Color(0xFFF4F3EE);
@@ -199,6 +210,12 @@ class Section extends StatelessWidget {
 }
 
 /// A rounded button with a visible edge. [fill] and [ink] colour it by its job.
+/// A job colour: fill, words, edge.
+class Job {
+  const Job(this.fill, this.ink, this.edge);
+  final Color fill, ink, edge;
+}
+
 class CanopyButton extends StatelessWidget {
   const CanopyButton({
     super.key,
@@ -210,6 +227,12 @@ class CanopyButton extends StatelessWidget {
     this.edge,
     this.big = false,
   });
+
+  /// A button in its job's colour.
+  CanopyButton.job(Job job, {super.key, required this.label, this.sub, required this.onTap, this.big = false})
+    : fill = job.fill,
+      ink = job.ink,
+      edge = job.edge;
   final String label;
   final String? sub;
   final VoidCallback? onTap;

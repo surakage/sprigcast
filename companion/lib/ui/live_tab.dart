@@ -142,7 +142,8 @@ class _LiveTabState extends State<LiveTab> {
               child: Row(
                 children: [
                   Expanded(
-                    child: CanopyButton(
+                    child: CanopyButton.job(
+                      Canopy.clip,
                       label: 'Clip',
                       onTap: connected
                           ? () => m.client.ask('clip.save').then((r) {
@@ -205,7 +206,7 @@ class _LiveTabState extends State<LiveTab> {
           else
             for (final p in notLive)
               row('${p['name'] ?? p['service']}', _stateWord('${p['state']}'), color: Canopy.warn),
-          row('Dropped frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
+          row('Dropped Frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
         ],
       ),
     );

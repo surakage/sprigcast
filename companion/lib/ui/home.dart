@@ -178,7 +178,7 @@ class _HomeState extends State<Home> {
                     _pill(m),
                     const TipButton(),
                     PopupMenuButton<String>(
-                      icon: Icon(Icons.more_vert_rounded, color: Canopy.muted),
+                      icon: Icon(Icons.more_vert_rounded, color: Canopy.menu),
                       color: Canopy.panel,
                       onSelected: (picked) => picked == 'forget' ? widget.onForget() : look.value = picked,
                       itemBuilder: (_) => [
@@ -189,7 +189,13 @@ class _HomeState extends State<Home> {
                         ])
                           CheckedPopupMenuItem(value: id, checked: look.value == id, child: Text(label)),
                         const PopupMenuDivider(),
-                        const PopupMenuItem(value: 'forget', child: Text('Forget This PC')),
+                        PopupMenuItem(
+                          value: 'forget',
+                          child: Text(
+                            'Forget This PC',
+                            style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800),
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -274,9 +280,15 @@ class _TwoPanes extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                     color: Canopy.chrome,
-                    child: Text(
-                      'Chat',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                    child: Row(
+                      children: [
+                        Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.edge),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Chat',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(child: right),

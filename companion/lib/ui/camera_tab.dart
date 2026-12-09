@@ -240,12 +240,10 @@ class _CameraTabState extends State<CameraTab> {
           ),
         ),
         const SizedBox(height: 10),
-        CanopyButton(
+        CanopyButton.job(
+          sending ? Canopy.remove : Canopy.save,
           big: true,
           label: screen ? (sending ? 'Stop Sharing' : 'Share My Screen') : (sending ? 'Stop Sending' : 'Start Sending'),
-          fill: sending ? Canopy.pearl : Canopy.accent,
-          ink: sending ? Canopy.pearlText : Canopy.accentText,
-          edge: sending ? Canopy.buttonEdge : Canopy.accent,
           onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
         ),
         const SizedBox(height: 8),
@@ -328,8 +326,10 @@ class _CameraTabState extends State<CameraTab> {
                     if (snap.connectionState != ConnectionState.done)
                       Text('Looking…', style: TextStyle(color: Canopy.muted))
                     else if (cameras.isEmpty)
-                      Text(screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
-                          style: TextStyle(color: Canopy.muted))
+                      Text(
+                        screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
+                        style: TextStyle(color: Canopy.muted),
+                      )
                     else
                       for (final c in cameras)
                         Padding(
@@ -341,7 +341,7 @@ class _CameraTabState extends State<CameraTab> {
                         ),
                     if (snap.connectionState == ConnectionState.done) ...[
                       const SizedBox(height: 4),
-                      CanopyButton(label: 'Look Again', onTap: () => setState(() => listed = null)),
+                      CanopyButton.job(Canopy.apply, label: 'Look Again', onTap: () => setState(() => listed = null)),
                     ],
                   ],
                 ),
@@ -376,13 +376,7 @@ class _CameraTabState extends State<CameraTab> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  CanopyButton(
-                    label: 'Connect',
-                    fill: Canopy.accent,
-                    ink: Canopy.accentText,
-                    edge: Canopy.accent,
-                    onTap: _pair,
-                  ),
+                  CanopyButton.job(Canopy.save, label: 'Connect', onTap: _pair),
                 ],
               ],
             ),
