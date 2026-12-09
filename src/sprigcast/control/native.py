@@ -101,6 +101,7 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
@@ -1774,6 +1775,30 @@ class NativeApi:
         log.info("control: an app took a phone camera key")
         return {"url": srv.phone_url(code), "key": key}
 
+    def _caller_name(self) -> str:
+        """The asking app's paired name (Settings → Connections), else what it called itself; "" for a web link."""
+        caller = getattr(self, "caller", None)
+        if caller is None:
+            return ""
+        pairing, key = getattr(caller, "pairing", None), getattr(caller, "key", "")
+        device = next((d for d in (pairing.devices if pairing is not None else ()) if key and d.key == key), None)
+        return device.name if device is not None else getattr(caller, "name", "")
+
+    @action("phone.log", "Save the companion app's log lines on this PC (one rolling file per paired device, about "
+            "1 MB, in SprigCast's logs folder), so they go into reports and opt-in log sharing with the PC's logs. "
+            "Lines are cleaned again with the PC's privacy rules.", lines="up to 500 lines, each up to 2000 characters",
+            all="?true: a whole Send Logs Now batch (lines may repeat)")
+    def phone_log(self, data):
+        from sprigcast.app import phone_logs
+
+        lines = _get(data, "lines", list)
+        _get(data, "all", bool, optional=True, default=False)
+        if len(lines) > phone_logs.MAX_LINES:
+            raise _bad(f"Send at most {phone_logs.MAX_LINES} lines at a time.", field="lines", reason="too_many")
+        if not all(isinstance(line, str) for line in lines):
+            raise _bad("lines must be text.", field="lines")
+        return {"saved": phone_logs.save(self._caller_name() or "app", lines)}
+
     @action("chat.recent", "The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines "
             "are kept only while an app asks for chat (events [\"chat\"]).", count="?how many, 1 to 50 (default 50)")
     def chat_recent(self, data):
@@ -2881,7 +2906,11 @@ class NativeSession:
                 yield json.dumps({"id": message.get("id"), "ok": False, "error": refused["error"]})
                 return
             else:
-                result = self.api.run_batch(steps, dry_run)
+                self.api.caller = self
+                try:
+                    result = self.api.run_batch(steps, dry_run)
+                finally:
+                    self.api.caller = None
                 ok = all(r["ok"] for r in result["steps"]) and len(result["steps"]) == len(steps)
                 yield json.dumps({"id": message.get("id"), "ok": ok, "result": result}, default=str)
                 return
@@ -2921,7 +2950,11 @@ class NativeSession:
                           "result": {"steps": results}}, default=str)
 
     def answer(self, message: dict[str, Any]) -> dict[str, Any]:
-        return answer(self.api, message)
+        self.api.caller = self  # which app asks (phone.log files its lines by the asker's paired name)
+        try:
+            return answer(self.api, message)
+        finally:
+            self.api.caller = None
 
 
 def answer(api: NativeApi, message: dict[str, Any]) -> dict[str, Any]:

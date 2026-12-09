@@ -479,6 +479,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 
 | Action | What it does | Fields |
 | --- | --- | --- |
+| `phone.log` | Save the companion app's log lines on this PC, so reports and opt-in log sharing carry them with the PC's logs. One rolling file per paired device (`phone-<name>.log`, about 1 MB plus one older copy) in SprigCast's logs folder; lines are cleaned again with the PC's privacy rules. Answers `saved`. | `lines` (up to 500, each up to 2000 characters), `all` (optional: a whole Send Logs Now batch) |
 | `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired}]. `url` is the phone's page (https on the home network, empty without one). | |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
 

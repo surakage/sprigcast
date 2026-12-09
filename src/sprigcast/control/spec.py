@@ -32,6 +32,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "audio": {"type": "string", "values": ["stream", "vod"]},
     "queue": {"type": "string", "accepts": "queue name"},
     "name": {"type": "string"},
+    "lines": {"type": "array", "items": "string"},
+    "all": {"type": "boolean"},
     "kind": {"type": "string"},
     "state": {"type": ["string", "null"]},
     "expression": {"type": "string"},
@@ -332,6 +334,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
+    "phone.log": [("saved", "integer", "how many lines were kept")],
     "phone.cameras": [("cameras", "array", "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a "
                                          "home network), live (a phone is sending now), state, paired}")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
