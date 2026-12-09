@@ -51,7 +51,11 @@ class CameraSlot extends ChangeNotifier {
   bool loading = true;
   bool _gone = false;
 
+  /// Why the last link was dropped, shown on the link screen until a new link is made.
+  String? lostNote;
+
   void use(CameraLink l) {
+    lostNote = null;
     sender?.dispose();
     link = l;
     sender = CameraSender(CameraSignal(l), screen: screen, iPhone: defaultTargetPlatform == TargetPlatform.iOS)
@@ -63,6 +67,15 @@ class CameraSlot extends ChangeNotifier {
     final s = sender;
     if (s == null) return;
     s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
+    if (s.lost && s.state == Sending.failed) {
+      // the link is dead (SprigCast reset, leaf deleted): drop it so the tab asks to link again, keeping the reason
+      final why = s.note;
+      forget().then((_) {
+        lostNote = why;
+        notifyListeners();
+      });
+      return;
+    }
     // the certificate is remembered on first use: keep it
     if (link != null) keeper.save(link!);
     notifyListeners();
