@@ -10,7 +10,7 @@ final class AudioEncoder {
   var onFrame: ((Data, Double) -> Void)?
   static let sampleRate = 48_000
   static let channels = 2
-  static let headroom: Float = 0.891  // -1 dB; the limiter below is only a safety net now
+  static let headroom: Float = 0.708  // -3 dB
 
   private let pcm = AVAudioFormat(
     commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: AVAudioChannelCount(channels),
@@ -35,8 +35,6 @@ final class AudioEncoder {
   private var failed = false
   /// Loudest sample since the last read (0...1), for the log's level line.
   var peak: Float = 0
-  /// Loudest sample as iOS handed it over, before the lift.
-  var rawPeak: Float = 0
 
   func encode(_ sample: CMSampleBuffer) {
     guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
@@ -52,20 +50,7 @@ final class AudioEncoder {
     let copied = CMSampleBufferCopyPCMDataIntoAudioBufferList(
       sample, at: 0, frameCount: Int32(frames), into: input.mutableAudioBufferList)
     guard copied == noErr else { return }
-    // iOS skips sound while nothing plays. Counting samples alone would then put every later frame behind real
-    // time and SprigCast would drop or stretch it, so after a gap (or a jump) the clock restarts at the buffer's time.
-    let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-    if let firstTime {
-      let expected = firstTime + Double(packed * 1024 + Int(pending?.frameLength ?? 0)) / Double(Self.sampleRate)
-      if abs(at - expected) > 0.1 {
-        ShareLog.write(String(format: "sound: clock restarted (%.0f ms gap)", (at - expected) * 1000))
-        self.firstTime = at
-        packed = 0
-        pending = nil
-      }
-    } else {
-      firstTime = at
-    }
+    if firstTime == nil { firstTime = CMSampleBufferGetPresentationTimeStamp(sample).seconds }
     if resamplerFrom != from {
       resampler = AVAudioConverter(from: from, to: pcm)
       resamplerFrom = from
@@ -88,52 +73,17 @@ final class AudioEncoder {
       return input
     }
     if error != nil || out.frameLength == 0 { return }
-    // iOS lowers the apps' sound it hands a broadcast along with the phone's volume. Streamers keep the phone
-    // quiet so their mic doesn't pick it up, so the sound is lifted back by what the volume took (up to
-    // volumeRangeDB), then a limiter keeps every peak under -3 dBFS: a straight lift clipped and crackled.
-    let lift = Self.headroom * volumeLift()
-    let channels = Int(pcm.channelCount)
-    for i in 0..<Int(out.frameLength) {
-      var loudest: Float = 0
-      for ch in 0..<channels { loudest = max(loudest, abs(out.floatChannelData![ch][i])) }
-      rawPeak = max(rawPeak, loudest)
-      var gain = lift * limit
-      if loudest * gain > Self.ceiling {
-        limit = Self.ceiling / (loudest * lift)  // instant attack: never over the ceiling
-        gain = lift * limit
-      } else if limit < 1 {
-        limit = min(1, limit * Self.release)  // let go slowly (about 6 dB a second)
-      }
-      for ch in 0..<channels {
-        let v = out.floatChannelData![ch][i] * gain
-        out.floatChannelData![ch][i] = v
-        peak = max(peak, abs(v))
+    // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = out.floatChannelData![ch]
+      for i in 0..<Int(out.frameLength) {
+        p[i] = max(-1, min(1, p[i] * Self.headroom))
+        peak = max(peak, abs(p[i]))
       }
     }
     append(out)
     pack()
   }
-
-  /// The phone's volume (0...1) as last read, for the log.
-  private(set) var volume: Float = 1
-  private var volumeReadAt: TimeInterval = 0
-
-  /// Gain that undoes the phone volume's cut: linear in dB, 0 dB at full, +33 dB at volume 0.
-  private func volumeLift() -> Float {
-    let now = ProcessInfo.processInfo.systemUptime
-    if now - volumeReadAt > 0.5 {
-      volume = AVAudioSession.sharedInstance().outputVolume
-      volumeReadAt = now
-    }
-    return powf(10, Self.volumeRangeDB * (1 - volume) / 20)
-  }
-
-  // No lift: measured on the phone, iOS hands over the apps' sound at -10..-14 dBFS even at volume 0, so a lift
-  // only drove the limiter into constant, crackly gain riding. Kept as a knob (0 = off).
-  static let volumeRangeDB: Float = 0
-  static let ceiling: Float = 0.708  // -3 dBFS
-  static let release: Float = powf(10, 6 / 20 / Float(sampleRate))
-  private var limit: Float = 1  // the limiter's own cut (1 = none)
 
   private func append(_ buffer: AVAudioPCMBuffer) {
     let have = pending?.frameLength ?? 0
