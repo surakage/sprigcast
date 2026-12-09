@@ -634,6 +634,7 @@ def serve() -> None:
                 inbox.got.emit(json.loads(line))
             except ValueError:
                 continue
+        log.info("plugin helper: ending (SprigCast's pipe closed)")
         inbox.got.emit({"op": "quit"})  # SprigCast closed (or stopped): the sources go with it
 
     threading.Thread(target=listen, name="plugin-helper-inbox", daemon=True).start()

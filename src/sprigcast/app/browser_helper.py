@@ -788,6 +788,10 @@ def serve() -> None:
     def handle(message: dict) -> None:
         op, source_id = message.get("op"), message.get("id", "")
         if op == "quit":
+            # Why it ends goes in SprigCast's log: a Mac helper ended (code -6) with nothing before it saying why
+            # (Maple, 2026-12-09).
+            logging.getLogger(__name__).info("page helper: ending (%s)", message.get("why") or "SprigCast asked")
+            quitting.append(True)
             app.quit()
         elif op == "open":
             host.open(source_id, message.get("settings") or {})
@@ -808,6 +812,7 @@ def serve() -> None:
                 window.raise_()
                 window.activateWindow()
 
+    quitting: list[bool] = []
     inbox.got.connect(handle, Qt.ConnectionType.QueuedConnection)
 
     def listen() -> None:
@@ -816,11 +821,13 @@ def serve() -> None:
                 inbox.got.emit(json.loads(line))
             except ValueError:
                 continue
-        inbox.got.emit({"op": "quit"})  # SprigCast closed (or stopped): the pages go with it
+        inbox.got.emit({"op": "quit", "why": "SprigCast's pipe closed"})  # SprigCast closed: the pages go with it
 
     threading.Thread(target=listen, name="browser-helper-inbox", daemon=True).start()
     try:
         app.exec()
+        if not quitting:
+            logging.getLogger(__name__).warning("page helper: its window loop ended without being asked")
     finally:
         sound_timer.stop()
         host.shutdown()
