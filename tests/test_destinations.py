@@ -987,7 +987,11 @@ def test_edit_rows_all_draw_and_take_clicks_in_a_short_list(app, tmp_path, monke
     col = _collection()
     col.outputs = [Output(id="yt", type="stream", service="youtube", canvas="horizontal"),
                    Output(id="tw", type="stream", service="twitch", canvas="horizontal"),
-                   Output(id="yt2", type="stream", service="youtube", canvas="vertical")]
+                   Output(id="yt2", type="stream", service="youtube", canvas="vertical"),
+                   # (Dew's sweep 45) Edit's places are one line high now: three fit, so six to make it scroll
+                   Output(id="k1", type="stream", service="kick", canvas="horizontal"),
+                   Output(id="k2", type="stream", service="kick", canvas="vertical"),
+                   Output(id="fb", type="stream", service="facebook", canvas="horizontal")]
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
         w.resize(1280, 720)

@@ -1641,10 +1641,10 @@ class LiveSide(QWidget):
             box.setToolTip(tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
-        outer.setContentsMargins(*((10, 10, 12, 10) if self.editing else (0, 0, 0, 0)))
+        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (0, 0, 0, 0)))
         outer.setSpacing(10 if self.editing else 6)
         line = QHBoxLayout()
-        line.setSpacing(10 if self.editing else 12)
+        line.setSpacing(5 if self.editing else 12)
         if self.editing:
             grip = QLabel()
             grip.setPixmap(icons.pixmap("grip", theme.MUTED, 16, max(2.0, self.devicePixelRatioF())))
@@ -1652,8 +1652,9 @@ class LiveSide(QWidget):
             grip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             line.addWidget(grip)
         tile = QLabel()
-        tile.setFixedSize(32, 32)
-        tile.setPixmap(platform_logos.tile(place.service, 32, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
+        logo = 26 if self.editing else 32  # (Dew's sweep 45) Edit's one line: room for the name beside the tools
+        tile.setFixedSize(logo, logo)
+        tile.setPixmap(platform_logos.tile(place.service, logo, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
                                            ratio=max(2.0, self.devicePixelRatioF())))
         tile.setAccessibleName(place.name)
         tile.setStyleSheet("background: transparent;")
@@ -1677,16 +1678,19 @@ class LiveSide(QWidget):
         line.addWidget(tile)
         line.addLayout(words, 1)
         line.addWidget(problem)
+        tools_at = line.count()  # (Dew's sweep 45) Edit's tools go on this line, in place of the switch
         line.addWidget(switch)
+        switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         outer.addLayout(line)
-        if not self.editing:
-            box.setFixedHeight(44)  # a QPushButton sizes to its text, not its layout: give it the row's height
+        # One line high in Edit too: the tools on a second line made each place twice as tall, and the card showed
+        # under two of them. A QPushButton sizes to its text, not its layout: give it the row's height.
+        box.setFixedHeight(50 if self.editing else 44)
         self.place_rows[place.id] = (tile, name, note, switch)
         box.setProperty("place_id", place.id)
         if self.editing:
             tools_row = QHBoxLayout()
-            tools_row.setContentsMargins(26, 0, 0, 0)  # under the logo, so the tools read as this place's
-            tools_row.setSpacing(6)
+            tools_row.setContentsMargins(0, 0, 0, 0)
+            tools_row.setSpacing(4)
             tools: dict[str, QPushButton] = {}
 
             def group() -> QHBoxLayout:
@@ -1718,13 +1722,12 @@ class LiveSide(QWidget):
                 b.setCheckable(True)
                 b.setChecked(place.canvas == shape)
                 b.clicked.connect(lambda _=False, pid=place.id, s=shape: self._pick_shape(pid, s))
-            tools_row.addStretch(1)
             ends = group()
             tool(ends, "settings", "gear", "Key, bitrate and everything else").clicked.connect(
                 lambda _=False, pid=place.id: self.on_destination(pid))
             remove = tool(ends, "remove", "trash", "Remove this place", theme.BAD)
             remove.clicked.connect(lambda _=False, pid=place.id, b=remove: self._remove_clicked(pid, b))
-            outer.addLayout(tools_row)
+            line.insertLayout(tools_at, tools_row)
             self.place_tools[place.id] = tools
         return box
 

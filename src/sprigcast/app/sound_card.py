@@ -133,12 +133,12 @@ class Sound:
 
 
 def note_text(sound: Sound) -> str:
-    """A sound row's note: muted, on desktop, or its volume when not 0 dB."""
+    """A sound row's note: muted, on desktop, or its volume (Dew's sweep 45: 0 dB too, so every row says it)."""
     if sound.muted:
         return "muted"
     if sound.desktop:
         return "on desktop"
-    return f"{sound.volume_db:+.0f} dB" if sound.volume_db else ""
+    return f"{sound.volume_db:+.0f} dB" if round(sound.volume_db) else "0 dB"
 
 
 class VolumeMeter(ThinMeter):
