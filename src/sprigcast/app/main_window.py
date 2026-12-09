@@ -8875,6 +8875,7 @@ class MainWindow(QMainWindow):
         log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
                  recording_start_words(self.recording, settings))
         self._chapters_marked = 0
+        self._start_mic_files()
         self.live_side.set_recording(True)
         self._refresh_recording_status()
         if space:
@@ -8882,6 +8883,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr(space), 20000)
         self._remind_pending_video("recording")
         return {"started": True, "warnings": warnings}
+
+    def _start_mic_files(self) -> None:
+        """P2: each mic as its own WAV beside the recording, when Settings asks for it."""
+        self._mic_files = None
+        if not self.collection.recording.mic_files or self.recording is None:
+            return
+        from sprigcast.output.sound_record import MicFiles
+
+        try:
+            first = Path(self.recording.paths[0])
+            self._mic_files = MicFiles.start(self.collection.sources, first.parent, first.stem)
+        except Exception:  # noqa: BLE001 (the recording itself goes on)
+            log.exception("mic files didn't start")
 
     def _start_sound_recording(self, remote: bool = False) -> dict:
         """Sound only (P1): the stream's sound to WAV, FLAC or MP3, no picture and no video encoder."""
@@ -8904,6 +8918,7 @@ class MainWindow(QMainWindow):
         log.info("recording started (%s): sound only, %s", "from an app" if remote else self._from(),
                  settings.sound_only.upper())
         self._chapters_marked = 0
+        self._start_mic_files()
         self.live_side.set_recording(True)
         self._refresh_recording_status()
         return {"started": True, "warnings": []}
@@ -9119,6 +9134,9 @@ class MainWindow(QMainWindow):
         self._say(tr("Finishing files…"))
         finishing: list = []
         session.stop(None if wait else finishing)
+        mics, self._mic_files = getattr(self, "_mic_files", None), None
+        if mics is not None:
+            mics.stop(None if wait else finishing)
         self.live_side.set_recording(False)
         self._side_status("rec", None)
         if not finishing:
@@ -9290,6 +9308,9 @@ class MainWindow(QMainWindow):
         if pause == session.paused:
             return None
         (session.pause if pause else session.resume)()
+        mics = getattr(self, "_mic_files", None)
+        if mics is not None:
+            mics.pause(pause)
         log.info("recording %s at %.0f s", "paused" if pause else "resumed", session.elapsed)
         self._say((tr("Recording paused") if pause else tr("Recording again")))
         self.live_side.set_recording(True, paused=pause)
