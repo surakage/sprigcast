@@ -33,6 +33,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+# Loaded with the chat itself, at start-up: the chat card's first drawing imported ImageOps on the window's thread
+# 15 s after start, while the warm-up read code from the disk, and the window froze 6.8 s (Dew, 0.6 test build 5).
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps  # noqa: F401
 
 from sprigcast.chat import PLATFORMS, ChatMessage, readable_colour
 from sprigcast.chat.feed import FEED, Line

@@ -222,35 +222,67 @@ class Hotkeys(QObject):
         self.mode = "off"  # "global", "window" (fallback) or "off"
         self._listener = None
         self._shortcuts: list[QShortcut] = []
+        self._made.connect(self._take)  # queued: the worker's emit lands on the window's thread
+
+    _bindings: dict[str, str] | None = None  # what's set up now
+    _generation = 0  # each apply's number: a listener made for an older apply is stopped, not kept
 
     def apply(self, hotkeys: dict[str, str]) -> None:
-        self.stop()
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
+        if bindings == self._bindings and (self._listener is not None or self._shortcuts):
+            return  # the same keys (another garden with the same hotkeys): nothing to set up again
+        self.stop()
+        self._bindings = bindings
         if not bindings:
             return
         if sys.platform != "win32":
             self._apply_native(bindings)
             return
-        try:
-            from pynput import keyboard
+        mapping = {}
+        for combo, action in bindings.items():
+            key = to_pynput(combo)
+            if key is None:
+                log.warning("hotkey %r for %s can't be used globally", combo, action)
+                continue
+            # pynput calls these on its own thread; emitting a signal hands them to the UI thread.
+            mapping[key] = lambda a=action: self._fire(a, "global")
+        # Made on a worker: pynput works out the keyboard layout as it's made, and that held the window 0.7-0.9 s
+        # on each garden switch (Dew, 0.6 test build 5). The keys work a moment later instead.
+        self._generation += 1
+        generation = self._generation
+        self.mode = "global"
 
-            mapping = {}
-            for combo, action in bindings.items():
-                key = to_pynput(combo)
-                if key is None:
-                    log.warning("hotkey %r for %s can't be used globally", combo, action)
-                    continue
-                # pynput calls these on its own thread; emitting a signal hands them to the UI thread.
-                mapping[key] = lambda a=action: self._fire(a, "global")
-            self._listener = _AnyKeys(keyboard)(mapping)
-            self._listener.daemon = True
-            self._listener.start()
-            self.mode = "global"
-        except Exception as exc:  # pynput missing or not supported here: fall back to in-app shortcuts
-            log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
-            self._listener = None
-            self._window_shortcuts(bindings)
+        def make():
+            try:
+                from pynput import keyboard
+
+                listener = _AnyKeys(keyboard)(mapping)
+                listener.daemon = True
+                listener.start()
+            except Exception as exc:  # pynput missing or not supported here: in-app shortcuts instead
+                log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
+                listener = None
+            self._made.emit(generation, listener)
+
+        from sprigcast.core import workers
+
+        workers.run(make, name="hotkeys")
+
+    _made = Signal(int, object)  # (generation, listener or None), from the worker to the window's thread
+
+    def _take(self, generation: int, listener) -> None:
+        if generation != self._generation:  # applied again since: this one is out of date
+            if listener is not None:
+                try:
+                    listener.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+            return
+        if listener is None:
+            self._window_shortcuts(self._bindings or {})
             self.mode = "window"
+            return
+        self._listener = listener
 
     def _apply_native(self, bindings: dict[str, str]) -> None:
         """A Mac's or Linux's own global hotkeys; any combo they don't take works while SprigCast is focused."""
@@ -291,6 +323,8 @@ class Hotkeys(QObject):
             shortcut.deleteLater()
         self._shortcuts = []
         self.mode = "off"
+        self._bindings = None
+        self._generation += 1  # a listener still being made is stopped when it arrives
 
 
 class PushKey:

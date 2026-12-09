@@ -65,6 +65,15 @@ def test_falls_back_to_window_shortcuts_without_a_global_hook(monkeypatch):
     assert hk.mode == "off" and not hk._shortcuts
 
 
+def _made(hk, seconds: float = 5.0) -> None:
+    import time
+
+    end = time.monotonic() + seconds
+    while hk._listener is None and not hk._shortcuts and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+
+
 def test_global_hook_gets_pynput_combos(monkeypatch):
     import sys
     import types
@@ -89,7 +98,10 @@ def test_global_hook_gets_pynput_combos(monkeypatch):
     fired = []
     hk.triggered.connect(fired.append)
     hk.apply({"toggle_stream": "Ctrl+Alt+L"})
+    _made(hk)  # made on a worker (it held the window 0.7-0.9 s on each garden switch)
     assert hk.mode == "global" and started["running"]
+    hk.apply({"toggle_stream": "Ctrl+Alt+L"})  # the same keys again (a garden switch): nothing made again
+    assert hk._listener is not None and started["running"]
     started["mapping"]["<ctrl>+<alt>+l"]()
     assert fired == ["toggle_stream"]
     hk.stop()
