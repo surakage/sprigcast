@@ -68,7 +68,8 @@ def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]
     return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}", "width": w, "height": h,
             FOLLOW: True, "keep_running": True, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
             "duck_voice": not screen,  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
-            KIND_KEY: SCREEN if screen else "camera"}
+            KIND_KEY: SCREEN if screen else "camera",
+            **({"monitor": True} if screen else {})}  # the phone's game/app sound: heard here too, like a capture card
 
 
 def sync(collection) -> bool:

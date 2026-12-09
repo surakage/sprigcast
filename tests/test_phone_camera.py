@@ -625,3 +625,24 @@ def test_a_newer_stream_from_the_phone_takes_over():
         assert relay.dropped == 1  # no engine yet: dropped, not kept
     finally:
         relay.close()
+
+
+def test_a_phone_is_connected_while_its_pictures_arrive_whatever_sends_them(server):
+    """Briar 2026-12-09: the companion app's screen showed in the leaf while the pop-up said "Waiting for your
+    phone": the app posts no /state, so pictures arriving at the leaf's page count."""
+    view = server.view_url("code1")
+    report = lambda frames, **more: _get(view + "/report", json.dumps(
+        {"connection": "connected", "frames": frames, "width": 720, "height": 1280, **more}).encode())
+    report(0)
+    assert not server.connected("code1")
+    report(30)
+    assert server.connected("code1")
+    report(30, cleared=True)  # stalled and blanked: no longer counts as new pictures
+    report(60, connection="failed")
+    assert server.connected("code1")  # still within SEEN_FOR_S of the last pictures
+
+
+def test_a_phone_screen_leaf_is_heard_here_but_a_camera_is_not():
+    from sprigcast.app import phone_camera
+    assert phone_camera.new_settings(screen=True)["monitor"] is True
+    assert "monitor" not in phone_camera.new_settings()

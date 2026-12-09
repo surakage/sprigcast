@@ -105,6 +105,7 @@ class Session:
         self.seen = 0.0  # when the phone last asked anything
         self.report = ""  # what the leaf's page last said it receives (logged when it changes)
         self.report_at = 0.0  # when a report line was last logged
+        self.frames = 0  # pictures the leaf's page had decoded at its last report
         self.video = (0, 0)  # the phone's picture as it arrives, turned the way the phone is held
         self.video_at = 0.0
         self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
@@ -159,6 +160,27 @@ def report_changed(line: str, before: str, logged_at: float, now: float) -> bool
     if _RATE.sub("", line) != _RATE.sub("", before):
         return True
     return line != before and now - logged_at >= REPORT_EVERY_S
+
+
+def _report_frames(text: str) -> int:
+    try:
+        return int((json.loads(text) or {}).get("frames") or 0)
+    except (ValueError, TypeError, AttributeError):
+        return 0
+
+
+def _pictures_arriving(text: str, before: int) -> bool:
+    """The leaf's page says new pictures were decoded since its last report on a connected link: the phone is live,
+    from the browser page or the companion app alike (Briar 2026-12-09: the app's screen showed while the pop-up
+    still said "Waiting for your phone")."""
+    try:
+        report = json.loads(text) or {}
+    except ValueError:
+        return False
+    if not isinstance(report, dict) or report.get("connection") != "connected" or report.get("cleared"):
+        return False
+    frames = _report_frames(text)
+    return frames > before or (frames > 0 and before > frames)  # more pictures, or a new link counting again
 
 
 def _report_size(text: str) -> tuple[int, int] | None:
@@ -737,6 +759,9 @@ def _handler(server: PhoneServer, phone: bool):
                     size = _report_size(text)
                     if size:
                         session.video, session.video_at = size, time.monotonic()
+                    if _pictures_arriving(text, session.frames):  # live by what arrives, whatever sends it (the
+                        session.state, session.seen = "live", time.monotonic()  # companion app posts no /state)
+                    session.frames = _report_frames(text)
                     changed = report_changed(line, session.report, session.report_at, time.monotonic())
                     session.report = line
                     if changed:
