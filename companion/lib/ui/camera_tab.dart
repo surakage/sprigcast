@@ -207,6 +207,18 @@ class _CameraTabState extends State<CameraTab> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        if (screen &&
+            s.phoneSound == true &&
+            s.state == Sending.live &&
+            Theme.of(context).platform != TargetPlatform.iOS)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Phone speaker is muted while you share. Your volume comes back when you stop.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+          ),
         if (s.direct && s.state == Sending.live) ...[
           const SizedBox(height: 6),
           Text(
