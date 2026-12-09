@@ -181,8 +181,66 @@ def display_id(index: int) -> int | None:
     return None if found is None else int(found.name)
 
 
+class Feed(str):
+    """A helper's pictures for the native engine: the string ("fd:<descriptor>:<inode>") is what the engine is told
+    (render/native_bridge.py attach_media, like a capture helper's block), and once the render thread links it, each
+    picture's place goes straight to the engine (sprigcore.Engine.shared_frame) as the helper says it. The engine
+    maps the file itself and copies each picture onto the card: Python never copies the screen (a Retina picture is
+    28 MB, ~10 ms of Python's lock at 60 a second on a 2018 MacBook Pro)."""
+
+    holds = True  # a freeze keeps it attached, held (render/engine.py)
+
+    def __new__(cls, name: str, capture: "Capture"):
+        self = super().__new__(cls, name)
+        self._capture = capture
+        self._link = None
+        return self
+
+    def link(self, engine, source_id: str = "") -> None:
+        self._link = (engine, source_id) if engine is not None else None
+        if self._link is not None:
+            self._capture.tell_engine()  # the newest picture at once, not at the helper's next
+
+    @property
+    def linked(self) -> bool:
+        return self._link is not None
+
+    @property
+    def told(self) -> bool:
+        return self._capture.shown > 0
+
+    def state(self) -> tuple[int, int, int, int]:
+        from sprigcast import sprigcore
+
+        w, h = self._capture.size
+        return (sprigcore.SCREEN_RUNNING if self.told else sprigcore.SCREEN_NONE, w, h, self._capture.shown)
+
+    def read(self):
+        """The newest picture, for a frame Python draws itself (BGRA rows), or None."""
+        return self._capture.newest()
+
+    def said(self, slot: int, w: int, h: int, stride: int, slot_bytes: int) -> None:
+        link = self._link
+        if link is None:
+            return
+        try:
+            link[0].shared_frame(link[1], slot, w, h, stride, slot_bytes)
+        except Exception as exc:  # noqa: BLE001 (the engine closed: the render thread lets go of it)
+            log.debug("Mac screens: the engine didn't take a picture: %s", exc)
+
+
+def engine_feeds() -> bool:
+    """Mac screens go to the native engine without Python copying them (Feed), unless SPRIGCAST_NO_NATIVE_SCREEN=1."""
+    if not here() or os.environ.get("SPRIGCAST_NO_NATIVE_SCREEN"):
+        return False
+    from sprigcast import sprigcore
+
+    return sprigcore.engine_choice() == "native"
+
+
 class Capture:
-    """One running helper. take() gives the newest picture (height x width x 4 BGRA) or None."""
+    """One running helper. take() gives the newest picture (height x width x 4 BGRA) or None; with the native engine
+    its feed (Feed) hands the pictures to the engine instead."""
 
     def __init__(self, target: dict, fps: int, cursor: bool, max_height: int = 0):
         helper = helper_path()
@@ -204,6 +262,9 @@ class Capture:
         self.size = (0, 0)
         self.error = ""
         self.alive = True
+        self.shown = 0  # pictures the helper has given
+        self._fd = -1  # Python's copy of the file's descriptor, for the engine to map it (Feed)
+        self.feed: Feed | None = None
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._read, name="mac-screen", daemon=True)
         self._thread.start()
@@ -223,6 +284,9 @@ class Capture:
                     path, self._slot_bytes = parts[1], int(parts[2])
                     with open(path, "r+b") as f:
                         self._map = mmap.mmap(f.fileno(), self._slot_bytes * int(parts[3]))
+                        if engine_feeds():
+                            self._fd = os.dup(f.fileno())
+                            self.feed = Feed(f"fd:{self._fd}:{os.fstat(self._fd).st_ino}", self)
                     try:
                         os.unlink(path)  # mapped: the file needn't stay in the folder
                     except OSError:
@@ -232,7 +296,11 @@ class Capture:
                     with self._lock:
                         self._latest = (slot, w, h, stride)
                         self._count += 1
+                        self.shown += 1
                         self.size = (w, h)
+                    feed = self.feed
+                    if feed is not None:
+                        feed.said(slot, w, h, stride, self._slot_bytes)
         except (OSError, ValueError):
             pass
         self.alive = False
@@ -249,6 +317,23 @@ class Capture:
         if latest is None or count == self._taken or self._map is None:
             return None
         self._taken = count
+        slot, w, h, stride = latest
+        rows = np.frombuffer(self._map, dtype=np.uint8, count=stride * h, offset=slot * self._slot_bytes)
+        return rows.reshape(h, stride)[:, : w * 4].reshape(h, w, 4).copy()
+
+    def tell_engine(self) -> None:
+        """The engine was just linked: where the newest picture is."""
+        with self._lock:
+            latest = self._latest
+        if latest is not None and self.feed is not None:
+            self.feed.said(*latest, self._slot_bytes)
+
+    def newest(self) -> np.ndarray | None:
+        """The newest picture whether taken before or not (a frame Python draws while the engine has the feed)."""
+        with self._lock:
+            latest = self._latest
+        if latest is None or self._map is None:
+            return None
         slot, w, h, stride = latest
         rows = np.frombuffer(self._map, dtype=np.uint8, count=stride * h, offset=slot * self._slot_bytes)
         return rows.reshape(h, stride)[:, : w * 4].reshape(h, w, 4).copy()
@@ -270,6 +355,15 @@ class Capture:
             proc.kill()
             proc.wait(timeout=2)
         self._thread.join(timeout=2)
+        feed, self.feed = self.feed, None
+        if feed is not None:
+            feed.link(None)
+        if self._fd >= 0:  # the engine maps its own copy: closing ours never pulls the picture from under it
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = -1
         if self._map is not None:
             try:
                 self._map.close()

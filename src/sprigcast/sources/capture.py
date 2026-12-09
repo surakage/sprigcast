@@ -655,6 +655,25 @@ class _CaptureSource(Source):
         try:
             shown = False
             while not (stop.is_set() or self._restart.is_set()):
+                feed = grab.feed  # the native engine: it takes the pictures from the helper's file itself
+                if feed is not None:
+                    if self._feed is not feed:
+                        self._feed = feed  # engine_player: the render thread hands it to the engine
+                    if feed.linked:
+                        if not shown and grab.shown:
+                            shown = True
+                            w, h = grab.size
+                            self.status = f"capturing {w}x{h} @ {fps}"
+                            log.info("%s: the engine takes the Mac screen's pictures itself", self.id)
+                        if grab.size[0]:
+                            self._size = grab.size
+                        if not grab.alive and grab.exit_code() is not None:
+                            code = grab.exit_code()
+                            return mac_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
+                        if self._should_retarget():
+                            return ""
+                        stop.wait(0.05)
+                        continue
                 picture = grab.take()
                 if picture is not None:
                     if not shown:
@@ -673,6 +692,8 @@ class _CaptureSource(Source):
                 stop.wait(0.004)
             return ""
         finally:
+            if grab.feed is not None and self._feed is grab.feed:
+                self._feed = None  # the render thread lets the engine's copy go
             grab.close()
 
 

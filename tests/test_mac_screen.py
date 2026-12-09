@@ -175,3 +175,67 @@ def test_the_helper_app_says_it_has_no_dock_icon():
     assert info["LSUIElement"] is True and info["CFBundleExecutable"] == "SprigCastScreen"
     build = (plist.parents[1] / "build_unix.sh").read_text()
     assert "Contents/Helpers/SprigCastScreen.app" in build and "mac_screen_Info.plist" in build
+
+
+class _Engine:
+    def __init__(self):
+        self.said = []
+
+    def shared_frame(self, source_id, slot, w, h, stride, slot_bytes):
+        self.said.append((source_id, slot, w, h, stride, slot_bytes))
+
+
+def test_with_the_native_engine_the_pictures_go_to_it_and_python_copies_none(fake, monkeypatch):
+    """The engine maps the helper's file itself (Feed: "fd:<descriptor>:<inode>"); Python only says where each
+    picture is. A Retina picture is 28 MB: Python copied one per frame before."""
+    import os
+
+    monkeypatch.setattr(mac_screen, "engine_feeds", lambda: True)
+    grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
+    engine = _Engine()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (grab.feed is not None and grab.feed.told):
+            time.sleep(0.01)
+        feed = grab.feed
+        assert feed is not None and feed.startswith("fd:") and feed.holds
+        fd, inode = (int(p) for p in feed[3:].split(":"))
+        assert os.fstat(fd).st_ino == inode  # Python keeps the file open for the engine to map
+        feed.link(engine, "screen")
+        assert engine.said and engine.said[0][0] == "screen"  # the newest at once
+        time.sleep(0.3)
+        assert engine.said[-1][1:] == (2, 6, 4, 32, 32 * 4)  # the newest slot, its size, row length, slot size
+        assert feed.state()[1:3] == (6, 4)
+        picture = feed.read()  # a frame Python draws itself still gets the newest picture
+        assert picture is not None and picture[3, 5].tolist() == [2, 3, 5, 255]
+    finally:
+        grab.close()
+    assert grab.feed is None and not feed.linked
+    with pytest.raises(OSError):
+        os.fstat(fd)  # Python's copy closed with the capture
+
+
+def test_without_the_native_engine_there_is_no_feed(fake, monkeypatch):
+    monkeypatch.setattr(mac_screen, "engine_feeds", lambda: False)
+    grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and grab.take() is None:
+            time.sleep(0.01)
+        assert grab.feed is None
+    finally:
+        grab.close()
+
+
+def test_the_engine_feed_has_an_off_switch(monkeypatch):
+    from sprigcast import sprigcore
+
+    monkeypatch.setattr(mac_screen, "here", lambda: True)
+    monkeypatch.setattr(sprigcore, "engine_choice", lambda: "native")
+    monkeypatch.delenv("SPRIGCAST_NO_NATIVE_SCREEN", raising=False)
+    assert mac_screen.engine_feeds()
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_SCREEN", "1")
+    assert not mac_screen.engine_feeds()
+    monkeypatch.delenv("SPRIGCAST_NO_NATIVE_SCREEN")
+    monkeypatch.setattr(sprigcore, "engine_choice", lambda: "python")
+    assert not mac_screen.engine_feeds()
