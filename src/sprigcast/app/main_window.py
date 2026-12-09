@@ -606,6 +606,7 @@ MIC_QUIET_S = 120.0  # Garden check: a mic quiet this long while live or recordi
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
+    muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
 
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
@@ -4806,8 +4807,28 @@ class MainWindow(QMainWindow):
             self._refresh_recording_status()
         if self.streaming is not None:
             self._refresh_stream_status()
+        self._muted_talk_tick()
         awake.hold(self.recording is not None or self.streaming is not None)
         self._grab_thumbs()
+
+    def _muted_talk_tick(self) -> None:
+        """Twice a second: a muted mic that hears you talk while live or recording says "You're muted" (Q1)."""
+        now = time.monotonic()
+        if now - getattr(self, "_muted_talk_at", 0.0) < 0.5:
+            return
+        self._muted_talk_at = now
+        talk = getattr(self, "muted_talk", None)
+        on_air = self.recording is not None or self.streaming is not None
+        if talk is None:
+            if not on_air:
+                return
+            from sprigcast.audio.muted_talk import MutedTalk
+
+            talk = self.muted_talk = MutedTalk()
+        for name in talk.sync(self.collection.sources, on_air):
+            log.info("sound: %s is muted but hears talking", name)
+            self.muted_talk_heard.emit(name)
+            self._warn_note(tr("You're muted. {name} hears you talking but is muted.", name=name), 8000)
 
     def _send_whole(self) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
