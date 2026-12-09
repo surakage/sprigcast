@@ -49,7 +49,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 11, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 12, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
@@ -343,13 +343,15 @@ class FanCrownSource(Source):
               "card_seconds": (0, 300, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Crown", ("title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
+        ("Crown", ("reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
         ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                   "cooldown")),
         ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it")),
         ("Chat", ("capture_words", "refund_words", "winner_words")),
     )
     card_switches = {"Chat": "chat_says"}
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
+    labels = {"reward_id": "Reward"}
     choices = {"on_screen": showing.CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),
