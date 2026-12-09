@@ -296,23 +296,20 @@ class _CameraTabState extends State<CameraTab> {
     final m = widget.model;
     final fromList = m.features.contains('phone.cameras') && m.link == Link.connected;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
         Section(
-          title: screen ? 'Pick Where Your Screen Goes' : 'Connect A Phone Camera Leaf',
+          title: screen ? 'Pick Where Your Screen Goes' : 'Connect a Phone Camera Leaf',
           child: Text(
             !screen
-                ? 'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
-                      'Then pick it here, and your phone becomes that camera.'
+                ? 'Add a Phone Camera leaf in SprigCast.'
                 : kinds
-                ? 'In SprigCast, add a Phone Screen leaf to a bloom (+ Add → Phone Screen (Wi-Fi)). '
-                      'Then pick it here.'
-                : 'In SprigCast, add a Phone Camera leaf for your screen (+ Add → Phone Camera, '
-                      'name it Phone Screen). Then pick it here.',
-            style: TextStyle(color: Canopy.muted, fontSize: 14, height: 1.4),
+                ? 'Add a Phone Screen (Wi-Fi) leaf in SprigCast.'
+                : 'Add a Phone Camera leaf named Phone Screen in SprigCast.',
+            style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (fromList)
           FutureBuilder<Map<String, dynamic>>(
             future: listed ??= _leaves(),
@@ -334,8 +331,9 @@ class _CameraTabState extends State<CameraTab> {
                       for (final c in cameras)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: CanopyButton(
-                            label: '${c['name']}',
+                          child: _LeafRow(
+                            name: '${c['name']}',
+                            screen: c['kind'] == 'screen' || (c['kind'] == null && screen),
                             onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
                           ),
                         ),
@@ -390,6 +388,51 @@ class _CameraTabState extends State<CameraTab> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// V1's list row for a leaf: its kind tile (teal, the camera job colour), the name, and a chevron.
+class _LeafRow extends StatelessWidget {
+  const _LeafRow({required this.name, required this.screen, required this.onTap});
+  final String name;
+  final bool screen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Canopy.button,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: Canopy.buttonEdge, width: 1.5),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Row(
+            children: [
+              ToolTile(
+                color: Canopy.camera,
+                icon: screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
+                tip: screen ? 'Phone Screen' : 'Phone Camera',
+                onTap: null,
+                dim: false,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  name,
+                  style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Canopy.text),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

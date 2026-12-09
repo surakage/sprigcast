@@ -79,8 +79,9 @@ const morningCanopy = CanopyColors(
   pick: Color(0xFF3C4A44),
   pickEdge: Color(0xFF26302B),
   pickText: Color(0xFFFFFFFB),
-  button: Color(0xFFC0CEC7),
-  buttonEdge: Color(0xFF8EA098),
+  // Light rows and buttons: the main app's soft off-white with a thin warm edge (never sage).
+  button: Color(0xFFF8F5EE),
+  buttonEdge: Color(0xFFC4B48E),
   warn: Color(0xFF7B6419),
   bad: Color(0xFFA21D16),
 );
@@ -124,6 +125,7 @@ class Canopy {
   static const edit = Color(0xFFD6B10C); // the Edit pencil: yellow
   static const add = Color(0xFF2FAE6B); // Add: green
   static const menu = Color(0xFF8A55D6); // menus and More: violet
+  static const camera = Color(0xFF2AA596); // cameras and capture: teal
 
   static const live = Color(0xFFF0477F);
   static const liveEdge = Color(0xFFC2305F);
@@ -180,15 +182,16 @@ class Canopy {
 
 /// A titled card with a visible edge, like SprigCast's section cards.
 class Section extends StatelessWidget {
-  const Section({super.key, required this.title, this.note, required this.child});
+  const Section({super.key, required this.title, this.note, this.actions = const [], required this.child});
   final String title;
   final String? note;
+  final List<Widget> actions; // small tiles in the title row (Edit, Add), like V1's card headers
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
         color: Canopy.section,
         borderRadius: BorderRadius.circular(18),
@@ -199,15 +202,21 @@ class Section extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                title,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                ),
               ),
-              Spacer(),
-              if (note != null) Text(note!, style: TextStyle(fontSize: 13, color: Canopy.muted)),
+              if (note != null)
+                Text(
+                  note!,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Canopy.muted),
+                ),
+              for (final a in actions) ...[const SizedBox(width: 8), a],
             ],
           ),
-          SizedBox(height: 8),
+          SizedBox(height: 10),
           child,
         ],
       ),
@@ -280,6 +289,67 @@ class CanopyButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// V1's small square job tile: a coloured tile with a white icon (the yellow Edit pencil, the green Add).
+class ToolTile extends StatelessWidget {
+  const ToolTile({
+    super.key,
+    required this.color,
+    required this.icon,
+    required this.tip,
+    required this.onTap,
+    this.dim = true,
+  });
+  final bool dim; // fade when it can't be pressed (off for a tile that only labels a row)
+  final Color color;
+  final IconData icon;
+  final String tip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tip,
+      child: Opacity(
+        opacity: onTap == null && dim ? 0.55 : 1,
+        child: Material(
+          color: color,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(9),
+            side: BorderSide(color: Color.lerp(color, Colors.black, 0.35)!, width: 1.5),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: onTap,
+            child: SizedBox(width: 34, height: 34, child: Icon(icon, size: 19, color: Colors.white)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// V1's round header button: a disc in its job colour (or pearl), with its icon.
+class HeaderDisc extends StatelessWidget {
+  const HeaderDisc({super.key, required this.fill, required this.icon, required this.iconColor, this.size = 40});
+  final Color fill, iconColor;
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: fill,
+        shape: BoxShape.circle,
+        border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+      ),
+      child: Icon(icon, size: size * 0.5, color: iconColor),
     );
   }
 }

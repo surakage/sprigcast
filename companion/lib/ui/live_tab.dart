@@ -99,44 +99,41 @@ class _LiveTabState extends State<LiveTab> {
       listenable: m,
       builder: (context, _) {
         final connected = m.link == Link.connected;
-        final places = m.health.places;
         return ListView(
-          padding: EdgeInsets.fromLTRB(14, 12, 14, 20),
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 20),
           children: [
             Row(
               children: [
+                // V1's header buttons, phone sized: always "Go Live" and "Record" (fixed labels); only the colour says
+                // it's on. Waves turn pink with a pink edge while live; the dot turns red while recording.
                 Expanded(
-                  child: CanopyButton(
-                    big: true,
-                    label: m.live ? 'End Stream' : 'Go Live',
-                    sub: m.live ? '${places.where((p) => p['state'] == 'live').length} places live' : 'Off',
-                    fill: m.live ? Canopy.live : Canopy.pearl,
-                    ink: m.live ? Colors.white : Canopy.pearlText,
-                    edge: m.live ? Canopy.liveEdge : Canopy.buttonEdge,
+                  child: _OnAirButton(
+                    label: 'Go Live',
+                    icon: Icons.sensors_rounded,
+                    on: m.live,
+                    onColor: Canopy.live,
                     onTap: connected && !busy ? _streamButton : null,
                   ),
                 ),
-                SizedBox(width: 10),
+                SizedBox(width: 12),
                 Expanded(
-                  child: CanopyButton(
-                    big: true,
-                    label: m.recording ? 'Stop Recording' : 'Record',
-                    sub: m.recording ? (m.recordPaused ? 'Paused' : 'Recording') : 'Off',
-                    fill: m.recording ? Canopy.live : Canopy.pearl,
-                    ink: m.recording ? Colors.white : Canopy.pearlText,
-                    edge: m.recording ? Canopy.liveEdge : Canopy.buttonEdge,
+                  child: _OnAirButton(
+                    label: m.recordPaused ? 'Paused' : 'Record',
+                    icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
+                    on: m.recording,
+                    onColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
                     onTap: connected && !busy ? _recordButton : null,
                   ),
                 ),
               ],
             ),
-            SizedBox(height: 10),
+            SizedBox(height: 12),
             _health(),
-            SizedBox(height: 10),
+            SizedBox(height: 12),
             _blooms(connected),
-            SizedBox(height: 10),
+            SizedBox(height: 12),
             MyButtons(model: m),
-            SizedBox(height: 10),
+            SizedBox(height: 12),
             Section(
               title: 'Quick',
               child: Row(
@@ -179,11 +176,14 @@ class _LiveTabState extends State<LiveTab> {
       child: Row(
         children: [
           Expanded(
-            child: Text(left, style: TextStyle(color: Canopy.muted, fontSize: 14)),
+            child: Text(
+              left,
+              style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
+            ),
           ),
           Text(
             right,
-            style: TextStyle(color: color ?? Canopy.bright, fontWeight: FontWeight.w800, fontSize: 14),
+            style: TextStyle(color: color ?? Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
           ),
         ],
       ),
@@ -191,21 +191,22 @@ class _LiveTabState extends State<LiveTab> {
     if (!m.live) {
       return Section(
         title: 'Health',
-        child: row('Stream', 'Not live', color: Canopy.muted),
+        child: row('Stream', 'Not Live', color: Canopy.text),
       );
     }
-    final names = places.map((p) => '${p['name'] ?? p['service'] ?? p['place']}').toList();
-    final notLive = places.where((p) => p['state'] != 'live').toList();
     final dropped = m.health.droppedPercent;
     return Section(
       title: 'Health',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (notLive.isEmpty)
-            row(names.join(' · '), 'All Live', color: Canopy.accent)
-          else
-            for (final p in notLive)
-              row('${p['name'] ?? p['service']}', _stateWord('${p['state']}'), color: Canopy.warn),
+          // Each place: its official logo with a state dot (green live, amber otherwise), like V1's chat bar.
+          Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            children: [for (final p in places) _PlaceState(place: p, word: _stateWord('${p['state']}'))],
+          ),
+          SizedBox(height: 8),
           row('Dropped Frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
         ],
       ),
@@ -216,6 +217,7 @@ class _LiveTabState extends State<LiveTab> {
     'reconnecting' => 'Reconnecting',
     'connecting' => 'Connecting',
     'stopped' => 'Stopped',
+    'live' => 'Live',
     _ => state,
   };
 
@@ -224,13 +226,12 @@ class _LiveTabState extends State<LiveTab> {
     final shown = m.blooms.where((b) => shape == 'both' || b.shapes.contains(shape)).toList();
     return Section(
       title: 'Blooms',
-      note: 'tap to put on air',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (hasBoth) ...[
             _ShapePicker(value: shape, onChanged: (s) => setState(() => shape = s)),
-            SizedBox(height: 10),
+            SizedBox(height: 12),
           ],
           if (shown.isEmpty)
             Text('No blooms yet.', style: TextStyle(color: Canopy.muted))
@@ -241,7 +242,7 @@ class _LiveTabState extends State<LiveTab> {
               physics: NeverScrollableScrollPhysics(),
               mainAxisSpacing: 9,
               crossAxisSpacing: 9,
-              childAspectRatio: 2.9,
+              childAspectRatio: 2.6,
               children: [
                 for (final b in shown)
                   _BloomTile(
@@ -310,8 +311,17 @@ class _BloomTile extends StatelessWidget {
   final bool onAir, live;
   final VoidCallback? onTap;
 
+  String get _badge => bloom.shapes.length > 1
+      ? 'Both'
+      : bloom.shapes.contains('vertical')
+      ? 'Vertical'
+      : 'Horizontal';
+
   @override
   Widget build(BuildContext context) {
+    // V1's bloom row: small picture, name, canvas badge. The bloom showing uses the "where you are" pick.
+    final ink = onAir ? Canopy.pickText : Canopy.bright;
+    final vertical = _badge == 'Vertical';
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -320,49 +330,173 @@ class _BloomTile extends StatelessWidget {
             color: onAir ? Canopy.pick : Canopy.button,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: onAir ? Canopy.pickEdge : Canopy.buttonEdge, width: onAir ? 2 : 1.5),
+              side: BorderSide(color: onAir ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
               onTap: onTap,
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: Text(
-                    bloom.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                      color: onAir ? Canopy.pickText : Canopy.bright,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    // The picture spot: the canvas shape in the theme's deep green, like V1's empty preview.
+                    Container(
+                      width: vertical ? 14 : 26,
+                      height: vertical ? 24 : 16,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF115C3D),
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(color: ink.withValues(alpha: 0.35)),
+                      ),
                     ),
-                  ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        bloom.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: ink, height: 1.15),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-        if (onAir)
-          Positioned(
-            top: -8,
-            right: 8,
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: live ? Canopy.live : Canopy.pickEdge,
-                borderRadius: BorderRadius.circular(8),
+        Positioned(
+          top: -8,
+          right: 8,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (onAir && live) ...[_Badge(text: 'ON AIR', fill: Canopy.live, ink: Colors.white), SizedBox(width: 4)],
+              _Badge(
+                text: _badge,
+                fill: onAir ? Canopy.pickEdge : Canopy.section,
+                ink: onAir ? Canopy.pickText : Canopy.text,
+                edge: onAir ? null : Canopy.buttonEdge,
               ),
-              child: Text(
-                live ? 'ON AIR' : 'SHOWING',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  color: live ? Colors.white : Canopy.pearlText,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.text, required this.fill, required this.ink, this.edge});
+  final String text;
+  final Color fill, ink;
+  final Color? edge;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(7),
+        border: edge == null ? null : Border.all(color: edge!),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: ink),
+      ),
+    );
+  }
+}
+
+/// Go Live / Record: a pearl button in both looks with a dark icon over its fixed label. While on, the icon and
+/// edge take the on colour (pink for live, red for recording) and the label stays.
+class _OnAirButton extends StatelessWidget {
+  const _OnAirButton({
+    required this.label,
+    required this.icon,
+    required this.on,
+    required this.onColor,
+    required this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final bool on;
+  final Color onColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: onTap == null ? 0.55 : 1,
+      child: Material(
+        color: Canopy.pearl,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: on ? onColor : Canopy.buttonEdge, width: on ? 3 : 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 30, color: on ? onColor : Canopy.pearlText),
+                SizedBox(height: 4),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.pearlText),
                 ),
-              ),
+              ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One place in Health: its official logo, a state dot, and the state word when it isn't live.
+class _PlaceState extends StatelessWidget {
+  const _PlaceState({required this.place, required this.word});
+  final Map<String, dynamic> place;
+  final String word;
+
+  @override
+  Widget build(BuildContext context) {
+    final service = '${place['service'] ?? place['name'] ?? ''}'.toLowerCase();
+    final logo = switch (service) {
+      'twitch' => 'assets/brand/twitch.png',
+      'youtube' => 'assets/brand/youtube.png',
+      'kick' => 'assets/brand/kick.png',
+      _ => null,
+    };
+    final live = place['state'] == 'live';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (logo != null)
+          ClipRRect(borderRadius: BorderRadius.circular(5), child: Image.asset(logo, width: 24, height: 24))
+        else
+          Text(
+            '${place['name'] ?? service}',
+            style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+          ),
+        SizedBox(width: 5),
+        Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(color: live ? const Color(0xFF1FC469) : Canopy.warn, shape: BoxShape.circle),
+        ),
+        if (!live) ...[
+          SizedBox(width: 4),
+          Text(
+            word,
+            style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 13),
+          ),
+        ],
       ],
     );
   }

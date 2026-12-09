@@ -118,23 +118,38 @@ class _MyButtonsState extends State<MyButtons> {
     final connected = m.link == Link.connected;
     return Section(
       title: 'My Buttons',
-      note: buttons.isEmpty ? 'pick what this phone can press' : null,
+      actions: [
+        if (buttons.isNotEmpty)
+          ToolTile(
+            color: Canopy.edit,
+            icon: Icons.edit_rounded,
+            tip: 'Edit Buttons',
+            onTap: connected && loaded ? _pick : null,
+          ),
+        ToolTile(
+          color: Canopy.add,
+          icon: Icons.add_rounded,
+          tip: 'Add Buttons',
+          onTap: connected && loaded ? _pick : null,
+        ),
+      ],
       child: LayoutBuilder(
         builder: (context, box) {
           // Three across on a phone, more on wide panes (about 110 points each), two on a tiny cover screen.
           final across = (box.maxWidth / 110).floor().clamp(2, 6);
           final w = (box.maxWidth - (across - 1) * 9) / across;
+          if (buttons.isEmpty) {
+            return Text(
+              'None yet.',
+              style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
+            );
+          }
           return Wrap(
             spacing: 9,
             runSpacing: 9,
             children: [
               for (final b in buttons)
                 SizedBox(width: w, height: 74, child: b.kind == 'sound' ? _mute(b, connected) : _action(b, connected)),
-              SizedBox(
-                width: w,
-                height: 74,
-                child: _EditTile(onTap: connected && loaded ? _pick : null, empty: buttons.isEmpty),
-              ),
             ],
           );
         },
@@ -214,40 +229,6 @@ class _Tile extends StatelessWidget {
   }
 }
 
-class _EditTile extends StatelessWidget {
-  const _EditTile({required this.onTap, required this.empty});
-  final VoidCallback? onTap;
-  final bool empty;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: onTap == null ? 0.55 : 1,
-      child: Material(
-        color: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Canopy.sectionEdge, width: 1.5),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Tooltip(
-            message: empty ? 'Pick Buttons' : 'Edit Buttons',
-            child: Center(
-              child: Icon(
-                empty ? Icons.add_rounded : Icons.edit_rounded,
-                color: empty ? Canopy.add : Canopy.edit,
-                size: 28,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Pick buttons: two tabs (Mutes, Actions), each a wrap of chips; tap to add or take away. Done saves.
 class _Picker extends StatefulWidget {
   const _Picker({required this.sounds, required this.hotkeys, required this.picked});
@@ -289,10 +270,7 @@ class _PickerState extends State<_Picker> {
                 style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 18),
               ),
               const SizedBox(height: 4),
-              Text(
-                '${picked.length} of ${ButtonsKeeper.most} picked. Tap to add or take away.',
-                style: TextStyle(color: Canopy.muted, fontSize: 13),
-              ),
+              Text('${picked.length} of ${ButtonsKeeper.most}', style: TextStyle(color: Canopy.muted, fontSize: 13)),
               const SizedBox(height: 12),
               Row(
                 children: [
