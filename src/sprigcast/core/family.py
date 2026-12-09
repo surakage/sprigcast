@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from sprigcast.core import style
@@ -54,7 +54,9 @@ class Card:
 
 def kind_of(look: style.Style) -> str:
     """"canopy" (Night Canopy, the default), "post" (Village Post), "pixel" (Night Canopy Pixel) or "" (another
-    look: cards.paint draws it)."""
+    look: cards.paint draws it). "season" is a seasonal or holiday look (core/seasons.py)."""
+    if look.season:
+        return "season"
     if look.rivets:
         return "post"
     if look.corners == "pixel":  # (user 2026-12-08, 0.6 test build 2: the pixel cards were long thin strips,
@@ -92,6 +94,17 @@ def _mix(a: str, share: float, b: str):
 
 
 _NOW = threading.local()  # the card being painted: .pixel (Night Canopy Pixel's letters and square corners)
+
+
+def _season():
+    """The seasonal look being painted (a seasons.Season), or None."""
+    return getattr(_NOW, "season", None)
+
+
+def _seasonal(look: style.Style):
+    from sprigcast.core import seasons
+
+    return seasons.resolve(look.season)
 
 
 def _pixel() -> bool:
@@ -378,6 +391,27 @@ def _frame(p, card: Card, kind: str) -> None:
         p.drawPath(style.pixel_path(QRectF(10, 10, w - 20, h - 20), 4))
         return
     radius = 16.0 if kind == "post" else 22.0
+    if kind == "season":  # (user 2026-12-08) the season's fill, glow and 3 px edge, then its topper, corner, particles
+        from sprigcast.core import seasons
+
+        now = _season() or seasons.SEASONS["winter"]
+        top = seasons.CARD_TOP  # the box starts a little lower, so the topper can rest on its top edge
+        box = QRectF(0, top, w, h - top)
+        shape = QPainterPath()
+        shape.addRoundedRect(box, radius, radius)
+        p.save()
+        p.setClipPath(shape)
+        p.fillRect(box, _q(now.card))
+        glow = QRadialGradient(QPointF(0.12 * w, top + 0.05 * h), max(w * 0.65, h * 1.3) / 2)
+        glow.setColorAt(0, _q(now.glow))
+        glow.setColorAt(1, _q("#000000", 0.0))
+        p.fillRect(box, glow)
+        p.restore()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(_q(now.edge), 3))
+        p.drawRoundedRect(box.adjusted(1.5, 1.5, -1.5, -1.5), radius - 1, radius - 1)
+        seasons.decorate(p, now, w, h, radius)
+        return
     shape = QPainterPath()
     shape.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
     p.save()
@@ -544,10 +578,14 @@ def paint(card: Card, look: style.Style, height: float, detail: float = 1.0):
 
     kind = kind_of(look) or "canopy"
     _NOW.pixel = kind == "pixel"
+    _NOW.season = _seasonal(look) if kind == "season" else None
+    if _NOW.season is not None:  # the season's accent on every card, whatever colour the plugin brings
+        card = replace(card, accent=_NOW.season.accent)
     try:
         return _paint(card, kind, height, detail)
     finally:
         _NOW.pixel = False
+        _NOW.season = None
 
 
 def _paint(card: Card, kind: str, height: float, detail: float):
@@ -699,10 +737,14 @@ class Alert:
 def paint_alert(alert: Alert, look: style.Style, height: float, detail: float = 1.0):
     kind = kind_of(look) or "canopy"
     _NOW.pixel = kind == "pixel"
+    _NOW.season = _seasonal(look) if kind == "season" else None
+    if _NOW.season is not None:  # the alerts match the season too ("alerts and others match", user 2026-12-08)
+        alert = replace(alert, accent=_NOW.season.accent)
     try:
         return _paint_alert(alert, kind, height, detail)
     finally:
         _NOW.pixel = False
+        _NOW.season = None
 
 
 def _paint_alert(a: Alert, kind: str, height: float, detail: float):
@@ -725,7 +767,8 @@ def _paint_alert(a: Alert, kind: str, height: float, detail: float):
                 p.drawPath(style.pixel_path(QRectF(1.5, 1.5, w - 3, h - 3), 6))
             else:
                 r = 16.0 if kind == "post" else 22.0
-                p.drawRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), r - 1, r - 1)
+                top = 10.0 if kind == "season" else 0.0  # seasons.CARD_TOP
+                p.drawRoundedRect(QRectF(1.5, 1.5 + top, w - 3, h - 3 - top), r - 1, r - 1)
     e = max(0.0, min(1.0, a.enter))
     jump = 1 - (1 - e) ** 3  # ease out
     # The critter: its circle, then the picture over it, a little taller than the circle so it pops out
