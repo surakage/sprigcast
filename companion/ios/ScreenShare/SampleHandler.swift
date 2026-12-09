@@ -7,6 +7,9 @@
 //
 // Kept light on purpose: extensions are killed above ~50 MB, so frames are scaled down (long side 1280 px),
 // capped at 30 per second, and dropped while the previous one is still being written.
+//
+// iOS only hands over a frame when the screen changes. A still screen would send nothing, and SprigCast would
+// think the phone stopped and clear the picture, so the last frame is sent again twice a second while idle.
 import CoreImage
 import ReplayKit
 
@@ -14,6 +17,7 @@ private let appGroup = "group.com.slothbloom.sprigcastCompanion"
 private let socketName = "rtc_SSFD" // must match flutter_webrtc's kRTCScreensharingSocketFD
 private let longSide: CGFloat = 1280
 private let minGap: TimeInterval = 1.0 / 30.0
+private let idleGap: TimeInterval = 0.5 // resend the last frame this often while the screen stays still
 
 final class SampleHandler: RPBroadcastSampleHandler {
   private var socket: Int32 = -1
@@ -22,16 +26,46 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private let colorSpace = CGColorSpaceCreateDeviceRGB()
   private var busy = false
   private var last: TimeInterval = 0
+  private var lastFrame: Data? // only touched on [queue]
+  private var lastSent: TimeInterval = 0 // only touched on [queue]
+  private var idle: DispatchSourceTimer?
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
     guard connect() else {
       finish("Open SprigCast's Screen tab and tap Share My Screen first.")
       return
     }
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + idleGap, repeating: idleGap, leeway: .milliseconds(100))
+    timer.setEventHandler { [weak self] in self?.resendIfIdle() }
+    timer.resume()
+    idle = timer
   }
 
   override func broadcastFinished() {
+    idle?.cancel()
+    idle = nil
     queue.sync { closeSocket() }
+  }
+
+  /// On [queue]: the screen hasn't changed for a while, so send the last frame again to keep the picture up.
+  private func resendIfIdle() {
+    guard socket >= 0, let frame = lastFrame,
+      ProcessInfo.processInfo.systemUptime - lastSent >= idleGap
+    else { return }
+    deliver(frame)
+  }
+
+  /// On [queue]: write one frame, or end the broadcast if the app stopped listening.
+  private func deliver(_ frame: Data) {
+    if send(frame) {
+      lastSent = ProcessInfo.processInfo.systemUptime
+    } else {
+      idle?.cancel()
+      closeSocket()
+      lastFrame = nil
+      finish("SprigCast stopped receiving your screen.")
+    }
   }
 
   override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
@@ -44,11 +78,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
     queue.async { [weak self] in
       guard let self else { return }
       defer { self.busy = false }
-      guard let frame = self.frame(from: pixels, orientation: orientation) else { return }
-      if !self.send(frame) {
-        self.closeSocket()
-        self.finish("SprigCast stopped receiving your screen.")
-      }
+      guard self.socket >= 0, let frame = self.frame(from: pixels, orientation: orientation) else { return }
+      self.lastFrame = frame
+      self.deliver(frame)
     }
   }
 
