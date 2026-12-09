@@ -199,6 +199,9 @@ constexpr double LIVE_SOUND_FAST = 1.01;
 // this many frames (5 ms) instead of a hard cut: a cut mid-wave is the click you hear (Hawthorn 2026-12-09, a stop
 // recorded as a cut to zero, then a burst from zero).
 constexpr size_t LIVE_SOUND_FADE = 240;
+constexpr double LIVE_SOUND_UNHEARD_S = 0.5;     // its sound not asked for this long: not played, not kept
+constexpr int PHONE_INVALID_MAX = 500;         // reads in a row that aren't MPEG-TS before a phone's stream reopens
+constexpr double PHONE_NO_PICTURES_S = 6.0;    // a phone repeats a still screen every 0.25-0.5 s: this long is lost
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
@@ -374,6 +377,7 @@ struct Core : std::enable_shared_from_this<Core> {
     // no clock and no end; unplugged, it is opened again every 2 s.
     bool live = false;
     std::string device_format;
+    std::atomic<bool> phone_stream{false};  // a phone's own stream (live MPEG-TS): rejoins on its own when it goes wrong
     std::vector<std::pair<std::string, std::string>> device_choices;  // (input name, "key=value:..." options)
     double live_gap = 0;           // packets closer than this are skipped (a camera faster than wanted)
     std::string refusal_said;      // the modes a camera refused, as last logged (said again only when it changes)
@@ -392,9 +396,10 @@ struct Core : std::enable_shared_from_this<Core> {
     // a phone's sound (live): playing once LIVE_SOUND_START_S waits; what was dropped, ran dry or had holes
     bool live_primed = false;
     double live_start_s = LIVE_SOUND_START_S;  // grows each time it runs dry (kept for the player's life)
-    double live_frac = 0, live_fast_s = 0;
+    double live_frac = 0, live_fast_s = 0;     // between two samples while played fast; time caught up that way
     size_t live_fade_in = 0;                   // frames still to fade in (after a gap or dropped pieces)
-    std::atomic<uint64_t> live_bad{0};         // pieces of its sound that wouldn't decode (the decoder's thread)     // between two samples while played fast; time caught up that way
+    double live_last_read = 0;                 // when its sound was last asked for while shown (now_s())
+    std::atomic<uint64_t> live_bad{0};         // pieces of its sound that wouldn't decode (the decoder's thread)
     uint64_t live_trimmed = 0, live_dry = 0, live_holes = 0, live_chunks = 0;
     double live_next = -1, live_report_at = 0, live_trimmed_s = 0;
     bool live_reported = false;
@@ -1268,6 +1273,14 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
         const double span = static_cast<double>(samples->size() / 2) / RATE;
         if (live_next >= 0 && std::abs(t - live_next) > LIVE_SOUND_GAP_S) ++live_holes;
         live_next = t + span;
+        if (now_s() - live_last_read > LIVE_SOUND_UNHEARD_S) {
+            // nobody plays it (its leaf isn't shown): nothing kept, nothing counted as late; it starts fresh when
+            // shown (Dew 2026-12-09: "470 pieces, 470 dropped for being late" every 10 s while hidden)
+            audio.clear();
+            audio_s = 0;
+            live_primed = false;
+            return true;
+        }
         ++live_chunks;
         audio_s += span;
         audio.push_back(Chunk{t, std::move(samples), 0});
@@ -2070,6 +2083,15 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                                 held.vdec->codec_id == AV_CODEC_ID_WRAPPED_AVFRAME);
         double last_packet = 0;
         CameraMinute minute;
+        // A phone's stream mends itself: bytes that aren't MPEG-TS are skipped (the demuxer finds the next packet), a
+        // track that turns up after the open (or pictures that stop coming) opens it again, which finds what it
+        // carries now within one keyframe (Dew 2026-12-09, a Galaxy S25 Ultra on Windows: "Invalid data found" 38 s
+        // in, then 0 pictures for 6 min after the reopen while its sound came through).
+        const bool phone = phone_stream.load();
+        const unsigned tracks_at_open = held.fmt ? held.fmt->nb_streams : 0;
+        int invalid_in_row = 0;
+        double last_picture = now_s();
+        bool said_invalid = false;
         for (;;) {
             {
                 std::lock_guard<std::mutex> hold(lock);
@@ -2084,7 +2106,28 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             }
             if (r == AVERROR_EOF && camera) throw Error("the camera stopped sending pictures");
             if (r == AVERROR_EOF) break;
+            if (phone && r == AVERROR_INVALIDDATA && ++invalid_in_row < PHONE_INVALID_MAX) {
+                if (!said_invalid) sc::log_line(SC_LOG_INFO, "media: the phone's stream had bytes that aren't a "
+                                                             "picture or sound; skipped");
+                said_invalid = true;
+                continue;
+            }
             if (r < 0) throw Error(av_text(r));
+            invalid_in_row = 0;
+            if (phone) {
+                const unsigned at = static_cast<unsigned>(held.pkt->stream_index);
+                if (at >= tracks_at_open && at < held.fmt->nb_streams) {
+                    const AVMediaType type = held.fmt->streams[at]->codecpar->codec_type;
+                    if ((type == AVMEDIA_TYPE_VIDEO && held.vi < 0) || (type == AVMEDIA_TYPE_AUDIO && held.ai < 0))
+                        throw Error("the phone's stream now carries a track it didn't at the start; opening it again");
+                }
+                if (held.vi >= 0 && held.pkt->stream_index == held.vi) {
+                    last_picture = now_s();
+                } else if (held.vi >= 0 && now_s() - last_picture > PHONE_NO_PICTURES_S) {
+                    throw Error("no pictures in the phone's stream for " + std::to_string(int(PHONE_NO_PICTURES_S)) +
+                                " s; opening it again");
+                }
+            }
             if (skippable && held.pkt->stream_index == held.vi && held.pkt->size) {
                 const double now = now_s();
                 if (now - last_packet < gap) {
@@ -2297,6 +2340,7 @@ SC_API int sc_media_set_device(sc_media *media, const char *format, const char *
             std::lock_guard<std::mutex> hold(c.lock);
             c.live = true;
             c.device_format = format;
+            c.phone_stream.store(live_sound(format));
             c.device_choices = std::move(parsed);
             c.live_gap = fps > 0 ? 0.95 / fps : 0.0;
             c.path = c.device_choices.front().first;
@@ -2543,7 +2587,8 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
         Core &c = *media->core;
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state != SC_MEDIA_PLAYING || asleep) return SC_OK;
-        if (c.live) {  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
+        if (c.live) {
+            c.live_last_read = now_s();  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
             if (!c.live_primed) {
                 if (c.audio_s < c.live_start_s) return SC_OK;
                 c.live_primed = true;
