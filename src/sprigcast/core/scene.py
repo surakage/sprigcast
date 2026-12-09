@@ -483,6 +483,9 @@ class RecordingSettings(BaseModel):
     # Split long recordings into several files, with nothing lost between them (0: one file). FAT32 drives
     # can't hold a file over 4 GB.
     record_when_live: bool = False  # going live starts a recording too, and ending the stream stops that one
+    # Sound only (P1): the recording is just the sound, to "wav", "flac" or "mp3" (output/sound_record.py), with no
+    # picture and no video encoder. "off": a normal recording.
+    sound_only: Literal["off", "wav", "flac", "mp3"] = "off"
     split_minutes: int = 0
     split_gb: float = 0.0
     encoder: EncoderSettings = Field(default_factory=lambda: EncoderSettings(rate_control="vbr", audio_kbps=192, b_frames=0))
