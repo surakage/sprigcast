@@ -61,6 +61,7 @@ CAPTURE_GIVE_UP_S = 4.0  # a capture that never found its device by then goes ba
 SLOW_SHARE = 0.9
 SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
+PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
 
 
@@ -72,6 +73,8 @@ class SlowDevice:
 
     def __init__(self) -> None:
         self.samples: list[tuple[float, int]] = []
+        self.moved_at: float | None = None  # when its count last went up
+        self.paused_s = 0.0  # the last pause's length (said once it delivers again)
         self.slow_since: float | None = None
         self.reopened_at = float("-inf")
         self.reopens = 0
@@ -81,6 +84,16 @@ class SlowDevice:
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
             self.samples.clear()  # a new capture counts from 0
+        if not self.samples or frames > self.samples[-1][1]:
+            if self.moved_at is not None and now - self.moved_at >= PAUSE_S and self.samples:
+                # Nothing at all for a while, then sound again: a pause (PipeWire restarting took about 2 s), not
+                # choppy sound. Counted into the 10 s it said "delivers only ~38,000 of 48,000 (choppy sound)"
+                # after every restart (Lichen, 0.6 build 5). Judged afresh from here.
+                self.paused_s = now - self.moved_at
+                self.moved_at = now
+                self.samples = [(now, frames)]
+                return "paused"
+            self.moved_at = now
         self.samples.append((now, frames))
         while len(self.samples) > 2 and now - self.samples[1][0] >= SLOW_FOR_S:
             self.samples.pop(0)
@@ -920,6 +933,9 @@ class NativeMixer:
             log.warning("sound %s: %s delivers only %s for %.0f s (choppy sound)", sid, device, delivered, SLOW_FOR_S)
         elif said == "recovered":
             log.info("sound %s: %s delivers its full rate again", sid, device)
+        elif said == "paused":
+            log.info("sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
+                     watch.paused_s)
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)
