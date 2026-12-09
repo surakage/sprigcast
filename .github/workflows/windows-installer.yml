@@ -520,7 +520,7 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || github.ref_name }}
         run: |
           ls -l others || true
-          files=$(find others -type f \( -name 'SprigCast-*' -o -name 'SHA256-*.txt' \) 2>/dev/null)
+          files=$(find others -type f \( -name 'SprigCast-*' -o -name 'SHA256-*.txt' -o -name 'soak-*.json' \) 2>/dev/null)
           if [ -z "$files" ]; then echo "::warning::No Linux or macOS download was built for $TAG"; exit 0; fi
           gh release upload "$TAG" $files --clobber --repo "${{ github.repository }}"
       # A public version: its winget and Homebrew files (packaging/package_managers.py), downloads from the website.

@@ -42,7 +42,7 @@ jobs:
           - {system: macos, runner: macos-latest}  # Apple chips (M1 and newer)
           - {system: macos, runner: macos-15-intel}  # Intel Macs (2018-2020 MacBooks and iMacs)
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75  # notarizing: up to 20 minutes of waiting for Apple (macos_sign.sh)
+    timeout-minutes: 110  # notarizing: up to 20 minutes of waiting for Apple (macos_sign.sh); the soak test 25+
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -223,6 +223,35 @@ jobs:
           path: packaging/shots
           if-no-files-found: ignore
           retention-days: 14
+      # The soak test (user, 2026-12-09, S1; Hemlock's .github/sanity/soak.py): before a test build or release goes
+      # out, the built app runs 25 minutes of plugins, recording and bloom switches, and this system's download is held
+      # back (never uploaded, so never added to the release) when the app or a helper keeps climbing or crashes.
+      # Its numbers go with the download (soak-<system>.json); each run is compared with the last build's.
+      - name: Soak test (the app and its helpers must not keep climbing)
+        if: ${{ inputs.tester_tag != '' }}
+        timeout-minutes: 40
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ matrix.system == 'linux' && 'soak-linux' || (matrix.runner == 'macos-15-intel' && 'soak-mac-x86_64' || 'soak-mac-arm64') }}
+        run: |
+          out="$RUNNER_TEMP/soak"; mkdir -p "$out"
+          baseline=()
+          tag=$(gh api "repos/${{ github.repository }}/releases?per_page=20" --jq ".[] | select(any(.assets[]; .name == \"$NAME.json\")) | .tag_name" 2>/dev/null | head -1 || true)
+          if [ -n "$tag" ] && gh release download "$tag" --repo "${{ github.repository }}" --pattern "$NAME.json" --output "$RUNNER_TEMP/$NAME-before.json" 2>/dev/null; then
+            echo "Comparing with $tag"; baseline=(--baseline "$RUNNER_TEMP/$NAME-before.json")
+          fi
+          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 "${baseline[@]}" --launch "$LAUNCHER"
+          cp "$out/results.json" "packaging/out/$NAME.json"
+      - name: Keep the soak test's numbers and chart
+        if: ${{ !cancelled() && inputs.tester_tag != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-${{ matrix.system }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/soak
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Keep the logs of a start that failed
         if: failure()
         uses: actions/upload-artifact@v4
@@ -239,5 +268,6 @@ jobs:
           path: |
             packaging/out/SprigCast-*
             packaging/out/SHA256-*.txt
+            packaging/out/soak-*.json
           retention-days: 14
           compression-level: 0  # already packed
