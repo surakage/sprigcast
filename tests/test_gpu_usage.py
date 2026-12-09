@@ -74,6 +74,21 @@ def test_a_macs_gpu_reading_is_its_busiest_graphics_chip():
     assert mac_gpu_load("+-o nothing here") is None
 
 
+def test_a_macs_flickering_gpu_activity_isnt_read_when_device_utilization_is_there():
+    """Maple's 2018 MacBook Pro (0.6 build 5): the AMD 555X's "GPU Activity(%)" jumps 0-100 within seconds while
+    "Device Utilization %" sits near 17. The app said 98% and cut the previews; it reads Device Utilization now."""
+    from sprigcast.app.doctor import mac_gpu_load
+
+    text = ('+-o AMDRadeonX4000_AMDAccelDevice  <class AMDRadeonX4000>\n'
+            '    "PerformanceStatistics" = {"GPU Activity(%)"=100,"Device Utilization %"=17}\n'
+            '+-o IntelAccelerator  <class IntelAccelerator>\n'
+            '    "PerformanceStatistics" = {"GPU Activity(%)"=4}\n')
+    assert mac_gpu_load(text) == 17.0
+    from sprigcast.app import doctor
+
+    assert doctor.mac_cards == [("AMDRadeonX4000_AMDAccelDevice", 17), ("Intel", 4)]
+
+
 def test_linux_amd_graphics_say_how_busy_they_are(tmp_path):
     from sprigcast.app.doctor import linux_gpu_load
 

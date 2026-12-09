@@ -481,6 +481,16 @@ def _nvml_load() -> float | None:
 
 
 _MAC_BUSY = re.compile(r'"(?:Device Utilization %|GPU Activity\(%\))"\s*=\s*(\d+)')
+_MAC_UTIL = re.compile(r'"Device Utilization %"\s*=\s*(\d+)')
+
+
+def _mac_chip_busy(text: str) -> list[int]:
+    """A chip's "Device Utilization %" when it has one (what Activity Monitor's GPU History shows, smoothed by
+    macOS); "GPU Activity(%)" only when it doesn't. On a 2018 MacBook Pro's AMD 555X, GPU Activity jumps between 0
+    and 100 within seconds whatever is drawn while Device Utilization sits at 13-19%: SprigCast said "graphics card
+    at 98%" and cut the previews to 15 a second on a card doing a fifth of that (Maple and Oak, 0.6 build 5)."""
+    util = _MAC_UTIL.findall(text)
+    return [int(v) for v in (util or _MAC_BUSY.findall(text))]
 
 
 def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
@@ -510,11 +520,11 @@ def mac_card_loads(ioreg_text: str) -> list[tuple[str, int]]:
     out: list[tuple[str, int]] = []
     for block in re.split(r"(?m)^[ |]*\+-o ", ioreg_text)[1:]:
         name = block.split(None, 1)[0] if block.strip() else "?"
-        found = [int(v) for v in _MAC_BUSY.findall(block)]
+        found = _mac_chip_busy(block)
         if found:
             out.append((name.removesuffix("Accelerator") or name, min(100, max(found))))
     if not out:  # not ioreg's tree shape: just the figures
-        out = [("graphics", min(100, int(v))) for v in _MAC_BUSY.findall(ioreg_text)]
+        out = [("graphics", min(100, v)) for v in _mac_chip_busy(ioreg_text)]
     return out
 
 
