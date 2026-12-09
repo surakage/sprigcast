@@ -1,0 +1,331 @@
+// Camera: the phone's camera (and mic) into a Phone Camera leaf in SprigCast. Connect the leaf once (picked from
+// SprigCast's list when it offers one, else by its QR code and 6-digit code), then Start Sending.
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../api/client.dart';
+import '../api/model.dart';
+import '../camera/camera_link.dart';
+import '../camera/camera_sender.dart';
+import 'theme.dart';
+
+/// Keeps the camera leaf link in the phone's secure storage.
+class CameraKeeper {
+  const CameraKeeper();
+  static const _s = FlutterSecureStorage();
+  static const _keys = ['url', 'key', 'fingerprint'];
+
+  Future<CameraLink?> load() async => CameraLink.fromMap({for (final k in _keys) k: await _s.read(key: 'camera.$k')});
+
+  Future<void> save(CameraLink link) async {
+    for (final e in link.toMap().entries) {
+      await _s.write(key: 'camera.${e.key}', value: e.value);
+    }
+  }
+
+  Future<void> forget() async {
+    for (final k in _keys) {
+      await _s.delete(key: 'camera.$k');
+    }
+  }
+}
+
+class CameraTab extends StatefulWidget {
+  const CameraTab({super.key, required this.model, this.keeper = const CameraKeeper()});
+  final CompanionModel model;
+  final CameraKeeper keeper;
+
+  @override
+  State<CameraTab> createState() => _CameraTabState();
+}
+
+class _CameraTabState extends State<CameraTab> {
+  CameraLink? link;
+  CameraSender? sender;
+  bool loading = true;
+  String? note;
+  final pin = TextEditingController();
+  CameraLink? scanned;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.keeper.load().then((saved) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      if (saved != null && saved.key.isNotEmpty) _use(saved);
+    });
+  }
+
+  @override
+  void dispose() {
+    sender?.dispose();
+    WakelockPlus.disable();
+    super.dispose();
+  }
+
+  void _use(CameraLink l) {
+    sender?.dispose();
+    setState(() {
+      link = l;
+      sender = CameraSender(CameraSignal(l))..addListener(_changed);
+    });
+  }
+
+  void _changed() {
+    final s = sender;
+    if (s == null) return;
+    s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
+    // the certificate is remembered on first use: keep it
+    if (link != null) widget.keeper.save(link!);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _forget() async {
+    await sender?.stop();
+    sender?.dispose();
+    await widget.keeper.forget();
+    setState(() {
+      sender = null;
+      link = null;
+      scanned = null;
+    });
+  }
+
+  Future<void> _pickFromSprigCast(Map<String, dynamic> camera) async {
+    try {
+      final got = await widget.model.client.ask('phone.cameraKey', {'source': camera['sourceId'] ?? camera['source']});
+      final l = CameraLink(url: Uri.parse('${got['url']}'), key: '${got['key']}');
+      if (!isHomeAddress(l.url.host)) throw ApiError('failed', 'SprigCast has no home network address right now.');
+      await widget.keeper.save(l);
+      _use(l);
+    } on ApiError catch (e) {
+      setState(() => note = e.message);
+    }
+  }
+
+  Future<void> _scan() async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 300,
+          height: 300,
+          child: MobileScanner(
+            onDetect: (capture) {
+              final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
+              if (raw != null) Navigator.pop(context, raw);
+            },
+          ),
+        ),
+      ),
+    );
+    if (text == null) return;
+    final l = CameraLink.fromQr(text);
+    setState(() {
+      scanned = l;
+      note = l == null ? "That isn't a Phone Camera leaf's code." : 'Now type the 6-digit code under it.';
+    });
+  }
+
+  Future<void> _pair() async {
+    final l = scanned;
+    if (l == null) return;
+    final signal = CameraSignal(l);
+    try {
+      await signal.pair(pin.text);
+      await widget.keeper.save(l);
+      pin.clear();
+      _use(l);
+    } on CameraError catch (e) {
+      setState(() => note = e.message);
+    } finally {
+      signal.close();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const SizedBox.shrink();
+    final s = sender;
+    if (s == null) return _connect();
+    final sending = s.state != Sending.off && s.state != Sending.failed;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+      children: [
+        AspectRatio(
+          aspectRatio: 9 / 13,
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Canopy.chrome,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+            ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: sending
+                      ? RTCVideoView(
+                          s.preview,
+                          mirror: !s.back,
+                          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                        )
+                      : Center(
+                          child: Text('Camera preview', style: TextStyle(color: Canopy.muted, fontSize: 15)),
+                        ),
+                ),
+                if (s.state == Sending.live)
+                  const Positioned(top: 12, left: 12, child: OnAirPill(label: 'IN SPRIGCAST', filled: true)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Chip2(label: s.back ? 'Back' : 'Front', on: true, onTap: s.flip),
+            const SizedBox(width: 7),
+            Chip2(
+              label: s.mic ? 'Mic On' : 'Mic Off',
+              on: s.mic,
+              onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
+            ),
+            const SizedBox(width: 7),
+            Chip2(
+              label: s.height >= 1080 ? '1080p' : '720p',
+              on: true,
+              onTap: sending ? () {} : () => setState(() => s.height = s.height >= 1080 ? 720 : 1080),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          s.note,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: s.state == Sending.failed ? Canopy.warn : Canopy.muted,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        CanopyButton(
+          big: true,
+          label: sending ? 'Stop Sending' : 'Start Sending',
+          fill: sending ? Canopy.pearl : Canopy.accent,
+          ink: sending ? Canopy.pearlText : Canopy.accentText,
+          edge: sending ? Canopy.buttonEdge : Canopy.accent,
+          onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: _forget,
+          child: Text(
+            'Use Another Leaf',
+            style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _connect() {
+    final m = widget.model;
+    final fromList = m.features.contains('phone.cameras') && m.link == Link.connected;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+      children: [
+        Section(
+          title: 'Connect A Phone Camera Leaf',
+          child: Text(
+            'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
+            'Then pick it here, and your phone becomes that camera.',
+            style: TextStyle(color: Canopy.muted, fontSize: 14, height: 1.4),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (fromList)
+          FutureBuilder<Map<String, dynamic>>(
+            future: m.client.ask('phone.cameras'),
+            builder: (context, snap) {
+              final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
+              return Section(
+                title: 'Phone Camera Leaves',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (snap.connectionState != ConnectionState.done)
+                      Text('Looking…', style: TextStyle(color: Canopy.muted))
+                    else if (cameras.isEmpty)
+                      Text('No Phone Camera leaf yet.', style: TextStyle(color: Canopy.muted))
+                    else
+                      for (final c in cameras)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: CanopyButton(
+                            label: '${c['name']}',
+                            onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
+                          ),
+                        ),
+                  ],
+                ),
+              );
+            },
+          )
+        else
+          Section(
+            title: 'Scan The Leaf',
+            note: 'its pop-up shows the code',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CanopyButton(label: scanned == null ? 'Scan Its QR Code' : 'Scanned. Scan Again?', onTap: _scan),
+                if (scanned != null) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: pin,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: TextStyle(color: Canopy.bright, fontSize: 18, fontWeight: FontWeight.w800),
+                    decoration: InputDecoration(
+                      hintText: '6-digit code',
+                      counterText: '',
+                      filled: true,
+                      fillColor: Canopy.chrome,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  CanopyButton(
+                    label: 'Connect',
+                    fill: Canopy.accent,
+                    ink: Canopy.accentText,
+                    edge: Canopy.accent,
+                    onTap: _pair,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (note != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            note!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.warn, fontSize: 14),
+          ),
+        ],
+      ],
+    );
+  }
+}

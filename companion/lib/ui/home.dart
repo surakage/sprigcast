@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../main.dart' show look;
 import '../api/model.dart';
+import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
 import 'soon_tab.dart';
@@ -110,13 +111,7 @@ class _HomeState extends State<Home> {
                 child: switch (tab) {
                   0 => LiveTab(model: m),
                   1 => ChatTab(model: m),
-                  2 => SoonTab(
-                    icon: Icons.videocam_outlined,
-                    title: 'Your Phone As A Camera',
-                    text:
-                        'Send the back or front camera, and the mic, to a Phone Camera leaf in SprigCast. '
-                        'Coming in the next companion build.',
-                  ),
+                  2 => CameraTab(model: m),
                   _ => SoonTab(
                     icon: Icons.smartphone_rounded,
                     title: 'Share Your Phone Screen',

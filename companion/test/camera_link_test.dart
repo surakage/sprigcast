@@ -1,0 +1,83 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sprigcast_companion/camera/camera_link.dart';
+
+void main() {
+  test('reads a Phone Camera leaf QR code, home network only', () {
+    final link = CameraLink.fromQr('https://192.168.1.20:47821/phone/Ab3dEf9h')!;
+    expect(link.url.host, '192.168.1.20');
+    expect(link.url.port, 47821);
+    expect(link.url.path, '/phone/Ab3dEf9h');
+    expect(CameraLink.fromQr('https://8.8.8.8:47821/phone/Ab3dEf9h'), isNull);
+    expect(CameraLink.fromQr('https://192.168.1.20:47821/other/Ab3dEf9h'), isNull);
+    expect(CameraLink.fromQr('http://192.168.1.20:4455/phone#pair=123456'), isNull);
+  });
+
+  test('home addresses', () {
+    for (final h in ['10.0.0.2', '172.16.5.1', '172.31.255.1', '192.168.0.9', 'pc.local', '127.0.0.1', 'fd00::1']) {
+      expect(isHomeAddress(h), isTrue, reason: h);
+    }
+    for (final h in ['172.32.0.1', '8.8.8.8', 'example.com', '2001:db8::1']) {
+      expect(isHomeAddress(h), isFalse, reason: h);
+    }
+  });
+
+  test('keeps its link through storage', () {
+    final link = CameraLink(url: Uri.parse('https://192.168.1.20:1/phone/abcdefgh'), key: 'k', fingerprint: 'f');
+    final back = CameraLink.fromMap(link.toMap())!;
+    expect([back.url, back.key, back.fingerprint], [link.url, 'k', 'f']);
+  });
+
+  group('signalling like app/phone_server.py', () {
+    late HttpServer server;
+    late CameraLink link;
+    final got = <String>[];
+    setUp(() async {
+      got.clear();
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((r) async {
+        final body = await utf8.decoder.bind(r).join();
+        final key = r.headers.value('X-Key') ?? '';
+        got.add('${r.method} ${r.uri.path}${r.uri.hasQuery ? '?${r.uri.query}' : ''} [$key] $body');
+        final what = r.uri.pathSegments.last;
+        if (what == 'pair') {
+          r.response.statusCode = body == '123456' ? 200 : 403;
+          r.response.write(body == '123456' ? '{"key": "phonekey"}' : '{}');
+        } else if (key != 'phonekey') {
+          r.response.statusCode = 401;
+        } else if (what == 'offer') {
+          r.response.write('{"id": 4}');
+        } else if (what == 'answer') {
+          r.response.write('{"sdp": "v=0 answer"}');
+        } else {
+          r.response.write('{}');
+        }
+        await r.response.close();
+      });
+      link = CameraLink(url: Uri.parse('http://127.0.0.1:${server.port}/phone/abcdefgh'));
+    });
+    tearDown(() => server.close(force: true));
+
+    test('pairs, offers, gets the answer, says live', () async {
+      final s = CameraSignal(link);
+      await expectLater(s.pair('000000'), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'wrongPin')));
+      await s.pair('123456');
+      expect(link.key, 'phonekey');
+      expect(await s.offer('v=0 offer'), 4);
+      expect(await s.answer(4), 'v=0 answer');
+      await s.state('live');
+      expect(got.last, 'POST /phone/abcdefgh/state [phonekey] live');
+      expect(got[got.length - 2], 'GET /phone/abcdefgh/answer?id=4 [phonekey] ');
+      s.close();
+    });
+
+    test('a forgotten phone hears unpaired', () async {
+      link.key = 'old';
+      final s = CameraSignal(link);
+      await expectLater(s.offer('x'), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'unpaired')));
+      s.close();
+    });
+  });
+}
