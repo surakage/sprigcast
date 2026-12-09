@@ -32,6 +32,8 @@ final class AudioEncoder {
   private var firstTime: Double?  // time of the first sample sent
   private var packed = 0  // AAC frames made so far (each 1024 samples)
   private var failed = false
+  /// Loudest sample since the last read (0...1), for the log's level line.
+  var peak: Float = 0
 
   func encode(_ sample: CMSampleBuffer) {
     guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
@@ -51,7 +53,9 @@ final class AudioEncoder {
     if resamplerFrom != from {
       resampler = AVAudioConverter(from: from, to: pcm)
       resamplerFrom = from
-      ShareLog.write("sound: \(Int(desc.mSampleRate)) Hz, \(desc.mChannelsPerFrame) ch -> AAC 48 kHz stereo")
+      ShareLog.write(
+        "sound: \(Int(desc.mSampleRate)) Hz, \(desc.mChannelsPerFrame) ch, \(desc.mBitsPerChannel) bit, flags 0x"
+          + String(desc.mFormatFlags, radix: 16) + " -> AAC 48 kHz stereo")
     }
     guard let resampler else { return fail("no converter for this sound") }
     let room = AVAudioFrameCount(Double(frames) * pcm.sampleRate / from.sampleRate) + 64
@@ -68,6 +72,10 @@ final class AudioEncoder {
       return input
     }
     if error != nil || out.frameLength == 0 { return }
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = out.floatChannelData![ch]
+      for i in 0..<Int(out.frameLength) { peak = max(peak, abs(p[i])) }
+    }
     append(out)
     pack()
   }

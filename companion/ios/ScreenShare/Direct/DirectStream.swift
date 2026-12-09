@@ -136,10 +136,13 @@ final class DirectStream {
     let now = ProcessInfo.processInfo.systemUptime
     guard now - summaryAt >= 10 else { return }
     let span = now - summaryAt
+    let peak = audio?.peak ?? 0
+    audio?.peak = 0
+    let level = peak > 0 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "silent"
     ShareLog.write(
       String(
-        format: "direct stream: %.1f fps, %d frames skipped (Wi-Fi or encoder behind), %.0f kbps, %d sound frames",
-        Double(sentFrames) / span, skipped, Double(bytes * 8) / span / 1000, soundFrames))
+        format: "direct stream: %.1f fps, %d frames skipped (Wi-Fi or encoder behind), %.0f kbps, %d sound frames, sound peak %@",
+        Double(sentFrames) / span, skipped, Double(bytes * 8) / span / 1000, soundFrames, level))
     sentFrames = 0; skipped = 0; soundFrames = 0; bytes = 0
     summaryAt = now
   }
