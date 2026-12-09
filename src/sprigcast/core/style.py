@@ -552,16 +552,22 @@ def resolve(settings: dict[str, Any], base: dict[str, Any] | None = None) -> Sty
     anything that isn't valid falls back to the plugin's own look."""
     base = base or {}
     try:
-        return _resolve(_items(_today(settings), base), _items(base, {}))
+        return _resolve(_items(_today(settings, base), base), _items(base, {}))
     except Exception:  # noqa: BLE001
         return Style()
 
 
-def _today(settings: dict[str, Any]) -> dict[str, Any]:
+def _today(settings: dict[str, Any], base: dict[str, Any] | None = None) -> dict[str, Any]:
     """Seasonal (Auto): the season the calendar says, in its colours (the custom look names "season: auto").
     Nothing set at all (Night Canopy, every plugin's own look): the Night Canopy glass."""
     look = str(settings.get("custom_look") or "")
     if not look.strip():
+        card = str(settings.get("card_color") or "").strip().lower()
+        own = colour(str((base or {}).get("card_color") or ""))
+        full = colour(card) if card and card not in _OWN_CARDS else None
+        full = None if full == own else full
+        if full:  # a card colour picked by hand tints the glass
+            return {**settings, "custom_look": glass("#ffffff40", full, _darker(full))}
         return {**settings, "custom_look": NIGHT_CANOPY}
     if "season: auto" not in look:
         return settings
@@ -574,6 +580,16 @@ def _today(settings: dict[str, Any]) -> dict[str, Any]:
     if look.strip() != LOOKS[seasons.LOOK_NAMES[seasons.AUTO]]["custom_look"].strip():
         return settings  # changed by hand: kept as written
     return {**settings, **{k: picked[k] for k in ("card_color", "accent_color", "custom_look")}}
+
+
+# the plugins' own card colours (their defaults): left as they are, the card is the Night Canopy glass
+_OWN_CARDS = {"#151c19e0", "#151c19e8", "#151c19", "#0b1a12", "#0b1a12e6"}  # the plugins' own card colours
+
+
+def _darker(rgba: str) -> str:
+    """The glass's lower half: the same colour a third darker."""
+    r, g, b = (int(rgba[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{int(c * 0.66):02x}" for c in (r, g, b)) + rgba[7:9]
 
 
 def _items(settings: dict[str, Any], base: dict[str, Any]) -> tuple:

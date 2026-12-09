@@ -52,8 +52,9 @@ def test_settings_and_the_custom_look_on_top():
     plain = style.resolve({}, base)
     assert (plain.text, plain.card, plain.accent, plain.scale, plain.corners) == \
         ("#f2f7f3ff", "#151c19e0", "#4fd88fff", 1.0, "round")
-    mine = style.resolve({"text_color": "white", "font": "Georgia", "text_scale": 150, "corners": "leaf"}, base)
-    assert (mine.text, mine.font, mine.scale, mine.corners) == ("#ffffffff", "Georgia", 1.5, "leaf")
+    mine = style.resolve({"text_color": "white", "font": "Georgia", "text_scale": 150, "corners": "square"}, base)
+    assert (mine.text, mine.font, mine.scale, mine.corners) == ("#ffffffff", "Georgia", 1.5, "square")
+    assert style.resolve({"corners": "leaf"}, base).corners == "round"  # (2026-12-09) Leaf is gone: a saved one reads Round
     assert mine.families()[0] == "Georgia" and plain.families()[0] == "Nunito"
     bad = style.resolve({"text_color": "nope", "text_scale": "big", "corners": "wavy", "font": "x.ttf"}, base)
     assert (bad.text, bad.scale, bad.corners, bad.font) == ("#f2f7f3ff", 1.0, "round", "")
@@ -134,12 +135,13 @@ def test_chat_bubbles_take_the_look():
         assert frame[..., 3].any()
     from PIL import Image, ImageDraw
 
-    box = ChatBox({"corners": "leaf"})
-    image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
-    box._bubble(image, ImageDraw.Draw(image, "RGBA"), (10, 10, 190, 70), 60, (255, 0, 0, 128))
-    alphas = set(np.unique(np.asarray(image)[..., 3]))
-    assert 128 in alphas and max(alphas) == 128  # see-through stays even: the two corner sizes aren't layered
-    assert np.asarray(image)[11, 11, 3] == 0 and np.asarray(image)[11, 188, 3] > 0  # big corner cut, small one not
+    for corners, cut in (("round", True), ("square", False)):
+        box = ChatBox({"corners": corners})
+        image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+        box._bubble(image, ImageDraw.Draw(image, "RGBA"), (10, 10, 190, 70), 60, (255, 0, 0, 128))
+        alphas = set(np.unique(np.asarray(image)[..., 3]))
+        assert 128 in alphas and max(alphas) == 128  # see-through stays even: the corners aren't layered
+        assert (np.asarray(image)[11, 11, 3] == 0) == cut, corners
 
 
 def test_the_style_tab(app):  # noqa: F811
@@ -183,8 +185,8 @@ def test_clock_cards_take_the_look(app):  # noqa: F811
         width = cards.card_width([words], look)
         image = cards.paint(width, cards.Words("4:59", "Starting in", small_on_top=True, vine=0.5), look=look)
         assert (image.width(), image.height()) == (width, cards.H)
-    red = cards.paint(400, words, look=cards.look_of({"card_color": "#ff0000"}))
-    assert QColor.fromRgba(red.pixel(200, 200)).red() > 200
+    red = cards.paint(400, words, look=cards.look_of({"card_color": "#ff0000"}))  # tints the glass
+    assert QColor.fromRgba(red.pixel(200, 40)).red() > 200 and QColor.fromRgba(red.pixel(200, 200)).red() > 150
     square = cards.paint(400, words, look=cards.look_of({"corners": "square"}))
     assert QColor.fromRgba(square.pixel(6, 6)).alpha() > 0  # leaf-cut by default; square fills the corner
     assert QColor.fromRgba(cards.paint(400, words).pixel(6, 6)).alpha() == 0

@@ -28,6 +28,7 @@ def test_big_words_and_the_bar_stay_inside_the_frame(look_name):
     drawn = _pixels(cards.paint(width, words, look=look))
     card = _pixels(cards.paint(width, cards.Words(" "), look=look))  # the card alone
     rows = (drawn != card).any(axis=1).nonzero()[0]
-    clear = 24  # the card's edge (it sits a little inside its box) and its frame, with air: before the fix the
-    #             Pixel look drew from row 17 to row 199 of 220, over its 12-unit frame
-    assert rows.min() >= clear and rows.max() < drawn.shape[0] - clear
+    edge = (card.reshape(card.shape[0], -1, 4)[..., 3] > 200).any(axis=1).nonzero()[0]  # the card's own top and bottom
+    clear = 14  # (2026-12-09, every look the glass card with a thin edge) words keep air inside the card's edge: before
+    #             the fix the Pixel look drew from row 17 to row 199 of 220, over its 12-unit frame
+    assert rows.min() >= edge.min() + clear and rows.max() <= edge.max() - clear

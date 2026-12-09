@@ -17,7 +17,7 @@ def qapp():
 
 
 def test_chat_box_gives_back_what_it_opened_with(qapp):
-    settings = {**CHAT, "width": 300, "hide_after": 12, "chat_look": "outline", "corners": "leaf",
+    settings = {**CHAT, "width": 300, "hide_after": 12, "chat_look": "outline", "corners": "square",
                 "font": "georgia.ttf", "custom_look": "text: #fff8e7;", "platform_marks": False}
     dialog = ChatBoxDialog("Chat Box", settings)
     assert dialog.values() == settings
