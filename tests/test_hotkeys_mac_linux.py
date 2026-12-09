@@ -63,7 +63,7 @@ def test_a_mac_or_linux_hears_the_hotkeys_globally_and_leaves_the_rest_to_the_wi
     from PySide6.QtWidgets import QWidget
 
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(hotkeys, "native_grabber", lambda b: FakeGrabber(b, takes={"F9"}))
+    monkeypatch.setattr(hotkeys, "native_grabber", lambda b, names=None: FakeGrabber(b, takes={"F9"}))
     window = QWidget()
     keys = hotkeys.Hotkeys(window)
     fired = []
@@ -79,7 +79,7 @@ def test_a_mac_or_linux_hears_the_hotkeys_globally_and_leaves_the_rest_to_the_wi
 
 def test_push_to_talk_hears_press_and_let_go(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(hotkeys, "native_grabber", lambda b: FakeGrabber(b))
+    monkeypatch.setattr(hotkeys, "native_grabber", lambda b, names=None: FakeGrabber(b))
     changes = []
     push = hotkeys.PushKey(changes.append)
     push.apply("F13")

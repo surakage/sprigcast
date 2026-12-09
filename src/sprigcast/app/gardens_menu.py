@@ -261,6 +261,40 @@ class GardenControl:
         self.w._redo.clear()
         self.w._undo_current = text if text is not None else self.w.collection.to_text()
 
+    def earlier_versions(self) -> list[tuple[Path, str]]:
+        """The open garden's earlier versions, newest first: (file, words for the menu)."""
+        from sprigcast.core import backups
+
+        return backups.versions(Path(self.w.scenes_path))
+
+    def restore_earlier(self, copy: Path) -> str | None:
+        """Put an earlier version of the open garden back (Gardens > Restore Earlier Version). What it holds now
+        is kept as the last save first, so restoring can be undone the same way. Returns a problem, or None."""
+        from sprigcast.core.scene import SceneCollection
+
+        w = self.w
+        if self.busy():
+            return f"Stop streaming and recording to restore an earlier version of this {COLLECTION}."
+        try:
+            earlier = SceneCollection.load(copy)
+        except (OSError, ValueError) as exc:
+            log.warning("gardens: %s can't be read (%s)", copy.name, exc)
+            return "That copy can't be read."
+        earlier.hotkeys = {**{k: v for k, v in earlier.hotkeys.items() if not k.startswith(SHELF_HOTKEYS)},
+                           **{k: v for k, v in w.collection.hotkeys.items() if k.startswith(SHELF_HOTKEYS)}}
+        w.collection.save(w.scenes_path)  # (the save before this one becomes the last good copy)
+        text = earlier.to_text()
+        w._restore_state(text, saved=False)
+        w.collection.save(w.scenes_path, text)
+        self._forget_undo(text)
+        w._load_thumbs()
+        w.live_panel.show_scenes(w.collection)
+        w.hotkeys.apply(w.collection.hotkeys)
+        w._chat_sources_changed()
+        self._changed()
+        log.info("gardens: restored %s", copy.name)
+        return None
+
     def _switch_path(self, entry_id: str) -> str | None:
         w = self.w
         if self.busy():

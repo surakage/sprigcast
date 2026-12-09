@@ -328,11 +328,12 @@ class _WasapiSource(Source):
     @property
     def engine_reads_here(self) -> bool:
         """The engine reads sound devices itself: Windows (WASAPI), Linux (PulseAudio/PipeWire, mics and desktop
-        sound) and Mac mics (CoreAudio). A Mac's desktop sound stays with its own reader (mac_desktop_sound).
+        sound) and Mac mics (CoreAudio). A Mac's desktop sound: the engine runs SprigCast's helper itself
+        (mac_desktop_sound.engine_device); another Mac output (a loopback driver) stays in Python.
         SPRIGCAST_NO_NATIVE_CAPTURE=1 keeps every device in Python."""
         if sys.platform == "win32" or sys.platform.startswith("linux"):
             return True
-        return sys.platform == "darwin" and not self.loopback
+        return sys.platform == "darwin" and (not self.loopback or getattr(self, "leaves_out_sprigcast", False))
 
     def native_capture(self) -> tuple[str, bool]:
         """(device or "" for the default, desktop sound?) for the engine to capture itself. Windows and Mac: the
@@ -700,6 +701,11 @@ class DesktopAudioSource(_WasapiSource):
             from sprigcast.sprigcore import OTHERS
 
             return ("", OTHERS)
+        if self.leaves_out_sprigcast and sys.platform == "darwin":
+            from sprigcast.sources import mac_desktop_sound
+            from sprigcast.sprigcore import OTHERS
+
+            return (mac_desktop_sound.engine_device(self), OTHERS)
         return super().native_capture()
 
     def _run(self) -> None:
@@ -709,7 +715,16 @@ class DesktopAudioSource(_WasapiSource):
         if sys.platform == "darwin":
             from sprigcast.sources import mac_desktop_sound
 
-            mac_desktop_sound.run(self)
+            self._wait_for_engine()
+            while not self._stop.is_set():
+                self._restart.clear()
+                if self._engine_has_it:  # the engine runs the helper: nothing here until it hands it back
+                    self.ring.read(len(self.ring))
+                    self._restart.wait()
+                    continue
+                mac_desktop_sound.run(self)  # returns when stopped, the engine takes it, or there are no taps
+                if not self._engine_has_it:
+                    return
             return
         import os
 

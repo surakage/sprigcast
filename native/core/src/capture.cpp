@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -43,6 +44,14 @@ using Microsoft::WRL::ComPtr;
 #elif defined(__APPLE__)
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
+#endif
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
 #endif
 
 namespace {
@@ -197,6 +206,201 @@ struct sc_capture {
             std::this_thread::sleep_until(next);
         }
     }
+
+#ifndef _WIN32
+    // A Mac's desktop sound without SprigCast (loopback 2): SprigCast's helper (packaging/unix/mac_desktop_audio.m)
+    // taps what the Mac plays, leaving SprigCast and what it started out, and writes 32-bit float stereo to its
+    // stdout after one "format <rate> <channels>" line on stderr. Python ran it and copied every 21 ms piece
+    // through a reader thread, numpy and soxr into a buffer the mixer read with its own cushion; here the engine
+    // runs it and its sound goes straight into the mix. The device text: "helper", then the helper's path and its
+    // arguments, separated by tabs (sources/mac_desktop_sound.engine_device). Its exit codes: 2 no taps on this
+    // macOS, 3 macOS refused, 9 something left out started playing (started again at once). Closing its stdin
+    // ends it. Any POSIX system runs it (the checks run a stand-in on Linux).
+    static constexpr const wchar_t *HELPER_PREFIX = L"helper\t";
+    static constexpr int HELPER_NO_TAPS = 2, HELPER_REFUSED = 3, HELPER_AGAIN = 9;
+    static constexpr int HELPER_SILENT_SAY_S = 20;
+    bool is_helper() const { return device.rfind(HELPER_PREFIX, 0) == 0; }
+    bool helper_never_again = false;  // no taps on this macOS: retrying won't change that
+
+    static int parse_helper_rate(const std::string &line) {
+        int rate = 0, channels = 0;
+        if (std::sscanf(line.c_str(), "format %d %d", &rate, &channels) == 2 && rate > 0 && channels > 0) return rate;
+        return 0;
+    }
+
+    // One run of the helper. True: start it again at once (code 9); false: wait before trying again.
+    bool helper_session() {
+        std::vector<std::string> args;
+        {
+            const std::string all = narrow(device.substr(std::wcslen(HELPER_PREFIX)));
+            size_t at = 0;
+            while (at <= all.size()) {
+                const size_t tab = all.find('\t', at);
+                args.push_back(all.substr(at, tab == std::string::npos ? std::string::npos : tab - at));
+                if (tab == std::string::npos) break;
+                at = tab + 1;
+            }
+        }
+        const std::wstring name = L"the Mac's sound without SprigCast";
+        if (args.empty() || args[0].empty()) {
+            set_state(SC_CAPTURE_FAILED, "the desktop sound helper wasn't given");
+            return false;
+        }
+        int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+        auto close_all = [](int (&p)[2]) {
+            for (int &fd : p)
+                if (fd >= 0) close(fd), fd = -1;
+        };
+        if (pipe(in) || pipe(out) || pipe(err)) {
+            close_all(in), close_all(out), close_all(err);
+            set_state(SC_CAPTURE_FAILED, "the desktop sound helper didn't start (no pipes)", name);
+            return false;
+        }
+        for (int fd : {in[1], out[0], err[0]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
+        posix_spawn_file_actions_t acts;
+        posix_spawn_file_actions_init(&acts);
+        posix_spawn_file_actions_adddup2(&acts, in[0], 0);
+        posix_spawn_file_actions_adddup2(&acts, out[1], 1);
+        posix_spawn_file_actions_adddup2(&acts, err[1], 2);
+        std::vector<char *> argv;
+        for (auto &a : args) argv.push_back(a.data());
+        argv.push_back(nullptr);
+        posix_spawnattr_t attr;
+        posix_spawnattr_init(&attr);
+#ifdef __APPLE__
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);  // only its three pipes, none of SprigCast's
+#endif
+        pid_t pid = -1;
+        const int spawned = posix_spawn(&pid, args[0].c_str(), &acts, &attr, argv.data(), environ);
+        posix_spawn_file_actions_destroy(&acts);
+        posix_spawnattr_destroy(&attr);
+        close(in[0]), close(out[1]), close(err[1]);
+        in[0] = out[1] = err[1] = -1;
+        if (spawned != 0) {
+            close_all(in), close_all(out), close_all(err);
+            set_state(SC_CAPTURE_FAILED, "the desktop sound helper didn't start (" + std::string(std::strerror(spawned))
+                                             + ")", name);
+            return false;
+        }
+        int rate = 0;
+        std::string line_buf, left;
+        std::vector<float> block;
+        bool heard = false;
+        const auto started = std::chrono::steady_clock::now();
+        bool said_silent = false;
+        auto said_lines = std::vector<std::string>();
+        auto read_err = [&]() {
+            char text[512];
+            const ssize_t n = read(err[0], text, sizeof text);
+            if (n <= 0) {
+                close(err[0]);
+                err[0] = -1;
+                return;
+            }
+            line_buf.append(text, static_cast<size_t>(n));
+            for (size_t nl; (nl = line_buf.find('\n')) != std::string::npos;) {
+                std::string line = line_buf.substr(0, nl);
+                line_buf.erase(0, nl + 1);
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                if (line.empty()) continue;
+                const int found = parse_helper_rate(line);
+                if (found && !rate) {
+                    rate = found;
+                    sc::log_line(SC_LOG_INFO, "sound capture: the Mac's sound at " + std::to_string(rate) +
+                                                  " Hz, leaving SprigCast out, read by the engine");
+                } else if (line.rfind("again:", 0) == 0) {
+                    sc::log_line(SC_LOG_INFO, "sound capture: desktop sound:" + line.substr(6));
+                } else if (std::find(said_lines.begin(), said_lines.end(), line) == said_lines.end()) {
+                    said_lines.push_back(line);
+                    sc::log_line(SC_LOG_INFO, "sound capture: desktop sound helper: " + line);
+                }
+            }
+        };
+        bool capturing = false;
+        while (!stop && out[0] >= 0) {
+            pollfd fds[2] = {{out[0], POLLIN, 0}, {err[0], POLLIN, 0}};
+            const int ready = poll(fds, err[0] >= 0 ? 2 : 1, 100);
+            if (ready < 0 && errno != EINTR) break;
+            if (err[0] >= 0 && (fds[1].revents & (POLLIN | POLLHUP))) read_err();
+            if (!(fds[0].revents & (POLLIN | POLLHUP))) {
+                if (!rate && std::chrono::steady_clock::now() - started > std::chrono::seconds(10)) break;
+                continue;
+            }
+            char data[4096 * 8];
+            const ssize_t n = read(out[0], data, sizeof data);
+            if (n <= 0) break;  // the helper ended
+            if (!rate) {  // sound before its format line: its stderr first
+                while (err[0] >= 0 && !rate) {
+                    pollfd e{err[0], POLLIN, 0};
+                    if (poll(&e, 1, 500) <= 0) break;
+                    read_err();
+                }
+                if (!rate) rate = RATE;
+            }
+            if (!capturing) {
+                capturing = true;
+                drift.reset();
+                converter.ratio = 1.0;
+                drift_name = narrow(name);
+                set_state(SC_CAPTURE_CAPTURING, "", name);
+            }
+            left.append(data, static_cast<size_t>(n));
+            const size_t whole = left.size() / 8 * 8;
+            if (!whole) continue;
+            block.resize(whole / 4);
+            std::memcpy(block.data(), left.data(), whole);
+            left.erase(0, whole);
+            for (float &v : block)  // anything that isn't sound is silence
+                if (!std::isfinite(v) || v > 8.0f || v < -8.0f) v = 0.0f;
+            if (!heard) {
+                heard = std::any_of(block.begin(), block.end(), [](float v) { return std::fabs(v) > 1e-4f; });
+                if (!heard && !said_silent &&
+                    std::chrono::steady_clock::now() - started > std::chrono::seconds(HELPER_SILENT_SAY_S)) {
+                    said_silent = true;
+                    sc::log_line(SC_LOG_INFO, "sound capture: desktop sound: only silence for " +
+                                                  std::to_string(HELPER_SILENT_SAY_S) + " s (nothing playing, or "
+                                                  "macOS hasn't allowed recording the Mac's sound)");
+                } else if (heard) {
+                    sc::log_line(SC_LOG_INFO, "sound capture: desktop sound: hearing the Mac's sound");
+                }
+            }
+            push(block.data(), block.size() / 2, 2, rate);
+        }
+        close_all(in);  // the helper ends when its stdin closes
+        int status = 0;
+        bool ended = false;
+        for (int i = 0; i < 100 && !ended; ++i) {  // 2 s
+            const pid_t got = waitpid(pid, &status, WNOHANG);
+            if (got == pid || got < 0) ended = true;
+            else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        if (!ended) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+        }
+        while (err[0] >= 0) read_err();  // its last words
+        close_all(out), close_all(err);
+        if (stop) return false;
+        const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        if (code == HELPER_AGAIN) return true;
+        if (code == HELPER_NO_TAPS) {
+            helper_never_again = true;
+            set_state(SC_CAPTURE_FAILED, "desktop sound needs macOS 14.2 or newer", name);
+        } else if (code == HELPER_REFUSED) {
+            set_state(SC_CAPTURE_FAILED, "macOS refused to share what the Mac plays", name);
+        } else {
+            set_state(SC_CAPTURE_LOST, "the desktop sound helper stopped (" + std::to_string(code) + "), retrying",
+                      name);
+        }
+        return false;
+    }
+
+    void helper_capture() {
+        while (!stop && !helper_never_again) {
+            if (!helper_session()) wait(RETRY);
+        }
+    }
+#endif
 
 #ifdef _WIN32
     // The device to read: by name (the friendly name PortAudio lists), or the default. A desktop sound set to a
@@ -866,6 +1070,10 @@ struct sc_capture {
     }
 
     void capture() {
+        if (others && is_helper()) {  // a stand-in helper, for the checks
+            helper_capture();
+            return;
+        }
         if (others || apps) {
             set_state(SC_CAPTURE_FAILED, "leaving SprigCast out or one app's sound works on Windows only");
             return;
@@ -877,7 +1085,7 @@ struct sc_capture {
 #elif defined(__APPLE__)
     // A Mac: a microphone through Core Audio's AudioQueue (Python read it through FFmpeg's AVFoundation input in
     // PyAV: ~9% of a core on a 2018 MacBook Pro, 2026-12-06). The device by its name as AVFoundation lists it ("" =
-    // the default input); the desktop sound stays with SprigCast's Mac sound reader (sources/mac_desktop_sound.py).
+    // the default input). The desktop sound without SprigCast is the helper's (helper_session above).
     static std::string cf_text(CFStringRef text) {
         if (!text) return {};
         char out[512] = {};
@@ -989,6 +1197,10 @@ struct sc_capture {
     }
 
     void capture() {
+        if (others && is_helper()) {
+            helper_capture();
+            return;
+        }
         if (loopback || others || apps) {
             set_state(SC_CAPTURE_FAILED, "a Mac's desktop and app sound are read by SprigCast's Mac sound reader");
             return;

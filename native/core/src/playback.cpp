@@ -29,6 +29,11 @@
 
 #ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+#elif defined(__APPLE__)
+#include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/CoreAudio.h>
+#else
+#include <dlfcn.h>
 #endif
 
 namespace {
@@ -346,8 +351,241 @@ struct sc_playback {
         }
         if (SUCCEEDED(com)) CoUninitialize();
     }
+#elif defined(__APPLE__)
+    // A Mac: Core Audio's AudioQueue pulls 10 ms at a time on its own thread, straight from the mix (Python's
+    // monitor fed PortAudio's callback from Python, and stuttered whenever the Mac got busy: Hawthorn/Maple
+    // 2026-12-09). The device by its name as Core Audio lists it ("" = the default output).
+    static std::string cf_text(CFStringRef text) {
+        if (!text) return {};
+        char out[512] = {};
+        CFStringGetCString(text, out, sizeof out, kCFStringEncodingUTF8);
+        return out;
+    }
+
+    // The output device's UID for a name, "" when no output has that name.
+    static std::string output_uid(const std::string &wanted) {
+        AudioObjectPropertyAddress where{kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
+                                         kAudioObjectPropertyElementMain};
+        UInt32 bytes = 0;
+        if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &where, 0, nullptr, &bytes) != noErr) return {};
+        std::vector<AudioObjectID> ids(bytes / sizeof(AudioObjectID));
+        if (ids.empty() ||
+            AudioObjectGetPropertyData(kAudioObjectSystemObject, &where, 0, nullptr, &bytes, ids.data()) != noErr)
+            return {};
+        for (AudioObjectID id : ids) {
+            AudioObjectPropertyAddress outputs{kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput,
+                                               kAudioObjectPropertyElementMain};
+            UInt32 size = 0;
+            if (AudioObjectGetPropertyDataSize(id, &outputs, 0, nullptr, &size) != noErr || size == 0) continue;
+            CFStringRef text = nullptr;
+            UInt32 n = sizeof text;
+            AudioObjectPropertyAddress named{kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+                                             kAudioObjectPropertyElementMain};
+            if (AudioObjectGetPropertyData(id, &named, 0, nullptr, &n, &text) != noErr || !text) continue;
+            const std::string name = cf_text(text);
+            CFRelease(text);
+            if (name != wanted) continue;
+            CFStringRef uid = nullptr;
+            n = sizeof uid;
+            AudioObjectPropertyAddress unique{kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal,
+                                              kAudioObjectPropertyElementMain};
+            if (AudioObjectGetPropertyData(id, &unique, 0, nullptr, &n, &uid) != noErr || !uid) return {};
+            const std::string out = cf_text(uid);
+            CFRelease(uid);
+            return out;
+        }
+        return {};
+    }
+
+    static void queue_wants(void *self, AudioQueueRef queue, AudioQueueBufferRef buffer) {
+        auto *p = static_cast<sc_playback *>(self);
+        const size_t frames = buffer->mAudioDataBytesCapacity / (2 * sizeof(float));
+        if (!p->stop) {
+            p->pull(RATE);
+            p->fill(static_cast<float *>(buffer->mAudioData), frames, 2, RATE);
+        } else {
+            std::memset(buffer->mAudioData, 0, buffer->mAudioDataBytesCapacity);
+        }
+        buffer->mAudioDataByteSize = static_cast<UInt32>(frames * 2 * sizeof(float));
+        if (AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr) != noErr) p->queue_failed = true;
+    }
+
+    std::atomic<bool> queue_failed{false};
+
+    // One session with the device, until it fails or stop. False when it couldn't start.
+    bool mac_session() {
+        const std::string wanted = narrow(device);
+        const std::wstring name = device.empty() ? L"the default output" : device;
+        std::string uid;
+        if (!wanted.empty()) {
+            uid = output_uid(wanted);
+            if (uid.empty()) {
+                set_state(SC_CAPTURE_NOT_FOUND, wanted + " isn't plugged in");
+                return false;
+            }
+        }
+        AudioStreamBasicDescription format{};
+        format.mSampleRate = RATE;
+        format.mFormatID = kAudioFormatLinearPCM;
+        format.mFormatFlags = kLinearPCMFormatFlagIsFloat | kLinearPCMFormatFlagIsPacked;
+        format.mBytesPerPacket = format.mBytesPerFrame = 2 * sizeof(float);
+        format.mFramesPerPacket = 1;
+        format.mChannelsPerFrame = 2;
+        format.mBitsPerChannel = 32;
+        AudioQueueRef queue = nullptr;
+        OSStatus st = AudioQueueNewOutput(&format, &sc_playback::queue_wants, this, nullptr, nullptr, 0, &queue);
+        if (st != noErr || !queue) {
+            set_state(SC_CAPTURE_LOST, "opening " + narrow(name) + " failed (" + std::to_string(st) + ")", name);
+            return false;
+        }
+        if (!uid.empty()) {
+            CFStringRef text = CFStringCreateWithCString(nullptr, uid.c_str(), kCFStringEncodingUTF8);
+            st = AudioQueueSetProperty(queue, kAudioQueueProperty_CurrentDevice, &text, sizeof text);
+            CFRelease(text);
+            if (st != noErr) {
+                AudioQueueDispose(queue, true);
+                set_state(SC_CAPTURE_LOST, "choosing " + wanted + " failed (" + std::to_string(st) + ")", name);
+                return false;
+            }
+        }
+        constexpr int BUFFERS = 3;
+        const UInt32 bytes = static_cast<UInt32>(RATE / 100 * 2 * sizeof(float));  // 10 ms each
+        queue_failed = false;
+        for (int i = 0; i < BUFFERS; ++i) {
+            AudioQueueBufferRef buffer = nullptr;
+            if (AudioQueueAllocateBuffer(queue, bytes, &buffer) != noErr || !buffer) continue;
+            std::memset(buffer->mAudioData, 0, bytes);
+            buffer->mAudioDataByteSize = bytes;
+            AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
+        }
+        st = AudioQueueStart(queue, nullptr);
+        if (st != noErr) {
+            AudioQueueDispose(queue, true);
+            set_state(SC_CAPTURE_LOST, "starting " + narrow(name) + " failed (" + std::to_string(st) + ")", name);
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        set_state(SC_CAPTURE_CAPTURING, "", name);
+        bool going = true;
+        while (!stop) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            UInt32 running = 1, size = sizeof running;
+            if (queue_failed || (AudioQueueGetProperty(queue, kAudioQueueProperty_IsRunning, &running, &size) == noErr &&
+                                 !running)) {
+                set_state(SC_CAPTURE_LOST, narrow(name) + " stopped playing, retrying", name);
+                going = false;
+                break;
+            }
+        }
+        AudioQueueStop(queue, true);
+        AudioQueueDispose(queue, true);
+        return going;
+    }
+
+    void play() {
+        while (!stop) {
+            if (!mac_session()) {
+                const auto until = std::chrono::steady_clock::now() + RETRY;
+                while (!stop && std::chrono::steady_clock::now() < until)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        }
+    }
 #else
-    void play() { set_state(SC_CAPTURE_FAILED, "sound playback needs Windows"); }
+    // Linux: PulseAudio's simple API (PipeWire's pulse server too), loaded when first wanted; a blocking write 10 ms
+    // at a time paces it. The device by its sink name ("" = the default output).
+    struct PaSpec {
+        int format;
+        uint32_t rate;
+        uint8_t channels;
+    };
+    struct PaAttr {
+        uint32_t maxlength, tlength, prebuf, minreq, fragsize;
+    };
+    struct Pulse {
+        using New = void *(*)(const char *, const char *, int, const char *, const char *, const PaSpec *,
+                              const void *, const PaAttr *, int *);
+        using Write = int (*)(void *, const void *, size_t, int *);
+        using Free = void (*)(void *);
+        using Text = const char *(*)(int);
+        New open = nullptr;
+        Write write = nullptr;
+        Free free = nullptr;
+        Text text = nullptr;
+    };
+    static const Pulse &pulse() {
+        static const Pulse loaded = [] {
+            Pulse p;
+            void *lib = dlopen("libpulse-simple.so.0", RTLD_NOW | RTLD_LOCAL);
+            void *core = lib ? dlopen("libpulse.so.0", RTLD_NOW | RTLD_LOCAL) : nullptr;
+            if (!lib || !core) return p;
+            p.open = reinterpret_cast<Pulse::New>(dlsym(lib, "pa_simple_new"));
+            p.write = reinterpret_cast<Pulse::Write>(dlsym(lib, "pa_simple_write"));
+            p.free = reinterpret_cast<Pulse::Free>(dlsym(lib, "pa_simple_free"));
+            p.text = reinterpret_cast<Pulse::Text>(dlsym(core, "pa_strerror"));
+            return p;
+        }();
+        return loaded;
+    }
+
+    bool pulse_session() {
+        const Pulse &pa = pulse();
+        if (!pa.open || !pa.write || !pa.free) {
+            set_state(SC_CAPTURE_FAILED, "PulseAudio's library (libpulse-simple) isn't on this system");
+            return false;
+        }
+        const std::string sink = narrow(device);
+        const std::wstring name = device.empty() ? L"the default output" : device;
+        const PaSpec spec{5 /* float32le */, static_cast<uint32_t>(RATE), 2};
+        constexpr uint32_t FRAMES = RATE / 100;  // 10 ms a write
+        const uint32_t target = static_cast<uint32_t>(RATE * LATENCY_S / 3) * 2 * sizeof(float);  // ~40 ms queued
+        const PaAttr attr{static_cast<uint32_t>(-1), target, static_cast<uint32_t>(-1), static_cast<uint32_t>(-1),
+                          static_cast<uint32_t>(-1)};
+        int error = 0;
+        void *stream = pa.open(nullptr, "SprigCast", 1 /* PA_STREAM_PLAYBACK */, sink.empty() ? nullptr : sink.c_str(),
+                               "Monitoring", &spec, nullptr, &attr, &error);
+        if (!stream) {
+            const std::string why = pa.text ? pa.text(error) : std::to_string(error);
+            set_state(error == 5 ? SC_CAPTURE_NOT_FOUND : SC_CAPTURE_FAILED,
+                      narrow(name) + " didn't open (" + why + ")", name);
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        set_state(SC_CAPTURE_CAPTURING, "", name);
+        std::vector<float> out(static_cast<size_t>(FRAMES) * 2);
+        bool going = true;
+        while (!stop) {
+            pull(RATE);
+            fill(out.data(), FRAMES, 2, RATE);
+            if (pa.write(stream, out.data(), out.size() * sizeof(float), &error) < 0) {
+                set_state(SC_CAPTURE_LOST, narrow(name) + " went away (" +
+                                               (pa.text ? std::string(pa.text(error)) : std::to_string(error)) +
+                                               "), retrying", name);
+                going = false;
+                break;
+            }
+        }
+        pa.free(stream);
+        return going;
+    }
+
+    void play() {
+        while (!stop) {
+            if (!pulse_session()) {
+                const auto until = std::chrono::steady_clock::now() + RETRY;
+                while (!stop && std::chrono::steady_clock::now() < until)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        }
+    }
 #endif
 
     void run() {

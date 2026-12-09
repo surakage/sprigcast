@@ -136,6 +136,8 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/f /im SprigCastCaptions.exe"; Flag
 ; is touched if you installed into a folder that holds other things. Settings, gardens and logs live
 ; elsewhere and go only when "Also delete my SprigCast data" is ticked.
 Type: filesandordirs; Name: "{app}\python"
+; The version an update replaced, kept for going back in one click (KeepPreviousVersion below)
+Type: filesandordirs; Name: "{app}\previous"
 Type: dirifempty; Name: "{app}"
 
 [Code]
@@ -518,6 +520,79 @@ begin
   end;
 end;
 
+// ---- Going back: an update keeps the version it replaces in {app}\previous (user, 2026-12-09, S3) ----
+// Before the new files are copied, the installed python folder is renamed whole to previous\python (instant, same
+// drive), replacing any older kept copy, so only one earlier version is ever kept. SprigCast's "Go back to the
+// previous version" swaps the two folders back. previous\kept.txt says when it was kept. If the folder can't be
+// renamed (a file in it still open) the update goes ahead as before and nothing is kept. If Setup then stops
+// before it finished, the kept copy is put back, so a failed update never leaves SprigCast without a program.
+var
+  KeptPrevious, UpdateFinished: Boolean;
+
+function PreviousDir(): String;
+begin
+  Result := ExpandConstant('{app}\previous');
+end;
+
+procedure KeepPreviousVersion();
+var
+  Installed: String;
+begin
+  KeptPrevious := False;
+  Installed := ExpandConstant('{app}\python');
+  if not FileExists(Installed + '\SprigCast.exe') then
+    exit;  // a first install: nothing to keep
+  if ExpandConstant('{param:NOKEEP|0}') <> '0' then
+  begin
+    Log('Going back: not keeping the version being replaced (/NOKEEP=1)');
+    exit;
+  end;
+  if DirExists(PreviousDir()) and not DelTree(PreviousDir(), True, True, True) then
+  begin
+    Log('Going back: the older kept copy couldn''t be removed; not keeping this one');
+    exit;
+  end;
+  if not CreateDir(PreviousDir()) then
+  begin
+    Log('Going back: couldn''t make ' + PreviousDir());
+    exit;
+  end;
+  if RenameFile(Installed, PreviousDir() + '\python') then
+  begin
+    KeptPrevious := True;
+    SaveStringToFile(PreviousDir() + '\kept.txt', GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':'), False);
+    Log('Going back: kept the version being replaced in ' + PreviousDir() + '\python');
+  end
+  else
+  begin
+    Log('Going back: the installed copy couldn''t be moved aside (a file in it is open); updating in place');
+    RemoveDir(PreviousDir());
+  end;
+end;
+
+procedure PutPreviousBack();
+var
+  Installed: String;
+begin
+  Installed := ExpandConstant('{app}\python');
+  if FileExists(Installed + '\SprigCast.exe') or not DirExists(PreviousDir() + '\python') then
+    exit;
+  DelTree(Installed, True, True, True);  // whatever the stopped update had copied
+  if RenameFile(PreviousDir() + '\python', Installed) then
+  begin
+    DelTree(PreviousDir(), True, True, True);
+    Log('Going back: Setup stopped early, so the version it was replacing was put back');
+  end
+  else
+    Log('Going back: Setup stopped early and the kept version couldn''t be put back from ' + PreviousDir());
+end;
+
+procedure DeinitializeSetup();
+begin
+  if KeptPrevious and not UpdateFinished then
+    PutPreviousBack();
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
@@ -528,10 +603,12 @@ begin
       OldFiles := TStringList.Create;
       OldFiles.LoadFromFile(FileList());
     end;
+    KeepPreviousVersion();
     exit;
   end;
   if CurStep <> ssPostInstall then
     exit;
+  UpdateFinished := True;
   RemoveDroppedFiles();
   // A camera that's already set up is kept current on every upgrade, even if the box is unticked.
   if WantsCamera() or (RegisteredCamera() <> '') then

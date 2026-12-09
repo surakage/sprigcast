@@ -34,3 +34,13 @@ def test_it_runs_on_its_own_thread():
     assert thread.name == "sprigcast-warm-files" and thread.daemon
     thread.join(30)
     assert not thread.is_alive()
+
+
+def test_pil_is_read_ahead_too():
+    """The chat card's first sample imported PIL's ImageOps on the window's thread: 6.8 s (PC, 0.6 build 5)."""
+    from sprigcast.app import warm_files
+
+    files = warm_files.other_files()
+    assert any(f.name.startswith("ImageOps") for f in files)
+    assert any(f.name.startswith("ImagePalette") for f in files)
+    assert warm_files.other_files(("no_such_package_here",)) == []
