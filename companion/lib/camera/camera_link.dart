@@ -92,7 +92,13 @@ class CameraSignal {
     try {
       final request = await _client.openUrl(method, _at(what, query));
       if (link.key.isNotEmpty) request.headers.set('X-Key', link.key);
-      if (body != null) request.write(body);
+      if (body != null) {
+        // Content-Length, never chunked: phone_server.py reads only Content-Length, so a chunked offer arrived
+        // empty and its leftover bytes broke the next request (Hawthorn, 2026-12-09).
+        final bytes = utf8.encode(body);
+        request.contentLength = bytes.length;
+        request.add(bytes);
+      }
       final response = await request.close().timeout(const Duration(seconds: 8));
       final text = await response.transform(utf8.decoder).join();
       if (response.statusCode == 401) throw CameraError('unpaired', 'SprigCast forgot this phone. Connect again.');
