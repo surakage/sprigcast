@@ -104,7 +104,7 @@ def test_a_phone_stream_shows_and_takes_a_turn_without_opening_again(devices):
 
 def test_a_phone_streams_sound_plays_as_it_comes(devices):
     """The phone's sound (AAC in the same TS) is kept for a live input of this kind, played as it comes with at most
-    a quarter second waiting (a camera's stays out)."""
+    0.36 s waiting (a camera's stays out)."""
     player = sprigcore.MediaPlayer(playing=True)
     server = conn = None
     try:
@@ -116,7 +116,101 @@ def test_a_phone_streams_sound_plays_as_it_comes(devices):
         waiting = 0
         while float(np.abs(player.read_audio(480)).max()) > 0 and waiting < 100:
             waiting += 1
-        assert waiting * 480 / 48000 <= 0.3, waiting
+        assert waiting * 480 / 48000 <= 0.4, waiting  # 60 ms start wait + at most 0.3 s more
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
+    """Static on the iPhone's sound (Hawthorn 2026-12-09): every 10 s the engine logs how many pieces it dropped for
+    being late, how often it ran dry and how many holes the times had, so a log says where the sound broke."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        assert _wait(lambda: float(np.abs(player.read_audio(960)).max()) > 0.1)
+        for _ in range(40):  # read past the end: it runs dry
+            player.read_audio(960)
+        time.sleep(10.2)  # nothing read: the next piece is dropped for being late, and the report is due
+        conn.sendall(_ts(320, 176, 60, 120, start=300))  # a hole in the times: 240 frames skipped
+        lines = []
+
+        def reported():
+            sprigcore.drain_log()
+            lines.extend(r.getMessage() for r in caplog.records if "a phone's sound" in r.getMessage())
+            return bool(lines)
+
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            assert _wait(reported), "no report of the phone's sound"
+        line = lines[0]
+        assert "ran dry 1 times" in line or "ran dry 2 times" in line, line
+        assert "0 holes" not in line, line
+        assert "plays once 100 ms waits" in line, line  # ran dry once: the wait grew by 40 ms (a busy Mac's stall)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
+    """A backlog under the ceiling (a stall, clocks drifting) plays 1% fast instead of dropping 21 ms pieces, each a
+    blip you hear (Hawthorn 2026-12-09)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 120))  # 1 s of a steady tone at once: what waits is cut to the ceiling
+        time.sleep(1.5)  # all of it arrives: a backlog over the start wait
+        blocks = []
+        for _ in range(30):
+            block = player.read_audio(480)
+            if float(np.abs(block).max()) == 0:
+                break
+            blocks.append(block)
+        sound = np.concatenate(blocks)
+        left = sound[:, 0] if sound.ndim == 2 else sound[0::2]
+        assert len(left) > 9600, len(left)  # over 0.2 s played, most of it fast (the backlog)
+        # a 440 Hz tone at 0.25: no step between neighbours bigger than a sine's own (no piece cut out)
+        assert float(np.abs(np.diff(left[2000:-2000])).max()) < 0.03, "a gap or a jump in the tone"
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def _left(player, blocks=60):
+    got = [player.read_audio(480) for _ in range(blocks)]
+    sound = np.concatenate(got)
+    return sound[:, 0] if sound.ndim == 2 else sound[0::2]
+
+
+def test_a_phones_sound_fades_where_it_stops_and_starts_again(devices):
+    """Sound that stops mid-wave (the phone's next piece late) fades out over 5 ms, and fades in when it comes again,
+    instead of a cut to zero and a burst from zero: each a click (Hawthorn 2026-12-09, recorded at a stop)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        stream = _ts(320, 176, 90, 120)
+        half = len(stream) // 2 // 188 * 188  # whole TS packets: the sound stops mid-tone
+        conn.sendall(stream[:half])
+        time.sleep(1.5)
+        left = _left(player)
+        loud = np.flatnonzero(np.abs(left) > 0.2)
+        assert loud.size, "no sound"
+        end = np.flatnonzero(left)[-1]
+        assert float(np.abs(left[end - 4:end + 1]).max()) < 0.02, left[end - 10:end + 1]  # faded, not cut mid-wave
+        conn.sendall(stream[half:])
+        time.sleep(1.5)
+        left = _left(player)
+        start = np.flatnonzero(left)[0]
+        assert float(np.abs(left[start:start + 20]).max()) < 0.05, left[start:start + 20]
     finally:
         player.close()
         for s in (conn, server):

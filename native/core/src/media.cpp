@@ -188,8 +188,26 @@ constexpr double MAX_DELAY_S = 1.0;
 constexpr size_t AHEAD_FRAMES = 3;       // pictures decoded ahead of the one on screen (a 1080p picture is 3-5 MB)
 constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playing
 constexpr double SYNC_S = 0.08;          // sound further off the clock than this is skipped or waited for
-// A live input with sound (a phone's stream): played as it comes, no clock. At most this much waits; older goes.
-constexpr double LIVE_SOUND_MAX_S = 0.25;
+// A live input with sound (a phone's stream): played as it comes, no clock. More than this past its start wait and
+// whole pieces go (a gap you hear: only after a long stall); a little over it plays 1% fast until it's back (heard
+// as nothing), since the phone's clock and the computer's drift and a stall leaves a backlog (Hawthorn 2026-12-09:
+// 9 pieces dropped at 277 ms waiting, each a blip).
+constexpr double LIVE_SOUND_MAX_S = 0.3;
+constexpr double LIVE_SOUND_EASY_S = 0.04;     // more than this past the start wait: played 1% fast
+constexpr double LIVE_SOUND_FAST = 1.01;
+// Where a phone's sound stops (ran dry) or starts again (after running dry, or after old pieces went), it fades over
+// this many frames (5 ms) instead of a hard cut: a cut mid-wave is the click you hear (Hawthorn 2026-12-09, a stop
+// recorded as a cut to zero, then a burst from zero).
+constexpr size_t LIVE_SOUND_FADE = 240;
+// A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
+// waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
+constexpr double LIVE_SOUND_START_S = 0.06;
+// Each time it runs dry anyway (a busy Mac's 80 ms stall, user 2026-12-09 "if the mac gets busy it blips") that wait
+// grows by this, up to LIVE_SOUND_START_MAX_S; what waits may then be LIVE_SOUND_MAX_S more before the oldest goes.
+constexpr double LIVE_SOUND_GROW_S = 0.04;
+constexpr double LIVE_SOUND_START_MAX_S = 0.2;
+constexpr double LIVE_SOUND_GAP_S = 0.03;      // a phone's sound whose times jump more than this has a hole
+constexpr double LIVE_SOUND_REPORT_S = 10.0;   // how often the phone's sound counts are logged (only when not all 0)
 constexpr size_t LOOP_KEEP_BYTES = 48u * 1024 * 1024;  // a silent loop (a GIF) this small is decoded once
 constexpr int MAX_W = 1920, MAX_H = 1920;  // bigger videos are shrunk while decoding: no canvas needs more
 constexpr int RATE = 48000;
@@ -371,6 +389,15 @@ struct Core : std::enable_shared_from_this<Core> {
     std::deque<std::pair<double, PicturePtr>> frames;
     std::deque<Chunk> audio;
     double audio_s = 0;
+    // a phone's sound (live): playing once LIVE_SOUND_START_S waits; what was dropped, ran dry or had holes
+    bool live_primed = false;
+    double live_start_s = LIVE_SOUND_START_S;  // grows each time it runs dry (kept for the player's life)
+    double live_frac = 0, live_fast_s = 0;
+    size_t live_fade_in = 0;                   // frames still to fade in (after a gap or dropped pieces)
+    std::atomic<uint64_t> live_bad{0};         // pieces of its sound that wouldn't decode (the decoder's thread)     // between two samples while played fast; time caught up that way
+    uint64_t live_trimmed = 0, live_dry = 0, live_holes = 0, live_chunks = 0;
+    double live_next = -1, live_report_at = 0, live_trimmed_s = 0;
+    bool live_reported = false;
 
     // the clock and the state (sources/media.py MediaSource, field for field)
     int state = SC_MEDIA_PLAYING;
@@ -446,6 +473,8 @@ struct Core : std::enable_shared_from_this<Core> {
         frames.clear();
         audio.clear();
         audio_s = 0;
+        live_primed = false;
+        live_next = -1;
     }
     void jump(double seconds, int to) {
         ++generation;
@@ -1236,12 +1265,44 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
     std::unique_lock<std::mutex> hold(lock);
     if (live) {  // a phone's stream: never waits (its pictures would stop); the oldest sound goes instead
         if (!current(gen, serial)) return false;
-        audio_s += static_cast<double>(samples->size() / 2) / RATE;
+        const double span = static_cast<double>(samples->size() / 2) / RATE;
+        if (live_next >= 0 && std::abs(t - live_next) > LIVE_SOUND_GAP_S) ++live_holes;
+        live_next = t + span;
+        ++live_chunks;
+        audio_s += span;
         audio.push_back(Chunk{t, std::move(samples), 0});
-        while (audio.size() > 1 && audio_s > LIVE_SOUND_MAX_S) {
-            audio_s -= static_cast<double>(audio.front().frames()) / RATE;
+        while (audio.size() > 1 && audio_s > live_start_s + LIVE_SOUND_MAX_S) {
+            const double gone = static_cast<double>(audio.front().frames()) / RATE;
+            audio_s -= gone;
+            live_trimmed_s += gone;
+            ++live_trimmed;
+            if (live_primed) live_fade_in = LIVE_SOUND_FADE;  // what plays next doesn't follow what played
             audio.pop_front();
         }
+        const double now = now_s();
+        if (live_report_at == 0) live_report_at = now + LIVE_SOUND_REPORT_S;
+        if (now < live_report_at) return true;
+        live_report_at = now + LIVE_SOUND_REPORT_S;
+        const uint64_t bad_pieces = live_bad.exchange(0);
+        const bool any = live_trimmed || live_dry || live_holes || bad_pieces;
+        if (!any && live_reported) {
+            live_chunks = 0;
+            return true;
+        }
+        char text[400];
+        std::snprintf(text, sizeof text,
+                      "media: a phone's sound over %.0f s: %llu pieces, %llu dropped for being late (%.2f s), "
+                      "ran dry %llu times, %llu holes in its times, %llu that wouldn't decode, %.0f ms caught up by playing 1%% fast; %.0f ms waiting "
+                      "(plays once %.0f ms waits)",
+                      LIVE_SOUND_REPORT_S, static_cast<unsigned long long>(live_chunks),
+                      static_cast<unsigned long long>(live_trimmed), live_trimmed_s,
+                      static_cast<unsigned long long>(live_dry), static_cast<unsigned long long>(live_holes),
+                      static_cast<unsigned long long>(bad_pieces), live_fast_s * 1000.0, audio_s * 1000.0, live_start_s * 1000.0);
+        live_reported = true;
+        live_chunks = live_trimmed = live_dry = live_holes = 0;
+        live_trimmed_s = live_fast_s = 0;
+        hold.unlock();
+        sc::log_line(any ? SC_LOG_WARNING : SC_LOG_INFO, text);
         return true;
     }
     wake.wait(hold, [&] {
@@ -1937,6 +1998,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
         auto sounds = [&](const AVPacket *pkt) -> bool {
             int r = ff.avcodec_send_packet(held.adec, pkt);
             if (r < 0 && r != AVERROR(EAGAIN) && r != AVERROR_EOF) {
+                if (live) ++live_bad;  // a piece of the phone's sound that wouldn't decode: a gap you hear
                 if (++bad > BAD_PACKETS) throw Error(av_text(r));
                 return true;
             }
@@ -1944,6 +2006,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 r = ff.avcodec_receive_frame(held.adec, held.frame);
                 if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
                 if (r < 0) {
+                    if (live) ++live_bad;
                     if (++bad > BAD_PACKETS) throw Error(av_text(r));
                     return true;
                 }
@@ -2481,20 +2544,79 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state != SC_MEDIA_PLAYING || asleep) return SC_OK;
         if (c.live) {  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
+            if (!c.live_primed) {
+                if (c.audio_s < c.live_start_s) return SC_OK;
+                c.live_primed = true;
+                c.live_fade_in = LIVE_SOUND_FADE;
+            }
+            // One frame (stereo) k past what plays next, across pieces; false when it hasn't come.
+            auto frame = [&c](size_t k, const float *&p) -> bool {
+                for (const Chunk &ch : c.audio) {
+                    const size_t n = ch.frames();
+                    if (k < n) {
+                        p = ch.samples->data() + (ch.at + k) * 2;
+                        return true;
+                    }
+                    k -= n;
+                }
+                return false;
+            };
+            auto forward = [&c] {  // one frame played
+                Chunk &ch = c.audio.front();
+                ++ch.at;
+                c.audio_s -= 1.0 / RATE;
+                if (ch.frames() == 0) c.audio.pop_front();
+            };
             size_t filled = 0;
             const size_t want = static_cast<size_t>(count);
-            while (!c.audio.empty() && filled < want) {
-                Chunk &chunk = c.audio.front();
-                const size_t have = chunk.frames();
-                const size_t take = std::min(want - filled, have);
-                std::memcpy(out + filled * 2, chunk.samples->data() + chunk.at * 2, take * 2 * sizeof(float));
-                filled += take;
-                c.audio_s -= static_cast<double>(take) / RATE;
-                if (take == have) {
-                    c.audio.pop_front();
-                } else {
-                    chunk.at += take;
+            const bool fast = c.audio_s > c.live_start_s + LIVE_SOUND_EASY_S;
+            if (!fast) c.live_frac = 0;  // caught up: less than a sample's step left over, not heard
+            if (!fast) {  // on time: copied as it is
+                while (!c.audio.empty() && filled < want) {
+                    Chunk &chunk = c.audio.front();
+                    const size_t have = chunk.frames();
+                    const size_t take = std::min(want - filled, have);
+                    std::memcpy(out + filled * 2, chunk.samples->data() + chunk.at * 2, take * 2 * sizeof(float));
+                    filled += take;
+                    c.audio_s -= static_cast<double>(take) / RATE;
+                    if (take == have) {
+                        c.audio.pop_front();
+                    } else {
+                        chunk.at += take;
+                    }
                 }
+            } else {  // behind: 1% fast, each sample between two (no gap, no click)
+                const double step = LIVE_SOUND_FAST;
+                const float *a = nullptr, *b = nullptr;
+                while (filled < want && frame(0, a) && frame(1, b)) {
+                    const float k = static_cast<float>(c.live_frac);
+                    out[filled * 2] = a[0] + (b[0] - a[0]) * k;
+                    out[filled * 2 + 1] = a[1] + (b[1] - a[1]) * k;
+                    ++filled;
+                    c.live_frac += step;
+                    c.live_fast_s += (step - 1.0) / RATE;
+                    while (c.live_frac >= 1.0) {
+                        forward();
+                        c.live_frac -= 1.0;
+                    }
+                }
+            }
+            for (size_t i = 0; i < filled && c.live_fade_in > 0; ++i, --c.live_fade_in) {
+                const float g = static_cast<float>(LIVE_SOUND_FADE - c.live_fade_in) / LIVE_SOUND_FADE;
+                out[i * 2] *= g;
+                out[i * 2 + 1] *= g;
+            }
+            if (filled < want) {  // ran dry: silence until a little waits again, rather than a click per piece
+                const size_t fade = std::min(filled, LIVE_SOUND_FADE);  // what played last fades out
+                for (size_t i = 0; i < fade; ++i) {
+                    const float g = static_cast<float>(i) / static_cast<float>(fade);
+                    out[(filled - 1 - i) * 2] *= g;
+                    out[(filled - 1 - i) * 2 + 1] *= g;
+                }
+                ++c.live_dry;
+                c.live_primed = false;
+                c.live_frac = 0;
+                c.live_start_s = std::min(LIVE_SOUND_START_MAX_S, c.live_start_s + LIVE_SOUND_GROW_S);
             }
             return SC_OK;
         }
