@@ -1,7 +1,16 @@
 """Seasonal and holiday card looks (user 2026-12-08): generic, one per season/holiday, auto by the calendar."""
 import datetime as dt
 
+import pytest
+
 from sprigcast.core import cards, family, seasons, style
+
+
+@pytest.fixture(scope="module")
+def qt():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
 
 
 def test_every_season_is_a_look_and_parses():
@@ -32,7 +41,7 @@ def test_calendar():
     assert pick("2026-10-31") == "fall" and pick("2026-11-11") == "veterans"
 
 
-def test_painted_at_the_same_size(qapp):
+def test_painted_at_the_same_size(qt):
     plain = cards.look_of({})
     card = family.Card(480, 160, family.AMBER, "Ad Break", big="1:30", time=True, foot=("bar", 0.5))
     base = family.paint(card, plain, 160)
