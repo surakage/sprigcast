@@ -50,6 +50,9 @@ MAX_SDP = 64 * 1024
 STREAM_CAPS = {"stream": ["mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 STREAM_LIVE_S = 5.0  # a phone stream with no piece for this long (and no request open) has stopped
+TS_PACKET = 188  # MPEG-TS packet size: the relay passes and drops whole packets only
+STREAM_FINISH_S = 2.0  # how long a slow engine gets to take the rest of a packet it already has part of
+STREAM_DROP_LOG_S = 5.0  # dropped stream is logged at most this often (with totals)
 STREAM_SEND_S = 0.5  # the engine taking longer than this for a piece: that piece is dropped (the phone's newest wins)
 STOP_AFTER_S = 30.0  # a Phone Camera leaf gone this long: its phone is forgotten (and the server stops if none is left)
 SEEN_FOR_S = 6.0  # a phone not heard from in this long counts as gone
@@ -253,6 +256,9 @@ class StreamRelay:
         self._recent: list[tuple[float, int, int, float]] = []  # (when, bytes, dropped, seconds blocked) last 2 s
         self.open = 0  # /stream requests sending now
         self.last = 0.0  # when the last piece came (monotonic)
+        self._carry = b""  # the start of a TS packet that came split across pieces
+        self._drop_bytes = self._drop_count = 0
+        self._drop_wait = self._drop_logged = 0.0
         threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
 
     def _accept(self) -> None:
@@ -270,38 +276,71 @@ class StreamRelay:
     def begin(self) -> int:
         with self._lock:
             self.stream += 1
+            self._carry = b""
             return self.stream
 
     def send(self, stream: int, piece: bytes) -> bool:
-        """Hand on a piece of stream `stream`; False once a newer stream took over (the older one stops)."""
+        """Hand on a piece of stream `stream`; False once a newer stream took over (the older one stops). Only
+        whole 188-byte MPEG-TS packets go to the engine, and a slow reader loses whole packets, never part of one
+        (Hawthorn 2026-12-09: a piece cut mid-packet split AAC frames, heard as crackle)."""
         with self._lock:
             if stream != self.stream:
                 return False
             client = self._client
+            data = self._carry + piece
+            whole = len(data) - len(data) % TS_PACKET
+            self._carry = data[whole:]
+        data = memoryview(data)[:whole]
         start = time.monotonic()
-        dropped = 0
-        if client is None:
-            dropped = len(piece)
-        else:
+        done = 0
+        if client is not None:
             try:
-                client.sendall(piece)
-            except socket.timeout:  # the reader is slow: this piece is lost, MPEG-TS finds its feet again
-                dropped = len(piece)
+                while done < whole:
+                    try:
+                        done += client.send(data[done:])
+                    except socket.timeout:
+                        if done % TS_PACKET:  # finish the packet it's in, so the engine never gets half of one
+                            end = done + TS_PACKET - done % TS_PACKET
+                            client.settimeout(STREAM_FINISH_S)
+                            try:
+                                client.sendall(data[done:end])
+                            finally:
+                                client.settimeout(STREAM_SEND_S)
+                            done = end
+                        break
             except OSError:
-                dropped = len(piece)
                 with self._lock:
                     if self._client is client:
                         self._client = None
                 client.close()
+                done -= done % TS_PACKET
         now = time.monotonic()
+        dropped = whole - done
         self.last = now
-        self.sent += len(piece) - dropped
+        self.sent += done
         self.dropped += dropped
         with self._lock:
-            self._recent.append((now, len(piece), dropped, now - start))
+            self._recent.append((now, whole, dropped, now - start))
             while self._recent and self._recent[0][0] < now - 2.0:
                 self._recent.pop(0)
+        if dropped:
+            self._said_drop(dropped, now - start, client is None)
         return True
+
+    def _said_drop(self, dropped: int, waited: float, no_reader: bool) -> None:
+        """Dropped stream in the log: the first drop at once, then a total at most every STREAM_DROP_LOG_S."""
+        self._drop_bytes += dropped
+        self._drop_count += 1
+        self._drop_wait = max(self._drop_wait, waited)
+        now = time.monotonic()
+        if self._drop_logged and now - self._drop_logged < STREAM_DROP_LOG_S:
+            return
+        why = "no engine reading yet" if no_reader else f"the engine didn't take it (waited up to {self._drop_wait * 1000:.0f} ms)"
+        log.info("phone camera: dropped %d KB of the phone's stream in %d pieces: %s (%d KB dropped in all)",
+                 self._drop_bytes // 1024, self._drop_count, why, self.dropped // 1024)
+        self._drop_logged = now
+        self._drop_bytes = self._drop_count = 0
+        self._drop_wait = 0.0
 
     def behind_ms(self) -> int:
         """How far the engine side is behind the phone, from the last 2 s: time spent waiting on the reader plus
