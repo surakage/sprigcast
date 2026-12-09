@@ -307,7 +307,9 @@ def system_voices() -> list[tuple[str, str]]:
             except Exception as exc:  # noqa: BLE001 (none to list: the default voice still speaks)
                 log.info("text to speech: computer voices not listed (%s)", type(exc).__name__)
                 _SYSTEM_VOICES = []
-    return [("", "Default Voice")] + _SYSTEM_VOICES
+    from sprigcast.core.lang import tr
+
+    return [("", tr("Default Voice"))] + _SYSTEM_VOICES
 
 
 def warm_voices() -> None:
