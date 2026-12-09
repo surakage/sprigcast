@@ -679,14 +679,15 @@ class Preview(QWidget):
             chip = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 14, 18)
             # Outside its box, never over its words (Dew's sweep 6: a card at the canvas top got it on its time):
             # above, else below, else beside it; inside its corner only when no side has room
-            room_w, room_h = self.width(), self.height()
-            if box.top() >= chip.height() + 4:
+            # ... and always on the canvas: above it sits the title line, the parent bloom's name (Dew, build 4)
+            room = self.canvas_rect()
+            if box.top() - room.top() >= chip.height() + 4:
                 chip.moveBottomLeft(QPointF(box.left(), box.top() - 3))
-            elif box.bottom() + chip.height() + 4 <= room_h:
+            elif box.bottom() + chip.height() + 4 <= room.bottom():
                 chip.moveTopLeft(QPointF(box.left(), box.bottom() + 3))
-            elif box.right() + chip.width() + 4 <= room_w:
+            elif box.right() + chip.width() + 4 <= room.right():
                 chip.moveTopLeft(QPointF(box.right() + 3, box.top()))
-            elif box.left() >= chip.width() + 4:
+            elif box.left() - room.left() >= chip.width() + 4:
                 chip.moveTopRight(QPointF(box.left() - 3, box.top()))
             else:
                 chip.moveBottomRight(QPointF(box.right() - 4, box.bottom() - 4))
