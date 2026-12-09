@@ -332,6 +332,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
+    "phone.cameras": [("cameras", "array", "{source, sourceId, name, url (the phone's page, https; empty without a "
+                                         "home network), live (a phone is sending now), state, paired}")],
+    "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
+                        ("key", "string", "send it as X-Key, as a phone that typed the pairing code would")],
     "chat.recent": [("lines", "array", "chat.received's fields for each line, oldest first"),
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "rewards.list": [("rewards", "array", "{reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, "

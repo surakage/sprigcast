@@ -25,12 +25,12 @@ known, which on a home network is right away):
 
 from __future__ import annotations
 
+import _ssl
 import hashlib
 import ipaddress
 import json
 import logging
 import secrets
-import _ssl
 import socket
 import socketserver
 import ssl
@@ -301,11 +301,18 @@ class PhoneServer:
                 log.info("phone camera: %d wrong pairing codes, so a new code was made", TRIES)
             return 403, ""
         self._wrong[code] = 0
+        key = self.new_key(code)
+        log.info("phone camera: a phone paired")
+        return 200, key
+
+    def new_key(self, code: str) -> str:
+        """A new phone key for a leaf, as the right pairing code gives. Also for an app already paired with the
+        Control API (phone.cameraKey: the companion app), so it needn't pair a second time. The leaf's Forget
+        phones still cuts it off. Lock held."""
         key = secrets.token_urlsafe(24)
         self._keys[code] = [*self._keys.get(code, []), _hash(key)][-KEYS_KEPT:]
         self._write_keys()
-        log.info("phone camera: a phone paired")
-        return 200, key
+        return key
 
     def knows(self, code: str, key: str) -> bool:
         """A paired phone's key. Lock held."""
@@ -438,7 +445,7 @@ def _handler(server: PhoneServer, phone: bool):
                 return None
             return self.rfile.read(size).decode("utf-8", errors="replace")
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             route = self._route()
             if route is None:
                 return
@@ -469,7 +476,7 @@ def _handler(server: PhoneServer, phone: bool):
                 body = json.dumps({"id": session.offer_id, "sdp": session.offer}) if newer else ""
             self._send(200, body.encode(), "application/json") if newer else self._send(204)
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             route = self._route()
             if route is None:
                 return

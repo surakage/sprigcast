@@ -25,6 +25,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -1009,6 +1010,37 @@ Every path (where and how you go out: places, encoder, recording) A-Z, and the o
 
 ```json
 {"id": "1", "do": "paths.list"}
+```
+
+### phone
+
+#### `phone.cameraKey`
+
+A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The leaf's Forget phones still cuts it off.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | yes | string | name or id of a Phone Camera leaf |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `url` | string | the phone's page for this leaf (https; empty without a home network) |
+| `key` | string | send it as X-Key, as a phone that typed the pairing code would |
+
+```json
+{"id": "1", "do": "phone.cameraKey", "source": "Name"}
+```
+
+#### `phone.cameras`
+
+The garden's Phone Camera leaves: where a phone sends its camera (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `cameras` | array | {source, sourceId, name, url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired} |
+
+```json
+{"id": "1", "do": "phone.cameras"}
 ```
 
 ### place
