@@ -1,0 +1,29 @@
+"""M1: Music Mode on a sound keeps it stereo, skips the speech filters and never leads ducking."""
+
+from types import SimpleNamespace
+
+import numpy as np
+
+from sprigcast.audio import mixer
+from sprigcast.core.filters import MUSIC_SKIPS, music_filters
+
+
+def _src(**settings):
+    return SimpleNamespace(id="guitar", kind="audio_input", settings=settings)
+
+
+def test_music_mode_stays_stereo_and_isnt_a_voice():
+    assert mixer.is_voice(_src()) and not mixer.is_voice(_src(music_mode=True))
+    assert mixer.is_mono(_src(mono=True)) and not mixer.is_mono(_src(mono=True, music_mode=True))
+    block = np.array([[1.0, 0.0]] * 4, np.float32)
+    kept = mixer.shape(block, {"mono": True, "music_mode": True}, {}, "guitar")
+    assert np.allclose(kept, block)
+    assert np.allclose(mixer.shape(block, {"mono": True}, {}, "guitar"), 0.5)
+
+
+def test_speech_filters_are_skipped():
+    kinds = ["gain", "noise_suppression", "noise_gate", "compressor", "ducking", "eq3", "limiter"]
+    filters = [SimpleNamespace(kind=k) for k in kinds]
+    assert [f.kind for f in music_filters(filters, True)] == ["gain", "compressor", "eq3", "limiter"]
+    assert music_filters(filters, False) == filters
+    assert "noise_suppression" in MUSIC_SKIPS and "compressor" not in MUSIC_SKIPS

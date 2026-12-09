@@ -601,6 +601,7 @@ def _lighter_hint(collection) -> str:
     return "Try a smaller canvas or 30 fps in Settings → Video"
 
 
+MUSIC_KBPS = 320  # a recording's sound while any sound is in Music Mode (M1)
 MIC_QUIET_S = 120.0  # Garden check: a mic quiet this long while live or recording is worth a look
 
 class MainWindow(QMainWindow):
@@ -8834,9 +8835,14 @@ class MainWindow(QMainWindow):
             borrowed = None
             if settings.same_as_stream and self.streaming is not None and hasattr(self.streaming, "encoders_by_canvas"):
                 borrowed = self.streaming.encoders_by_canvas()
+            from sprigcast.audio.mixer import is_music
+
+            encoder = settings.encoder
+            if encoder.audio_kbps < MUSIC_KBPS and any(is_music(s) for s in self.collection.sources):
+                encoder = encoder.model_copy(update={"audio_kbps": MUSIC_KBPS})  # Music Mode: 320 kbps sound
             self.recording = SharedRecording.start(
                 self.encoders, canvases, self._recordings_folder(), settings.bitrate_kbps, settings.container,
-                encoder=settings.encoder, short_side=settings.short_side, stream_encoders=borrowed,
+                encoder=encoder, short_side=settings.short_side, stream_encoders=borrowed,
                 split_seconds=settings.split_minutes * 60, split_bytes=int(settings.split_gb * 1e9),
             )
         except Exception as exc:

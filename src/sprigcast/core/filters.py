@@ -1279,6 +1279,17 @@ class EchoReducer(AudioFilter):
         return out[:n]
 
 
+# Filters made for speech, skipped on a sound in Music Mode (audio/mixer.is_music): they cut quiet notes, pump
+# sustained ones, dull cymbals or duck the music itself. Gain, EQ, compressor, limiter and polarity still run.
+MUSIC_SKIPS = frozenset({"noise_gate", "noise_suppression", "ducking", "de_esser", "echo_reducer", "low_cut",
+                         "expander", "upward_compressor"})
+
+
+def music_filters(filters: list, music: bool) -> list:
+    """The filters a sound runs: all of them, or in Music Mode those that aren't made for speech."""
+    return [f for f in filters if f.kind not in MUSIC_SKIPS] if music else filters
+
+
 class AudioChain:
     """A source's enabled audio filters, run in list order. Rebuilt by the engine when they change."""
 

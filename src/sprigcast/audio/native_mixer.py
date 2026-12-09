@@ -43,6 +43,7 @@ from sprigcast.audio.mixer import (
     Ducking,
     is_monitor_only,
     is_monitored,
+    is_mono,
     is_voice,
     monitor_db,
     source_gain,
@@ -747,7 +748,7 @@ class NativeMixer:
         tracks = list(source_tracks(source))
         if "recording" in tracks and getattr(source, "id", None) not in self.clean_out:
             tracks.append("clean")
-        return {"gain": gain, "mono": bool(settings.get("mono")),
+        return {"gain": gain, "mono": is_mono(settings),
                 "balance": float(settings.get("balance", 0.0) or 0.0),
                 "delay_ms": int(settings.get("delay_ms", 0) or 0), "tracks": tuple(tracks),
                 "monitor": is_monitored(source) or is_monitor_only(source), "monitor_db": monitor_db(source),

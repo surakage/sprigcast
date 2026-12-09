@@ -1733,6 +1733,8 @@ class Engine:
 
         effects = {}
         freezes = {}
+        from sprigcast.core.filters import music_filters
+
         for source_id, source in self._sources.items():
             filters = wanted[source_id].filters
             fx = video_effects(filters)
@@ -1741,10 +1743,11 @@ class Engine:
             freeze = freeze_of(filters)
             if freeze is not None:
                 freezes[source_id] = (("filter", freeze[0]), freeze[1])
+            sound = music_filters(filters, bool((getattr(wanted[source_id], "settings", None) or {}).get("music_mode")))
             chain = getattr(source, "audio_chain", None)
-            if chain is not None and (chain.matches(filters) or chain.update(filters)):
+            if chain is not None and (chain.matches(sound) or chain.update(sound)):
                 continue
-            new_chain = AudioChain(filters)
+            new_chain = AudioChain(sound)
             source.audio_chain = new_chain if new_chain.processors else None
         filtered = frozenset(effects)  # sources with video filters
         item_freezes = {}
