@@ -5,10 +5,10 @@ your home Wi-Fi: no accounts and no outside servers.
 
 | Tab | What it does |
 | --- | --- |
-| Live | Go Live / End Stream and Record, how each place is doing, which bloom is on air (tap to switch), Clip and Marker |
+| Live | Go Live and Record, how each place is doing, which bloom is on air (tap to switch), Clip, Marker and My Buttons |
 | Chat | Twitch, YouTube and Kick chat in one list, filter by place, reply to All or one place |
-| Camera | (next build) the phone's camera and mic into a Phone Camera leaf |
-| Screen | (later build) the phone's screen and sound into SprigCast over Wi-Fi |
+| Camera | the phone's camera and mic into a Phone Camera leaf |
+| Screen | the phone's screen into a Phone Screen leaf over Wi-Fi |
 
 ## Pairing
 
@@ -35,3 +35,7 @@ flutter pub get
 flutter test
 flutter run            # with a phone plugged in, or an emulator
 ```
+
+Release builds read `android/key.properties` (storeFile, storePassword, keyAlias, keyPassword; never committed).
+On GitHub the workflow writes it from the `COMPANION_KEYSTORE` (base64), `COMPANION_KEYSTORE_PASSWORD`,
+`COMPANION_KEY_ALIAS` and `COMPANION_KEY_PASSWORD` secrets. Every update must be signed with the same key.
