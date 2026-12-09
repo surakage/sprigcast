@@ -55,7 +55,9 @@ def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int =
         for packet in video.encode(frame):
             box.mux(packet)
         if audio is not None:
-            samples = np.zeros((1, 1600 * 2), np.float32)
+            t = (np.arange(1600) + (start + i) * 1600) / 48000.0
+            tone = (0.25 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+            samples = np.repeat(tone, 2)[None, :]
             a = av.AudioFrame.from_ndarray(samples, format="flt", layout="stereo")
             a.sample_rate, a.pts, a.time_base = 48000, (start + i) * 1600, Fraction(1, 48000)
             for packet in audio.encode(a):
@@ -93,6 +95,28 @@ def test_a_phone_stream_shows_and_takes_a_turn_without_opening_again(devices):
         info = player.info()
         assert not info.faulted and info.status_text == "ok", info.status_text
         assert info.decoded > before  # the same reader carried on
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phone_streams_sound_plays_as_it_comes(devices):
+    """The phone's sound (AAC in the same TS) is kept for a live input of this kind, played as it comes with at most
+    a quarter second waiting (a camera's stays out)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        got = []
+        assert _wait(lambda: got.append(float(np.abs(player.read_audio(960)).max())) or got[-1] > 0.1), max(got)
+        time.sleep(0.5)  # nothing read meanwhile: what waits stays short
+        waiting = 0
+        while float(np.abs(player.read_audio(480)).max()) > 0 and waiting < 100:
+            waiting += 1
+        assert waiting * 480 / 48000 <= 0.3, waiting
     finally:
         player.close()
         for s in (conn, server):

@@ -131,6 +131,13 @@ _PAGE_NOTES = (DESKTOP_SOUND, "Video can't play: page uses H.264 (MP4)",
                "Video can't play: format not supported")
 
 
+def _phone_server():
+    """The Phone leaves' server, if one runs (never started here)."""
+    from sprigcast.app import phone_camera
+
+    return phone_camera._server
+
+
 @register("browser")
 class BrowserSource(Source):
     label = "Browser"
@@ -144,6 +151,7 @@ class BrowserSource(Source):
         self._wanted = False  # started and awake: a page set later opens straight away
         self._blank = True  # send one clear frame so a new source has a size before the page draws
         self.first_picture = False  # the page has drawn since it (re)opened: a bloom switch waits for this
+        self._phone_stream = None  # a Phone leaf whose phone streams to the engine itself (sources/phone_stream.py)
 
     @property
     def size(self) -> tuple[int, int]:
@@ -169,8 +177,35 @@ class BrowserSource(Source):
     def start(self) -> None:
         self._start_page()
 
+    def _phone_direct(self):
+        """A Phone leaf's phone stream read by the engine, once the phone sends one (the page then closes: no
+        browser helper, no WebRTC). None for every other page, and for a phone still on the page."""
+        code = self.settings.get("phone")
+        if not code:
+            return None
+        from sprigcast.sources import phone_stream
+
+        if not phone_stream.use_engine():
+            return None
+        port = phone_stream.port_for(str(code))
+        stream = self._phone_stream
+        if port is None:
+            return stream
+        if stream is None or stream.port != port:
+            if stream is not None:
+                stream.close()
+            stream = self._phone_stream = phone_stream.PhoneStream(self.id, port)
+            if _host is not None and self._open:
+                _host.close(self.id)  # the phone streams to the engine now: the page goes
+                self._open = False
+            self.status = "ok"
+            self.first_picture = True  # (the engine's player holds the picture; a switch needn't wait for a page)
+        return stream
+
     def _start_page(self) -> None:
         self._wanted = True
+        if self._phone_direct() is not None:
+            return  # the engine reads the phone's own stream: no page
         if _host is None:
             self.status = "Browser sources need Qt WebEngine"
             return
@@ -192,6 +227,9 @@ class BrowserSource(Source):
         if _host is not None and self._open:
             _host.close(self.id)
         self._open = self._wanted = False
+        if self._phone_stream is not None:
+            self._phone_stream.close()
+            self._phone_stream = None
 
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
@@ -213,6 +251,8 @@ class BrowserSource(Source):
         BRB pages weren't there 60 s in and both canvases were black for 4 s (build 44, 2026-12-05)."""
         if _host is None or self._open or not self._keep_running() or not page_url(self.settings):
             return
+        if self._phone_direct() is not None:
+            return  # the engine reads the phone's own stream: no page to keep warm
         self._start_page()
         self._wanted = False  # asleep: an update doesn't wake it
         _host.pause(self.id, True)
@@ -250,16 +290,35 @@ class BrowserSource(Source):
         block = _host.read_audio(self.id, n) if _host is not None and self._open else None
         return block if block is not None else np.zeros((n, 2), dtype=np.float32)
 
+    def native_sound(self):
+        """A Phone leaf on its phone's own stream: the engine's player plays its sound into the mixer itself."""
+        stream = self._phone_stream
+        return stream.player if stream is not None and sound_to_mixer(self.settings) else None
+
     @property
-    def engine_player(self) -> str | None:
+    def engine_layout(self) -> tuple[int, int] | None:
+        """A Phone leaf on its phone's own stream: the phone's picture drawn at the leaf's size."""
+        return self.size if self._phone_stream is not None else None
+
+    @property
+    def engine_player(self):
         """The shared memory block the page's pictures are in, when the page runs in the browser helper: the
         native engine copies them onto the card from there itself (render/engine.py), and the render thread only
-        calls :meth:`engine_tick`."""
+        calls :meth:`engine_tick`. A Phone leaf whose phone streams to the engine: the engine's own player."""
+        stream = self._phone_direct()
+        if stream is not None:
+            return stream.player
         name = getattr(_host, "shared_name", None) if _host is not None and self._open else None
         return name(self.id) if name is not None else None
 
     def engine_tick(self) -> None:
         """Render thread, on a tick the engine took the page's picture itself: keep status and first paint."""
+        stream = self._phone_stream
+        if stream is not None:
+            note = getattr(_phone_server(), "note_stream_size", None)
+            if note is not None and stream.size is not None:
+                note(str(self.settings.get("phone")), stream.size)  # the leaf turns with the phone (phone_camera)
+            return
         self._note_sound()
         if getattr(_host, "painted", lambda _id: False)(self.id):
             self._blank = False
