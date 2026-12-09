@@ -518,6 +518,43 @@ def test_the_engine_shows_a_mac_screen_helpers_file_without_python_copying_it(tm
             os.close(fd)
 
 
+@needs_engine
+@pytest.mark.skipif(sys.platform == "win32", reason="a Mac screen helper's file: the OpenGL engine's")
+def test_a_shrunk_mac_screen_picture_is_drawn_at_the_screens_own_size(tmp_path):
+    """Maple (Mac, 0.6 test build 4): a screen shown small is captured small (mac_shrunk), and the engine drew that
+    picture at its own size, a quarter of the leaf. Told the source's size (media_size), it fills the leaf."""
+    import os
+
+    w, h, stride = 8, 4, 8 * 4  # the shrunk picture; the screen itself is 16 x 8
+    data = np.zeros((h, stride), np.uint8)
+    rows = data[:, : w * 4].reshape(h, w, 4)
+    rows[..., 1], rows[..., 3] = 255, 255  # green
+    path = tmp_path / "screen"
+    path.write_bytes(data.tobytes())
+    fd = os.open(path, os.O_RDONLY)
+    os.unlink(path)
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="screen", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (16, 8))], {})
+    try:
+        with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+            eng.set_snapshot(built.struct)
+            eng.set_canvas(0, 16, 8)
+            eng.show(0, "b")
+            eng.media_size("screen", (16, 8))
+            eng.attach_shared("screen", f"fd:{fd}:{os.fstat(fd).st_ino}")
+            eng.shared_frame("screen", 0, w, h, stride, stride * h)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                bgra = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(8, 16, 4)
+                if bgra[1, 1, 1] == 255:
+                    break
+                time.sleep(0.02)
+            assert bgra[1, 1, 1] == 255, "no picture"
+            assert bgra[6, 14, 1] == 255 and bgra[6, 14, 3] == 255, bgra[6, 14]  # the far corner too, not a quarter
+    finally:
+        os.close(fd)
+
+
 @needs_drawing
 def test_a_move_is_drawn_by_the_card_where_python_puts_each_piece(device):
     """sc_canvas_render_move on every engine (OpenGL too since 2026-12-09): a piece in both blooms glides from where

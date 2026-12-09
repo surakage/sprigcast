@@ -70,3 +70,41 @@ def test_a_mac_screen_captured_small_keeps_the_screens_own_size(monkeypatch):
     stop.clear()
     assert source._grab_mac({"mac_display": 1}, stop) == ""
     assert asked == [525, 525]  # the same size again, not a quarter of a quarter
+
+
+def test_a_shrunk_mac_screen_tells_the_engine_its_own_size():
+    """Maple (Mac, 0.6 test build 4): the engine drew a shrunk screen picture at its own size, a quarter of the
+    leaf. Captured small, the source tells the engine the screen's own size (engine_layout); at full size, nothing."""
+    from sprigcast.sources.capture import DisplayCaptureSource
+
+    source = DisplayCaptureSource("display-2", {"monitor": 1})
+    assert source.engine_layout is None
+    source._size, source._mac_grow = (3360, 2100), 4.0
+    assert source.engine_layout == (3360, 2100)
+    source._mac_grow = 1.0
+    assert source.engine_layout is None
+
+
+def test_a_mac_screen_listing_refresh_never_waits_on_a_listing_in_progress(monkeypatch):
+    """Maple (0.6 test build 4): the Display Capture pop-up froze 751 ms in _refresh_later, waiting for the lock a
+    worker's listing held while the helper ran."""
+    import threading
+
+    from sprigcast.sources import mac_screen
+
+    started, real_thread = [], threading.Thread
+
+    class _NoRun:
+        def __init__(self, **_kw):
+            pass
+
+        def start(self):
+            started.append(1)
+
+    monkeypatch.setattr(mac_screen.threading, "Thread", _NoRun)
+    with mac_screen._lock:  # a listing running on a worker
+        done = threading.Event()
+        real_thread(target=lambda: (mac_screen._refresh_later(False), done.set()), daemon=True).start()
+        assert done.wait(1.0), "the refresh waited on the listing's lock"
+    mac_screen._refreshing.discard(False)
+    assert started == [1]
