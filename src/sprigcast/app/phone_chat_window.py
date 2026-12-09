@@ -136,9 +136,8 @@ class PhoneChatWindow(CardDialog):
         self.phones_box.setSpacing(8)
         self.phones_frame.addLayout(self.phones_box)
 
-        tips = QLabel(tr("Use the SprigCast Companion app, or open the address in the phone's browser for chat only. "
-                         "Camera and screen: + Add → Phone Camera or Phone Screen (Wi-Fi), then the app's Camera or "
-                         "Screen tab."))
+        tips = QLabel(tr("The phone's browser has chat only. For its camera or screen, + Add → Phone Camera or "
+                         "Phone Screen (Wi-Fi)."))
         tips.setWordWrap(True)
         tips.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(tips)
