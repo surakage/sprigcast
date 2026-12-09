@@ -201,7 +201,7 @@ class CanvasCard(QFrame):
         """What it offers, in order (for tests and the tour)."""
         out = ["Preview", "Projector", *[b.accessibleName() for b in self.screen_buttons], "Window"]
         if self.zone_buttons:
-            out += ["Safe zones", *self.zone_buttons]
+            out += [tt("Safe zones"), *self.zone_buttons]
         if self.fit_button is not None:
             out.append("Fit to view")
         return [*out, "Canvas…"]

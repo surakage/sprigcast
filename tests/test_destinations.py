@@ -434,12 +434,12 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         from sprigcast.output import twitch_auth
 
         monkeypatch.setattr(twitch_auth, "connected_account", lambda: None)
-        side.add_menu.actions()[1].trigger()  # YouTube
+        next(a for a in side.add_menu.actions() if "YouTube" in a.text()).trigger()  # YouTube (the menu is A-Z)
         assert len(col.outputs) == 2  # not from inside the menu's click: once the menu has closed
         QApplication.processEvents()
         assert len(col.outputs) == 3 and col.outputs[2].service == "youtube" and opened[-1] == col.outputs[2].id
         monkeypatch.setattr(twitch_auth, "connected_account", lambda: "someone")
-        side.add_menu.actions()[0].trigger()  # Twitch with a connected account: ready, nothing to open
+        next(a for a in side.add_menu.actions() if "Twitch" in a.text()).trigger()  # Twitch with a connected account: ready, nothing to open
         QApplication.processEvents()
         assert col.outputs[3].twitch_account and len(opened) == 2
         # A place + Add made: Settings closed without saving takes it away again; saved without a key, it stays
@@ -466,9 +466,10 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
         monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
         w._live_destinations()
-        # The menu: the five everyday places, Custom RTMP, then Show all… with every other place behind it.
+        # The menu: the five everyday places A-Z (Dew's sweep 50), Custom RTMP, then Show all… with every other
+        # place behind it.
         assert [a.text() for a in side.add_menu.actions() if not a.isSeparator()] == [
-            "Twitch", "YouTube", "Kick", "TikTok", "Facebook", "Custom RTMP", "Show All…"]
+            "Facebook", "Kick", "TikTok", "Twitch", "YouTube", "Custom RTMP", "Show All…"]
         from sprigcast.app import place_picker
 
         monkeypatch.setattr(place_picker, "pick_place", lambda parent=None: "soop")
@@ -604,7 +605,7 @@ def test_projector_shows_a_bloom_or_a_source_from_its_right_click_menu(app, tmp_
         w._set_mode("live")
         menu = w.live_panel.scene_menu("h2")  # a bloom tile that isn't on air
         texts = [a.text() for a in menu.actions() if a.text()]
-        assert texts == ["Comes in With", "Save Screenshot", "Projector", "Link With", "Rename…", "Set a key…"]  # a click puts it on air; Link With (Dew V1 check)
+        assert texts == ["Comes in With", "Save Screenshot", "Projector", "Link With", "Rename…", "Set a Key…"]  # a click puts it on air; Link With (Dew V1 check)
         into = next(a for a in menu.actions() if a.text() == "Comes in With").menu()
         next(a for a in into.actions() if a.text() == "Leaf").trigger()
         rule = w.collection.transition_rules[-1]
