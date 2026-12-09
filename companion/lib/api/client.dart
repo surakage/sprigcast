@@ -85,9 +85,19 @@ class SprigCastClient {
     }
     final channel = _socket(Uri(scheme: 'ws', host: host, port: port, path: '/sprigcast'));
     _channel = channel;
+    // a connect that hangs (phone just woke, Wi-Fi changing) would never call onDone: give up after 10 s and retry
+    _again = Timer(const Duration(seconds: 10), () {
+      if (_channel == channel && state != Link.connected) {
+        _sub?.cancel();
+        channel.sink.close();
+        _lost(null);
+      }
+    });
     _sub = channel.stream.listen(
       (raw) => _receive(jsonDecode(raw as String) as Map<String, dynamic>),
-      onDone: () => _lost(channel.closeCode),
+      onDone: () {
+        if (_channel == channel) _lost(channel.closeCode);
+      },
       onError: (_) {},
       cancelOnError: false,
     );
@@ -113,6 +123,7 @@ class SprigCastClient {
       code = null; // used up
       onKey?.call(key!);
     } else if (message['welcome'] is Map) {
+      _again?.cancel();
       _retry = 0;
       _set(Link.connected);
     } else if (message.containsKey('event')) {

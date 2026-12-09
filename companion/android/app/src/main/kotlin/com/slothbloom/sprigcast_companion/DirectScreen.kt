@@ -56,7 +56,7 @@ object DirectScreen {
     var consentData: Intent? = null
 
     /** Tells Dart what happened: state live / retrying / ended, with a note for the streamer. */
-    var onEvent: ((String, String) -> Unit)? = null
+    var onEvent: ((String, String, Boolean) -> Unit)? = null
 
     private class Chunk(val bytes: ByteArray, val video: Boolean, val key: Boolean, val at: Long = System.nanoTime())
 
@@ -66,6 +66,8 @@ object DirectScreen {
     private var video: MediaCodec? = null
     private var videoThread: Thread? = null
     private var audioThread: Thread? = null
+    @Volatile private var soundRecord: AudioRecord? = null
+    private var inputSurface: Surface? = null
     private var sendThread: Thread? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var displays: DisplayManager? = null
@@ -86,7 +88,8 @@ object DirectScreen {
     private val main = Handler(Looper.getMainLooper())
     private var quietContext: Context? = null
 
-    private fun tell(state: String, note: String) = main.post { onEvent?.invoke(state, note) }
+    private fun tell(state: String, note: String, stopped: Boolean = false) =
+        main.post { onEvent?.invoke(state, note, stopped) }
 
     /** Starts sharing; the foreground service must already run. False when there's no "Start now" yes. */
     @Synchronized
@@ -107,7 +110,7 @@ object DirectScreen {
             override fun onStop() {
                 if (running) {
                     stop()
-                    tell("ended", "Android stopped the screen share.")
+                    tell("ended", "Android stopped the screen share.", stopped = true)
                 }
             }
         }, main)
@@ -138,11 +141,14 @@ object DirectScreen {
         displayListener = null
         connected = false
         sendThread?.interrupt()
+        // the phone-sound recorder stops before the capture it reads from goes away (else AudioFlinger errors)
+        soundRecord?.let { try { it.stop() } catch (_: Exception) {} }
+        soundRecord = null
         audioThread?.interrupt()
         videoThread?.interrupt()
-        closeVideo()
         display?.release()
         display = null
+        closeVideo()
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
         queue.clear()
@@ -191,6 +197,8 @@ object DirectScreen {
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val surface: Surface = codec.createInputSurface()
+        val old = inputSurface
+        inputSurface = surface
         codec.start()
         video = codec
         config = null
@@ -202,6 +210,7 @@ object DirectScreen {
             d.resize(width, height, dpi)
             d.surface = surface
         }
+        if (old !== surface) old?.release() // the display has moved off it
         val thread = Thread({ drainVideo(codec) }, "SprigCastDirectVideo")
         thread.start()
         videoThread = thread
@@ -216,6 +225,12 @@ object DirectScreen {
         try { codec.signalEndOfInputStream() } catch (_: Exception) {}
         try { codec.stop() } catch (_: Exception) {}
         codec.release()
+        if (display == null) releaseSurface()
+    }
+
+    private fun releaseSurface() {
+        inputSurface?.release()
+        inputSurface = null
     }
 
     private fun drainVideo(codec: MediaCodec) {
@@ -326,6 +341,7 @@ object DirectScreen {
         }
         synchronized(muxLock) { mux.hasAudio = true }
         record.startRecording()
+        soundRecord = record
         val thread = Thread({
             val pcm = ByteArray(1024 * channels * 2) // one AAC frame of samples
             val info = MediaCodec.BufferInfo()
@@ -334,7 +350,11 @@ object DirectScreen {
             try {
                 while (running && !Thread.currentThread().isInterrupted) {
                     val got = record.read(pcm, 0, pcm.size)
-                    if (got <= 0) continue
+                    if (got <= 0) {
+                        if (soundRecord !== record) break
+                        continue
+                    }
+                    headroom(pcm, got)
                     val us = System.nanoTime() / 1000 - got.toLong() * 1_000_000 / (rate * channels * 2)
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
@@ -363,6 +383,7 @@ object DirectScreen {
             } catch (e: Exception) {
                 Log.w(TAG, "phone sound stopped: $e")
             } finally {
+                if (soundRecord === record) soundRecord = null
                 try { record.stop() } catch (_: Exception) {}
                 record.release()
                 try { codec.stop() } catch (_: Exception) {}
@@ -373,6 +394,21 @@ object DirectScreen {
         audioThread = thread
         Log.i(TAG, "phone sound on (AAC $rate Hz stereo)")
         return true
+    }
+
+    /**
+     * About -3 dB in place, so loud games don't hit the top before the AAC encoder (peaks reached 32,657 of 32,767
+     * on the S25). SprigCast's own Phone Screen strip has the volume to bring it back up.
+     */
+    private fun headroom(pcm: ByteArray, size: Int) {
+        var i = 0
+        while (i + 1 < size) {
+            val s = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)).toShort().toInt()
+            val q = s * 23 / 32 // 0.72
+            pcm[i] = (q and 0xFF).toByte()
+            pcm[i + 1] = ((q shr 8) and 0xFF).toByte()
+            i += 2
+        }
     }
 
     // Sending --------------------------------------------------------------------------------------------------

@@ -34,7 +34,9 @@ class MainActivity : FlutterActivity() {
         // The screen straight to SprigCast's engine (DirectScreen.kt): consent, then start once the foreground
         // service runs (Android 14+ wants the service after the "Start now" yes and before the capture).
         val direct = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/direct")
-        DirectScreen.onEvent = { state, note -> direct.invokeMethod("event", mapOf("state" to state, "note" to note)) }
+        DirectScreen.onEvent = { state, note, stopped ->
+            direct.invokeMethod("event", mapOf("state" to state, "note" to note, "stopped" to stopped))
+        }
         direct.setMethodCallHandler { call, result ->
             when (call.method) {
                 "consent" -> {
