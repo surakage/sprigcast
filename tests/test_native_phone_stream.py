@@ -29,6 +29,15 @@ def _wait(check, seconds=8.0):
     return check()
 
 
+def _listen(player, seconds: float) -> None:
+    """As the mixer does while the leaf is shown: its sound asked for all along (here a frame at a time, so what
+    waits isn't taken). Sound nobody asks for isn't kept."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        player.read_audio(1)
+        time.sleep(0.05)
+
+
 @pytest.fixture
 def devices(player_lib):  # noqa: F811
     if not sprigcore.camera_ready():
@@ -135,7 +144,7 @@ def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
         assert _wait(lambda: float(np.abs(player.read_audio(960)).max()) > 0.1)
         for _ in range(40):  # read past the end: it runs dry
             player.read_audio(960)
-        time.sleep(10.2)  # nothing read: the next piece is dropped for being late, and the report is due
+        _listen(player, 10.2)  # what waits isn't taken: the next pieces are dropped for being late, and the report is due
         conn.sendall(_ts(320, 176, 60, 120, start=300))  # a hole in the times: 240 frames skipped
         lines = []
 
@@ -165,7 +174,7 @@ def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
     try:
         server, conn = _open(player)
         conn.sendall(_ts(320, 176, 30, 120))  # 1 s of a steady tone at once: what waits is cut to the ceiling
-        time.sleep(1.5)  # all of it arrives: a backlog over the start wait
+        _listen(player, 1.5)  # all of it arrives: a backlog over the start wait
         blocks = []
         for _ in range(30):
             block = player.read_audio(480)
@@ -200,17 +209,67 @@ def test_a_phones_sound_fades_where_it_stops_and_starts_again(devices):
         stream = _ts(320, 176, 90, 120)
         half = len(stream) // 2 // 188 * 188  # whole TS packets: the sound stops mid-tone
         conn.sendall(stream[:half])
-        time.sleep(1.5)
+        _listen(player, 1.5)
         left = _left(player)
         loud = np.flatnonzero(np.abs(left) > 0.2)
         assert loud.size, "no sound"
         end = np.flatnonzero(left)[-1]
         assert float(np.abs(left[end - 4:end + 1]).max()) < 0.02, left[end - 10:end + 1]  # faded, not cut mid-wave
         conn.sendall(stream[half:])
-        time.sleep(1.5)
+        _listen(player, 1.5)
         left = _left(player)
         start = np.flatnonzero(left)[0]
         assert float(np.abs(left[start:start + 20]).max()) < 0.05, left[start:start + 20]
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+
+def test_a_track_that_turns_up_later_opens_the_stream_again(devices):
+    """A phone that starts without sound and adds it later (its PMT gains the track) is opened again so the sound
+    is heard, instead of the track being left out until the leaf restarts (Dew 2026-12-09)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200, sound=False))
+        assert _wait(lambda: player.info().width == 320)
+        server.settimeout(10)
+        for i in range(12):  # sound from here on; the reopen connects again and gets the rest
+            chunk = _ts(320, 176, 30, 120, start=30 * (i + 1))
+            try:
+                conn.sendall(chunk)
+            except OSError:  # it let go: opened again
+                conn.close()
+                conn, _ = server.accept()
+                conn.sendall(chunk)
+            player.read_audio(1)
+            time.sleep(0.4)
+        heard = []
+        assert _wait(lambda: heard.append(float(np.abs(player.read_audio(960)).max())) or heard[-1] > 0.1, 3), max(heard)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_hidden_phone_leafs_sound_isnt_kept(devices, caplog):
+    """Sound nobody asks for (the leaf's bloom not shown) isn't kept or counted as late, and starts fresh when asked
+    for (Dew 2026-12-09: "470 pieces, 470 dropped for being late" every 10 s while hidden)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        time.sleep(1.0)  # nobody listens
+        assert float(np.abs(player.read_audio(4800)).max()) == 0  # nothing kept: starts with the next piece
+        conn.sendall(_ts(320, 176, 30, 120, start=60))
+        heard = []
+        assert _wait(lambda: heard.append(float(np.abs(player.read_audio(960)).max())) or heard[-1] > 0.1), max(heard)
     finally:
         player.close()
         for s in (conn, server):
