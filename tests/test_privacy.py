@@ -293,3 +293,12 @@ def test_start_up_cleans_the_logs_already_there(tmp_path, monkeypatch):
         logbook._handler.close()
         logbook._handler = None
     assert path == today
+
+
+def test_a_browser_version_is_not_an_address():
+    """Dew 2026-12-09: the log's "web pages say they are" line read "Chrome/[ip]"."""
+    from sprigcast.core.privacy import Scrubber
+
+    scrub = Scrubber()
+    assert scrub("Mozilla/5.0 (Windows NT 10.0) Chrome/130.0.0.0 Safari/537.36").endswith("Chrome/130.0.0.0 Safari/537.36")
+    assert scrub("from 8.8.8.8.") == "from [ip]." and scrub("https://8.8.8.8/x").startswith("https://[ip]")
