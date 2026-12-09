@@ -55,6 +55,7 @@ class CameraSender extends ChangeNotifier {
     _running = true;
     _again?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
+    if (screen && iPhone && await _iPhoneDirect()) return;
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
@@ -107,6 +108,40 @@ class CameraSender extends ChangeNotifier {
     final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
     if (mic) await _addPhoneSound(display);
     return display;
+  }
+
+  static const _share = MethodChannel('sprigcast/share');
+
+  /// iPhone screen straight from the ScreenShare extension to the leaf (H.264 + AAC in MPEG-TS, no WebRTC and no app
+  /// in the path), when the leaf's /caps offers it. Older PCs keep the WebRTC share. iOS owns the broadcast after
+  /// this: it stops from the red bar or Control Center.
+  bool direct = false;
+
+  Future<bool> _iPhoneDirect() async {
+    direct = false;
+    final caps = await signal.caps();
+    final formats = (caps?['stream'] as List?) ?? const [];
+    try {
+      if (!formats.contains('mpegts-h264')) {
+        await _share.invokeMethod('clearDirectLink');
+        return false;
+      }
+      await _share.invokeMethod('setDirectLink', {
+        'url': signal.link.url.toString(),
+        'key': signal.link.key,
+        'fingerprint': signal.link.fingerprint,
+        'audio': true,
+      });
+      await _share.invokeMethod('showPicker');
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      debugPrint('CameraSender: direct iPhone share did not start: $e');
+      return false;
+    }
+    direct = true;
+    await _set(Sending.live, 'Sharing from iOS. Stop it from the red bar or Control Center.');
+    return true;
   }
 
   static const _sound = MethodChannel('sprigcast/screen_sound');
@@ -247,6 +282,13 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> stop({bool quiet = false}) async {
+    if (direct) {
+      // the app can't end an iOS broadcast: only the red bar or Control Center can
+      direct = false;
+      _running = false;
+      await _set(Sending.off, 'If the broadcast is still on, stop it from the red bar or Control Center.');
+      return;
+    }
     _running = false;
     _again?.cancel();
     await _stopMedia();
