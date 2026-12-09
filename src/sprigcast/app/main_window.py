@@ -1159,11 +1159,9 @@ class MainWindow(QMainWindow):
         if EVENTS.on_want_changed is None:
             EVENTS.on_want_changed = self._events_wanted
             EVENTS.listen(self._event_to_apps)
-            from sprigcast.control.native import register_action
-            from sprigcast.events import test_action
+            from sprigcast.events import register_actions
 
-            register_action("events.test", "Send a made-up stream event (follow, sub, resub, gift, cheer, raid, redeem,"
-                            " online, offline) to try alerts.", {"kind": "string", "platform": "string"}, test_action)
+            register_actions()
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it

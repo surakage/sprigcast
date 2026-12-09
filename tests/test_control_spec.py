@@ -40,6 +40,9 @@ def test_every_event_sent_is_described():
         sent |= set(re.findall(r'native_broadcast\("([a-z_.]+)"', text))
     sent |= {f"{k}.changed" for k in ("garden", "path")} | {f"{k}s.changed" for k in ("garden", "path")}
     sent |= {"replay.started", "replay.ended"}
+    from sprigcast.events import KINDS
+
+    sent |= {f"alert.{kind}" for kind in KINDS}  # main_window sends each stream event as alert.<kind>
     missing = sorted(sent - set(spec.EVENTS))
     assert not missing, f"add these to spec.EVENTS: {', '.join(missing)}"
 
@@ -218,3 +221,45 @@ def test_platform_happenings_have_their_own_groups(monkeypatch):
 
     with pytest.raises(ValueError):
         native.send_event(api, "channel.followed", {}, group="bloom")
+
+
+def test_chat_send_and_reward_pause(monkeypatch):
+    from sprigcast import chat_bot, rewards
+
+    said = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places, as_bot=True: said.append((text, places, as_bot)))
+    api, _ = _api()
+    assert _answer(api, do="chat.send", text="hi", platform="kick")["result"] == {"sent": ["kick"]}
+    assert _answer(api, do="chat.send", text="all", **{"as": "bot"})["ok"]
+    assert said == [("hi", ("kick",), False), ("all", chat_bot.PLACES, True)]
+    assert _answer(api, do="chat.send", text="x", platform="tiktok")["error"]["reason"] == "not_one_of"
+
+    saved = []
+    monkeypatch.setattr(rewards, "save", lambda r, others=None: saved.append(r) or r)
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda job, *args, name="": job(*args))
+    mine = rewards.Reward(platform="twitch", id="r-1", title="Hydrate", ours=True)
+    theirs = rewards.Reward(platform="twitch", id="r-2", title="Barrel roll", ours=False)
+    monkeypatch.setitem(rewards.LAST, "twitch", [mine, theirs])
+    listed = _answer(api, do="rewards.list")["result"]["rewards"]
+    assert [(r["reward"], r["mine"]) for r in listed] == [("Hydrate", True), ("Barrel roll", False)]
+    assert _answer(api, do="reward.pause", reward="hydrate")["result"]["paused"] is True and saved == [mine]
+    assert _answer(api, do="reward.toggle", rewardId="r-1")["result"]["paused"] is False
+    assert _answer(api, do="reward.pause", rewardId="Hydrate")["error"]["code"] == "not_found"  # a title, as an id
+    assert _answer(api, do="reward.pause", reward="Barrel roll")["error"]["reason"] == "not_mine"
+
+
+def test_sounds_say_if_they_are_vod_safe():
+    api, _ = _api()
+    sounds = api.run("sounds.list", {})["sounds"]
+    assert all(isinstance(s["vodSafe"], bool) for s in sounds)
+    mic = next(s for s in sounds if s["name"] == "Mic")
+    assert api.run("sound.vodSafe", {"sound": "Mic", "on": not mic["vodSafe"]})["vodSafe"] is (not mic["vodSafe"])
+
+
+def test_stream_events_are_described():
+    written = json.loads((spec.DOCS / "protocol.json").read_text(encoding="utf-8"))
+    assert {"alert.follow", "alert.redeem", "alert.offline"} <= {e["name"] for e in written["events"]}
+    assert any(a["name"] == "events.test" for a in written["actions"])
+    assert native.camel_out({"user_id": "1", "reward_id": "2"}) == {"userId": "1", "rewardId": "2"}
