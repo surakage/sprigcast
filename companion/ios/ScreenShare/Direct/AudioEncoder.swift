@@ -10,7 +10,7 @@ final class AudioEncoder {
   var onFrame: ((Data, Double) -> Void)?
   static let sampleRate = 48_000
   static let channels = 2
-  static let headroom: Float = 1
+  static let headroom: Float = 0.891  // -1 dB; the limiter below is only a safety net now
 
   private let pcm = AVAudioFormat(
     commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: AVAudioChannelCount(channels),
@@ -128,7 +128,9 @@ final class AudioEncoder {
     return powf(10, Self.volumeRangeDB * (1 - volume) / 20)
   }
 
-  static let volumeRangeDB: Float = 24  // lifting all 33 dB iOS takes at volume 0 brings up too much grain
+  // No lift: measured on the phone, iOS hands over the apps' sound at -10..-14 dBFS even at volume 0, so a lift
+  // only drove the limiter into constant, crackly gain riding. Kept as a knob (0 = off).
+  static let volumeRangeDB: Float = 0
   static let ceiling: Float = 0.708  // -3 dBFS
   static let release: Float = powf(10, 6 / 20 / Float(sampleRate))
   private var limit: Float = 1  // the limiter's own cut (1 = none)
