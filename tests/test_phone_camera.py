@@ -567,7 +567,7 @@ def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
     assert _status(phone + "/caps") == 401
     key = _pair(server)
     caps = json.loads(_get(phone + "/caps", key=key)[1])
-    assert caps["stream"] == ["mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
     assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
     assert _status(phone + "/health") == 401
     assert _status(phone + "/stream", b"x") == 401
