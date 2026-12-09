@@ -1,0 +1,120 @@
+{
+ "$comment": "Words people search for, mapped to SprigCast's own names. Used by the in-app help and the website's help search.",
+ "terms": {
+  "scene": [
+   "bloom"
+  ],
+  "scenes": [
+   "blooms"
+  ],
+  "source": [
+   "leaf"
+  ],
+  "sources": [
+   "leaves"
+  ],
+  "nested": [
+   "sprig"
+  ],
+  "group": [
+   "sprig"
+  ],
+  "collection": [
+   "garden"
+  ],
+  "profile": [
+   "garden",
+   "path"
+  ],
+  "remux": [
+   "repot"
+  ],
+  "script": [
+   "seed"
+  ],
+  "scripts": [
+   "seeds"
+  ],
+  "mirror": [
+   "hang"
+  ],
+  "flip": [
+   "hang"
+  ],
+  "destination": [
+   "place"
+  ],
+  "destinations": [
+   "places"
+  ],
+  "multistream": [
+   "places",
+   "path"
+  ],
+  "restream": [
+   "places",
+   "path"
+  ],
+  "obs": [
+   "obs",
+   "import"
+  ],
+  "webcam": [
+   "camera"
+  ],
+  "cam": [
+   "camera"
+  ],
+  "mic": [
+   "microphone",
+   "sound"
+  ],
+  "audio": [
+   "sound"
+  ],
+  "mixer": [
+   "sound"
+  ],
+  "volume": [
+   "sound"
+  ],
+  "virtualcam": [
+   "virtual camera"
+  ],
+  "overlay": [
+   "web page",
+   "plugin"
+  ],
+  "alerts": [
+   "alerts",
+   "plugin"
+  ],
+  "browser": [
+   "web page"
+  ],
+  "lag": [
+   "dropped",
+   "troubleshooting"
+  ],
+  "stutter": [
+   "dropped",
+   "troubleshooting"
+  ],
+  "dropped": [
+   "dropped",
+   "troubleshooting"
+  ],
+  "key": [
+   "stream key"
+  ],
+  "hotkey": [
+   "shortcut"
+  ],
+  "hotkeys": [
+   "shortcuts"
+  ],
+  "keybind": [
+   "shortcut"
+  ]
+ }
+}
