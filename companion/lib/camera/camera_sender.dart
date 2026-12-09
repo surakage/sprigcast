@@ -14,12 +14,15 @@ import 'camera_link.dart';
 enum Sending { off, starting, waiting, live, retrying, failed }
 
 class CameraSender extends ChangeNotifier {
-  CameraSender(this.signal, {this.screen = false});
+  CameraSender(this.signal, {this.screen = false, this.iPhone = false});
 
   final CameraSignal signal;
 
-  /// The phone's screen (Android MediaProjection) instead of its camera.
+  /// The phone's screen (Android MediaProjection, iPhone broadcast extension) instead of its camera.
   final bool screen;
+
+  /// Running on an iPhone: the screen comes from the ScreenShare broadcast extension, no foreground service.
+  final bool iPhone;
 
   /// The screen's long side in pixels, so a screen share is scaled down to [height]'s size, not sent full size.
   int screenLongSide = 0;
@@ -60,7 +63,9 @@ class CameraSender extends ChangeNotifier {
       await _set(
         Sending.failed,
         screen
-            ? "Screen sharing didn't start. Press Start Now when Android asks."
+            ? (iPhone
+                ? "Screen sharing didn't start. Tap Start Broadcast when your iPhone asks."
+                : "Screen sharing didn't start. Press Start Now when Android asks.")
             : "The camera couldn't start. Allow the camera (and mic) for SprigCast.",
       );
       return;
@@ -83,7 +88,15 @@ class CameraSender extends ChangeNotifier {
   }
 
   /// Android needs a running foreground service (with its notification) before the screen can be captured.
+  /// iPhone: "broadcast" opens iOS's Start Broadcast sheet; the ScreenShare extension (ios/ScreenShare) then hands
+  /// the whole screen to the app over a local socket. Without it iOS would only capture this app's own screen.
   Future<MediaStream> _shareScreen() async {
+    if (iPhone) {
+      return navigator.mediaDevices.getDisplayMedia({
+        'video': {'deviceId': 'broadcast'},
+        'audio': false,
+      });
+    }
     if (!await _background(true)) throw StateError('no foreground service');
     return navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
   }
@@ -91,7 +104,7 @@ class CameraSender extends ChangeNotifier {
   bool _backgroundReady = false;
 
   Future<bool> _background(bool on) async {
-    if (!screen) return true;
+    if (!screen || iPhone) return true;
     try {
       if (on) {
         _backgroundReady =

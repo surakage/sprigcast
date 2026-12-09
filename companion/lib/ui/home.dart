@@ -10,7 +10,6 @@ import '../main.dart' show look;
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
-import 'soon_tab.dart';
 import 'theme.dart';
 import 'tip.dart';
 
@@ -114,14 +113,7 @@ class _HomeState extends State<Home> {
                   0 => LiveTab(model: m),
                   1 => ChatTab(model: m),
                   2 => CameraTab(key: const ValueKey('camera'), model: m),
-                  _ =>
-                    Theme.of(context).platform == TargetPlatform.android
-                        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true)
-                        : SoonTab(
-                            icon: Icons.smartphone_rounded,
-                            title: 'Share Your Phone Screen',
-                            text: 'Mobile games and apps into SprigCast over Wi-Fi. Coming to iPhone in a later build.',
-                          ),
+                  _ => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
                 },
               ),
             ],

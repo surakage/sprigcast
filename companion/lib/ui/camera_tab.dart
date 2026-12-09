@@ -78,7 +78,11 @@ class _CameraTabState extends State<CameraTab> {
     sender?.dispose();
     setState(() {
       link = l;
-      sender = CameraSender(CameraSignal(l), screen: screen)..addListener(_changed);
+      sender = CameraSender(
+        CameraSignal(l),
+        screen: screen,
+        iPhone: Theme.of(context).platform == TargetPlatform.iOS,
+      )..addListener(_changed);
     });
   }
 
@@ -252,7 +256,9 @@ class _CameraTabState extends State<CameraTab> {
         if (screen) ...[
           const SizedBox(height: 8),
           Text(
-            'Phone sound comes in a later build. Android shows a notification while you share.',
+            Theme.of(context).platform == TargetPlatform.iOS
+                ? 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.'
+                : 'Phone sound comes in a later build. Android shows a notification while you share.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 12.5),
           ),
