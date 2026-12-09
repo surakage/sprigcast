@@ -282,13 +282,18 @@ class _ShapePicker extends StatelessWidget {
                     borderRadius: BorderRadius.circular(9),
                     border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
                   ),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
-                      color: value == id ? Canopy.bright : Canopy.muted,
+                  // one line: shrinks a little on the smallest phones with bigger text instead of "Horizont / al"
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: value == id ? Canopy.bright : Canopy.muted,
+                      ),
                     ),
                   ),
                 ),

@@ -81,10 +81,21 @@ class _HomeState extends State<Home> {
                   children: [
                     Image.asset(Canopy.logo, width: 30, height: 30),
                     SizedBox(width: 10),
+                    // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
+                    // text) the name is left out: the tab bar below already shows which tab is open.
                     Expanded(
-                      child: Text(
-                        tabs[tab].$1,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                      child: LayoutBuilder(
+                        builder: (context, room) => room.maxWidth < 64
+                            ? const SizedBox.shrink()
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  tabs[tab].$1,
+                                  maxLines: 1,
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                                ),
+                              ),
                       ),
                     ),
                     _pill(m),

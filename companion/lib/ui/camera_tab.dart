@@ -78,11 +78,8 @@ class _CameraTabState extends State<CameraTab> {
     sender?.dispose();
     setState(() {
       link = l;
-      sender = CameraSender(
-        CameraSignal(l),
-        screen: screen,
-        iPhone: Theme.of(context).platform == TargetPlatform.iOS,
-      )..addListener(_changed);
+      sender = CameraSender(CameraSignal(l), screen: screen, iPhone: Theme.of(context).platform == TargetPlatform.iOS)
+        ..addListener(_changed);
     });
   }
 
@@ -334,8 +331,10 @@ class _CameraTabState extends State<CameraTab> {
                     if (snap.connectionState != ConnectionState.done)
                       Text('Looking…', style: TextStyle(color: Canopy.muted))
                     else if (cameras.isEmpty)
-                      Text(screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
-                          style: TextStyle(color: Canopy.muted))
+                      Text(
+                        screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
+                        style: TextStyle(color: Canopy.muted),
+                      )
                     else
                       for (final c in cameras)
                         Padding(

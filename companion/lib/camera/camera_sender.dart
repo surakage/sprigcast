@@ -64,8 +64,8 @@ class CameraSender extends ChangeNotifier {
         Sending.failed,
         screen
             ? (iPhone
-                ? "Screen sharing didn't start. Tap Start Broadcast when your iPhone asks."
-                : "Screen sharing didn't start. Press Start Now when Android asks.")
+                  ? "Screen sharing didn't start. Tap Start Broadcast when your iPhone asks."
+                  : "Screen sharing didn't start. Press Start Now when Android asks.")
             : "The camera couldn't start. Allow the camera (and mic) for SprigCast.",
       );
       return;

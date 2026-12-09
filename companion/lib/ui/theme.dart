@@ -180,14 +180,20 @@ class Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // the title wraps instead of running off the card on small phones or with bigger text
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                ),
               ),
-              Spacer(),
-              if (note != null) Text(note!, style: TextStyle(fontSize: 13, color: Canopy.muted)),
+              if (note != null) ...[
+                SizedBox(width: 8),
+                Text(note!, style: TextStyle(fontSize: 13, color: Canopy.muted)),
+              ],
             ],
           ),
           SizedBox(height: 8),
