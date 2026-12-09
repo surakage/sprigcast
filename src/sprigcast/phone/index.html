@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0a0e0c">
+<meta name="referrer" content="no-referrer">
+<title>SprigCast Chat</title>
+<link rel="icon" href="/phone/mark.svg">
+<link rel="stylesheet" href="/phone/phone.css">
+<script src="/phone/phone.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <img class="logo" src="/phone/mark.svg" alt="">
+    <h1>Chat</h1>
+    <span id="live" class="pill live" hidden></span>
+    <span id="status" class="status" role="status">Connecting</span>
+  </header>
+
+  <main id="tab-chat" class="tab" aria-label="Chat">
+    <section id="pair" class="pair" hidden>
+      <h2>Connect To SprigCast</h2>
+      <p>On your PC, open <b>Tools → Phone Chat</b> and point this phone's camera at the code.</p>
+      <form id="code-form" class="code" autocomplete="off">
+        <label for="code">Or Type The 6-Digit Code</label>
+        <input id="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="000 000" enterkeyhint="go">
+        <button class="go" type="submit">Connect</button>
+      </form>
+      <p class="small">Home Wi-Fi only. No account, and nothing leaves your network.</p>
+    </section>
+    <div id="chips" class="chips" role="tablist" aria-label="Show" hidden></div>
+    <ol id="lines" class="lines" aria-live="polite"></ol>
+    <button id="newer" class="newer" type="button" hidden>New Messages ↓</button>
+  </main>
+
+  <form id="say" class="say" autocomplete="off" hidden>
+    <button id="to" class="to" type="button" aria-haspopup="menu" aria-label="Send to">
+      <span id="to-dot" class="dot all"></span><span id="to-name">All</span>
+    </button>
+    <input id="text" type="text" maxlength="500" placeholder="Say something" enterkeyhint="send" aria-label="Message">
+    <button id="send" class="send" type="submit" aria-label="Send">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10 15 12 3.4 14z"/></svg>
+    </button>
+    <div id="to-menu" class="menu" role="menu" hidden></div>
+  </form>
+
+  <nav class="tabs" aria-label="Sections">
+    <button class="tabbtn on" type="button" data-tab="chat" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>
+      <span>Chat</span>
+    </button>
+  </nav>
+</div>
+</body>
+</html>

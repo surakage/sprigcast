@@ -212,7 +212,14 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 | `custom` | `custom` (data), sent by another app with `app.broadcast` |
 | `plugin` | `plugins.changed` (plugins, added, removed: plugin ids) when a plugin is added or removed, and events sent by added plugins (`<plugin>.<what>`, see below) |
 | `alert` | Your Twitch channel's events, while a plugin that reacts to them is added and Twitch is connected: `alert.follow`, `alert.sub`, `alert.resub`, `alert.gift`, `alert.cheer`, `alert.raid`, `alert.redeem`, `alert.online`, `alert.offline` (kind, platform, user, userId, amount: bits, raid viewers, subs given, months or points, text, reward, rewardId, tier: 1, 2, 3 or prime, test, id). `events.test` {kind} sends a made-up one to try your alerts. Follows, subs and bits need Twitch connected again once after updating |
+| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
 | `meters` | `meters` (levels per sound: peakDb, rmsDb), about 15 a second, only when asked for by name |
+
+**Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
+PC and the home network only (never a public address). It reads chat and sends it with `chat.send`, over the API
+like any other app, with its own paired key: Tools → Phone Chat shows a QR code of the page with a pairing code
+after `#pair=`. It needs "Other devices" and "Use a password" on in Settings → Connections (the window offers to
+turn them on).
 
 Every app also gets `app.closing` just before SprigCast closes (or turns its API off), whatever groups it asked
 for. The connection closes next. Look again in a second or two: it's often a restart.
@@ -472,6 +479,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 
 | Action | What it does | Fields |
 | --- | --- | --- |
+| `chat.recent` | The last chat lines (up to 50, oldest first) as `lines`, and `reading`: how each chat's reading is going. Lines are kept only while an app asks for chat (`events: ["chat"]`). | `count` (optional: 1 to 50, the default 50) |
 | `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in) |
 
 ### reward

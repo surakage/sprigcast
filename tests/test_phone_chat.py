@@ -1,0 +1,157 @@
+"""Phone chat (Tools → Phone Chat): chat lines out to apps, chat.recent, the /phone page and its window."""
+
+import pytest
+from PySide6.QtCore import QObject, Signal
+
+from test_control_api import FakeHost, _collection, _qt
+
+from sprigcast.chat import ChatMessage, to_apps
+from sprigcast.control import spec, web
+from sprigcast.control.native import FEATURES, ApiError, NativeApi
+
+
+class Hub(QObject):
+    message = Signal(object)
+    deleted = Signal(str, str)
+    cleared = Signal(str, str)
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.reasons: set[str] = set()
+        self.states = {"twitch": "live", "kick": "waiting"}
+        self.readers = {"twitch": object()}
+
+    def want(self, reason, on):
+        (self.reasons.add if on else self.reasons.discard)(reason)
+
+
+@pytest.fixture
+def wired():
+    _qt()
+    to_apps.LINES.clear()
+    hub, sent = Hub(), []
+    apps = to_apps.ChatToApps(hub, lambda name, data: sent.append((name, data)))
+    yield hub, apps, sent
+    to_apps.LINES.clear()
+    to_apps.STATES.clear()
+
+
+def _say(hub, text, user="leaf", platform="twitch", id="m1", user_id="u1"):
+    hub.message.emit(ChatMessage(platform=platform, user=user, text=text, id=id, user_id=user_id, at=12.5,
+                                 badges=("vip",), amount="100 bits", kind="Cheer"))
+
+
+def test_nothing_is_read_or_kept_until_an_app_asks(wired):
+    hub, apps, sent = wired
+    _say(hub, "hi")
+    assert not sent and not to_apps.LINES and not hub.reasons
+    apps.wanted(True)
+    assert hub.reasons == {"apps"}
+    _say(hub, "hi")
+    assert sent == [("chat.received", {"platform": "twitch", "id": "m1", "user": "leaf", "userId": "u1",
+                                       "text": "hi", "color": "", "badges": ["vip"], "action": False,
+                                       "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5})]
+    apps.wanted(False)
+    assert not hub.reasons and not to_apps.LINES  # the last app left: reading stops and the lines go
+
+
+def test_deletes_and_clears_follow_the_kept_lines(wired):
+    hub, apps, sent = wired
+    apps.wanted(True)
+    _say(hub, "one", id="a", user_id="u1")
+    _say(hub, "two", id="b", user_id="u2")
+    _say(hub, "three", id="c", user_id="u1", platform="kick")
+    hub.deleted.emit("twitch", "a")
+    assert [k["id"] for k in to_apps.LINES] == ["b", "c"] and sent[-1] == ("chat.deleted", {"platform": "twitch", "id": "a"})
+    hub.cleared.emit("kick", "u1")
+    assert [k["id"] for k in to_apps.LINES] == ["b"] and sent[-1][0] == "chat.cleared"
+    _say(hub, "four", id="d", user_id="u3")
+    hub.cleared.emit("twitch", "")  # a whole chat cleared
+    assert not to_apps.LINES
+    assert to_apps.recent(1) == [] and to_apps.recent(0) == []
+
+
+def test_chat_recent_answers_the_last_lines(wired):
+    hub, apps, _ = wired
+    apps.wanted(True)
+    for n in range(60):
+        _say(hub, f"line {n}", id=str(n))
+    hub.changed.emit()
+    api = NativeApi(FakeHost(_collection()))
+    out = api.run("chat.recent", {"count": 3})
+    assert [k["text"] for k in out["lines"]] == ["line 57", "line 58", "line 59"]
+    assert out["reading"] == {"twitch": "live"}  # only chats being read
+    assert len(api.run("chat.recent", {})["lines"]) == to_apps.KEEP
+    with pytest.raises(ApiError):
+        api.run("chat.recent", {"count": 99})
+
+
+def test_chat_events_and_answer_are_in_the_spec():
+    for name in ("chat.received", "chat.deleted", "chat.cleared"):
+        assert spec.EVENTS[name]["group"] == "chat"
+    assert "chat.recent" in spec.ANSWERS and "events.chat" in FEATURES
+
+
+def _page(path, method="GET"):
+    request = web.parse(f"{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    return web.phone_page(request)
+
+
+def test_phone_page_files():
+    assert web.is_phone_page("/phone") and web.is_phone_page("/phone/phone.js")
+    assert not web.is_phone_page("/phonebook") and not web.is_phone_page("/api/phone")
+    index = _page("/phone")
+    head, body = index.split(b"\r\n\r\n", 1)
+    assert head.startswith(b"HTTP/1.1 200") and b"text/html" in head and b"frame-ancestors 'none'" in head
+    assert b"phone.js" in body
+    for name, kind in (("phone.js", b"text/javascript"), ("phone.css", b"text/css"), ("mark.svg", b"image/svg+xml")):
+        assert kind in _page(f"/phone/{name}").split(b"\r\n\r\n", 1)[0]
+    assert _page("/phone/", "HEAD").endswith(b"\r\n\r\n")  # HEAD: no body
+
+
+@pytest.mark.parametrize("path", ["/phone/../control/web.py", "/phone/%2e%2e/web.py", "/phone/nope.js",
+                                  "/phone/sub/phone.js", "/phone/.hidden.js", "/phone/phone.py"])
+def test_phone_page_refuses_everything_else(path):
+    assert _page(path).startswith(b"HTTP/1.1 404")
+
+
+def test_phone_page_is_read_only():
+    assert _page("/phone", "POST").startswith(b"HTTP/1.1 405")
+
+
+def test_window_address_and_when_it_offers_turn_on():
+    from sprigcast.app.phone_chat_window import needs_turning_on, page_address
+
+    assert page_address("192.168.1.4", 4455, "123456") == "http://192.168.1.4:4455/phone#pair=123456"
+    assert page_address("192.168.1.4", 4456) == "http://192.168.1.4:4456/phone"
+    on = {"enabled": True, "lan": True, "use_password": True}
+    assert not needs_turning_on(on)
+    for key in on:
+        assert needs_turning_on({**on, key: False})
+
+
+def test_window_shows_a_code_and_ends_it_on_close():
+    _qt()
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app import phone_chat_window as pcw
+    from sprigcast.control.pairing import Pairing
+
+    class Server:
+        listening, port = True, 4455
+        pairing = Pairing([])
+
+    parent = QWidget()
+    parent.control = Server()
+    saved = pcw.needs_turning_on
+    pcw.needs_turning_on = lambda settings: False
+    try:
+        card = pcw.PhoneChatWindow(parent, lan_address=lambda: "192.168.1.4")
+    finally:
+        pcw.needs_turning_on = saved
+    code = Server.pairing.code
+    assert len(code) == 6 and card.code.text() == f"{code[:3]} {code[3:]}"
+    assert card.address.text() == "http://192.168.1.4:4455/phone" and not card.on_card.isHidden()
+    card.reject()
+    assert Server.pairing.code == ""  # closing the window ends the code

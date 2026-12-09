@@ -15,7 +15,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.send`](#chatsend)
+  - **chat**: [`chat.recent`](#chatrecent), [`chat.send`](#chatsend)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
@@ -89,6 +89,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - [path](#path-events)
   - [alert](#alert-events)
   - [meters](#meters-events)
+  - [chat](#chat-events)
 - [Error codes](#error-codes)
 - [Error reasons](#error-reasons)
 - [Close codes](#close-codes)
@@ -316,6 +317,23 @@ Turn SprigCast Camera on if it's off, off if it's on.
 ```
 
 ### chat
+
+#### `chat.recent`
+
+The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines are kept only while an app asks for chat (events ["chat"]).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | no | integer, 1 to 50 | how many, 1 to 50 (default 50) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `lines` | array | chat.received's fields for each line, oldest first |
+| `reading` | object | twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why> |
+
+```json
+{"id": "1", "do": "chat.recent"}
+```
 
 #### `chat.send`
 
@@ -3212,6 +3230,16 @@ High volume: only when asked for by name.
 | Event | Fields | About |
 | --- | --- | --- |
 | `meters` | `levels` object | Sound levels, about 15 a second; only when asked for by name. |
+
+### chat events
+
+High volume: only when asked for by name.
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
+| `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
 
 ## Error codes
 

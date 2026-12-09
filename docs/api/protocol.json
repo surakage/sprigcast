@@ -520,6 +520,65 @@
       }
     },
     {
+      "name": "chat.cleared",
+      "group": "chat",
+      "about": "A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty.",
+      "fields": [
+        "platform",
+        "userId"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "userId": "string"
+      }
+    },
+    {
+      "name": "chat.deleted",
+      "group": "chat",
+      "about": "A moderator deleted one line.",
+      "fields": [
+        "platform",
+        "id"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "id": "string"
+      }
+    },
+    {
+      "name": "chat.received",
+      "group": "chat",
+      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "fields": [
+        "platform",
+        "id",
+        "user",
+        "userId",
+        "text",
+        "color",
+        "badges",
+        "action",
+        "notice",
+        "kind",
+        "amountText",
+        "time"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "id": "string",
+        "user": "string",
+        "userId": "string",
+        "text": "string",
+        "color": "string",
+        "badges": "array",
+        "action": "boolean",
+        "notice": "boolean",
+        "kind": "string",
+        "amountText": "string",
+        "time": "number"
+      }
+    },
+    {
       "name": "clip.saved",
       "group": "output",
       "about": "A clip's files are written.",
@@ -1326,6 +1385,7 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "events.chat",
     "actions.chat",
     "actions.rewards",
     "filters.shape",
@@ -1894,6 +1954,35 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "chat.recent",
+      "group": "chat",
+      "about": "The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines are kept only while an app asks for chat (events [\"chat\"]).",
+      "fields": [
+        {
+          "name": "count",
+          "required": false,
+          "about": "how many, 1 to 50 (default 50)",
+          "type": "integer",
+          "min": 1,
+          "max": 50
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "lines",
+          "type": "array",
+          "about": "chat.received's fields for each line, oldest first"
+        },
+        {
+          "name": "reading",
+          "type": "object",
+          "about": "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>"
+        }
+      ]
     },
     {
       "name": "chat.send",
