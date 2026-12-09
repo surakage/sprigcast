@@ -47,6 +47,7 @@ LIMITS = {
     "threads": 25,
     "handles": 200,
     "helpers": 2,
+    "restarts": 2,  # helper restarts after the warm-up (app.stats helperRestarts)
     "steps_up": 0.6,
 }
 # Build-vs-build: worse when it's both this share and this much worse than the last build.
@@ -280,6 +281,10 @@ def judge(rests: list[dict], cycle_minutes: float) -> list[dict]:
                     "rise": round(late - early, 1), "slope": round(_slope(cpu), 2), "steps_up": round(_steps_up(cpu), 2)})
     check("threads", [r["all"]["threads"] for r in rests], 0.0, LIMITS["threads"])
     check("handles / open files", [r["all"]["handles"] for r in rests], 0.0, LIMITS["handles"])
+    restarts = [r["all"]["restarts"] for r in rests if "restarts" in r["all"]]
+    if restarts:
+        out.append({"check": "helper restarts", "climbing": restarts[-1] - restarts[0] > LIMITS["restarts"],
+                    "first": restarts[0], "last": restarts[-1]})
     procs = [r["all"]["procs"] for r in rests]
     if procs:
         out.append({"check": "helper processes", "climbing": procs[-1] - procs[0] > LIMITS["helpers"],
@@ -379,6 +384,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Control API up after {start_s:.1f} s", flush=True)
     pid = proc.pid  # a launcher that hands over is fine: its children are counted too
+    try:  # newer builds name the app's own process in api.json
+        pid = int(json.loads((config / "api.json").read_text(encoding="utf-8")).get("pid") or pid)
+    except (OSError, ValueError, TypeError):
+        pass
     meter = Meter(pid)
 
     ok, blooms = client.do("blooms.list")
@@ -451,6 +460,12 @@ def main(argv: list[str] | None = None) -> int:
             break
         rests.append({"cycle": cycle, **rest_reading([s for s in samples if s["cycle"] == cycle
                                                         and s["phase"] == "rest"])})
+        try:  # helpers the app restarted itself (newer builds): flat memory can hide a helper that keeps dying
+            ok, stats = client.do("app.stats")
+            if ok and isinstance(stats, dict) and "helperRestarts" in stats:
+                rests[-1]["all"]["restarts"] = stats["helperRestarts"]
+        except (OSError, ConnectionError):
+            pass
         r = rests[-1]["all"]
         print(f"cycle {cycle + 1}/{cycles}: at rest {r['memory_mb']:.0f} MB, CPU {r['cpu']:.0f}%, "
               f"{r['threads']:.0f} threads, {r['procs']:.0f} processes", flush=True)

@@ -84,3 +84,11 @@ def test_helpers_are_named_by_the_module_they_run():
     code = "import sys; sys.path[:0] = [p for p in sys.argv[1:] if p]; from sprigcast.app.browser_helper import serve"
     assert soak.role_of("python3.12", ["-I", "-c", code]) == "browser_helper"
     assert soak.role_of("QtWebEngineProcess", ["--type=renderer"]) == "qtwebengineprocess"
+
+
+def test_helpers_restarting_fail_when_the_app_says_so():
+    readings = rests([700] * 6)
+    for i, r in enumerate(readings):
+        r["all"]["restarts"] = i
+    assert verdict(soak.judge(readings, CYCLE_MIN), "helper restarts")
+    assert not any(c["check"] == "helper restarts" for c in soak.judge(rests([700] * 6), CYCLE_MIN))
