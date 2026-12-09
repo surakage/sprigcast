@@ -242,10 +242,10 @@ def move_frame(spec: MoveSpec, progress: float, width: int, height: int) -> list
 
 def use_native_move() -> bool:
     """True when the engine draws Move transitions itself; SPRIGCAST_NO_NATIVE_MOVE=1 leaves them to Python. The
-    OpenGL engine (macOS, Linux) doesn't draw a Move yet: Python's compositor does there."""
+    OpenGL engine (macOS, Linux) draws them too, with the same arithmetic (move.cpp)."""
     if os.environ.get("SPRIGCAST_NO_NATIVE_MOVE"):
         return False
-    return sys.platform == "win32" or not available()
+    return True
 
 
 STINGER_MODE = 8  # SC_TRANSITION_STINGER
@@ -330,7 +330,7 @@ def dll_path() -> Path:
 
 # Functions only the Direct3D 11 engine has (Windows): libsprigcore's OpenGL engine on macOS and Linux goes without.
 _WINDOWS_ONLY = frozenset({
-    "sc_background_info", "sc_canvas_render_move", "sc_d3d_device_luid", "sc_page_target_create",
+    "sc_background_info", "sc_d3d_device_luid", "sc_page_target_create",
     "sc_page_target_handles", "sc_page_target_begin", "sc_page_target_end", "sc_page_target_read",
     "sc_page_target_fill", "sc_page_target_destroy",
 })

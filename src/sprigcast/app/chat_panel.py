@@ -1432,12 +1432,6 @@ class ChatPanel(QWidget):
         self._say_on = platform
         self._show_say()
 
-    def _next_say_target(self) -> None:
-        targets = self._say_targets()
-        now = self._say_target()
-        if now in targets and len(targets) > 1:
-            self._say_on = targets[(targets.index(now) + 1) % len(targets)][0]
-        self._show_say()
 
     def _show_say(self) -> None:
         target = self._say_target()
