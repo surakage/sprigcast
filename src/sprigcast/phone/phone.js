@@ -7,6 +7,24 @@ const KEY = "sprigcast.phone.key";
 const PLATFORMS = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
 const KEEP = 200; // lines on screen
 const $ = (id) => document.getElementById(id);
+// Each platform's official logo (Simple Icons, CC0; app/platform_logos.py), drawn in its own colour.
+const LOGOS = {
+  twitch: "M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z",
+  youtube: "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z",
+  kick: "M1.333 0h8v5.333H12V2.667h2.667V0h8v8H20v2.667h-2.667v2.666H20V16h2.667v8h-8v-2.667H12v-2.666H9.333V24h-8Z",
+};
+function mark(platform) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "mark " + platform);
+  svg.setAttribute("aria-hidden", "true");
+  if (LOGOS[platform]) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", LOGOS[platform]);
+    svg.append(path);
+  }
+  return svg;
+}
 
 let socket = null;
 let retry = 0;
@@ -201,7 +219,8 @@ function fillChips() {
     b.type = "button";
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(id === only));
-    b.textContent = name;
+    if (id !== "all") b.append(mark(id));
+    b.append(document.createTextNode(name));
     b.onclick = () => {
       only = id;
       $("lines").className = "lines" + (id === "all" ? "" : " only-" + id);
@@ -247,9 +266,10 @@ function addLine(line) {
   li.dataset.platform = line.platform || "";
   li.dataset.id = line.id || "";
   li.dataset.user = line.userId || "";
-  const dot = document.createElement("span");
-  dot.className = "pf " + (PLATFORMS[line.platform] ? line.platform : "");
-  dot.title = PLATFORMS[line.platform] || "";
+  const logo = mark(PLATFORMS[line.platform] ? line.platform : "");
+  const label = document.createElementNS("http://www.w3.org/2000/svg", "title");
+  label.textContent = PLATFORMS[line.platform] || "";
+  logo.append(label);
   const body = document.createElement("div");
   body.className = "body";
   if (line.notice && line.kind) {
@@ -270,18 +290,29 @@ function addLine(line) {
     const who = document.createElement("span");
     who.className = "who";
     who.textContent = line.user;
-    if (/^#[0-9a-fA-F]{6}$/.test(line.color || "")) who.style.color = line.color;
+    if (/^#[0-9a-fA-F]{6}$/.test(line.color || "")) who.style.color = nameColor(line.color);
     body.append(who);
   }
   const text = document.createElement("span");
   text.className = "text";
   text.textContent = line.text || "";
   body.append(text);
-  li.append(dot, body);
+  li.append(logo, body);
   list.append(li);
   while (list.children.length > KEEP) list.firstElementChild.remove();
   if (stay) scrollDown(true);
   else $("newer").hidden = false;
+}
+
+// A chatter's own name colour, deepened in Light until it reads on the pale card (faded text is never left faded)
+const light = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : { matches: false };
+function nameColor(hex) {
+  if (!light.matches) return hex;
+  let rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (c) => c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  while (lum(rgb) > 0.16) rgb = rgb.map((v) => Math.round(v * 0.88)); // about 4.8:1 on the card
+  return "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
 function markGone(match) {
@@ -297,6 +328,10 @@ function readable(platform) {
 function fillMenu() {
   const menu = $("to-menu");
   menu.replaceChildren();
+  const heading = document.createElement("div");
+  heading.className = "heading";
+  heading.textContent = "Send To";
+  menu.append(heading);
   const choices = [["all", "All"], ...Object.entries(PLATFORMS)];
   for (const [id, name] of choices) {
     const b = document.createElement("button");
@@ -304,9 +339,7 @@ function fillMenu() {
     b.setAttribute("role", "menuitemradio");
     b.setAttribute("aria-checked", String(id === sendTo));
     b.className = id === sendTo ? "on" : "";
-    const dot = document.createElement("span");
-    dot.className = "dot " + id;
-    b.append(dot, document.createTextNode(name));
+    b.append(mark(id), document.createTextNode(name));
     if (id !== "all" && !reading[id]) {
       b.disabled = true;
       const why = document.createElement("small");
@@ -324,7 +357,7 @@ function fillMenu() {
 
 function pick(id, name) {
   sendTo = id;
-  $("to-dot").className = "dot " + id;
+  $("to-mark").replaceChildren(...(id === "all" ? [] : [mark(id)]));
   $("to-name").textContent = name;
   fillMenu();
 }

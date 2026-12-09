@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0a0e0c">
+<meta name="theme-color" content="#0a0e0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#d9cbab" media="(prefers-color-scheme: light)">
 <meta name="referrer" content="no-referrer">
 <title>SprigCast Chat</title>
 <link rel="icon" href="/phone/mark.svg">
@@ -37,12 +38,10 @@
 
   <form id="say" class="say" autocomplete="off" hidden>
     <button id="to" class="to" type="button" aria-haspopup="menu" aria-label="Send to">
-      <span id="to-dot" class="dot all"></span><span id="to-name">All</span>
+      <span id="to-mark" class="mark-slot"></span><span id="to-name">All</span>
     </button>
     <input id="text" type="text" maxlength="500" placeholder="Say something" enterkeyhint="send" aria-label="Message">
-    <button id="send" class="send" type="submit" aria-label="Send">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10 15 12 3.4 14z"/></svg>
-    </button>
+    <button id="send" class="send" type="submit">Send</button>
     <div id="to-menu" class="menu" role="menu" hidden></div>
   </form>
 

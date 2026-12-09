@@ -218,7 +218,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
 PC and the home network only (never a public address). It reads chat and sends it with `chat.send`, over the API
 like any other app, with its own paired key: Tools → Phone Chat shows a QR code of the page with a pairing code
-after `#pair=`. It needs "Other devices" and "Use a password" on in Settings → Connections (the window offers to
+after `#pair=`. It needs "Let phones and other computers on my network connect" and "Ask for a password" on in Settings → Connections (the window offers to
 turn them on).
 
 Every app also gets `app.closing` just before SprigCast closes (or turns its API off), whatever groups it asked

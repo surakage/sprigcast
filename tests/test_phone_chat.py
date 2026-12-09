@@ -107,10 +107,14 @@ def test_phone_page_files():
     for name, kind in (("phone.js", b"text/javascript"), ("phone.css", b"text/css"), ("mark.svg", b"image/svg+xml")):
         assert kind in _page(f"/phone/{name}").split(b"\r\n\r\n", 1)[0]
     assert _page("/phone/", "HEAD").endswith(b"\r\n\r\n")  # HEAD: no body
+    font = _page("/phone/fonts/Nunito-Black.ttf")  # the app's own font, for phones without it
+    assert font.startswith(b"HTTP/1.1 200") and b"font/ttf" in font.split(b"\r\n\r\n", 1)[0]
 
 
 @pytest.mark.parametrize("path", ["/phone/../control/web.py", "/phone/%2e%2e/web.py", "/phone/nope.js",
-                                  "/phone/sub/phone.js", "/phone/.hidden.js", "/phone/phone.py"])
+                                  "/phone/sub/phone.js", "/phone/.hidden.js", "/phone/phone.py",
+                                  "/phone/fonts/Nunito-OFL.txt", "/phone/fonts/../../control/web.py",
+                                  "/phone/fonts/PressStart2P-Regular.ttf"])
 def test_phone_page_refuses_everything_else(path):
     assert _page(path).startswith(b"HTTP/1.1 404")
 

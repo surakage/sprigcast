@@ -5,8 +5,8 @@ control/web.py). This window shows a QR code of that page with a one-time pairin
 code for its own key once, keeps it, and comes back by itself after that. Phones paired here show in Settings →
 Connections with the other paired apps, where Remove signs them out.
 
-The page needs the API to listen on the home network with a password (Settings → Connections: "Other devices" and
-"Use a password"). When either is off this window offers one button that turns them on; nothing changes until it is
+The page needs the API to listen on the home network with a password (Settings → Connections: "Let phones and other
+computers on my network connect" and "Ask for a password"). When either is off this window offers one button that turns them on; nothing changes until it is
 pressed. Closing the window ends the code it showed. Nothing here runs unless the window is open.
 """
 
@@ -40,8 +40,7 @@ class PhoneChatWindow(CardDialog):
             from sprigcast.app.phone_server import lan_address
         self._lan_address = lan_address
         self.add_close()
-        intro = QLabel(tr("Read your chat and answer it from your phone. Scan the code with the phone's camera "
-                          "while it's on the same Wi-Fi as this PC."))
+        intro = QLabel(tr("Read and answer your chat from your phone, on the same Wi-Fi as this PC."))
         intro.setWordWrap(True)
         intro.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(intro)
@@ -103,8 +102,8 @@ class PhoneChatWindow(CardDialog):
         self.on_frame.addWidget(self.joined)
         self.on_card = self.on_frame.parentWidget()
 
-        tips = QLabel(tr("No camera? Open the address on the phone and type the code. Paired phones stay paired "
-                         "and show in Settings → Connections, where Remove signs one out."))
+        tips = QLabel(tr("No camera? Open the address on the phone and type the code. Remove a phone in "
+                         "Settings → Connections."))
         tips.setWordWrap(True)
         tips.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(tips)
@@ -140,9 +139,8 @@ class PhoneChatWindow(CardDialog):
         off = needs_turning_on(settings) or self.server is None or not self.server.listening
         host = self._lan_address()
         if off:
-            self.off_note.setText(tr("Phones connect through SprigCast's Control API on your home network, with a "
-                                     "password. Turn On switches on \"Other devices\" and \"Use a password\" in "
-                                     "Settings → Connections."))
+            self.off_note.setText(tr("Phones connect over your home network with a password. Turn On switches "
+                                     "both on in Settings → Connections."))
             self.turn_on.show()
         elif host is None:
             self.off_note.setText(tr("Couldn't find this PC on a home network. Connect it to Wi-Fi or a cable, "
