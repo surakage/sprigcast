@@ -231,7 +231,7 @@ class Preview(QWidget):
     def canvas_rect(self) -> QRectF:
         """Where the canvas is drawn inside the widget, leaving room for the title line."""
         top = 24.0 if self.show_title else 4.0
-        pad = 6.0 if self.live_look else 0.0  # room for the on-air ring
+        pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad
         aw, ah = self.aspect
         scale = self._fit_scale() * self.zoom
@@ -243,10 +243,17 @@ class Preview(QWidget):
     def _fit_scale(self) -> float:
         """Screen pixels per canvas pixel when the whole canvas fits."""
         top = 24.0 if self.show_title else 4.0
-        pad = 6.0 if self.live_look else 0.0
+        pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad
         aw, ah = self.aspect
         return max(1e-6, min(avail_w / aw, avail_h / ah))
+
+    def _edge_pad(self) -> float:
+        """Room round the canvas: Live's on-air ring, or Build's selection handles, which hang half outside a leaf
+        at the canvas edge (Dew's sweep 29: cut along the bottom)."""
+        if self.live_look:
+            return 6.0
+        return HANDLE_PX / 2 + 1 if self.editable else 0.0
 
     def pixel_scale(self) -> float:
         """Screen pixels per canvas pixel right now: 1.0 is the canvas at its real size (OBS's 100%)."""
@@ -670,8 +677,17 @@ class Preview(QWidget):
         if box.width() >= 64 and box.height() >= 26:
             text = tr("Sample")
             chip = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 14, 18)
-            if box.top() >= chip.height() + 4:  # just above its box, never over its words
+            # Outside its box, never over its words (Dew's sweep 6: a card at the canvas top got it on its time):
+            # above, else below, else beside it; inside its corner only when no side has room
+            room_w, room_h = self.width(), self.height()
+            if box.top() >= chip.height() + 4:
                 chip.moveBottomLeft(QPointF(box.left(), box.top() - 3))
+            elif box.bottom() + chip.height() + 4 <= room_h:
+                chip.moveTopLeft(QPointF(box.left(), box.bottom() + 3))
+            elif box.right() + chip.width() + 4 <= room_w:
+                chip.moveTopLeft(QPointF(box.right() + 3, box.top()))
+            elif box.left() >= chip.width() + 4:
+                chip.moveTopRight(QPointF(box.left() - 3, box.top()))
             else:
                 chip.moveBottomRight(QPointF(box.right() - 4, box.bottom() - 4))
             p.setPen(Qt.PenStyle.NoPen)

@@ -512,7 +512,8 @@ class AddPicker(QFrame):
     INSET = 12  # room each side of a tile's name, so no name brushes the tile's edge
 
     def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("addPicker")
         self.tiles: dict[str, QToolButton] = {}  # label -> tile

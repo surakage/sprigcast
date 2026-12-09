@@ -108,7 +108,8 @@ class CommandPalette(QDialog):
     """A floating search box near the top of the window. Enter runs, Esc closes, arrows move."""
 
     def __init__(self, commands: list[Command], parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Popup)
+        super().__init__(parent, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Popup
+                         | Qt.WindowType.NoDropShadowWindowHint)
         self.setObjectName("palette")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)

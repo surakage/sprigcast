@@ -137,6 +137,7 @@ class BloomTile(QPushButton):
         self.thumb: QImage | None = None
         self.key = ""  # its hotkey (or 1-9 while SprigCast has focus), shown in a little chip on the right
         self.badge_kind = ""  # "horizontal", "vertical" or "both": the little shape drawn when the word won't fit
+        self.editing = False  # Blooms' pencil is on: a grip and a dashed edge say it can be dragged (Dew's sweep 27)
         self.badge = ""  # where it is showing (Horizontal, Vertical, Both): a green tag on the right while it shows
         self.on_hover: Callable[[bool], None] | None = None  # pointed at (True) or left (False): its pages open ahead
         self.setCheckable(True)
@@ -241,12 +242,12 @@ class BloomTile(QPushButton):
         """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
         air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
         if self._roomy():
-            return self.width() - self._text_left() - 14 - self._badge_width()
+            return self.width() - self._text_left() - 14 - self._badge_width() - (16 if self.editing else 0)
         edges = 36 if self.wrap and self.width() < self.NARROW else 46
         return self.width() - edges - self._key_width()
 
     def _badge_width(self) -> int:
-        if not (self.badge and self.isChecked() and self._roomy()):
+        if not (self.badge and self.isChecked() and self._roomy()) or self.editing:
             return 0
         if self._badge_small():
             return self.SMALL_BADGE + 8
@@ -398,7 +399,7 @@ class BloomTile(QPushButton):
         hover = enabled and self.underMouse()
         pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
         look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key, self.badge,
-                self.colour, self.wrap, theme.looks_applied, pic)
+                self.colour, self.wrap, theme.looks_applied, pic, self.editing)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             picture.setDevicePixelRatio(ratio)
@@ -510,6 +511,17 @@ class BloomTile(QPushButton):
             p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
+        if self.editing:  # (Dew's sweep 27: the pencil lit up and nothing else showed) a grip to drag it by
+            if not on_air:
+                p.setPen(QPen(QColor(theme.EDGE_STRONG), 1.2, Qt.PenStyle.DashLine))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.MUTED))
+            gx, gy = outer.right() - 18, outer.center().y()
+            for dx in (0, 6):
+                for dy in (-6, 0, 6):
+                    p.drawEllipse(QRectF(gx + dx - 1.6, gy + dy - 1.6, 3.2, 3.2))
         p.end()
 
 
@@ -649,6 +661,9 @@ class LivePanel(QWidget):
 
     def _tile_look(self, button: QPushButton) -> None:
         button.setCursor(Qt.CursorShape.OpenHandCursor if self.editing else Qt.CursorShape.PointingHandCursor)
+        if isinstance(button, BloomTile) and button.editing != self.editing:
+            button.editing = self.editing
+            button.update()
 
     def _number(self, n: int) -> None:
         if 0 < n <= len(self.number_order) and self.isVisible():

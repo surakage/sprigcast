@@ -859,6 +859,11 @@ class SettingsWindow(QDialog):
         width, height = 1600, 900  # the mockup's size
         if room is not None:
             width, height = min(width, room.width() - 40), min(height, room.height() - 60)
+        window = parent.window() if parent is not None else None
+        if window is not None and window.isVisible() and not (window.isMaximized() or window.isFullScreen()):
+            # (Dew's sweep 12) never bigger than the app it opens from: a small app window got a 1600 x 930 Settings
+            # standing past it. It opens over the app, the same size or smaller.
+            width, height = min(width, window.width()), min(height, window.height())
         self.resize(max(width, 720), max(height, 480))
         # A short screen (a laptop at 125%: 864 high, less the taskbar): the cards' titles and edges a little
         # snugger, so a page's last card shows whole rather than below the fold (PC check, V1 build 3).

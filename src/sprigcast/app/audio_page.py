@@ -806,7 +806,9 @@ class AudioPage(QWidget):
     # Devices -----------------------------------------------------------------------------
 
     def _combo(self, source: SourceConfig, names: list[str]) -> QComboBox:
-        combo = QComboBox()
+        from sprigcast.app.card import ElideCombo
+
+        combo = ElideCombo()  # a long device name ends in "…" (Dew's sweep 19)
         combo.addItem(tr("None"), NO_DEVICE)  # takes the sound away on Save (user 2026-11-20: no way to remove it)
         combo.addItem(tr(systems.default_device_label(source.kind)), "default")
         for name in names:
@@ -840,7 +842,9 @@ class AudioPage(QWidget):
             form.addRow((tt("Desktop sound") if source.kind == "audio_output" else tt("Mic")), self._with_meter(source, combo))
             self.global_rows.append(combo)
         if not global_ids:
-            form.addRow(_hint(tr("No global devices. Add a mic or desktop sound in Build → + Add.")))
+            # (Dew's sweep 19) nothing for the switch to share: it read "on" beside "No global devices"
+            self.global_on.hide()
+            form.addRow(_hint(tr("No mic or desktop sound for every bloom yet. Add one in Build → + Add.")))
         box.addLayout(form)
         if any(is_mixer_app_device(n) for n in audio_devices.get("audio_output", [])):
             box.addWidget(_hint(tr("Elgato Wave Link is here: its channels (Game, Music, System…) are at the top of "
@@ -872,7 +876,9 @@ class AudioPage(QWidget):
         form = QFormLayout()
         form.setHorizontalSpacing(18)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.listen_through = QComboBox()
+        from sprigcast.app.card import ElideCombo
+
+        self.listen_through = ElideCombo()
         self.listen_through.addItem(tr(systems.default_device_label()), "")
         for name in speakers:
             self.listen_through.addItem(nice_device_name(name), name)

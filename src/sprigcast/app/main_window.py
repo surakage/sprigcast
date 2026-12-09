@@ -95,6 +95,7 @@ from sprigcast.app.build_stage import (
     ROLE_CHILDREN,
     ROLE_KIND,
     ROLE_NAME,
+    ROLE_OPENS,
     ROLE_SPRIG,
     ROLE_LOCKED,
     ROLE_SWATCH,
@@ -1317,7 +1318,7 @@ class MainWindow(QMainWindow):
         Blooms chip; it closes on a click anywhere else, like a menu."""
         card = self.live_stage.transitions_card
         chip = self.live_panel.transition_chip
-        card.setParent(self, Qt.WindowType.Popup)
+        card.setParent(self, Qt.WindowType.Popup | Qt.WindowType.NoDropShadowWindowHint)
         panel = self.live_transitions
         panel.on_shape = self._fit_live_transitions
         self._fit_live_transitions(move=True)
@@ -3512,6 +3513,16 @@ class MainWindow(QMainWindow):
         # the status pill in Build too.
         over = self.build_stage.tools_row
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
+        # (Dew's sweep 7) a sprig open (in place or on its own canvas) has a Back that says where it goes; before,
+        # only Esc left it and nothing on screen said so
+        self.sprig_back = QPushButton(tt("Back"))
+        self.sprig_back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
+        self.sprig_back.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.sprig_back.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sprig_back.setFixedHeight(38)
+        self.sprig_back.clicked.connect(self._sprig_back_clicked)
+        self.sprig_back.hide()
+        over.addWidget(self.sprig_back)
         over.addWidget(shapes)
         over.addStretch(1)
         self.build_stage.tools_bar.lead = shapes
@@ -3768,6 +3779,10 @@ class MainWindow(QMainWindow):
         self.safe_zone_button.setVisible(canvas.height > canvas.width)  # only vertical canvases get zones
         self._fit_tools()  # Link and Safe zones take room in the row over the canvas
         self._zoom_moved()
+        # (Dew's sweep 8) and again once the new canvas has its size: the % read the size the other canvas had
+        # (Vertical said 47% while it was 26%) until a bloom was picked
+        QTimer.singleShot(0, self, self._zoom_moved)
+        QTimer.singleShot(150, self, self._zoom_moved)
 
     # One canvas or both ----------------------------------------------------------------
 
@@ -5205,8 +5220,8 @@ class MainWindow(QMainWindow):
                                  + (f"  ·  switches with{self._link_label(scene).replace('⇄', '')}"
                                     if self._link_label(scene) else ""))
                 holder.addChild(child)
-                if scene.id == self.selected_scene_id:
-                    child.setSelected(True)
+                if scene.id == self.selected_scene_id or (self.in_place is not None and scene.id == self.in_place[1]):
+                    child.setSelected(True)  # (Dew's sweep 7) a sprig open in place: its bloom stays lit
         blooms.setExpanded(True)
 
         sprigs = heading_item(cap(PARTS), "", PART_ROOT)
@@ -5250,10 +5265,30 @@ class MainWindow(QMainWindow):
         self.live_panel.show_scenes(self.collection)
         self._refresh_build_bar()
 
+    def _sprig_back_clicked(self) -> None:
+        if self.in_place is not None:
+            self._exit_in_place()
+        else:
+            self._close_part()
+
+    def _refresh_sprig_back(self, selected) -> None:
+        """The Back beside the shape tabs: shown while a sprig is open, named for where it goes in its tooltip."""
+        back = getattr(self, "sprig_back", None)
+        if back is None:
+            return
+        open_sprig = selected is not None and selected.kind == "part"
+        back.setVisible(open_sprig)
+        if not open_sprig:
+            return
+        to = self.in_place[1] if self.in_place is not None else getattr(self, "last_bloom_id", None)
+        bloom = next((s for s in self.collection.scenes if s.id == to), None)
+        back.setToolTip(tr("Back to {name} (Esc)", name=bloom.name) if bloom is not None else tr("Back (Esc)"))
+
     def _refresh_build_bar(self) -> None:
         """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
+        self._refresh_sprig_back(selected)
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
             self.build_stage.inside_note.setText("")
@@ -5360,6 +5395,7 @@ class MainWindow(QMainWindow):
         row.setData(ROLE_NAME, config.name)
         row.setData(ROLE_TAG, " · ".join(tags))  # only what needs saying: problems, hidden bits, filters
         row.setData(ROLE_SPRIG, config.kind == PART_KIND)
+        row.setData(ROLE_OPENS, config.kind == PART_KIND and self._sprig_settings_leaf(config, canvas_id) is None)
         kind, swatch = self._kind_and_swatch(config, canvas_id)
         row.setData(ROLE_KIND, kind)  # a sprig: what it shows (camera, chat...), so it reads at a glance
         row.setData(ROLE_SWATCH, swatch)
@@ -5624,7 +5660,14 @@ class MainWindow(QMainWindow):
             self._filters_stretch.setVisible(part is None)
             if part is not None:
                 here = self._scene()
-                others = [s for s in self.collection.part_uses(part.id) if here is None or s.id != here.id]
+                # (Dew's sweep 30) not this bloom's own other shape either: the Vertical twin of NC Watch Party
+                # said "Also in NC Watch Party"
+                def root(scene):  # a bloom and the bloom on the other canvas it switches with count as one
+                    return getattr(scene, "shape_of", None) or getattr(scene, "linked_to", None) or scene.id
+
+                others = [s for s in self.collection.part_uses(part.id) if here is None or root(s) != root(here)]
+                seen = set()
+                others = [s for s in others if not (root(s) in seen or seen.add(root(s)))]  # one line per bloom
                 self.prop_used_in.set_blooms([(s.id, s.name) for s in others])
         else:
             self.prop_sprig.hide()
@@ -6145,7 +6188,13 @@ class MainWindow(QMainWindow):
             return
         self.source_list.setCurrentRow(row)
         if action == "settings":
-            self._edit_source_settings()
+            item, scene = self._item(), self._scene()
+            config = self.collection.source(item.source) if item is not None else None
+            inner = self._sprig_settings_leaf(config, scene.canvas) if config is not None and scene is not None \
+                and config.kind == PART_KIND else None
+            # (Dew's sweep 1) a plugin's own sprig holds just its leaf: the row's gear opens that leaf's settings,
+            # as its inner gear does, not the sprig
+            self._edit_source_settings(inner)
         elif action == "remove":
             self._remove_item()
 
@@ -7380,7 +7429,8 @@ class MainWindow(QMainWindow):
                 continue
             works = plugin_works_with(kind)
             if works:  # what it works with or needs (user 2026-12-04)
-                action.setToolTip(tr("Works with: {what}", what=tr(works)))
+                action.setToolTip(tr(works) if works.strip().lower().startswith("works ")
+                                  else tr("Works with: {what}", what=tr(works)))
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             action.triggered.connect(
                 lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n, sprig=True)))
@@ -8138,12 +8188,28 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_sources(keep_row=self.source_list.currentRow())
 
-    def _edit_source_settings(self) -> bool:
-        """Double-click or Properties: the leaf's pop-up. False when it was cancelled (or there was none)."""
-        item = self._item()
-        if item is None:
-            return False
-        config = self.collection.source(item.source)
+    def _sprig_settings_leaf(self, config: SourceConfig, canvas_id: str) -> SourceConfig | None:
+        """The one leaf a sprig holds on this canvas (a plugin's own sprig), whose settings its row's gear opens;
+        None for a sprig of several things (its row's tool opens the sprig)."""
+        part = self.collection.part_of(config)
+        if part is None:
+            return None
+        layout = self.collection.shape_for(part, canvas_id)
+        if layout is None or len(layout.items) != 1:
+            return None
+        inner = next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
+        return inner if inner is not None and inner.kind != PART_KIND else None
+
+    def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
+        """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
+        plugin's sprig). False when it was cancelled (or there was none)."""
+        if not isinstance(config, SourceConfig):  # a button's clicked(bool) or a menu's triggered(bool)
+            config = None
+        if config is None:
+            item = self._item()
+            if item is None:
+                return False
+            config = self.collection.source(item.source)
         if config.kind == PART_KIND:
             self._open_part_item()
             return False

@@ -1,0 +1,100 @@
+"""Dew's app sweep 2026-12-08: Build's Leaves rows and an open sprig's Back."""
+import pytest
+
+from sprigcast.core.scene import SceneItem, SourceConfig
+
+
+@pytest.fixture
+def qapp():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _window(qapp, tmp_path, monkeypatch, name):
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from sprigcast.app.main import load_collection
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.app.part_dialog import NewPartDialog
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName(name)
+    QSettings().clear()
+    monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Critter Catch", "horizontal", False)))
+    col = load_collection(tmp_path / "scenes.json")
+    return col, MainWindow(col, tmp_path / "scenes.json")
+
+
+def _sprig_in_bloom(w, col, leaves):
+    w._add_part()
+    part = w._scene()
+    for i in range(leaves):
+        col.sources.append(SourceConfig(id=f"leaf{i}", kind="color", name=f"Leaf {i}", settings={"width": 64, "height": 36}))
+        part.items.append(SceneItem(source=f"leaf{i}"))
+    show = col.active_scene("horizontal")
+    w.selected_scene_id = show.id
+    w._refresh_sources()
+    w._add_part_source(part.id)
+    w._refresh_sources()
+    row = next(r for r in range(w.source_list.count())
+               if (w.source_list.setCurrentRow(r) or True) and w._item() is show.items[-1])
+    return show, row
+
+
+def test_one_leaf_sprig_gear_opens_its_leaf_settings(qapp, tmp_path, monkeypatch):
+    """(sweep 1) a plugin's own sprig: the row's gear opens the leaf's settings, not the sprig."""
+    from sprigcast.app.build_stage import ROLE_OPENS
+
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepGear1")
+    try:
+        w.show()
+        show, row = _sprig_in_bloom(w, col, 1)
+        assert not w.source_list.item(row).data(ROLE_OPENS)  # a gear, not the open-sprig tile
+        opened = []
+        monkeypatch.setattr(w, "_edit_source_settings", lambda config=None: opened.append(config))
+        w._row_action(row, "settings")
+        assert opened and opened[0] is not None and opened[0].id == "leaf0"
+        assert w.in_place is None  # the sprig didn't open
+    finally:
+        w.close()
+
+
+def test_several_leaf_sprig_row_tool_opens_the_sprig(qapp, tmp_path, monkeypatch):
+    from sprigcast.app.build_stage import ROLE_OPENS
+
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepGear2")
+    try:
+        w.show()
+        show, row = _sprig_in_bloom(w, col, 2)
+        assert w.source_list.item(row).data(ROLE_OPENS)  # its tool is the green sprig tile
+        w._row_action(row, "settings")
+        assert w.in_place is not None
+        assert w.sprig_back.isVisibleTo(w)  # (sweep 7) a Back while it's open
+        w.sprig_back.click()
+        assert w.in_place is None and w._scene() is show
+        assert not w.sprig_back.isVisibleTo(w)
+    finally:
+        w.close()
+
+
+def test_leaves_rows_keep_the_scroll_bar_room(qapp):
+    """(sweep 2) a row's tools sit in the same place whether the list scrolls or not."""
+    from sprigcast.app.build_stage import InsideList
+
+    short = InsideList()
+    short.resize(300, 400)
+    short.show()
+    short.addItem("one")
+    qapp.processEvents()
+    long = InsideList()
+    long.resize(300, 400)
+    long.show()
+    for i in range(40):
+        long.addItem(f"row {i}")
+    qapp.processEvents()
+    assert long.verticalScrollBar().isVisible()
+    assert short.viewport().width() == long.viewport().width()
+    short.close()
+    long.close()

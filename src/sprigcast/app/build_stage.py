@@ -215,7 +215,10 @@ class BuildStage(QWidget):
         title = heading(tr("Leaves"), 15)
         title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
         top.addWidget(title)
-        self.inside_note = QLabel("")
+        from sprigcast.app.live_stage import Elided
+
+        # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it
+        self.inside_note = Elided("")
         self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
         top.addWidget(self.inside_note, 1)
         self.add_slot = QHBoxLayout()
@@ -284,6 +287,9 @@ ROLE_CHILDREN = Qt.ItemDataRole.UserRole + 23  # [(depth, name, is_sprig)]: what
 ROLE_KIND = Qt.ItemDataRole.UserRole + 24  # the source's kind, for its little icon
 ROLE_SWATCH = Qt.ItemDataRole.UserRole + 25  # a colour source's colour
 ROLE_LOCKED = Qt.ItemDataRole.UserRole + 26  # True when it can't be moved or picked on the canvas
+# A sprig row whose gear can't open settings (it holds more than one leaf): its tool is a green sprig tile that opens
+# the sprig, so it never looks like settings (Dew's sweep 1: the gear on Critter Catch's row opened the sprig)
+ROLE_OPENS = Qt.ItemDataRole.UserRole + 27
 ROW_H, CHILD_H, EYE_W = 44, 24, 30  # (V1 mockup 10: roomy rows, 26 px tiles)
 ACTION_W = 26  # each of the row's icons at the end: lock, settings, remove
 ACTIONS = ("lock", "settings", "remove")
@@ -652,7 +658,7 @@ class InsideDelegate(QStyledItemDelegate):
             if action == "lock" and (locked or tools):
                 tile = ("lock", "amber") if locked else ("unlock", "slate")  # shut amber, open slate
             elif action == "settings" and tools:
-                tile = ("gear", theme.TOOL_TILES["settings"])
+                tile = ("sprig", "green") if index.data(ROLE_OPENS) else ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
                 tile = ("trash", "rose")
             if tile is not None:
@@ -747,6 +753,14 @@ class InsideList(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # everything fits: no sideways
         self.setResizeMode(QListView.ResizeMode.Adjust)  # rows follow the list's width
         self.setSpacing(1)
+        # (Dew's sweep 2) the scroll bar's room is always kept, so a row's lock, gear and bin stay put: when a long
+        # list brought the bar in, the rows narrowed and the bin slid to where the gear sits in short lists. With
+        # nothing to scroll, the same room is an empty margin.
+        self.verticalScrollBar().rangeChanged.connect(lambda low, high: self._bar_idle(high <= low))
+        self._bar_idle(True)
+
+    def _bar_idle(self, idle: bool) -> None:
+        self.setViewportMargins(0, 0, self.verticalScrollBar().sizeHint().width() if idle else 0, 0)
 
     def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt naming)
         # The rows sit on a see-through viewport, so Qt's quick shift of the old pixels left ghost rows

@@ -123,6 +123,51 @@ class ShrinkEdit(QLineEdit):
             font.setPixelSize(size)
             self.setFont(font)
 
+    def _cut(self) -> bool:
+        from PySide6.QtGui import QFontMetrics
+
+        return QFontMetrics(self.font()).horizontalAdvance(self.text()) > self.contentsRect().width() - 8
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(Dew's sweep 11) still too long at the least size: it ends in "…" while you're not typing in it, never
+        cut off mid-letter ("NC Watch Party" lost its end in a small window)."""
+        if self.hasFocus() or not self.text() or not self._cut():
+            super().paintEvent(event)
+            return
+        from PySide6.QtGui import QFontMetrics, QPainter, QPalette
+        from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+        p = QPainter(self)
+        option = QStyleOptionFrame()
+        self.initStyleOption(option)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, option, p, self)
+        room = self.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, self)
+        room = room.marginsRemoved(self.textMargins()).adjusted(2, 0, -2, 0)
+        p.setFont(self.font())
+        p.setPen(self.palette().color(QPalette.ColorRole.Text))
+        p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                   QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width()))
+        p.end()
+
+
+class ElideCombo(QComboBox):
+    """A drop-down whose picked words end in "…" when the box is narrower than them, never cut off mid-letter
+    (Dew's sweep 19: "Microphone (NVIDIA Broadcast" in Settings > Audio). The whole name is in its tooltip."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStylePainter
+
+        p = QStylePainter(self)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                           QStyle.SubControl.SC_ComboBoxEditField, self)
+        icon = option.iconSize.width() + 4 if not option.currentIcon.isNull() else 0
+        option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight,
+                                                           max(0, room.width() - icon - 4))
+        p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
+
 
 def fit_texts(root: QWidget) -> int:
     """Every box in a window as wide as its own words, measured with the fonts this PC really draws: a box given a

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QLabel,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -170,7 +171,9 @@ class EncoderForm(QGroupBox):
         self.chip.setObjectName("encoderChip")
         self.chip.setStyleSheet(f"QLabel#encoderChip {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
                                 " border: none; border-radius: 11px; padding: 4px 12px; font-weight: 600; }")
-        encoder_row.addWidget(self.chip)
+        # (Dew's sweep 13) a small chip, as tall as its words: in a tall row it stretched into a big grey block
+        self.chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        encoder_row.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignVCenter)
         encoder_row.addStretch(1)
         form.addRow(tt("Video encoder"), encoder_row)
         self.quick = Segmented(list(QUICK_QUALITY))
@@ -592,7 +595,8 @@ def place_rows(outputs, canvases) -> list[tuple[str, str, str, str, bool]]:
         fps = o.fps or (canvas.fps if canvas else 0)
         name = SERVICES.get(o.service, SERVICES["custom"]).label
         if o.service == "twitch" and o.enhanced:
-            rows.append((name, "Enhanced (Twitch picks)", "Auto", "Auto", False))
+            # (Dew's sweep 22) Twitch sets its own bitrate here: Auto-pilot's switch has nothing to do, so not "Off"
+            rows.append((name, "Enhanced (Twitch picks)", "Auto", "Auto", None))
             continue
         rows.append((name, f"{o.canvas.capitalize()} {w}×{h}", f"{fps} fps", f"{o.bitrate_kbps} kbps",
                      bool(o.auto_bitrate)))
@@ -729,7 +733,7 @@ class StreamQuality(QWidget):
                                " background: transparent; border: none;")
             grid.addWidget(head, 0, col)
         for r, (name, picture, fps, kbps, pilot) in enumerate(rows, start=1):
-            cells = [name, picture, fps, kbps, "On" if pilot else "Off"]
+            cells = [name, picture, fps, kbps, "By Twitch" if pilot is None else "On" if pilot else "Off"]
             for col, text in enumerate(cells):
                 label = QLabel(tr(text))
                 style = "background: transparent; border: none;"
@@ -1164,7 +1168,7 @@ class CameraTab(QWidget):
         form.addRow(tt("Status"), self.status)
         self.on.toggled.connect(lambda _on: self.refresh())
         self.shows = QComboBox()
-        self.shows.addItem(tr("Matches the app (horizontal or vertical)"), "auto")
+        self.shows.addItem(tr("Live Output"), "auto")  # the same words as the camera pop-up (Dew's sweep 24)
         for canvas in (collection.canvases if collection else []):
             self.shows.addItem(tr("{value} canvas ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height),
                                f"canvas:{canvas.id}")

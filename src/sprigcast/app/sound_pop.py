@@ -118,7 +118,7 @@ def read_number(text: str, least: int, most: int) -> int | None:
     return max(least, min(most, value))
 
 
-class DeviceBox(QComboBox):
+class DeviceBox(card.ElideCombo):
     """A mic's or desktop sound's Source drop-down (user 2026-12-05: "a drop down would be better… save space
     and time"): every device of its kind, filled again each time it opens for what's plugged in now. Picking one
     switches the sound to it at once, as every other change in this pop-up does."""

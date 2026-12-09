@@ -92,6 +92,20 @@ class V1Menu(QMenu):
                             | Qt.WindowType.NoDropShadowWindowHint)
         self.aboutToShow.connect(self._ready)
 
+    def addMenu(self, *args):  # noqa: N802 (Qt naming)
+        """A submenu made by name is a V1Menu too, so its picked choices get the ✓ (Dew's sweep 15: Chat's
+        ⋯ > Look showed which look and which extras were on with no mark at all)."""
+        if len(args) == 1 and isinstance(args[0], str):
+            sub = V1Menu(args[0], self)
+            super().addMenu(sub)
+            return sub
+        if len(args) == 2 and isinstance(args[0], QIcon) and isinstance(args[1], str):
+            sub = V1Menu(args[1], self)
+            sub.setIcon(args[0])
+            super().addMenu(sub)
+            return sub
+        return super().addMenu(*args)
+
     def heading(self, text: str, before: QAction | None = None) -> QAction:
         """A small group heading (RECORDINGS, SETTINGS…): not an entry, it can't be picked."""
         action = QAction(text, self)
@@ -149,6 +163,20 @@ class V1Menu(QMenu):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        """Wholly above the taskbar: a long submenu (Build's + → Plugins) ran down under it, its last row cut at
+        the edge (Dew's sweep 20). Qt fitted it to the whole screen; this keeps it in the free part."""
+        super().showEvent(event)
+        screen = self.screen()
+        if screen is None:
+            return
+        room, box = screen.availableGeometry(), self.geometry()
+        if box.height() > room.height():
+            self.setMaximumHeight(room.height())  # scrolls inside, as Qt's long menus do
+            box = self.geometry()
+        if box.bottom() > room.bottom() or box.top() < room.top():
+            self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words

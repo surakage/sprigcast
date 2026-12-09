@@ -309,7 +309,7 @@ def test_preview_maps_mouse_into_the_part_in_place(app):
     from sprigcast.app.preview import Preview
 
     preview = Preview("h", "Horizontal", (1920, 1080))
-    preview.resize(984, 564)  # canvas drawn at 960x540 under the title line
+    preview.resize(984, 569)  # canvas drawn at 960x540 under the title line (and 5 px for the handles below)
     plain = preview.to_widget(960, 0)
     # the part fills the right half of the show, cropped 100 px on the left
     preview.set_inner(SceneItem(source="cam", x=960, y=0, scale=0.5, crop=(100, 0, 0, 0)), (1920, 1080))
