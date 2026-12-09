@@ -31,6 +31,62 @@ log = logging.getLogger(__name__)
 BACKEND = "coreaudio" if sys.platform == "darwin" else "pulse" if sys.platform.startswith("linux") else "wasapi"
 LATENCY_S = 0.12  # buffered at most; older audio is dropped so monitoring never drifts behind
 RETRY_SECONDS = 2.0
+# A Mac (Core Audio through sounddevice): the mixer's blocks come late when the Mac is busy (late ticks every 10-20 s
+# on the 2018 MacBook Pro), and every block that came late left the speaker a gap of silence: static all through a
+# phone's music, while the recording, written from the same mix, was clean (Hawthorn/user, 0.6 build 5). So the Mac
+# keeps more in hand, gathers a little before playing again after it ran dry, fades a dry run's edges instead of
+# clicking, and asks Core Audio for its roomier ("high") latency.
+MAC_LATENCY_S = 0.3
+MAC_PRIME_S = 0.06
+FADE = 96  # samples (2 ms)
+DRY_LOG_S = 60.0
+
+
+class SmoothReader:
+    """Reads a ring for a device callback: primes after a dry run, fades its edges, counts dry runs and underruns
+    (said at most once a minute)."""
+
+    def __init__(self, ring: AudioRing, prime: int, name: str = "monitor"):
+        self.ring, self.prime, self.name = ring, prime, name
+        self._primed = False
+        self._fade_in = False
+        self.dry = 0
+        self.underruns = 0
+        self._said_at = 0.0
+
+    def read(self, n: int) -> np.ndarray:
+        if not self._primed:
+            if len(self.ring) < max(n, self.prime):
+                return np.zeros((n, 2), np.float32)
+            self._primed = True
+        have = len(self.ring)
+        out = self.ring.read(n)
+        if self._fade_in:
+            k = min(FADE, n)
+            out[:k] *= np.linspace(0.0, 1.0, k, dtype=np.float32)[:, None]
+            self._fade_in = False
+        if have < n:
+            self._primed, self._fade_in = False, True
+            k = min(FADE, have)
+            if k:
+                out[have - k:have] *= np.linspace(1.0, 0.0, k, dtype=np.float32)[:, None]
+            if have:
+                self.dry += 1
+        return out
+
+    def note_status(self, status) -> None:
+        if status and getattr(status, "output_underflow", False):
+            self.underruns += 1
+
+    def say(self, now: float) -> str | None:
+        """A log line when something happened and a minute has passed since the last, else None."""
+        if not (self.dry or self.underruns) or now - self._said_at < DRY_LOG_S:
+            return None
+        line = (f"{self.name}: sound ran dry {self.dry} time(s) (the mix came late), "
+                f"{self.underruns} device underrun(s)")
+        self.dry = self.underruns = 0
+        self._said_at = now
+        return line
 
 
 class Monitor:
@@ -164,10 +220,10 @@ class Monitor:
                         PortAudio.closed()
             self._stop.wait(RETRY_SECONDS)
 
-    def _open_ring(self, rate: int) -> AudioRing:
+    def _open_ring(self, rate: int, latency_s: float = LATENCY_S) -> AudioRing:
         import soxr
 
-        ring = AudioRing(capacity=int(rate * LATENCY_S))
+        ring = AudioRing(capacity=int(rate * latency_s))
         with self._lock:
             self._ring = ring
             self._resampler = soxr.ResampleStream(SAMPLE_RATE, rate, 2, dtype="float32") if rate != SAMPLE_RATE else None
@@ -198,24 +254,32 @@ class Monitor:
                 info = sounddevice.query_devices(index, "output")
                 rate = int(info["default_samplerate"]) or SAMPLE_RATE
                 channels = 1 if int(info["max_output_channels"]) == 1 else 2
-                ring = self._open_ring(rate)
+                ring = self._open_ring(rate, MAC_LATENCY_S)
+                reader = SmoothReader(ring, int(rate * MAC_PRIME_S))
 
-                def callback(outdata, frames, _time, _status, ring=ring, channels=channels):
+                def callback(outdata, frames, _time, status, reader=reader, channels=channels):
                     try:
-                        stereo = ring.read(frames)
+                        reader.note_status(status)
+                        stereo = reader.read(frames)
                         outdata[:] = stereo.mean(axis=1, keepdims=True) if channels == 1 else stereo
                     except Exception:  # noqa: BLE001 - never let an exception into PortAudio's thread
                         outdata.fill(0)
 
                 stream = sounddevice.OutputStream(device=index, samplerate=rate, channels=channels, dtype="float32",
-                                                  blocksize=rate // 100, callback=callback)
+                                                  blocksize=rate // 100, latency="high", callback=callback)
                 stream.start()
                 self.status = f"playing on {info['name']}"
                 if said != self.status:
-                    log.info("monitor: %s at %d Hz", self.status, rate)
+                    log.info("monitor: %s at %d Hz (device latency %.0f ms)", self.status, rate,
+                             1000 * float(getattr(stream, "latency", 0) or 0))
                     said = self.status
+                import time
+
                 while not self._stop.is_set() and stream.active:
                     self._stop.wait(0.5)
+                    line = reader.say(time.monotonic())
+                    if line:
+                        log.info("monitor: %s", line)
                 if not self._stop.is_set():
                     self.status = "playback device lost, retrying"
             except Exception as exc:  # noqa: BLE001 - no output device, unplugged headphones, Core Audio errors
