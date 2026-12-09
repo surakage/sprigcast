@@ -50,6 +50,9 @@ SEGMENT_S = 170.0  # screenrecord's own limit is 180 s: the next one starts befo
 RETRY_S = 2.0
 IPHONE_LOOK_S = 5.0  # a Mac leaf's look for its iPhone, then doubling while none is there ...
 IPHONE_LOOK_MOST_S = 120.0  # ... up to this
+# The leaf's line with no phone there. A Mac shows iPhones too (Maple, 0.6 build 4: "no Android phone" on a Mac).
+NO_PHONE = ("no iPhone or Android phone connected by USB (unlock an iPhone and tap Trust)" if sys.platform == "darwin"
+            else "no Android phone connected by USB")
 DAMAGED_MOST = 50  # damaged pictures in a row from the phone: the recording starts again
 IDLE_S = 0.1  # adb quiet this long: the picture the parser holds is shown
 TURN_CHECK_S = 0.7  # how often the phone's turn is looked at while recording
@@ -730,7 +733,7 @@ class AndroidScreenSource(Source):
         elif want and phones:
             self.status = "that phone isn't connected"
         else:
-            self.status = "no Android phone connected by USB"
+            self.status = NO_PHONE
         return None
 
     def _turned(self, adb: str, serial: str) -> bool:
@@ -874,7 +877,8 @@ class AndroidScreenSource(Source):
                 self._engine_open()
             adb = self._adb()
             if adb is None:
-                self.status = "needs Android's USB tool (adb)"
+                # A Mac without adb is most likely waiting for an iPhone: say that first (Maple, 0.6 build 4).
+                self.status = NO_PHONE if sys.platform == "darwin" else "needs Android's USB tool (adb)"
                 self._stop.wait(RETRY_S * 5)
                 continue
             serial = self._phone(adb)

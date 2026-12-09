@@ -156,6 +156,21 @@ def test_window_shows_a_code_and_ends_it_on_close():
     code = Server.pairing.code
     assert len(code) == 6 and card.code.text() == f"{code[:3]} {code[3:]}"
     assert card.address.text() == "http://192.168.1.4:4455/phone" and not card.on_card.isHidden()
+    # A phone uses the code: the QR card gives way to Connected and the code ends
+    Server.pairing.redeem(code, "Galaxy S25 Ultra")
+    card._tick()
+    assert card.on_card.isHidden() and not card.joined_card.isHidden()
+    assert "Galaxy S25 Ultra is connected." in card.joined.text() and Server.pairing.code == ""
+    card._add_another()  # a fresh code for the next phone
+    assert not card.on_card.isHidden() and card.joined_card.isHidden() and len(Server.pairing.code) == 6
+    # Your Phones lists the app and the browser page, not other paired apps; Remove signs one out
+    assert card.phones() == []
+    Server.pairing.redeem(Server.pairing.code, "SprigCast Companion")
+    card._tick()
+    assert "Companion App is connected." in card.joined.text()
+    assert [d.name for d in card.phones()] == ["SprigCast Companion"]
+    card._remove(card.phones()[0].id)
+    assert card.phones() == [] and [d.name for d in Server.pairing.devices] == ["Galaxy S25 Ultra"]
     card.reject()
     assert Server.pairing.code == ""  # closing the window ends the code
 

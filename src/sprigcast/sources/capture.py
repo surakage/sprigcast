@@ -562,15 +562,23 @@ class _CaptureSource(Source):
                     if stop.is_set() or self._restart.is_set():
                         return ""
                     log.info("%s: screen share not started (%s)", self.id, exc)
+                    # "refused" with nobody answering: GNOME's share helper crashed (quick bloom switches, Ubuntu
+                    # test PC 0.6-3/0.6-4) and the portal starts a new one, so it's asked once more, kept pick and
+                    # all: a crash dropped the kept answer and the question came back (0.6 test build 4).
+                    again = (str(exc) == "refused" and attempt == 1
+                             and not stop.wait(wayland_screen.REFUSED_AGAIN_SECONDS) and not self._restart.is_set())
+                    if again:
+                        log.info("%s: the desktop refused without an answer (its share helper may have restarted); "
+                                 "asking once more", self.id)
+                        continue
+                    if stop.is_set() or self._restart.is_set():
+                        return ""
                     if token:  # the kept pick no longer works (the window closed): ask again next time
                         wayland_screen.keep_token(self.id, pick, "")
                         return "the kept screen share didn't come back"
                     if str(exc) != "refused":
                         return wayland_screen.CANCELLED  # the person closed the question
-                    if attempt == 2 or stop.wait(wayland_screen.REFUSED_AGAIN_SECONDS) or self._restart.is_set():
-                        return wayland_screen.REFUSED
-                    log.info("%s: the desktop refused without an answer (its share helper may have restarted); "
-                             "asking once more", self.id)
+                    return wayland_screen.REFUSED
                 except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
                     share.close()
                     return f"the screen-share portal can't be reached ({exc})"

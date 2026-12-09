@@ -5,14 +5,14 @@ your home Wi-Fi: no accounts and no outside servers.
 
 | Tab | What it does |
 | --- | --- |
-| Live | Go Live / End Stream and Record, how each place is doing, which bloom is on air (tap to switch), Clip and Marker |
+| Live | Go Live and Record, how each place is doing, which bloom is on air (tap to switch), Clip, Marker and My Buttons |
 | Chat | Twitch, YouTube and Kick chat in one list, filter by place, reply to All or one place |
-| Camera | (next build) the phone's camera and mic into a Phone Camera leaf |
-| Screen | (later build) the phone's screen and sound into SprigCast over Wi-Fi |
+| Camera | the phone's camera and mic into a Phone Camera leaf |
+| Screen | the phone's screen into a Phone Screen leaf over Wi-Fi |
 
 ## Pairing
 
-In SprigCast open **Tools → Phone Chat** and scan the QR code (or type the PC address and the 6-digit code it shows).
+In SprigCast open **Tools → Phone Companion** and scan the QR code (or type the PC address and the 6-digit code it shows).
 The code is used once: the phone gets its own key, kept in the phone's secure storage (Android Keystore / iOS
 Keychain), and signs in with it on every connect without ever sending it (the same challenge answer as the Control
 API's password). **Remove** next to the phone in Settings → Connections cuts it off at once; the app then asks to pair
@@ -35,3 +35,7 @@ flutter pub get
 flutter test
 flutter run            # with a phone plugged in, or an emulator
 ```
+
+Release builds read `android/key.properties` (storeFile, storePassword, keyAlias, keyPassword; never committed).
+On GitHub the workflow writes it from the `COMPANION_KEYSTORE` (base64), `COMPANION_KEYSTORE_PASSWORD`,
+`COMPANION_KEY_ALIAS` and `COMPANION_KEY_PASSWORD` secrets. Every update must be signed with the same key.
