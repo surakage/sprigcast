@@ -788,6 +788,14 @@ struct sc_capture {
         return loaded;
     }
 
+    // Desktop sound reopened after the server went away can land on a stand-in (the "Dummy Output" PipeWire offers
+    // while the real output isn't back yet): open, but silent for good (L1-Ubuntu, 2026-12-09: 1 of 15 restarts gave
+    // no sound for 18 s+ while capturing). A reopened desktop sound that gives nothing but zeros this long is opened
+    // again, at most this many times per loss (a desktop that really is silent costs just that).
+    static constexpr int PULSE_SILENT_REOPEN_S = 4;
+    static constexpr int PULSE_SILENT_REOPENS = 2;
+    int pulse_retries_left = 0;  // set after a loss: reopens left for a stand-in
+
     // One session on the device, until it fails or stop. False when it couldn't start.
     bool pulse_session() {
         const Pulse &pa = pulse();
@@ -824,17 +832,34 @@ struct sc_capture {
         }
         std::vector<float> block(static_cast<size_t>(BLOCK) * 2);
         bool going = true;
+        const bool check_stand_in = loopback && pulse_retries_left > 0;
+        int zero_blocks = 0;  // in a row, from the start
+        bool heard = false;
         while (!stop) {
             if (pa.read(stream, block.data(), block.size() * sizeof(float), &error) < 0) {
                 set_state(SC_CAPTURE_LOST, narrow(name) + " went away (" +
                                                (pa.text ? std::string(pa.text(error)) : std::to_string(error)) +
                                                "), retrying", name);
+                pulse_retries_left = PULSE_SILENT_REOPENS;
                 going = false;
                 break;
             }
             for (float &v : block)  // anything that isn't sound is silence (a restarting server, row 1316)
                 if (!std::isfinite(v) || v > 8.0f || v < -8.0f) v = 0.0f;
             push(block.data(), BLOCK, 2, RATE);
+            if (check_stand_in && !heard) {
+                heard = std::any_of(block.begin(), block.end(), [](float v) { return v != 0.0f; });
+                if (heard) {
+                    pulse_retries_left = 0;
+                } else if (++zero_blocks >= PULSE_SILENT_REOPEN_S * 50) {
+                    --pulse_retries_left;
+                    sc::log_line(SC_LOG_INFO, "sound capture: " + narrow(name) + " gave only silence for " +
+                                                  std::to_string(PULSE_SILENT_REOPEN_S) +
+                                                  " s after coming back; opening it again (it may have opened a "
+                                                  "stand-in output)");
+                    break;  // going stays true: opened again at once
+                }
+            }
         }
         pa.free(stream);
         return going;
