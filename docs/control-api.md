@@ -475,6 +475,13 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | --- | --- | --- |
 | `viewers.counts` | While live: how many watch on each platform (YouTube, Twitch, Kick), read at most once a minute; never waits. A platform not live: live false; viewers null: no number yet. | none |
 
+### phone
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `phone.cameras` | The garden's Phone Camera leaves: `cameras` [{source, sourceId, name, url, live, state, paired}]. `url` is the phone's page (https on the home network, empty without one). | |
+| `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
+
 ### chat
 
 | Action | What it does | Fields |

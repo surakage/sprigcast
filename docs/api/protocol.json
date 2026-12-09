@@ -1385,6 +1385,7 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "phone.cameras",
     "events.chat",
     "actions.chat",
     "actions.rewards",
@@ -4782,6 +4783,49 @@
           "name": "paths",
           "type": "array",
           "about": "every path's name"
+        }
+      ]
+    },
+    {
+      "name": "phone.cameraKey",
+      "group": "phone",
+      "about": "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The leaf's Forget phones still cuts it off.",
+      "fields": [
+        {
+          "name": "source",
+          "required": true,
+          "about": "name or id of a Phone Camera leaf",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "url",
+          "type": "string",
+          "about": "the phone's page for this leaf (https; empty without a home network)"
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "about": "send it as X-Key, as a phone that typed the pairing code would"
+        }
+      ]
+    },
+    {
+      "name": "phone.cameras",
+      "group": "phone",
+      "about": "The garden's Phone Camera leaves: where a phone sends its camera (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "cameras",
+          "type": "array",
+          "about": "{source, sourceId, name, url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired}"
         }
       ]
     },

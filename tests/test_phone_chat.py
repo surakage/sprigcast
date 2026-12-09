@@ -158,3 +158,36 @@ def test_window_shows_a_code_and_ends_it_on_close():
     assert card.address.text() == "http://192.168.1.4:4455/phone" and not card.on_card.isHidden()
     card.reject()
     assert Server.pairing.code == ""  # closing the window ends the code
+
+
+def test_phone_camera_actions(tmp_path, monkeypatch):
+    """phone.cameras lists Phone Camera leaves; phone.cameraKey gives a key the leaf's phone page accepts."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SourceConfig
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
+                                                settings={"phone": "abc123", "url": ""}))
+    api = NativeApi(host)
+    out = api.run("phone.cameras", {})
+    assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "url": "",
+                                "live": False, "state": "", "paired": False}]}
+    got = api.run("phone.cameraKey", {"source": "Phone Cam"})
+    assert got["key"] and got["url"] == ""  # no page running here: no address yet
+    with srv.lock:
+        assert srv.knows("abc123", got["key"]) and not srv.knows("abc123", "other")
+    assert api.run("phone.cameras", {})["cameras"][0]["paired"]
+    srv.forget("abc123")  # the leaf's Forget phones cuts it off
+    with srv.lock:
+        assert not srv.knows("abc123", got["key"])
+    with pytest.raises(ApiError):
+        api.run("phone.cameraKey", {"source": "Mic"})  # not a Phone Camera leaf
+
+
+def test_phone_cameras_with_none():
+    api = NativeApi(FakeHost(_collection()))
+    assert api.run("phone.cameras", {}) == {"cameras": []}

@@ -101,6 +101,7 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
@@ -1732,6 +1733,43 @@ class NativeApi:
         places = chat_bot.PLACES if platform == "all" else (platform,)
         chat_bot.say(text, places, as_bot=who == "bot")
         return {"sent": list(places)}
+
+    def _phone_cameras(self) -> list[SourceConfig]:
+        from sprigcast.app.phone_camera import is_phone
+
+        return [s for s in self.col.sources if is_phone(s)]
+
+    @action("phone.cameras", "The garden's Phone Camera leaves: where a phone sends its camera (url, empty without a "
+            "home network), whether a phone is sending now (live) and whether one has paired (paired).")
+    def phone_cameras(self, data):
+        from sprigcast.app import phone_camera
+
+        phones = self._phone_cameras()
+        srv = phone_camera.server() if phones else None
+        out = []
+        for source in phones:
+            code = source.settings["phone"]
+            session = srv.sessions.get(code)
+            out.append({"source": source.name, "sourceId": source.id, "name": source.name, "url": srv.phone_url(code),
+                        "live": srv.connected(code), "state": session.state if session is not None else "",
+                        "paired": srv.paired(code)})
+        return {"cameras": out}
+
+    @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
+            "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "
+            "leaf's Forget phones still cuts it off.", source="name or id of a Phone Camera leaf")
+    def phone_camera_key(self, data):
+        from sprigcast.app import phone_camera
+
+        source = self._source(data, "source")
+        if not phone_camera.is_phone(source):
+            raise _bad(f"{source.name!r} isn't a Phone Camera leaf.")
+        srv = phone_camera.server()
+        code = source.settings["phone"]
+        with srv.lock:
+            key = srv.new_key(code)
+        log.info("control: an app took a phone camera key")
+        return {"url": srv.phone_url(code), "key": key}
 
     @action("chat.recent", "The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines "
             "are kept only while an app asks for chat (events [\"chat\"]).", count="?how many, 1 to 50 (default 50)")
