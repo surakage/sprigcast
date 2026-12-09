@@ -65,7 +65,7 @@ class _PairScreenState extends State<PairScreen> {
                 children: [
                   TextSpan(text: 'On your PC, open '),
                   TextSpan(
-                    text: 'Tools → Phone',
+                    text: 'Tools → Phone Companion',
                     style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
                   ),
                   TextSpan(text: ' and point your camera at the code.'),

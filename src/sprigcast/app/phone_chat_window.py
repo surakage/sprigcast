@@ -1,5 +1,5 @@
-"""Tools → Phone (user 2026-12-09): every phone piece in one place. Connect the SprigCast Companion app or the phone's
-browser on the home Wi-Fi, see the phones connected, remove one, and where the phone's camera and screen go.
+"""Tools → Phone Companion (user 2026-12-09): every phone piece in one place. Connect the SprigCast Companion app or
+the phone's browser on the home Wi-Fi, see the phones connected, remove one, and where the phone's camera and screen go.
 
 SprigCast serves a small page at http://<this PC>:<port>/phone on the Control API's own port (sprigcast/phone/,
 control/web.py). This window shows a QR code of that page with a one-time pairing code in it: the phone trades the
@@ -38,7 +38,7 @@ def needs_turning_on(settings: dict) -> bool:
 
 class PhoneChatWindow(CardDialog):
     def __init__(self, window, lan_address=None) -> None:
-        super().__init__("Phone", window, width=440)
+        super().__init__("Phone Companion", window, width=440)
         self.window_ = window
         if lan_address is None:
             from sprigcast.app.phone_server import lan_address
@@ -321,7 +321,7 @@ class PhoneChatWindow(CardDialog):
 
 
 def open_phone_chat(window) -> PhoneChatWindow:
-    """From the main window's Tools menu (Tools → Phone)."""
+    """From the main window's Tools menu (Tools → Phone Companion)."""
     from sprigcast.app.modal import modal
 
     card = PhoneChatWindow(window)
