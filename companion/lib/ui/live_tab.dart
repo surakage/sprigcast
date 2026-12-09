@@ -99,8 +99,9 @@ class _LiveTabState extends State<LiveTab> {
       listenable: m,
       builder: (context, _) {
         final connected = m.link == Link.connected;
+        final gap = snug(context) ? 8.0 : 12.0;
         return ListView(
-          padding: EdgeInsets.fromLTRB(16, 14, 16, 20),
+          padding: snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(16, 14, 16, 20),
           children: [
             Row(
               children: [
@@ -127,13 +128,13 @@ class _LiveTabState extends State<LiveTab> {
                 ),
               ],
             ),
-            SizedBox(height: 12),
+            SizedBox(height: gap),
             _health(),
-            SizedBox(height: 12),
+            SizedBox(height: gap),
             _blooms(connected),
-            SizedBox(height: 12),
+            SizedBox(height: gap),
             MyButtons(model: m),
-            SizedBox(height: 12),
+            SizedBox(height: gap),
             Section(
               title: 'Quick',
               child: Row(
@@ -287,13 +288,18 @@ class _ShapePicker extends StatelessWidget {
                     borderRadius: BorderRadius.circular(9),
                     border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
                   ),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
-                      color: value == id ? Canopy.pickText : Canopy.bright,
+                  // one line: shrinks a little on the smallest phones with bigger text instead of "Horizont / al"
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: value == id ? Canopy.pickText : Canopy.bright,
+                      ),
                     ),
                   ),
                 ),

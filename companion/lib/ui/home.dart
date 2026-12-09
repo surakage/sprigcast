@@ -15,7 +15,6 @@ import '../main.dart' show look;
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
-import 'soon_tab.dart';
 import 'theme.dart';
 import 'tip.dart';
 
@@ -71,14 +70,7 @@ class _HomeState extends State<Home> {
     0 => LiveTab(model: m),
     1 => ChatTab(model: m),
     2 => CameraTab(key: const ValueKey('camera'), model: m),
-    _ =>
-      Theme.of(context).platform == TargetPlatform.android
-          ? CameraTab(key: const ValueKey('screen'), model: m, screen: true)
-          : SoonTab(
-              icon: Icons.smartphone_rounded,
-              title: 'Share Your Phone Screen',
-              text: 'Mobile games and apps into SprigCast over Wi-Fi. Coming to iPhone in a later build.',
-            ),
+    _ => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
   };
 
   /// The tab bar: under the whole screen on a phone, under the left pane when wide.
@@ -158,21 +150,38 @@ class _HomeState extends State<Home> {
           child: Column(
             children: [
               Container(
-                padding: short ? EdgeInsets.fromLTRB(10, 2, 4, 4) : EdgeInsets.fromLTRB(16, 8, 10, 10),
+                padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
                 decoration: BoxDecoration(
                   color: Canopy.chrome,
                   border: Border(bottom: BorderSide(color: Canopy.edge)),
                 ),
                 child: Row(
                   children: [
-                    Image.asset(Canopy.logo, width: short ? 24 : 30, height: short ? 24 : 30),
-                    SizedBox(width: short ? 8 : 10),
+                    Image.asset(
+                      Canopy.logo,
+                      width: short || snug(context) ? 24 : 30,
+                      height: short || snug(context) ? 24 : 30,
+                    ),
+                    SizedBox(width: short || snug(context) ? 8 : 10),
+                    // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
+                    // text) the name is left out: the tab bar below already shows which tab is open.
                     Expanded(
-                      child: Text(
-                        tabs[at].$1,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: short ? 16 : 18, color: Canopy.bright),
+                      child: LayoutBuilder(
+                        builder: (context, room) => room.maxWidth < 64
+                            ? const SizedBox.shrink()
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  tabs[at].$1,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: short ? 16 : 18,
+                                    color: Canopy.bright,
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
                     _pill(m),

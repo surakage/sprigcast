@@ -91,6 +91,9 @@ int64_t slept_ns() {
 #endif
 }
 constexpr double WOKE_GRACE_S = 30.0;  // a long frame this soon after a wake is told as the wake, not as stuck
+// The first frames after start: a software renderer (llvmpipe) or a cold driver builds its shaders here, and one
+// took 2.2 s on Lichen's VM (0.6 test build 3). Told as start-up, not as stuck.
+constexpr uint64_t START_FRAMES = 3;
 
 void name_this_thread(const char *name) {
 #if defined(__APPLE__)
@@ -1598,14 +1601,22 @@ void watchdog_main(sc_engine *engine) {
         if (started && static_cast<double>(now - started) > HANG_S * static_cast<double>(qpf()) &&
             !e.hung.exchange(true)) {
             const bool at_wake = woke && static_cast<double>(now - woke) < WOKE_GRACE_S * static_cast<double>(qpf());
-            e.hung_at_wake = at_wake;
+            uint64_t ticks = 0;
+            {
+                std::lock_guard<std::mutex> lock(e.state);
+                ticks = e.stats.ticks;
+            }
+            const bool at_start = !at_wake && ticks < START_FRAMES;
+            e.hung_at_wake = at_wake || at_start;  // (an expected wait: told as INFO, here and when it goes again)
             const uint64_t id = e.doing_id.load(std::memory_order_relaxed);
             std::string line = at_wake ? "engine: one frame has taken more than 2 s right after the computer woke "
                                          "from sleep (waiting on the graphics card to wake) at: "
-                                       : "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
+                               : at_start ? "engine: one of the first frames has taken more than 2 s (the graphics "
+                                            "driver is getting its shaders ready at start) at: "
+                                          : "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
             line += e.doing.load(std::memory_order_acquire);
             if (id) line += " (" + std::to_string(id) + ")";
-            log_line(at_wake ? SC_LOG_INFO : SC_LOG_ERROR, line);
+            log_line(e.hung_at_wake ? SC_LOG_INFO : SC_LOG_ERROR, line);
         }
     }
 }

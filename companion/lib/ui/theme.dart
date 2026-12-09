@@ -121,7 +121,7 @@ class Canopy {
   static const remove = Job(Color(0xFFD6424A), Color(0xFFFFFFFF), Color(0xFF9C2229)); // Stop, Forget, take away
   static const apply = Job(Color(0xFF73BDEA), Color(0xFF0B2236), Color(0xFF3A80B5)); // Use or check it now
   static const clip = Job(Color(0xFFC2369B), Color(0xFFFFFFFF), Color(0xFF5E0F48)); // Clip: magenta
-  static const chat = Job(Color(0xFFB2D858), Color(0xFF1E2C04), Color(0xFF5E8A12)); // Chat: lime
+  static const chat = Job(Color(0xFF8CBF26), Color(0xFF16230A), Color(0xFF3D5A08)); // Chat: lime (icon_pack lime)
   static const edit = Color(0xFFD6B10C); // the Edit pencil: yellow
   static const add = Color(0xFF2FAE6B); // Add: green
   static const menu = Color(0xFF8A55D6); // menus and More: violet
@@ -181,6 +181,20 @@ class Canopy {
 }
 
 /// A titled card with a visible edge, like SprigCast's section cards.
+/// Keeps the phone's text size setting, but caps it by screen width so small phones stay tidy:
+/// 320 pt (iPhone SE) up to about 1.1x, 375-390 pt up to about 1.3x, the biggest phones up to about 1.45x.
+Widget fitTextToScreen(BuildContext context, Widget? child) {
+  final media = MediaQuery.of(context);
+  final most = (media.size.width / 300).clamp(1.0, 2.0);
+  return MediaQuery.withClampedTextScaling(maxScaleFactor: most, child: child ?? const SizedBox.shrink());
+}
+
+/// Small phones (iPhone SE size, or bigger text on a mid-size phone): tighter padding and smaller big buttons.
+bool snug(BuildContext context) {
+  final media = MediaQuery.of(context);
+  return media.size.width / media.textScaler.scale(1) < 340;
+}
+
 class Section extends StatelessWidget {
   const Section({super.key, required this.title, this.note, this.actions = const [], required this.child});
   final String title;
@@ -190,8 +204,9 @@ class Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tight = snug(context);
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
         color: Canopy.section,
         borderRadius: BorderRadius.circular(18),
@@ -200,23 +215,27 @@ class Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // the title wraps instead of running off the card on small phones or with bigger text
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 16 : 18, color: Canopy.bright),
                 ),
               ),
-              if (note != null)
+              if (note != null) ...[
+                SizedBox(width: 8),
                 Text(
                   note!,
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Canopy.muted),
                 ),
+              ],
               for (final a in actions) ...[const SizedBox(width: 8), a],
             ],
           ),
-          SizedBox(height: 10),
+          SizedBox(height: tight ? 6 : 10),
           child,
         ],
       ),
@@ -270,18 +289,33 @@ class CanopyButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: big ? 20 : 12, horizontal: 8),
+            padding: EdgeInsets.symmetric(vertical: big ? (snug(context) ? 13 : 18) : 11, horizontal: 10),
+            // Big buttons keep one line and shrink a little to fit; long names (leaves) wrap up to two lines.
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: big ? 19 : 15, color: ink),
-                ),
+                if (big)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: ink),
+                    ),
+                  )
+                else
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: ink),
+                  ),
                 if (sub != null)
                   Text(
                     sub!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: ink.withValues(alpha: 0.85)),
                   ),
               ],
@@ -401,15 +435,19 @@ class Chip2 extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: on ? Canopy.pick : Canopy.button,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
         ),
-        child: Text(
-          label,
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.pickText : Canopy.text),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.pickText : Canopy.text),
+          ),
         ),
       ),
     );

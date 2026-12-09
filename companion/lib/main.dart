@@ -57,6 +57,7 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     Canopy.use(look.value == 'system' ? phoneDark : look.value == 'dark');
     return MaterialApp(
       title: 'SprigCast Companion',
+      builder: fitTextToScreen,
       debugShowCheckedModeBanner: false,
       theme: Canopy.theme(),
       home: Root(store: store),
