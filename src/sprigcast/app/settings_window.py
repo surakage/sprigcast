@@ -1849,7 +1849,7 @@ class SettingsWindow(QDialog):
                         if item is not None and item.widget() is not None:
                             item.widget().setParent(page._spare)
                     break
-        for combo in (page.size, page.fps):
+        for combo in (page.size_box, page.fps):
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(8)
         at = groups.indexOf(page._connection)

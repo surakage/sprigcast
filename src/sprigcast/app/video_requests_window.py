@@ -309,7 +309,7 @@ class QueueRow(QFrame):
     def __init__(self, entry: dict, window: "VideoRequestsWindow"):
         super().__init__()
         self.entry = entry
-        self.window = window
+        self.owner = window
         self._press: QPointF | None = None
         self.setObjectName("vrRow")
         self.setFixedHeight(ROW_H)
@@ -375,7 +375,7 @@ class QueueList(QWidget):
 
     def __init__(self, window: "VideoRequestsWindow"):
         super().__init__()
-        self.window = window
+        self.owner = window
         self.setAcceptDrops(True)
         self.box = QVBoxLayout(self)
         self.box.setContentsMargins(0, 0, 0, 0)
@@ -415,7 +415,7 @@ class QueueList(QWidget):
         if entry in ids and ids.index(entry) < at:
             at -= 1  # it leaves its own place first
         event.acceptProposedAction()
-        self.window.move(entry, at)
+        self.owner.move(entry, at)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)

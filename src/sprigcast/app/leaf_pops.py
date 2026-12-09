@@ -355,11 +355,25 @@ def _draw_chat_look(key: str):
     return draw
 
 
+def _gradient():
+    """The Gradient plugin's module as the plugin loader loaded it (the class registered for its kind), never a
+    second import of sprigcast.store.gradient: that re-registered the kind from another copy (Hemlock, S6)."""
+    import sys
+
+    from sprigcast.core.source import source_class
+
+    cls = source_class("gradient")
+    return sys.modules.get(cls.__module__) if cls is not None else None
+
+
 def gradient_image(settings: dict[str, Any], width: int, height: int) -> QImage:
     """The gradient as store/gradient.py draws it, in the shape of width x height."""
-    from sprigcast.store.gradient import picture
-
-    frame = picture({**settings, "width": max(1, width), "height": max(1, height)})
+    plugin = _gradient()
+    if plugin is None:  # the plugin is off: nothing to draw
+        img = QImage(max(1, width), max(1, height), QImage.Format.Format_RGBA8888)
+        img.fill(0)
+        return img
+    frame = plugin.picture({**settings, "width": max(1, width), "height": max(1, height)})
     h, w = frame.shape[:2]
     return QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
 
@@ -691,16 +705,15 @@ class GradientDialog(CardDialog):
     """(mockups 49, 53) The Gradient leaf. values() gives store/gradient.py's keys."""
 
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save"):
-        from sprigcast.store.gradient import GradientSource
-
+        plugin = _gradient()
         super().__init__(title, parent, width=440)
         from sprigcast.app.by_bloom import title_icon
 
         self.add_close(*title_icon("gradient"))
-        defaults = GradientSource.defaults
+        defaults = plugin.GradientSource.defaults if plugin is not None else {}
         s = {**defaults, **{k: v for k, v in settings.items() if k in defaults}}
         self._opened_with = dict(s)
-        self.looks: dict[str, dict] = dict(GradientSource.looks)
+        self.looks: dict[str, dict] = dict(plugin.GradientSource.looks if plugin is not None else {})
 
         self.strip = GradientStrip()
         self.body.addWidget(self.strip)
@@ -738,8 +751,7 @@ class GradientDialog(CardDialog):
         self.body.addWidget(card)
 
         card, box = _card("Shape")
-        from sprigcast.store.gradient import SHAPES
-
+        SHAPES = getattr(plugin, "SHAPES", (("round", "Round"), ("straight", "Straight")))
         self.shape = Choice(SHAPES, s["shape"] if s["shape"] in dict(SHAPES) else "straight", pill=True)
         crisp_pill(self.shape)
         for chip in self.shape.group.buttons():
