@@ -270,7 +270,7 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
 
     app = QApplication.instance() or QApplication([])
     from sprigcast.app.sound_card import Sound
-    from sprigcast.app.sound_strips import SHOW_KEY, TYPE_KEY, SoundStrips
+    from sprigcast.app.sound_strips import SHOW_KEY, STRIP_H, TYPE_KEY, SoundStrips
 
     QSettings().setValue(SHOW_KEY, "all")
     QSettings().setValue(TYPE_KEY, "")
@@ -289,5 +289,5 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     strips.show_sound([], {})  # no sounds at all
     app.processEvents()
     # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
-    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - 12
+    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - (strips.scroll.height() - STRIP_H)
     strips.deleteLater()
