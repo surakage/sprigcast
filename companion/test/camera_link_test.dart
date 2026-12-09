@@ -87,6 +87,9 @@ void main() {
       final s = CameraSignal(gone);
       await expectLater(s.offer('x'), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'gone')));
       expect(await s.caps(), isNull); // caps 404 still just means an older PC
+      // checked before anything is captured
+      await expectLater(s.check(), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'gone')));
+      await CameraSignal(link..key = 'phonekey').check(); // a known leaf answers
       s.close();
     });
   });

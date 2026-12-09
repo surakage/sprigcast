@@ -73,6 +73,18 @@ class CameraSender extends ChangeNotifier {
     _again?.cancel();
     _beat?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
+    // the leaf first, before the screen or camera is captured: a SprigCast that was reset or a deleted leaf stops
+    // here with "link it again", instead of capturing and retrying against a leaf that isn't there
+    if (!again) {
+      try {
+        await signal.check();
+      } on CameraError catch (e) {
+        lost = e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone';
+        _running = false;
+        await _set(Sending.failed, e.message);
+        return;
+      }
+    }
     if (screen && iPhone && await _iPhoneDirect()) return;
     if (screen && !iPhone && await _androidDirect()) return;
     try {

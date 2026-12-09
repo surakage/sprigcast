@@ -158,6 +158,12 @@ class CameraSignal {
     }
   }
 
+  /// Before capturing anything: is the leaf still there and does it know this phone? Throws [CameraError] ('gone',
+  /// 'unpaired', 'changedCertificate', 'unreachable'). Every SprigCast with phone leaves takes /state.
+  Future<void> check() async {
+    await _call('POST', 'state', body: 'starting');
+  }
+
   Future<void> state(String state) => _call('POST', 'state', body: state).then((_) {}, onError: (_) {});
 
   void close() => _client.close(force: true);
