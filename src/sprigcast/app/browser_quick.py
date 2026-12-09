@@ -145,9 +145,9 @@ def _shared():
             _profile.setCachePath(f"{base}/web-sources-cache")
         _profile.setPersistentCookiesPolicy(QQuickWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         _profile.setHttpCacheMaximumSize(64 * 1024 * 1024)
-        from sprigcast.app import browser_host
-
-        _profile.httpUserAgent = browser_host.plain_agent(_profile.httpUserAgent)  # a QML property here
+        # (0.6 test build 3) no plain "Chrome" user agent: the line that set it read Qt's getter as a value and
+        # stopped here with a TypeError, so the first page fell back to memory and every later page ran without the
+        # setup below (page videos, sign-in requests) while the page helper grew ~20 MB/s on the PC.
         from sprigcast.app import page_video
 
         videos = page_video.install(_profile, base)  # MP4 clips this engine can't play, converted to WebM

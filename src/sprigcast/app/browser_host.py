@@ -222,14 +222,6 @@ def css_script(css: str) -> str:
 _profile = None
 
 
-def plain_agent(agent: str) -> str:
-    """The browser's name as Chrome gives it, without Qt's "QtWebEngine/6.x" in it: sites that check for a real
-    browser (YouTube's player stopped ~47 s into a video in a Watch Party page, Dew 2026-12-08) see Chrome."""
-    import re
-
-    return re.sub(r"\s*QtWebEngine/\S+", "", agent or "").strip() or agent
-
-
 def shared_profile():
     global _profile
     if _profile is None:
@@ -242,7 +234,7 @@ def shared_profile():
             _profile.setCachePath(f"{base}/web-sources-cache")
         _profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         _profile.setHttpCacheMaximumSize(64 * 1024 * 1024)
-        _profile.setHttpUserAgent(plain_agent(_profile.httpUserAgent()))
+        # Qt's own user agent (with QtWebEngine in it) as in 0.6 test build 2: see browser_quick._shared
         _turn_on_features(_profile.settings())
         from sprigcast.app import page_video
 
