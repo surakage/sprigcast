@@ -90,27 +90,33 @@ def _leaf_kinds() -> list[str]:
 
 # The parent: runs each screen in its own process --------------------------------------------------------------------
 
-def _config(name: str) -> str:
+def _config(name: str) -> Path:
     width, height, ratio, _bars = SCREENS[name]
     data = {"synchronousWindowSystemEvents": True, "windowFrameMargins": False,
             "screens": [{"name": name, "x": 0, "y": 0, "width": int(width / ratio), "height": int(height / ratio),
                          "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": ratio}]}
     path = Path(tempfile.mkdtemp(prefix="sizecheck-")) / "screen.json"
     path.write_text(json.dumps(data))
-    return str(path)
+    return path
 
 
 def run(screens: list[str], names: list[str], pictures: str | None) -> int:
     found: dict[str, dict] = {}
     for screen in screens:
         out = Path(tempfile.mkdtemp(prefix="sizecheck-")) / "result.json"
-        env = {**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={_config(screen)}",
+        config = _config(screen)
+        # (Windows CI) Qt splits the platform's settings at ":", so "configfile=C:\\…" lost its drive and Qt stopped:
+        # the child runs in the file's folder and names it alone
+        env = {**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={config.name}",
                "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])),
                "QT_SCALE_FACTOR": "1"}
-        args = [sys.executable, __file__, "--child", screen, str(out), pictures or "", *names]
+        args = [sys.executable, str(Path(__file__).resolve()), "--child", screen, str(out),
+                str(Path(pictures).resolve()) if pictures else "", *names]
         started = time.monotonic()
-        done = subprocess.run(args, env=env, timeout=900)
+        done = subprocess.run(args, env=env, timeout=900, cwd=config.parent, stderr=subprocess.PIPE, text=True,
+                              errors="replace")
         if not out.exists():
+            print(done.stderr[-4000:], file=sys.stderr)
             found[screen] = {"(screen)": [f"the check stopped (exit {done.returncode})"]}
             continue
         found[screen] = json.loads(out.read_text())
