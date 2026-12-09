@@ -45,7 +45,7 @@ def test_recording_row_by_the_share_of_frames_the_file_is_short_of():
 def test_disk_is_low_by_how_long_a_recording_fits():
     from sprigcast.app.garden_check import disk_low, recording_hours
 
-    assert recording_hours(10, 70_000) * 60 == pytest.approx(19.0, abs=0.1)  # 10 GB at 70 Mbps: 19 minutes
+    assert recording_hours(10, 70_000) * 60 == pytest.approx(20.45, abs=0.1)  # 10 GB (as Explorer counts) at 70 Mbps
     assert disk_low(10, recording_hours(10, 70_000))
     assert not disk_low(9, recording_hours(9, 2_500))  # 9 GB at 2.5 Mbps: 8 hours
     assert disk_low(5, None) and not disk_low(50, None)  # bitrate unknown: the old 10 GB line
@@ -61,7 +61,7 @@ def test_doctor_disk_and_all_good_say_only_what_was_checked():
     c = doctor.Checkup(collection=SceneCollection_(), has_key=lambda ref: True, free_gb=10.0, recording_planned=True,
                        recording_kbps=70_000)
     texts = [f.text for f in doctor.examine(c)]
-    assert any("about 19 minutes of recording" in t for t in texts)
+    assert any("about 20 minutes of recording" in t for t in texts)
     c = doctor.Checkup(collection=SceneCollection_(), has_key=lambda ref: True, free_gb=9.0, recording_planned=True,
                        recording_kbps=2_500)
     assert not any(f.area == "Disk" for f in doctor.examine(c))

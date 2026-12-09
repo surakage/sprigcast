@@ -131,52 +131,6 @@ class _RowDrag(QObject):
         return False
 
 
-class _DetailsFit(QObject):
-    """Destinations' Details button as an icon (its words in the tooltip) when the card is too narrow for the
-    whole title beside it, so neither the title nor Edit and + get cut (Dew's V1 check, 1280 wide, both canvases)."""
-
-    def __init__(self, title: QLabel, details: QPushButton, row: QHBoxLayout):
-        super().__init__(details)
-        self.title, self.details, self.row, self.words = title, details, row, details.text()
-        title.installEventFilter(self)  # the card's resizes reach the title (it stretches with the row)
-        details.installEventFilter(self)
-        details.setMinimumWidth(theme.EDIT_TILE + 4)  # (see fit: the card's least is with Details as its icon)
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if event.type() == QEvent.Type.Resize:
-            self.fit()
-            QTimer.singleShot(0, self, self.fit)  # again once the row has its new width (it lags a resize)
-        return False
-
-    def fit(self) -> None:
-        row = self.row.geometry().width()
-        if row <= 0:
-            return
-        others = sum(self.row.itemAt(i).widget().width() for i in range(self.row.count())
-                     if self.row.itemAt(i).widget() not in (None, self.title, self.details)
-                     and self.row.itemAt(i).widget().isVisible())
-        gaps = self.row.spacing() * max(0, self.row.count() - 1)
-        with_words = (self.title.sizeHint().width() + self.details.fontMetrics().horizontalAdvance(self.words) + 44
-                      + others + gaps)
-        small = row < with_words
-        # With Details as an icon the title has its room: it is held whole then, never cut (test_lang at 1024x768).
-        self.title.setMinimumWidth(self.title.sizeHint().width() if small else 0)
-        if small == (self.details.text() == ""):
-            return
-        if small:
-            self.details.setText("")
-            self.details.setIcon(icons.icon("sliders", theme.TEXT_BRIGHT, 16))
-            self.details.setIconSize(QSize(16, 16))
-            self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
-            self.details.setAccessibleName(self.words)
-        else:
-            # Its least is the icon's: the card may then be as narrow as its title and three icons, and fit()
-            # turns the words into the icon before they'd be cut (user 2026-12-04, on the Mac: Destinations "does not
-            # need that much space").
-            self.details.setMinimumSize(theme.EDIT_TILE + 4, 0)
-            self.details.setMaximumSize(16777215, 16777215)
-            self.details.setText(self.words)
-            self.details.setIcon(QIcon())
 
 class Switch(QCheckBox):
     """An on/off switch (V1 mockup): a green pill with a round white knob when on, a quiet pill with a grey knob
@@ -1381,9 +1335,6 @@ class LiveSide(QWidget):
 
     # The buttons ------------------------------------------------------------------------
 
-    def set_health_link(self, shown: bool) -> None:
-        """Kept for older callers: the last stream's health is in the Garden check now."""
-        self._has_health = shown
 
     def set_last_stream(self, record) -> None:
         """ "Last stream: smooth", or "bumpy · 12 drops" (app/health.HealthRecord; None hides it)."""

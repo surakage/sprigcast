@@ -244,3 +244,15 @@ def test_a_shader_too_slow_to_draw_live_is_switched_off_until_its_file_changes(c
         _draw(compositor, fx)
     compositor.time = 0.0
     assert compositor._shader_timed[str(path)][1] == comp.SHADER_TIMED_FRAMES  # then no more waiting on the card
+
+
+def test_the_native_opengl_text_reads_every_number_from_the_direct3d_slots():
+    """glsl_engine: the OpenGL engine fills the same 16-byte slots as the Direct3D one, so one copy of the numbers
+    serves both; floats are read by their bits, ints and bools as they are."""
+    text = sf.glsl_engine(sf.read(SWAP))
+    assert "uniform uvec4 sc_slots[32];" in text
+    assert "#define strength uintBitsToFloat(sc_slots[5].x)" in text and "#define mode int(sc_slots[6].x)" in text
+    assert "#define edge_color uintBitsToFloat(sc_slots[7].xyzw)" in text
+    assert "#define nudge uintBitsToFloat(sc_slots[8].xy)" in text
+    assert "#define loops int(sc_slots[3].y)" in text and "#define uv_size uintBitsToFloat(sc_slots[1].xy)" in text
+    assert "uniform float strength;" not in text and "uniform sampler2D image;" in text

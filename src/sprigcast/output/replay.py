@@ -472,9 +472,6 @@ class ReplayBuffer(Recorder):
         return (packets[packets.index(start):], self._templates, self.audio_kinds("clips") or ("audio",),
                 start.seconds)
 
-    def _write_clip(self, path: Path) -> None:
-        self.write_clip(path, self._clip_packets())
-
 
 def audio_kind(index: int) -> str:
     return "audio" if index == 0 else f"audio{index}"

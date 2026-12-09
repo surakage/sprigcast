@@ -114,5 +114,3 @@ class Notes(QFrame):
         return False
 
 
-def notes_of(window) -> Notes | None:
-    return getattr(window, "notes", None)

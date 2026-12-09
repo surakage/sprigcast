@@ -1043,9 +1043,6 @@ class SceneCollection(BaseModel):
 
     # Filters per canvas -------------------------------------------------------------------------------------
 
-    def canvas_of_scene(self, scene_id: str) -> str | None:
-        scene = self._by_id()[1].get(scene_id)
-        return scene.canvas if scene is not None else None
 
     def main_canvas(self) -> str:
         """The canvas a source's own `filters` are for: the first one (Horizontal)."""
@@ -1366,10 +1363,24 @@ class SceneCollection(BaseModel):
             made.append(part)
         return made
 
-    def plugins_folder(self) -> SceneFolder:
-        """The "Plugins" sprig folder each plugin's own sprig is filed in (user 2026-12-05), made when missing."""
+    def plugins_folder(self, canvas_id: str | None = None) -> SceneFolder:
+        """The "Plugins" sprig folder each plugin's own sprig is filed in (user 2026-12-05), made when missing (on
+        `canvas_id`, else the first canvas). The one place that finds it, so there is only ever one."""
         return next((f for f in self.part_folders() if f.name.strip().lower() == "plugins"), None) \
-            or self.add_folder(self.canvases[0].id, "Plugins", holds="part")
+            or self.add_folder(canvas_id or self.canvases[0].id, "Plugins", holds="part")
+
+    def file_plugin_sprigs(self, plugin_kinds: set[str]) -> int:
+        """Older gardens: a plugin's own sprig (each of its leaves a plugin's) listed loose, made before plugins were
+        filed in the Plugins folder (user 2026-12-05), goes in it. Only sprigs in no folder: one you filed somewhere
+        yourself stays there. Nothing on air or in a bloom changes; the folder is only the list. How many moved."""
+        sources = {s.id: s.kind for s in self.sources}
+        loose = [p for p in self.scenes if p.kind == "part" and p.shape_of is None and p.folder is None and p.items
+                 and all(sources.get(i.source) in plugin_kinds for i in p.items)]
+        if loose:
+            folder = self.plugins_folder(loose[0].canvas)
+            for part in loose:
+                part.folder = folder.id
+        return len(loose)
 
     def own_sprig(self, scene: Scene, source_id: str, size: tuple[int, int], name: str,
                   corner: str | None = None, height_share: float | None = None,

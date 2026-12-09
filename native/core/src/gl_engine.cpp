@@ -9,8 +9,7 @@
 // What only Windows has stays out (each call says so and Python does that part as before): preview windows the
 // engine shows itself (Python shows the copies), screen and window capture, the virtual camera's block, and frames
 // kept on the card for an encoder. Browser pages and helpers' pictures come from their shared memory (shm_open),
-// as on Windows. Move transitions and items' own shaders aren't drawn here yet (Python draws a Move; an item with a
-// shader is drawn as it is, as the OpenGL compositor does).
+// as on Windows. Move transitions (move.cpp) and items' own shaders (Prism, as GLSL) are drawn here as on Windows.
 //
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
@@ -262,11 +261,13 @@ struct TransitionCfg {  // shared: the transition Python started last on a canva
     uint64_t from = 0;
     sc_transition how{};
     uint64_t serial = 0;
+    std::shared_ptr<const sc::MovePlan> move;  // a Move's pieces (how.mode SC_TRANSITION_MOVE)
 };
 
 struct RunningTransition {  // the frame thread's
     uint64_t from = 0;
     sc_transition how{};
+    std::shared_ptr<const sc::MovePlan> move;
     double start = 0;
     uint64_t serial = 0;
     bool on = false;
@@ -526,6 +527,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, DrawList> draws;                // the newest list per source, not yet sent
     std::unordered_map<uint64_t, LookData> looks;
     std::unordered_map<uint64_t, MaskData> masks;
+    std::unordered_map<uint64_t, std::string> shaders;  // items' own shaders (GLSL), "" = forget it
     std::shared_ptr<const SnapData> snapshot;
     bool snapshot_new = false;
     int fault = 0;
@@ -566,6 +568,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, SharedPictures> shared_open;
     std::unordered_map<uint64_t, LookData> kept_looks;
     std::unordered_map<uint64_t, MaskData> kept_masks;
+    std::unordered_map<uint64_t, std::string> kept_shaders;
     std::shared_ptr<const SnapData> kept_snapshot;
     std::deque<int64_t> rebuild_times;
     bool lost = false;
@@ -698,6 +701,7 @@ void give_up(sc_engine &e, const std::string &why) {
     e.kept_draws.clear();
     e.kept_looks.clear();
     e.kept_masks.clear();
+    e.kept_shaders.clear();
     e.kept_snapshot.reset();
     e.dead.store(true);
     {
@@ -707,6 +711,7 @@ void give_up(sc_engine &e, const std::string &why) {
         e.spare.clear();
         e.looks.clear();
         e.masks.clear();
+        e.shaders.clear();
     }
     log_line(SC_LOG_ERROR, "engine: " + why + "; the engine has stopped (SprigCast's own engine takes over)");
     e.changed.notify_all();
@@ -787,6 +792,8 @@ bool build(sc_engine &e) {
         for (auto &[id, look] : e.kept_looks) check(sc_look_set(e.dev, id, look.table.data(), look.n));
         for (auto &[id, m] : e.kept_masks)
             check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
+        for (auto &[id, text] : e.kept_shaders)
+            check(sc_shader_set(e.dev, id, text.data(), static_cast<int>(text.size())));
         if (e.kept_snapshot) {
             sc_snapshot v = view_of(*e.kept_snapshot);
             check(sc_snapshot_set(e.dev, &v));
@@ -1034,6 +1041,18 @@ bool canvas_taken(sc_engine &e, int index, const Watch &watch, const bool *due, 
     return watch.width > 0 && picture_due(watch.max_fps, e.readers[index].last, now);
 }
 
+// A frame of a Move on a canvas, under the crash gate: the bloom it moves to, once the one it moves from is gone from
+// the snapshot (as sc_canvas_render_transition does).
+int render_move_on(sc_canvas *c, uint64_t from, uint64_t to, const sc::MovePlan &plan, double seconds,
+                   float progress) {
+    return sc::gl::device_call(c->device, "Move", [&]() -> int {
+        const auto &snap = c->device->comp.snapshot;
+        if (!snap || !snap->by_id.count(from))
+            return sc::gl::render_scene(*c->device, c->target.fbo, c->width, c->height, to, seconds);
+        return sc::gl::render_move(*c, plan, seconds, progress);
+    });
+}
+
 bool scene_still(sc_device &dev, uint64_t scene, const std::unordered_set<uint64_t> &changed, uint64_t *why) {
     std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
     if (!snap) return false;
@@ -1071,6 +1090,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     std::set<uint64_t> forgets;
     std::unordered_map<uint64_t, LookData> looks;
     std::unordered_map<uint64_t, MaskData> masks;
+    std::unordered_map<uint64_t, std::string> shaders;
     std::shared_ptr<const SnapData> snapshot;
     std::vector<std::pair<uint64_t, std::shared_ptr<void>>> medias;
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
@@ -1112,11 +1132,12 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         forgets.swap(e.forgets);
         looks.swap(e.looks);
         masks.swap(e.masks);
+        shaders.swap(e.shaders);
         if (e.snapshot_new) snapshot = e.snapshot;
         e.snapshot_new = false;
     }
 
-    if (!forgets.empty() || !looks.empty() || !masks.empty() || snapshot) all_changed = true;
+    if (!forgets.empty() || !looks.empty() || !masks.empty() || !shaders.empty() || snapshot) all_changed = true;
     for (uint64_t id : forgets) {
         at(e, "letting a source go", id);
         e.kept_sources.erase(id);
@@ -1240,6 +1261,14 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
         e.kept_masks[id] = std::move(m);
     }
+    for (auto &[id, text] : shaders) {  // compiled here (the context is this thread's); one the driver refuses is said
+        const int code = sc_shader_set(e.dev, id, text.data(), static_cast<int>(text.size()));
+        if (code == SC_ERR_SHADER)
+            log_line(SC_LOG_WARNING, std::string("engine: an item's shader isn't drawn: ") + sc_last_error());
+        check(code);
+        if (text.empty() || code != SC_OK) e.kept_shaders.erase(id);
+        else e.kept_shaders[id] = std::move(text);
+    }
     at(e, "setting looks, masks and the blooms");
     if (snapshot) {
         sc_snapshot v = view_of(*snapshot);
@@ -1294,6 +1323,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
             run.serial = transitions[i].serial;
             run.from = transitions[i].from;
             run.how = transitions[i].how;
+            run.move = transitions[i].move;
             run.start = seconds;
             run.on = run.from != 0;
         }
@@ -1322,7 +1352,12 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         still.why = run.on ? SC_REDRAW_SWITCH : 0;
         if (run.on) {
             const double progress = (seconds - run.start) / std::max(0.001, static_cast<double>(run.how.seconds));
-            if (progress < 1.0) {
+            if (progress < 1.0 && run.how.mode == SC_TRANSITION_MOVE) {
+                if (run.move) {
+                    check(render_move_on(c, run.from, cfg.scene, *run.move, seconds, static_cast<float>(progress)));
+                    continue;
+                }
+            } else if (progress < 1.0) {
                 const int easing = run.how.mode == SC_TRANSITION_STINGER ? 0 : run.how.easing;
                 const double eased = easing > 0 ? sc::move_ease(easing - 1, progress) : progress;
                 check(sc_canvas_render_transition(c, run.from, cfg.scene, seconds, &run.how,
@@ -1450,7 +1485,8 @@ bool idle(sc_engine &e) {
     std::lock_guard<std::mutex> lock(e.state);
     if (std::any_of(std::begin(e.canvases), std::end(e.canvases), [](const CanvasCfg &c) { return c.width > 0; }))
         return false;
-    return e.uploads.empty() && e.forgets.empty() && e.looks.empty() && e.masks.empty() && !e.snapshot_new &&
+    return e.uploads.empty() && e.forgets.empty() && e.looks.empty() && e.masks.empty() && e.shaders.empty() &&
+           !e.snapshot_new &&
            !e.fault;
 }
 
@@ -1996,12 +2032,14 @@ SC_API int sc_engine_mask_set(sc_engine *engine, uint64_t id, const uint8_t *rgb
     });
 }
 
-// Items' own shaders are HLSL (Prism): not drawn here yet, so an item with one is drawn as it is (as the OpenGL
-// compositor's sc_shader_set does).
+// Items' own shaders (Prism): GLSL from core/shader_files.py glsl_engine, compiled on the frame thread (OpenGL is
+// that thread's). One the driver refuses is logged and its item drawn as it is.
 SC_API int sc_engine_shader_set(sc_engine *engine, uint64_t id, const char *hlsl, int size) {
     return engine_call(engine, "sc_engine_shader_set", [&]() -> int {
         if (!id || size > (1 << 20) || (size > 0 && !hlsl))
             return fail(SC_ERR_ARGUMENT, "sc_engine_shader_set: bad shader");
+        std::lock_guard<std::mutex> lock(engine->state);
+        engine->shaders[id] = size > 0 ? std::string(hlsl, static_cast<size_t>(size)) : std::string();
         return SC_OK;
     });
 }
@@ -2135,18 +2173,31 @@ SC_API int sc_engine_canvas_transition(sc_engine *engine, int index, uint64_t fr
         TransitionCfg &t = engine->transitions[index];
         t.from = stop ? 0 : from;
         t.how = stop ? sc_transition{} : *how;
+        t.move.reset();
         ++t.serial;
         return SC_OK;
     });
 }
 
+// engine.cpp's, line for line: the pieces are checked and copied once, and each frame draws them (move.cpp).
 SC_API int sc_engine_canvas_move(sc_engine *engine, int index, uint64_t from, float seconds, const sc_move *move) {
-    (void)index;
-    (void)from;
-    (void)seconds;
-    (void)move;
-    return engine_call(engine, "sc_engine_canvas_move",
-                       [] { return not_here("sc_engine_canvas_move", "a Move drawn by the engine"); });
+    return engine_call(engine, "sc_engine_canvas_move", [&]() -> int {
+        if (index < 0 || index >= SC_ENGINE_CANVASES || !from || !move || !(seconds > 0))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_move: no such slot, no scene or move, or no length");
+        auto plan = std::make_shared<sc::MovePlan>();
+        const char *why = nullptr;
+        if (!sc::move_plan(*move, *plan, why))
+            return fail(SC_ERR_ARGUMENT, std::string("sc_engine_canvas_move: ") + why);
+        std::lock_guard<std::mutex> lock(engine->state);
+        TransitionCfg &t = engine->transitions[index];
+        t.from = from;
+        t.how = sc_transition{};
+        t.how.mode = SC_TRANSITION_MOVE;
+        t.how.seconds = seconds;
+        t.move = std::move(plan);
+        ++t.serial;
+        return SC_OK;
+    });
 }
 
 SC_API int sc_engine_canvas_watch(sc_engine *engine, int index, int width, int height, int max_fps) {

@@ -103,3 +103,24 @@ def test_a_later_save_queued_on_a_worker_never_overwrites_a_newer_one(tmp_path):
     col.save(path)  # a newer save, here
     assert not write_garden(path, "old", old_ticket)  # the worker gets to it late: skipped
     assert SceneCollection.load(path).canvases[0].width == 1280
+
+
+def test_older_plugin_sprigs_are_filed_in_the_plugins_folder():
+    from sprigcast.core.scene import SceneItem, SourceConfig
+
+    c = default_collection()
+    bloom = next(s for s in c.scenes if s.kind == "show")
+    card = SourceConfig(id=c.new_source_id("countdown"), kind="countdown", name="Countdown", settings={})
+    cam = SourceConfig(id=c.new_source_id("color"), kind="color", name="Colour", settings={})
+    c.sources += [card, cam]
+    plugin = c.own_sprig(bloom, card.id, (400, 200), "Countdown")
+    mine = c.own_sprig(bloom, cam.id, (400, 200), "Colour")
+    plugin.folder = mine.folder = None
+    mixed = c.own_sprig(bloom, card.id, (400, 200), "Mixed")
+    mixed.folder = None
+    mixed.items.append(SceneItem(source=cam.id))
+    assert c.file_plugin_sprigs({"countdown"}) == 1
+    assert plugin.folder == c.plugins_folder().id
+    assert mine.folder is None and mixed.folder is None  # not only a plugin's: left where it was
+    assert c.file_plugin_sprigs({"countdown"}) == 0  # once
+    assert sum(f.name == "Plugins" for f in c.part_folders()) == 1

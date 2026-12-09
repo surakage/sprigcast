@@ -238,11 +238,6 @@ def _chip(text: str, style: str = CHIP_STYLE, checkable: bool = False) -> QPushB
     return b
 
 
-def _section_title(text: str) -> QLabel:
-    label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 600;")
-    return label
-
 
 def _value_label(text: str) -> QLabel:
     label = QLabel(tr(text))
@@ -1098,9 +1093,6 @@ class TunePage(QWidget):
         self.duck.toggled.connect(lambda on: self._send({"duck_voice": on}))
         box.addLayout(self._switch_row("Lowers others when it talks", self.duck))
 
-    def show_plays_in(self, text: str) -> None:
-        """Build's "Plays in" card: "Every bloom" or the bloom names."""
-        self.blooms.setText(tr(text))
 
     @staticmethod
     def _section(col: QVBoxLayout, title: str) -> tuple[QGroupBox, QVBoxLayout]:

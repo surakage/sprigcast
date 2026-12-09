@@ -88,11 +88,14 @@ and Graphite looks are still in Key style.
 
 New keys:
 - Countdown: start, pause, reset or add time, with the time left on the key.
-- SprigCast: Optimize for this PC, or Check for updates.
+- SprigCast: Optimize for this PC, Check for updates, or a plugin's job: start or end a break, stay live or end later, hold or skip alerts, skip or clear Text to Speech, hydration, next random clip, name tag, clear the emote wall, add to a goal, send a chat message, or pause or resume a channel point reward.
 - Teleprompter: runs the THSV Teleprompter app (play or pause, next, faster, mirror and more), even with SprigCast closed.
 
 Better keys:
-- Sound (was Mute sound): also Monitor Off, On or Only for a sound, and Ducking on or off.
+- Sound (was Mute sound): also Monitor Off, On or Only for a sound, Ducking on or off, and keep a sound in or out of your VODs.
+- Freeze is now Freeze, Hang or Hide: also flip a sprig or source (Hang), or pixelate or black it out (Hide it).
+- Stream timer: start only or pause only, too. Instant replay: stop a replay, too.
+- A key whose plugin isn't added in SprigCast says "Add plugin"; one that needs a newer SprigCast says "Update SprigCast".
 - Show or hide and Screenshot: both canvases or only the horizontal or vertical one; leaves inside sprigs are listed.
 - Show or hide can also "Go there or come back": one press moves a thing (like your camera box) to its Move spot, the next
   brings it home. It can flip your camera to match, set in SprigCast's Move filter.

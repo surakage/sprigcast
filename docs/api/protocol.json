@@ -107,6 +107,339 @@
       }
     },
     {
+      "name": "alert.cheer",
+      "group": "alert",
+      "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was paid, as the platform shows it).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.follow",
+      "group": "alert",
+      "about": "Someone followed.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.gift",
+      "group": "alert",
+      "about": "Someone gifted subs; amount says how many (user empty: anonymous).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.offline",
+      "group": "alert",
+      "about": "The channel went offline there.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.online",
+      "group": "alert",
+      "about": "The channel went live on that platform.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.raid",
+      "group": "alert",
+      "about": "Someone raided in; amount is how many viewers came.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.redeem",
+      "group": "alert",
+      "about": "A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they typed); ref is the redemption's id.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.resub",
+      "group": "alert",
+      "about": "Someone subscribed again; amount is their months in all, text their message.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.sub",
+      "group": "alert",
+      "about": "Someone subscribed (tier says which; YouTube: a new member).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
       "name": "app.closing",
       "group": null,
       "about": "SprigCast is closing or turning its API off; every app gets it. The connection closes next: look again in a second or two, it's often a restart.",
@@ -685,14 +1018,15 @@
     {
       "name": "sound.changed",
       "group": "sound",
-      "about": "A sound's mute, volume, balance or monitor (off, on, only) changed.",
+      "about": "A sound's mute, volume, balance, monitor (off, on, only) or VOD-safe mix changed.",
       "fields": [
         "id",
         "name",
         "muted",
         "volumeDb",
         "balance",
-        "monitor"
+        "monitor",
+        "vodSafe"
       ],
       "fieldTypes": {
         "id": "string",
@@ -700,7 +1034,8 @@
         "muted": "boolean",
         "volumeDb": "number",
         "balance": "number",
-        "monitor": "string"
+        "monitor": "string",
+        "vodSafe": "boolean"
       }
     },
     {
@@ -991,6 +1326,8 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "actions.chat",
+    "actions.rewards",
     "filters.shape",
     "events.alert"
   ],
@@ -1033,6 +1370,10 @@
         "to": "oneStep"
       },
       {
+        "from": "reward_id",
+        "to": "rewardId"
+      },
+      {
         "from": "same_on_both_canvases",
         "to": "sameOnBothCanvases"
       },
@@ -1045,6 +1386,10 @@
         "to": "scaleY"
       },
       {
+        "from": "skip_queue",
+        "to": "skipQueue"
+      },
+      {
         "from": "source_size",
         "to": "sourceSize"
       },
@@ -1055,6 +1400,10 @@
       {
         "from": "unmatched_choices",
         "to": "unmatchedChoices"
+      },
+      {
+        "from": "user_id",
+        "to": "userId"
       }
     ],
     "keptAsTheyAre": [
@@ -1127,6 +1476,10 @@
     {
       "field": "placeId",
       "for": "place"
+    },
+    {
+      "field": "rewardId",
+      "for": "reward"
     }
   ],
   "actions": [
@@ -1539,6 +1892,38 @@
       "group": "camera",
       "about": "Turn SprigCast Camera on if it's off, off if it's on.",
       "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chat.send",
+      "group": "chat",
+      "about": "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "what to say",
+          "type": "string"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch, youtube, kick or all (default all)",
+          "type": "string"
+        },
+        {
+          "name": "as",
+          "required": false,
+          "about": "me (default) or bot: the Chat bot account where one is signed in there",
+          "type": "string",
+          "values": [
+            "me",
+            "bot"
+          ],
+          "default": "me"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false
     },
@@ -2003,6 +2388,28 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Break & End Guard"
+    },
+    {
+      "name": "events.test",
+      "group": "event",
+      "about": "Send a made-up stream event to every plugin and app, to try alerts without waiting for a real one. Apps hear it as alert.<kind> with test true.",
+      "fields": [
+        {
+          "name": "kind",
+          "required": false,
+          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, online or offline",
+          "type": "string"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default), youtube or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "events"
     },
     {
       "name": "fancrown.get",
@@ -2709,8 +3116,9 @@
           "about": "sideways, upside_down or both (no how: its usual)",
           "type": "string",
           "values": [
-            "pixelate",
-            "blackout"
+            "sideways",
+            "upside_down",
+            "both"
           ]
         },
         {
@@ -2787,8 +3195,9 @@
           "about": "sideways, upside_down or both",
           "type": "string",
           "values": [
-            "pixelate",
-            "blackout"
+            "sideways",
+            "upside_down",
+            "both"
           ]
         }
       ],
@@ -2941,7 +3350,8 @@
           "values": [
             "pixelate",
             "blackout"
-          ]
+          ],
+          "default": "pixelate"
         }
       ],
       "looksOnly": false,
@@ -4856,6 +5266,94 @@
       "plugin": "Instant replay"
     },
     {
+      "name": "reward.pause",
+      "group": "reward",
+      "about": "Pause one of SprigCast's rewards: viewers see it but can't redeem it.",
+      "fields": [
+        {
+          "name": "reward",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default) or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "reward.resume",
+      "group": "reward",
+      "about": "Let viewers redeem a paused reward again.",
+      "fields": [
+        {
+          "name": "reward",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default) or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "reward.toggle",
+      "group": "reward",
+      "about": "Pause a reward if it's open, open it if it's paused.",
+      "fields": [
+        {
+          "name": "reward",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default) or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "rewards.list",
+      "group": "reward",
+      "about": "Your channel point rewards on Twitch or Kick, SprigCast's own (mine) first.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default) or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "rewards",
+          "type": "array",
+          "about": "{reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, cooldownSeconds, maxPerStream, maxPerViewer, skipQueue, color}, SprigCast's own first"
+        }
+      ]
+    },
+    {
       "name": "roll.spin",
       "group": "roll",
       "about": "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
@@ -5149,7 +5647,7 @@
         {
           "name": "sounds",
           "type": "array",
-          "about": "{id, name, kind, muted, volumeDb, balance, monitor}"
+          "about": "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe}"
         },
         {
           "name": "ducking",

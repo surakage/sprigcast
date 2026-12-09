@@ -37,7 +37,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 4, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 5, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
           "new": "Lighter on the graphics card: switching blooms keeps the same encoder running."}
@@ -982,8 +982,9 @@ class InstantReplaySource(Source):
                 canvas, scene = view_scene(engine._collection, self.settings, name)
             except ValueError as exc:
                 self._detach_locked()
+                if self.status != str(exc):  # once, not again at every bloom switch (Hemlock soak: 40 lines in 12 min)
+                    log.warning("instant replay %s: can't keep replays: %s", self.id, exc)
                 self.status = str(exc)
-                log.warning("instant replay %s: can't keep replays: %s", self.id, exc)
                 return
             from sprigcast.output.recorder import resolve_codec, shrink_to
             from sprigcast.output.replay import ReplayBuffer

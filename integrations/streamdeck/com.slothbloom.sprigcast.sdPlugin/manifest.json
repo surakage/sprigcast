@@ -99,7 +99,7 @@
       "Name": "Sound",
       "UUID": "com.slothbloom.sprigcast.mute",
       "Icon": "imgs/actions/mute/icon",
-      "Tooltip": "Mute a sound, pick who hears it (Monitor Off, On or Only), or turn Ducking on and off.",
+      "Tooltip": "Mute a sound, pick who hears it (Monitor Off, On or Only), turn Ducking on and off, or keep it in or out of VODs.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -455,7 +455,7 @@
       "Name": "Stream timer",
       "UUID": "com.slothbloom.sprigcast.timer",
       "Icon": "imgs/actions/timer/icon",
-      "Tooltip": "Start or pause the Stream timer plugin's countdown or stopwatch. Shows the time.",
+      "Tooltip": "Start or pause the Stream timer plugin's countdown or stopwatch (or only start, or only pause). Shows the time.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -512,7 +512,7 @@
       "Name": "Instant replay",
       "UUID": "com.slothbloom.sprigcast.replay",
       "Icon": "imgs/actions/replay/icon",
-      "Tooltip": "Play the last seconds back on stream (Instant replay plugin).",
+      "Tooltip": "Play the last seconds back on stream, or stop a replay (Instant replay plugin).",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -526,10 +526,10 @@
       ]
     },
     {
-      "Name": "Freeze",
+      "Name": "Freeze, Hang or Hide",
       "UUID": "com.slothbloom.sprigcast.freeze",
       "Icon": "imgs/actions/freeze/icon",
-      "Tooltip": "Hold a sprig or source still on its picture, then let it move again (Freeze plugin).",
+      "Tooltip": "Freeze a sprig or source, flip it (Hang), or pixelate or black it out (Hide it). Each is its own plugin.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -602,7 +602,7 @@
       "Name": "SprigCast",
       "UUID": "com.slothbloom.sprigcast.app",
       "Icon": "imgs/actions/app/icon",
-      "Tooltip": "Optimize SprigCast for this PC, or check for updates.",
+      "Tooltip": "Optimize SprigCast for this PC, check for updates, or a plugin's job: breaks, the ending, alerts, Text to Speech, hydration, goals and more.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"

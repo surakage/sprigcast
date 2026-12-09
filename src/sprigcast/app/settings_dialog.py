@@ -1159,7 +1159,7 @@ class SettingsDialog(CardDialog):
         grid.setSpacing(8)
         self.look_buttons: dict[str, QPushButton] = {}
         for i, (name, values) in enumerate(self.looks.items()):
-            button = QPushButton(name)
+            button = QPushButton(tt(name))
             button.setStyleSheet(theme.button_style(15, "6px 10px") + "QPushButton { font-weight: 700; }")
             button.setAutoDefault(False)  # Enter means Save
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1254,6 +1254,9 @@ class SettingsDialog(CardDialog):
         def resolve(entry) -> tuple[str, Any] | None:
             """A `tabs` entry: a card's title, or (tab, (entries...)) for a tab with sub-tabs."""
             if isinstance(entry, str):
+                # a plugin's own card goes by its English title; SprigCast's own Style cards (Colors, Looks...) by
+                # the words they show, so in another language "Colors" finds "Colores" (Alerts' All Alerts tab)
+                entry = entry if entry in by_title else tt(entry)
                 if entry not in by_title:
                     return None
                 placed.add(entry)
@@ -1275,7 +1278,7 @@ class SettingsDialog(CardDialog):
         looks = [(t, f) for t, f in looks if t not in placed]
         # (user 2026-12-06 "organize the other plugins too") a plugin's own look cards (Clip Title's Colors and
         # Style Rules) join one Style tab at the end, as every plugin's look does
-        style_titles = {tt(t) for t in ("Colors", "Text and Shape", "Style Rules", "Before and After")}
+        style_titles = {w for t in ("Colors", "Text and Shape", "Style Rules", "Before and After") for w in (t, tt(t))}
         looks += [(n, node) for n, node in groups if n in style_titles and not isinstance(node, list)]
         groups = [(n, node) for n, node in groups if not (n in style_titles and not isinstance(node, list))]
         if looks:  # Style's cards as its sub-tabs (Looks, Colors, Text and Shape, Style Rules)
@@ -2036,7 +2039,7 @@ class SettingsDialog(CardDialog):
             from sprigcast.app.table_editor import TableEditor
 
             editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE,
-                                 add_tip=f"Add to {_title_label(key)}")
+                                 add_tip=tr("Add to {name}", name=_title_label(key)))
             self.fields[key] = editor
             return editor
         if key == "socials" and self.kind == "socials" and isinstance(default, str):  # (user 2026-12-03) rows

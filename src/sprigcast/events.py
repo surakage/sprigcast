@@ -166,6 +166,16 @@ def simulated(simulation: str) -> StreamEvent:
                        **extra)
 
 
+def register_actions() -> None:
+    """The Control API's events.test (main_window calls it once the events link is set up)."""
+    from sprigcast.control.native import register_action
+
+    register_action("events.test", "Send a made-up stream event to every plugin and app, to try alerts without "
+                    "waiting for a real one. Apps hear it as alert.<kind> with test true.",
+                    {"kind": "?follow (default), sub, resub, gift, cheer, raid, redeem, online or offline",
+                     "platform": "?twitch (default), youtube or kick"}, test_action)
+
+
 def test_action(api, data: dict) -> dict:
     """The "events.test" action: {"kind": "follow"} sends a made-up follow to every plugin and app."""
     from sprigcast.control.native import ApiError

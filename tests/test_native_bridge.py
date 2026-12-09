@@ -76,7 +76,7 @@ def test_which_transitions_the_native_engine_draws(monkeypatch):
 
     for kind in ("fade", "slide", "swipe", "wipe", "leaf", "bloom"):
         assert native_bridge.native_transition(running(kind))
-    assert native_bridge.native_transition(running("move")) == sprigcore.use_native_move()  # OpenGL: Python, for now
+    assert native_bridge.native_transition(running("move")) == sprigcore.use_native_move()  # every engine draws it, unless switched off
     monkeypatch.setenv("SPRIGCAST_NO_NATIVE_MOVE", "1")
     assert not native_bridge.native_transition(running("move"))  # left to Python, as before
     assert not native_bridge.native_transition(running("stinger", stinger=object()))  # a clip Python decodes
@@ -870,7 +870,7 @@ def test_a_fade_stays_in_the_native_engine():
     assert "h" in engine._native.transitions
 
 
-@pytest.mark.skipif(not sprigcore.use_native_move(), reason="the OpenGL engine leaves Move to Python for now")
+@pytest.mark.skipif(not sprigcore.use_native_move(), reason="SPRIGCAST_NO_NATIVE_MOVE is set")
 def test_a_move_transition_is_drawn_by_the_native_engine():
     engine, fake = _engine(), FakeCompositor()
     engine.previews = frozenset({"h"})
@@ -1058,7 +1058,7 @@ def test_an_item_frozen_on_its_own_is_drawn_from_a_still_copy(monkeypatch):
     assert calls == [("snapshot",), ("forget", "hold:show-h/red:3")] and not bridge._item_holds
 
 
-@pytest.mark.skipif(not sprigcore.use_native_move(), reason="the OpenGL engine leaves Move to Python for now")
+@pytest.mark.skipif(not sprigcore.use_native_move(), reason="SPRIGCAST_NO_NATIVE_MOVE is set")
 def test_a_move_hands_the_engine_its_pieces_once(monkeypatch):
     """The bridge lays a Move out once, when it starts: every piece with its sprig's drawing or its filters, and
     which old piece each new one moves from (render/move.py pair)."""

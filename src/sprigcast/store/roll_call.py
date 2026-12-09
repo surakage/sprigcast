@@ -36,14 +36,14 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 12, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 13, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
-                 "stays picked."}
+          "new": "Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
 
 KIND = "roll_call"
+TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
 EVENT_READERS.add(KIND)
 H = cards.H
 W = 900
@@ -147,7 +147,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
                                   rank=BOOK.rank(event.user_id),
                                   month=community.month_name(BOOK.month)))
     BOOK.last_name = event.user
-    BOOK.shown_until = time.monotonic() + number(settings, "card_seconds", 20, 0, 300)
+    TURNS.add(community.take_turn(KIND, number(settings, "card_seconds", 20, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "in"
 
 
@@ -210,18 +210,19 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class RollCallSource(Source):
     label = "Roll Call"
-    defaults = {"monthly_reset": True, "title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
+    defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
                 "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
-    choices = {"on_screen": showing.CHOICES}
+    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHOICES}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {"reward_id": "Reward"}
-    ranges = {"cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
+    labels = {**community.WAIT_LABELS, "reward_id": "Reward"}
+    ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Check-In", ("reward_id", "title", "cost", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
         ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
+        ("Queue", community.WAIT_KEYS),
     )
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
@@ -293,7 +294,7 @@ class RollCallSource(Source):
         has = bool(BOOK.last_name)
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
         want = (trial is not None or showing.stays(settings) or self._show.placing()
-                or (has and time.monotonic() < BOOK.shown_until))
+                or (has and TURNS.on()))
         self._show.step(want)
         if self._show.hidden:
             self._show.gone()

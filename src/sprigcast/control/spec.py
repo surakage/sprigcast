@@ -92,7 +92,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "album", "app", "artist", "bloomId", "effect", "file", "id", "itemId", "login", "mode", "monitor", "reason",
         "service", "sourceId", "sprigId", "step", "text", "title", "was", "from", "at", "event", "raid", "raidLogin",
         "list", "during", "userLogin", "tier", "currency", "amountText", "giftName", "messageId", "redemptionId",
-        "status", "choice", "choiceId", "winner", "args")},
+        "status", "choice", "choiceId", "winner", "args", "user_id", "reward_id", "tier", "money", "ref", "picture",
+        "kind")},
     **{name: "number" for name in (
         "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
@@ -100,7 +101,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
-        "test", "gifted", "firstTime", "mine")},
+        "test", "gifted", "firstTime", "mine", "vodSafe")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
         "badges", "rewards", "goals")},
@@ -124,6 +125,9 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("app.broadcast", "data"): {"type": "object"},
     ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
     ("transition.set", "kind"): {"type": "string", "values": list(TRANSITION_KINDS)},
+    ("hang.start", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
+    ("hang.toggle", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
+    ("hide.toggle", "how"): {"type": "string", "values": ["pixelate", "blackout"], "default": "pixelate"},
     ("bloom.new", "shape"): {"type": "string", "values": list(SHAPES), "default": "both"},
 }
 
@@ -163,6 +167,10 @@ def action_group(name: str) -> str:
     return head[:-1] if head.endswith("s") else head
 
 
+# Every stream event (alert.*) carries these; under API 1 user_id and reward_id come as userId and rewardId.
+_ALERT_FIELDS = ["platform", "kind", "user", "user_id", "amount", "text", "reward", "reward_id", "tier", "money",
+                 "test", "id", "ref", "picture"]
+
 # Every event SprigCast sends: name -> group and the fields it carries. A plugin's events are in group "plugin".
 EVENTS: dict[str, dict[str, Any]] = {
     "app.closing": {"group": None, "about": "SprigCast is closing or turning its API off; every app gets it. "
@@ -178,8 +186,9 @@ EVENTS: dict[str, dict[str, Any]] = {
                    "fields": ["bloom", "sprig", "shape", "item", "itemId", "x", "y", "scale_x", "scale_y", "rotation",
                               "align", "crop", "bounds"]},
     "sprig.state": {"group": "sprig", "about": "A sprig switched Live state.", "fields": ["sprig", "sprigId", "state"]},
-    "sound.changed": {"group": "sound", "about": "A sound's mute, volume, balance or monitor (off, on, only) changed.",
-                      "fields": ["id", "name", "muted", "volumeDb", "balance", "monitor"]},
+    "sound.changed": {"group": "sound", "about": "A sound's mute, volume, balance, monitor (off, on, only) or "
+                      "VOD-safe mix changed.",
+                      "fields": ["id", "name", "muted", "volumeDb", "balance", "monitor", "vodSafe"]},
     "sound.ducking": {"group": "sound", "about": "Ducking (lower everything else while your mic talks) was turned "
                       "on or off.", "fields": ["on"]},
     "filter.changed": {"group": "filter", "about": "A filter was added, switched or changed.",
@@ -214,6 +223,17 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["plugins", "added", "removed"]},
     "meters": {"group": "meters", "about": "Sound levels, about 15 a second; only when asked for by name.",
                "fields": ["levels"]},
+    # Stream events from Twitch, Kick and YouTube (group "alert"; events.test sends made-up ones with test true).
+    **{f"alert.{kind}": {"group": "alert", "about": about, "fields": _ALERT_FIELDS} for kind, about in (
+        ("follow", "Someone followed."), ("sub", "Someone subscribed (tier says which; YouTube: a new member)."),
+        ("resub", "Someone subscribed again; amount is their months in all, text their message."),
+        ("gift", "Someone gifted subs; amount says how many (user empty: anonymous)."),
+        ("cheer", "Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was "
+                  "paid, as the platform shows it)."),
+        ("raid", "Someone raided in; amount is how many viewers came."),
+        ("redeem", "A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they "
+                   "typed); ref is the redemption's id."),
+        ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
     # Store plugins' own events (group "plugin").
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
@@ -303,7 +323,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
-    "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor}"),
+    "rewards.list": [("rewards", "array", "{reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, "
+                      "cooldownSeconds, maxPerStream, maxPerViewer, skipQueue, color}, SprigCast's own first")],
+    "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe}"),
                     ("ducking", "boolean", "Ducking is on")],
     "source.get": [("id", "string", "its id"), ("name", "string", "its name"), ("kind", "string", "its kind"),
                    ("settings", "object", "its settings, as source.set takes them"),
@@ -395,6 +417,9 @@ import sprigcast.store as store
 from sprigcast.control import native
 for m in pkgutil.iter_modules(store.__path__):
     importlib.import_module("sprigcast.store." + m.name)
+importlib.import_module("sprigcast.community")
+from sprigcast.events import register_actions
+register_actions()
 names = native._store_action_plugins()
 json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)
