@@ -8,7 +8,10 @@ import pytest
 
 class _Server:
     def __init__(self, port):
-        self.port, self.sizes = port, []
+        self.port, self.sizes, self.live = port, [], True
+
+    def stream_live(self, code):
+        return self.live
 
     def stream_port(self, code):
         return self.port if code == "abc" else None
@@ -81,6 +84,7 @@ def test_a_phone_streaming_itself_goes_to_the_engine_and_the_page_closes(leaf):
     assert host.closed == ["phone-1"]
     assert source.native_sound() is player and source.engine_layout == (720, 1280)
     source.engine_tick()
+    source.engine_tick()  # told once, while it doesn't change
     assert srv.sizes == [("abc", (590, 1280))]
     source.wake()
     assert host.opened == ["phone-1"]  # no page opened again
@@ -94,3 +98,16 @@ def test_the_switch_keeps_the_page(leaf, monkeypatch):
     srv.port = 50123
     source.start()
     assert isinstance(source.engine_player, (str, type(None))) and host.opened == ["phone-1"]
+
+
+def test_the_page_comes_back_when_the_phone_stops_streaming_itself(leaf):
+    source, host, srv = leaf
+    source.start()
+    srv.port = 50123
+    player = source.engine_player
+    assert host.closed == ["phone-1"]
+    srv.live = False  # nothing for 5 s (or an older app on another phone)
+    assert not isinstance(source.engine_player, _Player)
+    assert player.closed and host.opened == ["phone-1", "phone-1"] and source.native_sound() is None
+    srv.live = True
+    assert isinstance(source.engine_player, _Player) and host.closed == ["phone-1", "phone-1"]

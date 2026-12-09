@@ -42,11 +42,25 @@ def port_for(code: str) -> int | None:
         return None
 
 
+def live(code: str) -> bool:
+    """The phone is streaming this way now (PhoneServer.stream_live: a /stream open, or a piece within 5 s). A
+    server without it: once streamed, always."""
+    from sprigcast.app import phone_camera
+
+    srv = phone_camera._server
+    get = getattr(srv, "stream_live", None) if srv is not None else None
+    try:
+        return bool(get(code)) if get is not None else True
+    except Exception:  # noqa: BLE001 (the server is stopping)
+        return False
+
+
 class PhoneStream:
     """The engine's player reading one leaf's phone stream."""
 
     def __init__(self, source_id: str, port: int):
         self.port = port
+        self.said_size: tuple[int, int] | None = None  # the size last told to the server (told when it changes)
         self.player = sprigcore.MediaPlayer(playing=True)
         self.player.set_decode(not os.environ.get("SPRIGCAST_NO_PHONE_CARD_DECODE"))
         self.player.set_device("mpegts", [(f"tcp://127.0.0.1:{port}", OPTIONS)])

@@ -189,8 +189,13 @@ class BrowserSource(Source):
             return None
         port = phone_stream.port_for(str(code))
         stream = self._phone_stream
-        if port is None:
-            return stream
+        if port is None or not phone_stream.live(str(code)):
+            if stream is not None:  # the phone stopped streaming this way (or an older app took over): the page again
+                stream.close()
+                self._phone_stream = None
+                if self._wanted:
+                    self._start_page()
+            return None
         if stream is None or stream.port != port:
             if stream is not None:
                 stream.close()
@@ -315,9 +320,11 @@ class BrowserSource(Source):
         """Render thread, on a tick the engine took the page's picture itself: keep status and first paint."""
         stream = self._phone_stream
         if stream is not None:
+            size = stream.size
             note = getattr(_phone_server(), "note_stream_size", None)
-            if note is not None and stream.size is not None:
-                note(str(self.settings.get("phone")), stream.size)  # the leaf turns with the phone (phone_camera)
+            if note is not None and size is not None and size != stream.said_size:
+                stream.said_size = size
+                note(str(self.settings.get("phone")), size)  # the leaf turns with the phone (phone_camera.turned)
             return
         self._note_sound()
         if getattr(_host, "painted", lambda _id: False)(self.id):
