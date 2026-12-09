@@ -101,3 +101,19 @@ def test_no_view_the_app_opens_hands_the_picture_back_to_python(kind, watcher):
     assert "look" in views
     engine._engine_views = views
     assert engine._why_python(Native({"view:look"}), taps) is None
+
+
+def test_a_leaf_projector_keeps_one_scene_so_the_engine_isnt_handed_a_new_snapshot_every_tick():
+    """A leaf's projector: _drawn_scenes asks what it shows without the sources' sizes, the native views with
+    them. Each made the view's scene again, so it swapped between two every tick and the native engine was handed
+    a new snapshot 30 times a second (and drew everything again each time)."""
+    engine, col = _engine()
+    source = col.sources[0].id
+    engine.set_view("projector1", "horizontal", "source", source)
+    sizes = {source: (640, 360)}
+    _canvas, first = engine._view_scene("projector1", sizes)
+    assert first is not None
+    assert engine._view_scene("projector1")[1] is first  # what stays awake: the same scene
+    assert engine._view_scene("projector1", sizes)[1] is first
+    _canvas, bigger = engine._view_scene("projector1", {source: (1280, 720)})
+    assert bigger is not first  # a new size is a new scene

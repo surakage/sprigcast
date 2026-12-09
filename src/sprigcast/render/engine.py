@@ -585,7 +585,11 @@ class Engine:
             w, h = (sizes or {}).get(source_id) or (canvas.width, canvas.height)
             made_from = (kind, canvas.id, canvas.width, canvas.height, source_id, long_side, w, h, room)
             cached = self._view_scenes.get(name)
-            if cached is not None and cached[0] == made_from:
+            if cached is not None and (cached[0] == made_from or sizes is None and
+                                       cached[0][:6] == made_from[:6] and cached[0][8:] == made_from[8:]):
+                # (Asked without the sources' sizes, only to know what it shows (_drawn_scenes: what stays awake):
+                # the one made with them. Made again here, a leaf's projector swapped between two scenes every
+                # tick, and the native engine was handed a new snapshot each time, so it drew everything again.)
                 return cached[1]
             if long_side:
                 k = min(1.0, long_side / max(canvas.width, canvas.height))
