@@ -426,7 +426,31 @@ class AppAudioSource(Source):
         self._game: tuple[int, str] | None = None
         self._failed: dict[int, tuple[float, float]] = {}  # pid -> (try again at, last wait)
         self._device = None  # a DesktopAudioSource when the sound comes from an output (settings "device")
+        self._engine_has_it = False  # the engine reads the apps (audio/native_mixer.py): no reader here
+        self.engine_apps: tuple[int, ...] = ()  # the process ids the engine should read now (sorted)
         self.status = "starting"
+
+    @property
+    def engine_reads_here(self) -> bool:
+        """Windows reads the apps in the engine (one thread for all of them); an output device ("device"), a Mac
+        and Linux stay with Python's readers. SPRIGCAST_NO_NATIVE_APP_SOUND=1 keeps Windows' in Python too."""
+        return (sys.platform == "win32" and not self.settings.get("device") and windows_build() >= 19041
+                and not os.environ.get("SPRIGCAST_NO_NATIVE_APP_SOUND"))
+
+    def native_capture(self) -> tuple[str, int]:
+        """The engine reads these apps' sound itself (sprigcore.APPS): Python had a reader thread per app, six on a
+        4 GB PC and one of them busy through its freezes (Mikedog151, build 48)."""
+        from sprigcast.sprigcore import APPS
+
+        return ("", APPS)
+
+    def engine_captures(self, on: bool) -> None:
+        """The engine reads the apps (on): Python's readers close, and open again when off."""
+        if on != self._engine_has_it:
+            self._engine_has_it = on
+            log.info("%s: %s", self.id, "the engine reads the apps' sound; Python's readers close" if on
+                     else "Python reads the apps' sound again")
+            self._rescan.set()
 
     @property
     def size(self) -> tuple[int, int]:
@@ -530,6 +554,13 @@ class AppAudioSource(Source):
             self._close_all()
 
     def _sync(self, wanted: dict[int, str]) -> None:
+        self.engine_apps = tuple(sorted(wanted))
+        if self._engine_has_it:  # the engine opens them (audio/native_mixer.py hands it engine_apps)
+            self._close_all()
+            self._failed.clear()
+            names = sorted(set(wanted.values()), key=str.lower)
+            self._say(names)
+            return
         for pid in set(self._failed) - set(wanted):
             del self._failed[pid]  # gone: a new process with that id starts fresh
         with self._lock:
@@ -564,6 +595,10 @@ class AppAudioSource(Source):
                 self._captures[pid] = capture
         with self._lock:
             names = sorted({c.name for c in self._captures.values()}, key=str.lower)
+        self._say(names)
+
+    def _say(self, names: list[str]) -> None:
+        """The status: the apps heard now, or what it waits for."""
         if names:
             self.status = "capturing " + ", ".join(n[:-4] if n.lower().endswith(".exe") else n for n in names)
         elif follows_game(self.settings) and not wanted_apps(self.settings):

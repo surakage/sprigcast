@@ -138,3 +138,31 @@ def test_the_phone_and_search_stops_show_all_their_words(window):
         assert text.height() >= text.heightForWidth(text.width())
     t.end()
     _settle()
+
+
+def test_a_mac_shows_its_menus_once(tmp_path, monkeypatch):
+    """(user 2026-12-08) on a Mac the menus are in the Mac's own menu bar only: no menu button in the window."""
+    import sys
+
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("TourTestMac")
+    QSettings().clear()
+    from sprigcast.app import main_window as mw
+    from sprigcast.app.main import load_collection
+
+    monkeypatch.setattr(mw.sys, "platform", "darwin")
+    w = mw.MainWindow(load_collection(tmp_path / "scenes.json"), tmp_path / "scenes.json")
+    w.show()
+    app.processEvents()
+    try:
+        assert not w.menu_button.isVisible()
+        assert w.palette_button.isVisible() and w.settings_button.isVisible()
+    finally:
+        w.close()
+        QSettings().clear()

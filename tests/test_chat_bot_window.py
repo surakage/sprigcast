@@ -160,3 +160,66 @@ def test_a_waiting_browser_sign_in_can_be_cancelled(window, monkeypatch):
     _job, back = waiting.pop()
     back(None, RuntimeError("late"))  # the worker's late answer changes nothing
     assert window.sign_note.isHidden() and not window.bot_rows["kick"].sign_in.isHidden()
+
+
+@pytest.fixture
+def ignore_list(tmp_path, monkeypatch):
+    from sprigcast import ignored
+
+    path = tmp_path / "ignore-list.json"
+    monkeypatch.setattr(ignored, "_path", lambda: path)
+    monkeypatch.setattr(ignored, "_accounts", lambda now: ({"twitch": "slothbot"}, {}))
+    ignored.forget()
+    yield ignored
+    ignored.forget()
+
+
+def test_ignore_list_tab_adds_and_removes_names(window, ignore_list):
+    """(mockup "Ignore List") your bot first with no Remove, names you add after, for one place or All."""
+    window.show_page(5)
+    assert window.pages.currentIndex() == 5
+    assert window.ignore_rows.count() == 2  # your bot + the stretch
+    window.ignore_name.setText("@PebbleTon_Alt")
+    window._add_ignored()
+    window.ignore_name.setText("kickbot_relay")
+    window.ignore_place.set_value("kick")
+    window._add_ignored()
+    assert ignore_list.load()["names"] == [{"name": "pebbleton_alt", "place": ""},
+                                           {"name": "kickbot_relay", "place": "kick"}]
+    assert window.ignore_name.text() == "" and window.no_ignored.isHidden()
+    window.ignore_name.setText("kickbot_relay")
+    window._add_ignored()
+    assert "already" in window.note.text()
+    window._remove_ignored("pebbleton_alt", "")
+    assert [n["name"] for n in ignore_list.load()["names"]] == ["kickbot_relay"]
+    assert ignore_list.why("kick", "kickbot_relay") and not ignore_list.why("twitch", "kickbot_relay")
+
+
+def test_ignore_list_switches_keep_at_once(window, ignore_list):
+    window.show_page(5)
+    assert window.known_bots.isChecked() and not window.own_account.isChecked()
+    window.known_bots.setChecked(False)
+    window.own_account.setChecked(True)
+    data = ignore_list.load()
+    assert data["known_bots"] is False and data["own_account"] is True
+
+
+def test_chat_bot_opens_on_the_ignore_list(ignore_list):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.chat_bot_window import ChatBotWindow
+
+    w = ChatBotWindow(None, run=lambda job, back: back(None, None), page="ignore")
+    assert w.pages.currentIndex() == 5 and w.tabs.group.checkedId() == 5
+    w._keep_later.stop()
+    w.deleteLater()
+
+
+def test_plugins_that_skip_ignored_accounts_link_to_the_list():
+    from sprigcast.app.settings_dialog import uses_ignore_list
+    from sprigcast.store.chat_walkers import ChatWalkersSource
+    from sprigcast.store.countdown import CountdownSource
+
+    assert uses_ignore_list(ChatWalkersSource)
+    assert not uses_ignore_list(CountdownSource)
