@@ -841,8 +841,8 @@ struct sc_capture {
     }
 
     void capture() {
-        if (others) {
-            set_state(SC_CAPTURE_FAILED, "leaving SprigCast's own sound out works on Windows only");
+        if (others || apps) {
+            set_state(SC_CAPTURE_FAILED, "leaving SprigCast out or one app's sound works on Windows only");
             return;
         }
         while (!stop) {
@@ -964,7 +964,7 @@ struct sc_capture {
     }
 
     void capture() {
-        if (loopback || others) {
+        if (loopback || others || apps) {
             set_state(SC_CAPTURE_FAILED, "a Mac's desktop and app sound are read by SprigCast's Mac sound reader");
             return;
         }
