@@ -1804,6 +1804,7 @@ class MainWindow(QMainWindow):
             self._say(tr("Couldn't take a screenshot: nothing is drawing."))
             return
         self._say(tr("Screenshot saved to {path}", path=path))
+        self._saved_note(tr("Screenshot saved"), file=path)
         self._tidy_saves()
 
     def _rename_bloom(self, scene_id: str) -> None:
@@ -8615,7 +8616,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_one, self.engine, source_id, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), file=shot["path"])
             self._tidy_saves()
         return shot
 
@@ -8632,7 +8633,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_scene, self.engine, scene, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), file=shot["path"])
             self._tidy_saves()
         return shot
 
@@ -8674,7 +8675,7 @@ class MainWindow(QMainWindow):
         def then(future):
             shot = future.result()
             if shot is not None and save:
-                self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), file=shot["path"])
                 self._tidy_saves()
             return shot
 
@@ -8694,7 +8695,7 @@ class MainWindow(QMainWindow):
             shots = future.result()
             saved = next((shot for shot in shots if shot is not None and shot.get("path")), None)
             if saved is not None:
-                self._saved_note(tr("Screenshot saved"), Path(saved["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), file=saved["path"])
                 self._tidy_saves()
             return shots
 
@@ -8704,7 +8705,9 @@ class MainWindow(QMainWindow):
         try:
             self._say((tr("Screenshot saved to {folder}", folder=folder) if shots else tr("Couldn't take a screenshot: nothing is drawing.")))
             if shots:
-                self._saved_note(tr("Screenshot saved"), self._shot_folder(shots, folder))
+                first = shots[0].get("path")  # (user 2026-12-09) Show in Explorer picks it
+                self._saved_note(tr("Screenshot saved") if len(shots) == 1 else tr("{count} screenshots saved", count=len(shots)),
+                                 self._shot_folder(shots, folder), file=first or None)
             self._tidy_saves()
             if shots:  # plugins such as Snap show it off
                 plugin_hooks.screenshot_taken(self.api, [{**s, "image": images.get(s["shape"])} for s in shots])
@@ -8712,7 +8715,7 @@ class MainWindow(QMainWindow):
             plugin_hooks.screenshot_done(afters, shots)  # Snap lets the screen go if nothing prints
 
     def _saved_note(self, title: str, folder=None, **more) -> None:
-        """A clear "saved" note over the window for a few seconds (a click opens the folder)."""
+        """A clear "saved" note over the window for a few seconds: file= a file just saved (Show in Explorer, Open)."""
         note = getattr(self, "saved_note", None)
         if note is None:
             from sprigcast.app.empty import SavedNote
@@ -9106,7 +9109,7 @@ class MainWindow(QMainWindow):
         names = ", ".join(p.name for p in paths)
         log.info("clips: clip saved (%s)", names)
         self.statusBar().showMessage(tr("Saved clip: {names}", names=names), 8000)
-        self._saved_note(tr("Clip saved"), paths[0].parent if paths else None)
+        self._saved_note(tr("Clip saved"), file=paths[0] if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
         self.control.replay_saved(paths)
@@ -9212,6 +9215,9 @@ class MainWindow(QMainWindow):
         else:
             self._say(tr("Saved {names}", names=names))
             self.live_panel.set_recording("")
+            if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
+                self._saved_note(tr("Recording saved"), file=session.paths[0],
+                                 detail=names if len(session.paths) > 1 else "")
             mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs:
                 self.repot(mkvs, delete)

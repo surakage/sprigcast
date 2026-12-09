@@ -324,8 +324,9 @@ def _stops() -> list[Stop]:
              _attr("live_stage", "card"), mode="live"),
         Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
-        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream.",
-             computer=_computer()),
+        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream. When it's saved, "
+                                       "a note has {reveal} to jump straight to the file.",
+             computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
