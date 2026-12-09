@@ -33,6 +33,7 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <mmsystem.h>
 using Microsoft::WRL::ComPtr;
 #elif defined(__APPLE__)
 #include <AudioToolbox/AudioToolbox.h>
@@ -200,12 +201,21 @@ struct sc_playback {
             stats.channels = 2;
             stats.rate = RATE;
         }
-        const size_t step = direct ? 96 : 480;  // 2 ms / 10 ms
+        // What's due by the clock each wake (a sleep can run long: Windows wakes about every 15.6 ms), in pieces
+        // no bigger than a card would take (2 ms for low delay, 10 ms else).
+        const size_t step = direct ? 96 : 480;
         std::vector<float> out(step * 2);
-        auto next = std::chrono::steady_clock::now();
+        const auto started = std::chrono::steady_clock::now();
+        auto next = started;
+        uint64_t played = 0;
         while (!stop) {
+            const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            const auto due = static_cast<uint64_t>(since * RATE);
             pull(RATE);
-            fill(out.data(), step, 2, RATE);
+            while (played + step <= due) {
+                fill(out.data(), step, 2, RATE);
+                played += step;
+            }
             next += std::chrono::microseconds(direct ? 2000 : 10000);
             std::this_thread::sleep_until(next);
         }
@@ -624,6 +634,11 @@ struct sc_playback {
 
     void run() {
         sc::name_thread(L"sprigcast-sound-playback");
+#ifdef _WIN32
+        // Low delay: Windows' timer wakes every 15.6 ms unless asked for 1 ms, and the capture feeding it (and this
+        // thread) would hand sound over in 15 ms bursts against a 20 ms ceiling. Asked for while it plays only.
+        if (direct) timeBeginPeriod(1);
+#endif
         try {
             if (device == TEST_SINK)
                 sink();
@@ -632,6 +647,9 @@ struct sc_playback {
         } catch (...) {  // crash gate: this playback stops, the app and the mix go on
             set_state(SC_CAPTURE_FAILED, "the playback thread faulted");
         }
+#ifdef _WIN32
+        if (direct) timeEndPeriod(1);
+#endif
     }
 };
 
