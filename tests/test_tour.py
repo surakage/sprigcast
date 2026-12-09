@@ -44,8 +44,8 @@ def test_every_stop_says_where_it_is_and_the_estimate_counts_try_it_stops_longer
     every = tour.stops()
     assert {s.area for s in every} >= {"Live", "Build", "Settings", "Menus"}
     tries = [s for s in every if s.done is not None]
-    assert len(tries) == 3
-    assert tour.minutes(every) == round(((len(every) - 3) * tour.PLAIN_S + 3 * tour.TRY_S) / 60)
+    assert len(tries) == 4  # make a bloom, open its sprig, add a camera, add a screen
+    assert tour.minutes(every) == round(((len(every) - 4) * tour.PLAIN_S + 4 * tour.TRY_S) / 60)
     assert all(s.text and s.title for s in every)
 
 
@@ -114,10 +114,11 @@ def test_the_menus_are_lit_up_in_the_menu_bar(window):
     bar = window.menuBar()
     if bar.isVisible():  # a Mac keeps its menu bar
         assert t.shade.hole is not None and t.shade.hole.top() <= bar.height()
-    else:  # elsewhere the menus are behind the header's menu button (Version 1)
-        button = window.menu_button
-        assert t.shade.hole is not None
-        assert t.shade.hole.contains(button.mapTo(window, button.rect().center()))
+    else:  # elsewhere the menus are behind the header's menu button (Version 1): shown open, the way there
+        assert len(t.opened) == 2  # (user 2026-12-08) the button's list and the Tools menu beside it
+        listed, opened = t.opened
+        assert t.shade.hole is not None and t.shade.hole.contains(opened.geometry().center())
+        assert opened.geometry().right() < listed.geometry().left()  # opens to the left, as the real one
     t.end()
 
 
@@ -131,13 +132,35 @@ def test_the_phone_and_search_stops_show_all_their_words(window):
     assert "Your phone" in titles and "Search" in titles
     t = tour.start(window)
     t.stops = stops
-    for title in ("Your phone", "Blooms and sprigs", "Search"):
+    for title in ("Your phone", "Blooms, sprigs and leaves", "Sprigs and plugins", "Search"):
         t._go(titles.index(title))
         _settle()
         text = t.card.text
         assert text.height() >= text.heightForWidth(text.width())
     t.end()
     _settle()
+
+
+def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
+    """(user 2026-12-08) the tour covers the main points: blooms, sprigs, leaves, the new tools and the V1 areas."""
+    from sprigcast.app import tour
+    from sprigcast.app.library import PART_ROOT
+
+    stops = tour.stops()
+    titles = [s.title for s in stops]
+    for title in ("Blooms, sprigs and leaves", "Leaves", "Place, Crop and Look", "Sprigs and plugins",
+                  "Chat and Activity", "Rewards and Chat Bot", "Audio Split"):
+        assert title in titles
+    t = tour.Tour(window, stops)
+    t._go(titles.index("Sprigs and plugins"))
+    _settle()
+    assert window.library.tab == PART_ROOT  # the stop opens the Sprigs tab and lights it up
+    assert t._spot() is not None
+    t._go(titles.index("Leaves"))
+    _settle()
+    assert window.library.tab == ""  # back on Blooms for the leaves
+    assert t._spot() is not None
+    t.end()
 
 
 def test_a_mac_shows_its_menus_once(tmp_path, monkeypatch):
@@ -166,3 +189,24 @@ def test_a_mac_shows_its_menus_once(tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_on_a_mac_the_tour_says_mac_keys_and_shows_the_menus_from_the_top(window, monkeypatch):
+    """(user 2026-12-09) the tour fits each system: ⌘ keys and the Mac's menu bar on a Mac, Ctrl and ☰ elsewhere."""
+    import sys
+
+    from sprigcast.app import tour
+
+    every = {s.title: s for s in tour.stops()}
+    assert "Ctrl+K" in every["Search"].text and "☰" in every["Tools"].text
+    monkeypatch.setattr(sys, "platform", "darwin")
+    mac = {s.title: s for s in tour.stops()}
+    assert "Ctrl" not in mac["Search"].text and "⌘" in mac["Search"].text
+    assert "⌘" in mac["The canvas"].text and "Mac" in mac["Record"].text
+    assert "menu bar at the top of your screen" in mac["Tools"].text
+    t = tour.Tour(window, [mac["Rewards and Chat Bot"]])
+    t.start()
+    _settle()
+    assert len(t.opened) == 1  # just the Tools menu, hanging from the top of the window
+    assert t.shade.hole is not None and t.shade.hole.contains(t.opened[0].geometry().center())
+    t.end()

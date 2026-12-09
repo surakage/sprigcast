@@ -999,6 +999,13 @@ class MainWindow(QMainWindow):
 
     def _library_plus(self, key: str) -> None:
         """The round + beside Blooms or Sprigs."""
+        menu = self.library_plus_menu(key)
+        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
+        menu.exec(QCursor.pos())
+        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+
+    def library_plus_menu(self, key: str) -> QMenu:
+        """What the + beside Blooms or Sprigs offers (the tour with Pip shows it too). The caller lets it go."""
         menu = V1Menu("", self)
         if key == SOUND_ROOT:
             self._fill_add_sound_menu(menu)
@@ -1010,9 +1017,7 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             menu.addAction(tt("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
-        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(QCursor.pos())
-        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+        return menu
 
     def _fill_sprig_plus(self, menu: QMenu) -> None:
         """+ beside Sprigs: New sprig, New sprig folder, then Plugins (user 2026-12-06: "plugins are added like
