@@ -8827,6 +8827,8 @@ class MainWindow(QMainWindow):
         comes back in the answer ({"problem"} / {"warnings"}), and force records anyway."""
         self._wait_for_stopped_recording()
         settings = self.collection.recording
+        if settings.sound_only != "off":
+            return self._start_sound_recording(remote)
         canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         if not canvases:
             if not remote:
@@ -8878,6 +8880,31 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr(space), 20000)
         self._remind_pending_video("recording")
         return {"started": True, "warnings": warnings}
+
+    def _start_sound_recording(self, remote: bool = False) -> dict:
+        """Sound only (P1): the stream's sound to WAV, FLAC or MP3, no picture and no video encoder."""
+        from sprigcast.output.sound_record import SoundRecording
+
+        settings = self.collection.recording
+        self._say(tr("Starting the recording…"))
+        self._wake_up()
+        try:
+            self.recording = SoundRecording.start(self.engine.mixer, self._recordings_folder(), settings.sound_only)
+        except Exception as exc:
+            self.recording = None
+            if not remote:
+                msgbox.critical(self, tr("SprigCast"), tr("Could not start recording:\n{exc}", exc=exc))
+            return {"problem": f"Could not start recording: {exc}"}
+        from sprigcast.output import storage
+
+        self._space_watch = storage.SpaceWatch(self._recordings_folder(), 1411 if settings.sound_only == "wav" else 320)
+        plugin_hooks.output_changed("record", self.recording.started_at, self.recording)
+        log.info("recording started (%s): sound only, %s", "from an app" if remote else self._from(),
+                 settings.sound_only.upper())
+        self._chapters_marked = 0
+        self.live_side.set_recording(True)
+        self._refresh_recording_status()
+        return {"started": True, "warnings": []}
 
     # Replay buffer ---------------------------------------------------------------------
 
@@ -9200,7 +9227,8 @@ class MainWindow(QMainWindow):
             return
         seconds = int(session.elapsed)
         clock = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
-        codec = codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
+        codec = session.label if getattr(session, "sound_only", False) else \
+            codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
         short = dropped  # with what was left out on purpose once that is more than a moment's worth
@@ -9229,7 +9257,8 @@ class MainWindow(QMainWindow):
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
                 self._space_checked = seconds
-                written = sum(int(getattr(rec, "bytes_out", 0) or 0) for _, rec in session.recorders)
+                written = sum(int(getattr(rec, "bytes_out", 0) or 0) for _, rec in session.recorders) \
+                    + int(getattr(session, "bytes_out", 0) or 0)  # a sound-only recording counts its own
                 space = watch.check(written or None)
                 if watch.must_stop():
                     self._stop_for_space()
@@ -11300,7 +11329,8 @@ class MainWindow(QMainWindow):
         if self.recording is not None:
             seconds = int(self.recording.elapsed)
             snap.recording = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
-            codec = codec_short(self.recording.recorders[0][1].codec) if self.recording.recorders else ""
+            codec = self.recording.label if getattr(self.recording, "sound_only", False) else \
+                codec_short(self.recording.recorders[0][1].codec) if self.recording.recorders else ""
             level, word, detail = recording_row(self.recording)
             snap.rows.append(("Recording", "  ·  ".join(filter(None, [codec, detail])), level, word))
         snap.checks = self._garden_checks(snap)
