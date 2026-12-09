@@ -477,3 +477,19 @@ def test_starting_the_phone_page_never_asks_the_network_for_this_pcs_name(monkey
         assert server.server_port == server.server_address[1] > 0 and server.server_name == "127.0.0.1"
     finally:
         server.server_close()
+
+
+def test_a_phone_screen_leaf_is_a_phone_page_marked_screen():
+    """(user 2026-12-09, Briar) + Add > Phone Screen (Wi-Fi): the same phone page as a Phone Camera, marked
+    phone_kind "screen" so the companion app's Screen tab lists it; its sound isn't a mic."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+
+    screen = phone_camera.new_settings(screen=True)
+    camera = phone_camera.new_settings()
+    assert screen["phone_kind"] == "screen" and camera["phone_kind"] == "camera"
+    assert not screen["duck_voice"] and camera["duck_voice"]
+    assert phone_camera.is_phone(SimpleNamespace(kind="browser", settings=screen))
+    assert phone_camera.phone_kind({"phone": "x"}) == "camera"  # leaves made before: cameras
+    assert phone_camera.leaf_name(screen) == "Phone Screen" and phone_camera.leaf_name(camera) == "Phone Camera"

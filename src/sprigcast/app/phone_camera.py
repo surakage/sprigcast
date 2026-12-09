@@ -24,8 +24,21 @@ FOLLOW = "follow"  # settings: the leaf turns with the phone (user 2026-11-26), 
 _server = None
 
 
+KIND_KEY = "phone_kind"  # settings: "camera" (or missing: leaves made before) or "screen" (user 2026-12-09, Briar)
+SCREEN = "screen"
+
+
 def is_phone(config) -> bool:
     return config.kind == "browser" and bool((config.settings or {}).get("phone"))
+
+
+def phone_kind(settings: dict[str, Any] | None) -> str:
+    """ "screen" for a Phone Screen (Wi-Fi) leaf, "camera" for a Phone Camera (and every leaf made before)."""
+    return SCREEN if str((settings or {}).get(KIND_KEY) or "") == SCREEN else "camera"
+
+
+def leaf_name(settings: dict[str, Any] | None) -> str:
+    return "Phone Screen" if phone_kind(settings) == SCREEN else "Phone Camera"
 
 
 def server():
@@ -43,9 +56,10 @@ def server():
     return _server
 
 
-def new_settings(vertical: bool = False) -> dict[str, Any]:
+def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]:
     """A new Phone Camera leaf's settings: a page of its own (the view on this PC), its sound to the mixer, kept
-    running while hidden (the phone stays connected between blooms)."""
+    running while hidden (the phone stays connected between blooms). screen: a Phone Screen (Wi-Fi) leaf, which the
+    companion app's Screen tab sends the phone's screen to; its sound is the phone's, not a mic."""
     from sprigcast.app.phone_server import VIEW_PORT, new_code
     from sprigcast.sources.browser import DEFAULTS
 
@@ -53,7 +67,8 @@ def new_settings(vertical: bool = False) -> dict[str, Any]:
     w, h = SHAPES[1 if vertical else 0][1]
     return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}", "width": w, "height": h,
             FOLLOW: True, "keep_running": True, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
-            "duck_voice": True}  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
+            "duck_voice": not screen,  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
+            KIND_KEY: SCREEN if screen else "camera"}
 
 
 def sync(collection) -> bool:
@@ -243,7 +258,7 @@ class PhoneDialog(CardDialog):
 
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, source_id: str = "",
                  grab=None):
-        super().__init__("Phone Camera", parent, width=760)
+        super().__init__(leaf_name(settings), parent, width=760)
         self.add_close()
         self.settings_in = dict(settings)
         self.code = str(settings.get("phone", ""))
