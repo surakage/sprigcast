@@ -199,25 +199,156 @@ def _with_import(source: str) -> str:
     return "".join(lines)
 
 
+# Names too common to follow: a helper called this that translates its text doesn't make every call by that name do.
+_COMMON = {"setText", "setToolTip", "show", "add", "resolve", "build", "select", "text", "title", "entry", "button",
+           "card", "fill", "group", "device", "link", "put", "said", "tick", "tool", "pill", "heading", "section",
+           "__new__", "_elide_init"}
+
+
+def _translators(trees: list[ast.AST]) -> dict[str, tuple[set[int], set[str]]]:
+    """Helpers that hand a parameter of theirs to tr()/tt() (CardDialog's title, _hint's text): name -> (positions,
+    keywords). A class goes by its name, its __init__'s parameters counted without self."""
+    out: dict[str, tuple[set[int], set[str]]] = {}
+
+    def scan(name: str, func: ast.FunctionDef, skip: int) -> None:
+        params = [a.arg for a in func.args.args]
+        for node in ast.walk(func):
+            if isinstance(node, ast.Call) and _name(node.func) in ("tr", "tt") and node.args \
+                    and isinstance(node.args[0], ast.Name) and node.args[0].id in params:
+                at = params.index(node.args[0].id) - skip
+                if at >= 0:
+                    spots = out.setdefault(name, (set(), set()))
+                    spots[0].add(at)
+                    spots[1].add(node.args[0].id)
+
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, ast.FunctionDef) and item.name == "__init__":
+                        scan(node.name, item, 1)
+            elif isinstance(node, ast.FunctionDef) and node.name != "__init__" and node.name not in _COMMON:
+                params = [a.arg for a in node.args.args]
+                scan(node.name, node, 1 if params[:1] in (["self"], ["cls"]) else 0)
+    return out
+
+
 def strings(root: Path = PACKAGE) -> list[str]:
-    """Every text written in a tr("...") call."""
+    """Every text written in a tr("...") or tt("...") call, or handed to a helper that translates it
+    (CardDialog("Audio Split"), _hint("..."))."""
     found: set[str] = set()
+    trees = []
     for path in sorted(root.rglob("*.py")):
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            trees.append(ast.parse(path.read_text(encoding="utf-8")))
         except (SyntaxError, UnicodeDecodeError):
             continue
+    helpers = _translators(trees)
+
+    def text(node: ast.expr | None, helper: bool = False) -> None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"[A-Za-z]{2}", node.value) \
+                and not (helper and _NOT_TEXT.match(node.value)):  # a helper may also take an icon's or a key's name
+            found.add(node.value)
+
+    supers: dict[int, str] = {}  # super().__init__(...) in a class: its first base's helper (CardDialog's title)
+    for tree in trees:
+        for cls in ast.walk(tree):
+            if isinstance(cls, ast.ClassDef) and cls.bases:
+                base = _name(cls.bases[0])
+                for node in ast.walk(cls):
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                            and node.func.attr == "__init__" and isinstance(node.func.value, ast.Call) \
+                            and _name(node.func.value.func) == "super":
+                        supers[id(node)] = base
+    for tree in trees:
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and _name(node.func) == "tr" and node.args and \
-                    isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-                found.add(node.args[0].value)
+            if not isinstance(node, ast.Call):
+                continue
+            name = supers.get(id(node)) or _name(node.func)
+            if name in ("tr", "tt"):
+                if node.args:
+                    text(node.args[0])
+            elif name in helpers:
+                spots, words = helpers[name]
+                for at in spots:
+                    if at < len(node.args):
+                        text(node.args[at], True)
+                for kw in node.keywords:
+                    if kw.arg in words:
+                        text(kw.value, True)
     return sorted(found)
+
+
+def _texts(value) -> list[str]:
+    """Every text in a plugin's table (a title, a tuple of titles, (tab, (titles...)) nested)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (tuple, list)):
+        return [t for v in value for t in _texts(v)]
+    return []
+
+
+def plugin_strings() -> list[str]:
+    """The words a plugin's pop-up and store card show that no tr("...") call writes out: its card and tab titles,
+    field names (made from its settings' keys), labels, units, drop-down choices, buttons and Looks, and its store
+    card's name, about and works-with line. The pop-up (app/settings_dialog.py) hands each of them to tr()/tt().
+    Needs SprigCast's packages (it loads every plugin): without them it lists none and says so."""
+    import importlib
+    import os
+    import pkgutil
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        import sprigcast.sources
+        import sprigcast.store
+        from sprigcast import plugin_store
+        from sprigcast.app import settings_dialog as sd
+        from sprigcast.core import source as source_mod
+    except Exception as exc:  # noqa: BLE001
+        print(f"(plugin words left out: {type(exc).__name__}: {exc})", file=sys.stderr)
+        return []
+    for pkg in (sprigcast.sources, sprigcast.store):
+        for mod in pkgutil.iter_modules(pkg.__path__):
+            try:
+                importlib.import_module(f"{pkg.__name__}.{mod.name}")
+            except Exception as exc:  # noqa: BLE001
+                print(f"(plugin {mod.name} left out: {type(exc).__name__})", file=sys.stderr)
+    found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values())
+    for cls in list(source_mod._REGISTRY.values()):
+        found.update(_texts(getattr(cls, "label", None)))
+        cards = tuple(getattr(cls, "cards", None) or ())
+        found.update(title for title, _keys in cards if isinstance(title, str))
+        found.update(_texts(getattr(cls, "tabs", None) or ()))
+        for name, short in dict(getattr(cls, "tab_names", None) or {}).items():
+            found.update((name, short))
+        found.update(_texts(list(dict(getattr(cls, "card_switches", None) or {}))))
+        for v in (getattr(cls, "labels", None), getattr(cls, "placeholders", None), getattr(cls, "units", None)):
+            found.update(t for t in dict(v or {}).values() if isinstance(t, str))
+        for buttons in dict(getattr(cls, "card_buttons", None) or {}).values():
+            found.update(text for text, _job in buttons if isinstance(text, str))
+        found.update(n for n in dict(getattr(cls, "looks", None) or {}) if isinstance(n, str))
+        for options in dict(getattr(cls, "choices", None) or {}).values():
+            if callable(options):
+                continue
+            for option in options or ():
+                label = option[1] if isinstance(option, (tuple, list)) and len(option) > 1 else option
+                if isinstance(label, str):
+                    found.add(label)
+        for key in dict(getattr(cls, "defaults", None) or {}):
+            name, unit = sd._unit_split(sd._label(key))
+            found.update((name, unit))
+            if key.endswith("color"):
+                colour = sd._label(key)
+                found.add(colour[:-6] if colour.lower().endswith(" color") and len(colour) > 6 else colour)
+    for plugin in plugin_store.catalog():
+        found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
+    return sorted(t for t in found if t and re.search(r"[A-Za-z]{2}", t))
 
 
 def missing(code: str) -> list[str]:
     path = LANG_DIR / f"{code}.json"
     have = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    return [s for s in strings() if not have.get(s)]
+    return [s for s in sorted(set(strings()) | set(plugin_strings())) if not have.get(s)]
 
 
 def main(argv: list[str] | None = None) -> int:
