@@ -48,6 +48,7 @@ import numpy as np
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
 from sprigcast import community
 from sprigcast.core import cards, family, painted, style
+from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, register_item_menu
 
@@ -61,6 +62,7 @@ PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 4, "adds": "S
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
 MOST = 99_999_999
+FAMILY_H = 220  # cards.H: the family card is drawn this tall
 W = 560  # the card's width (box units); its height grows with the number of goals
 PAD = 30  # the card's edge to the first and after the last line
 ROW = 66  # one goal's line to the next
@@ -434,9 +436,9 @@ class GoalTrackerSource(Source):
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if a number changed meanwhile
     sharp = True  # drawn at the size it's shown
-    own_sprig = (W, card_height(2))
+    own_sprig = (W, FAMILY_H)  # the family card: W x H
     own_sprig_corner = "top_right"
-    own_sprig_height = 0.16
+    own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
     @classmethod

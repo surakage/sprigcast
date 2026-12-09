@@ -367,6 +367,12 @@ class SceneFolder(BaseModel):
 # captions (bottom), from app/safe_zones.py: corner cards and bands start inside the rest.
 PORTRAIT_TOP, PORTRAIT_BOTTOM = 0.12, 0.225
 CARD_ROW = 0.14  # a corner card's height, as a share of the canvas's short side (Stream timer, Now playing)
+# (user 2026-12-08, Dew's PC pass: "the scaling you did make that the base size from now on, shape that is") the
+# overlay family's cards (Goal Tracker, Ad Break, Break & End Guard, Roll Call, Fan Crown, First Five...) start one
+# width: 480 on a 1920 x 1080 canvas, 508 on a 1080 x 1920 one, their height following each card's own shape. A
+# class asks for it with own_sprig_height = CARD_START.
+CARD_START = "card"
+CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas's short side
 PART_KIND = "scene"  # source kind that places a part inside another scene
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
@@ -2210,7 +2216,9 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
                 y_bottom = min(b[1] for b in hit) - margin
         return placed(scale, first[0], first[1])
 
-    if height_share:
+    if height_share == CARD_START:
+        scale = short * (CARD_START_W_TALL if portrait else CARD_START_W) / size[0]
+    elif height_share:
         scale = short * height_share / size[1]
     else:
         scale = short * 0.36 / size[0]  # about a third of the short side

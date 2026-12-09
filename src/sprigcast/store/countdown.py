@@ -47,6 +47,7 @@ import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
 from sprigcast.core import cards, family, painted
+from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
@@ -362,10 +363,10 @@ class CountdownSource(Source):
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown
-    own_sprig = (W, H)
+    own_sprig = (round(H * 440 / 170), H)  # the family card's own shape (440 x 170), drawn H tall
     own_sprig_corner = "top_left"
     card_box = (W, "left")  # main_window keeps the card where it was when its box grows or shrinks
-    own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
+    own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
     @classmethod

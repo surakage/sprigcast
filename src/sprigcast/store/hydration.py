@@ -33,6 +33,7 @@ import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted, showing
+from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
@@ -154,9 +155,9 @@ class HydrationSource(Source):
     sleeps = True  # off screen it does nothing
     keeps_picture = True
     sharp = True
-    own_sprig = (W, H)
+    own_sprig = (round(H * 470 / 200), H)  # the family card's own shape (470 x 200), drawn H tall
     own_sprig_corner = "bottom_left"
-    own_sprig_height = 0.14
+    own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
