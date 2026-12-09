@@ -606,6 +606,7 @@ MIC_QUIET_S = 120.0  # Garden check: a mic quiet this long while live or recordi
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
+    _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
 
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
@@ -9241,15 +9242,41 @@ class MainWindow(QMainWindow):
         """A chapter mark in the recording at this moment (hotkey, Stream Deck, API). Editors and players
         list them, so a long VOD can jump straight to the good parts. Returns a problem, or None."""
         session = self.recording
-        if session is None:
+        on_twitch = self.streaming is not None and getattr(self, "_live_on_twitch", False)
+        if session is None and not on_twitch:
             return "Not recording."
         self._chapters_marked = getattr(self, "_chapters_marked", 0) + 1
         name = (name or "").strip()[:80] or f"Chapter {self._chapters_marked}"
-        if not getattr(session, "mark_chapter", lambda _n: False)(name):
-            return "The recording hasn't started writing yet."
-        log.info("chapter mark %r at %.0f s", name, session.elapsed)
+        if session is not None:
+            if not getattr(session, "mark_chapter", lambda _n: False)(name):
+                if not on_twitch:
+                    return "The recording hasn't started writing yet."
+            else:
+                log.info("chapter mark %r at %.0f s", name, session.elapsed)
+        if on_twitch:
+            self._twitch_marker(name)  # the same moment marked on the Twitch VOD (upgrade list Q5)
         self._say(tr("Marked: {name}", name=name))
         return None
+
+    def _twitch_marker(self, name: str) -> None:
+        """A Twitch stream marker, on a worker (a web call). A problem is said once, plainly."""
+        from sprigcast.core import workers
+        from sprigcast.output import stream_details
+
+        def run() -> None:
+            try:
+                at = stream_details.twitch_marker(name)
+                log.info("twitch: stream marker %r at %s s", name, at)
+            except Exception as exc:  # noqa: BLE001 - not live yet on Twitch, no permission, the network
+                log.info("twitch: no stream marker (%s)", exc)
+                if not getattr(self, "_marker_said", False):
+                    self._marker_said = True  # once a run: the chapter key still marks the recording
+                    self._marker_problem.emit(f"No Twitch stream marker: {exc}")
+
+        if not getattr(self, "_marker_connected", False):
+            self._marker_connected = True
+            self._marker_problem.connect(lambda text: self.statusBar().showMessage(tr(text), 10000))
+        workers.run(run, name="twitch-marker")
 
     def _side_status(self, kind: str, seconds: int | None, details: str = "", warn: bool = False) -> None:
         """The header's one clock while live or recording (whichever has run longest, no label: the pink
@@ -9640,6 +9667,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.health import SessionHealth
 
         self._health = SessionHealth(self.streaming)
+        services = {o.id: o for o in self.collection.outputs}
+        self._live_on_twitch = any(getattr(services.get(t.output_id), "service", "") == "twitch" and
+                                   getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
         self._record_with_stream()

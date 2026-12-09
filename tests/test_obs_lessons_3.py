@@ -360,3 +360,25 @@ def test_the_api_pauses_and_marks(monkeypatch):
     host.mark_chapter = lambda name="": "Not recording."
     with pytest.raises(ApiError):
         api.record_chapter({})
+
+
+def test_the_chapter_key_also_marks_the_twitch_stream(monkeypatch):
+    """Upgrade list Q5: while live on Twitch the chapter key drops a stream marker too, recording or not."""
+    import types
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core import workers
+    from sprigcast.output import stream_details
+
+    asked = []
+    monkeypatch.setattr(stream_details, "twitch_marker", lambda name: asked.append(name) or 120)
+    monkeypatch.setattr(workers, "run", lambda job, *a, name="": job())
+    said = []
+    w = types.SimpleNamespace(recording=None, streaming=object(), _live_on_twitch=True, _say=said.append,
+                              _marker_problem=types.SimpleNamespace(connect=lambda f: None, emit=said.append),
+                              statusBar=lambda: None)
+    w._twitch_marker = lambda name: MainWindow._twitch_marker(w, name)
+    assert MainWindow.mark_chapter(w, "Boss fight") is None
+    assert asked == ["Boss fight"]
+    w.streaming = None
+    assert MainWindow.mark_chapter(w, "x") == "Not recording."
