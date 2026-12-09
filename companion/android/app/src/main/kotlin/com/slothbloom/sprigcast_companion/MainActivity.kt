@@ -18,9 +18,14 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/screen_sound").setMethodCallHandler { call, result ->
             when (call.method) {
                 "supported" -> result.success(ScreenSound.supported())
-                "start" -> result.success(ScreenSound.start())
+                "start" -> {
+                    val on = ScreenSound.start()
+                    if (on) PhoneQuiet.quiet(applicationContext)
+                    result.success(on)
+                }
                 "stop" -> {
                     ScreenSound.stop()
+                    PhoneQuiet.restore(applicationContext)
                     result.success(null)
                 }
                 else -> result.notImplemented()
