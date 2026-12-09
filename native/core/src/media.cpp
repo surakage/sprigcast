@@ -830,13 +830,18 @@ void Core::say_gives(const std::string &gives, int given_w, int given_h, double 
                                                  static_cast<double>(max_h.load()) / std::max(1, given_h)});
     const int shown_w = std::max(2, static_cast<int>(given_w * fit_k) / 2 * 2);
     const int shown_h = std::max(2, static_cast<int>(given_h * fit_k) / 2 * 2);
+    // A Mac's AVFoundation says no rate (0) for a FaceTime camera that gives 30 a second: "at 0 fps" read as a
+    // camera giving nothing (0.6 test build 3). Its rate is then said as not told.
+    char rate_text[32];
+    if (rate > 0) std::snprintf(rate_text, sizeof rate_text, "at %.4g fps", rate);
+    else std::snprintf(rate_text, sizeof rate_text, "(rate not told)");
     char text[300];
     if (fit_k < 1.0)
-        std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps, shrunk to %dx%d as it is read",
-                      given_w, given_h, gives.c_str(), rate, shown_w, shown_h);
+        std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s %s, shrunk to %dx%d as it is read",
+                      given_w, given_h, gives.c_str(), rate_text, shown_w, shown_h);
     else
-        std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps", given_w, given_h, gives.c_str(),
-                      rate);
+        std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s %s", given_w, given_h, gives.c_str(),
+                      rate_text);
     sc::log_line(SC_LOG_INFO, text);
     std::snprintf(text, sizeof text, "media: the camera's colors: matrix %s, transfer %s, range %s", matrix, transfer,
                   range);
