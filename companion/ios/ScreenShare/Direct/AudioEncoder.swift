@@ -10,6 +10,7 @@ final class AudioEncoder {
   var onFrame: ((Data, Double) -> Void)?
   static let sampleRate = 48_000
   static let channels = 2
+  static let headroom: Float = 0.708  // -3 dB
 
   private let pcm = AVAudioFormat(
     commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: AVAudioChannelCount(channels),
@@ -72,9 +73,13 @@ final class AudioEncoder {
       return input
     }
     if error != nil || out.frameLength == 0 { return }
+    // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
     for ch in 0..<Int(pcm.channelCount) {
       let p = out.floatChannelData![ch]
-      for i in 0..<Int(out.frameLength) { peak = max(peak, abs(p[i])) }
+      for i in 0..<Int(out.frameLength) {
+        p[i] = max(-1, min(1, p[i] * Self.headroom))
+        peak = max(peak, abs(p[i]))
+      }
     }
     append(out)
     pack()
