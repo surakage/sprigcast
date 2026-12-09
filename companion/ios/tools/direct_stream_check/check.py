@@ -5,6 +5,7 @@ import av
 c = av.open(sys.argv[1], format="mpegts")
 print("streams:", [(s.type, s.codec_context.name) for s in c.streams])
 sizes, audio, errors = [], 0, 0
+pcm = []
 for packet in c.demux():
     try:
         for frame in packet.decode():
@@ -12,6 +13,7 @@ for packet in c.demux():
                 sizes.append((round(float(frame.pts * packet.stream.time_base), 2), frame.width, frame.height, frame.key_frame))
             else:
                 audio += frame.samples
+                pcm.append(frame.to_ndarray()[0].astype("float64").ravel())
     except av.AVError as e:
         errors += 1
         print("decode error:", e)
@@ -20,4 +22,18 @@ print("sizes seen:", sorted({(w, h) for _, w, h, _ in sizes}))
 print("keyframes at:", [t for t, _, _, k in sizes if k])
 print("audio samples:", audio, f"(~{audio / 48000:.2f} s)")
 print("errors:", errors)
+clean = False
+try:
+    import numpy as np
+    x = np.concatenate(pcm)[48000:48000 * 3]  # skip the start
+    spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    freqs = np.fft.rfftfreq(len(x), 1 / 48000)
+    tone = spectrum[(freqs > 430) & (freqs < 450)].sum() ** 2
+    total = (spectrum ** 2).sum()
+    purity = tone / total
+    print(f"sound: peak {20 * np.log10(np.abs(x).max() + 1e-12):.1f} dBFS (tone sent at -12.3), 440 Hz share of energy {purity:.3f}")
+    clean = purity > 0.9
+except Exception as e:
+    print("sound check skipped:", e)
+print("SOUND CLEAN" if clean else "SOUND DIRTY")
 print("PASS" if sizes and not errors and len({(w, h) for _, w, h, _ in sizes}) == 2 and audio > 48000 else "FAIL")

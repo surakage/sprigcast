@@ -42,14 +42,16 @@ func picture(_ i: Int) -> CVPixelBuffer {
 func tone(start: Int, frames: Int) -> CMSampleBuffer {
   var asbd = AudioStreamBasicDescription(
     mSampleRate: 44100, mFormatID: kAudioFormatLinearPCM,
-    mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, mBytesPerPacket: 4,
+    // big-endian, the way ReplayKit hands over the apps' sound (flags 0xe)
+    mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsBigEndian,
+    mBytesPerPacket: 4,
     mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0)
   var format: CMAudioFormatDescription?
   CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0,
     magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
   var samples = [Int16](repeating: 0, count: frames * 2)
   for f in 0..<frames {
-    let v = Int16(8000 * sin(2 * Double.pi * 440 * Double(start + f) / 44100))
+    let v = Int16(8000 * sin(2 * Double.pi * 440 * Double(start + f) / 44100)).bigEndian
     samples[2 * f] = v; samples[2 * f + 1] = v
   }
   var block: CMBlockBuffer?
