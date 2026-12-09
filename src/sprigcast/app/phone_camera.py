@@ -93,6 +93,14 @@ def sync(collection) -> bool:
     return changed
 
 
+def fitted(video: tuple[int, int], long_side: int = 1280) -> tuple[int, int]:
+    """The phone's picture shape with its long side at long_side (even numbers): a 1080x2340 screen -> 590x1280."""
+    w, h = video
+    if w >= h:
+        return long_side, max(2, round(long_side * h / w / 2) * 2)
+    return max(2, round(long_side * w / h / 2) * 2), long_side
+
+
 def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
     """Phone Camera leaves that follow the phone and whose picture now comes the other way up (the phone was
     turned): each one's shape is set to match, and (leaf, old size, new size) is returned so the window turns
@@ -107,9 +115,14 @@ def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
         if video is None or video[0] == video[1]:
             continue
         old = (int(config.settings.get("width", 1280)), int(config.settings.get("height", 720)))
-        if (old[0] > old[1]) == (video[0] > video[1]):
+        if _server.stream_live(config.settings["phone"]):  # the engine draws the stream at the leaf's size: take
+            new = fitted(video)  # the phone's own shape, not 16:9 (Oak 2026-12-09)
+            if new == old:
+                continue
+        elif (old[0] > old[1]) == (video[0] > video[1]):
             continue
-        new = SHAPES[0][1] if video[0] > video[1] else SHAPES[1][1]
+        else:
+            new = SHAPES[0][1] if video[0] > video[1] else SHAPES[1][1]
         config.settings = {**config.settings, "width": new[0], "height": new[1]}
         out.append((config, old, new))
     return out

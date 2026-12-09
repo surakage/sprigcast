@@ -665,3 +665,27 @@ def test_a_phone_screen_keeps_its_last_picture_while_the_link_holds(server, monk
     leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", phone_camera.KIND_KEY: "screen", "url": ""})
     assert phone_camera.sync(SimpleNamespace(sources=[leaf]))
     assert leaf.settings["url"] == server.view_url("code1", True)
+
+
+def test_a_streamed_phone_gives_the_engine_its_own_shape(server, monkeypatch):
+    """Oak 2026-12-09: the engine tells the size of the phone's /stream; the leaf takes the phone's own shape
+    while it streams, and stream_live() says when it stopped (so the leaf can go back to its page)."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    assert not server.stream_live("code1")
+    _get(server.view_url("code1") + "/offer?after=0")  # the leaf's page has asked: its session exists
+    relay = server.relays["code1"] = phone_server.StreamRelay()
+    relay.send(relay.begin(), b"\x47" * 188)
+    assert server.stream_live("code1")
+    server.note_stream_size("code1", (1080, 2340))
+    assert server.video_size("code1") == (1080, 2340)
+    monkeypatch.setattr(phone_camera, "_server", server)
+    leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", "width": 1280, "height": 720,
+                                                     phone_camera.FOLLOW: True})
+    assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
+        [((1280, 720), (590, 1280))]
+    assert phone_camera.turned(SimpleNamespace(sources=[leaf])) == []  # already that shape
+    relay.last -= phone_server.STREAM_LIVE_S + 1
+    assert not server.stream_live("code1") and server.video_size("code1") is None
+    assert phone_camera.fitted((2340, 1080)) == (1280, 590)

@@ -49,6 +49,7 @@ VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
 STREAM_CAPS = {"stream": ["mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
+STREAM_LIVE_S = 5.0  # a phone stream with no piece for this long (and no request open) has stopped
 STREAM_SEND_S = 0.5  # the engine taking longer than this for a piece: that piece is dropped (the phone's newest wins)
 STOP_AFTER_S = 30.0  # a Phone Camera leaf gone this long: its phone is forgotten (and the server stops if none is left)
 SEEN_FOR_S = 6.0  # a phone not heard from in this long counts as gone
@@ -106,6 +107,7 @@ class Session:
         self.report = ""  # what the leaf's page last said it receives (logged when it changes)
         self.report_at = 0.0  # when a report line was last logged
         self.frames = 0  # pictures the leaf's page had decoded at its last report
+        self.stream_video: tuple[int, int] | None = None  # the engine's picture size of the phone's /stream
         self.video = (0, 0)  # the phone's picture as it arrives, turned the way the phone is held
         self.video_at = 0.0
         self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
@@ -249,6 +251,8 @@ class StreamRelay:
         self.stream = 0  # the phone stream sending now: a newer one takes over
         self.sent = self.dropped = 0
         self._recent: list[tuple[float, int, int, float]] = []  # (when, bytes, dropped, seconds blocked) last 2 s
+        self.open = 0  # /stream requests sending now
+        self.last = 0.0  # when the last piece came (monotonic)
         threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
 
     def _accept(self) -> None:
@@ -290,6 +294,7 @@ class StreamRelay:
                         self._client = None
                 client.close()
         now = time.monotonic()
+        self.last = now
         self.sent += len(piece) - dropped
         self.dropped += dropped
         with self._lock:
@@ -484,8 +489,28 @@ class PhoneServer:
         except OSError as exc:
             log.warning("phone camera: couldn't keep the paired phones: %s", exc)
 
+    def note_stream_size(self, code: str, size: tuple[int, int]) -> None:
+        """The engine's word on the picture size of this leaf's phone stream (Oak: called from the render thread
+        with the decoded picture's real size), so the leaf turns and takes the phone's shape as with the page."""
+        with self.lock:
+            s = self.sessions.get(code)
+            if s is not None and size[0] > 0 and size[1] > 0:
+                s.stream_video = (int(size[0]), int(size[1]))
+
+    def stream_live(self, code: str) -> bool:
+        """A phone is streaming this leaf's picture straight to the engine: a /stream request is open, or a piece
+        came within STREAM_LIVE_S. False lets the leaf go back to its page (an older app, another phone)."""
+        with self.lock:
+            relay = self.relays.get(code)
+        return relay is not None and (relay.open > 0 or time.monotonic() - relay.last < STREAM_LIVE_S)
+
     def video_size(self, code: str) -> tuple[int, int] | None:
         """The phone's picture as the leaf last received it (turned as the phone is held), while it's sending."""
+        if self.stream_live(code):
+            with self.lock:
+                s = self.sessions.get(code)
+                if s is not None and s.stream_video:
+                    return s.stream_video
         with self.lock:
             s = self.sessions.get(code)
             if s is None or not s.video_at or time.monotonic() - s.video_at > SEEN_FOR_S:
@@ -634,6 +659,8 @@ def _handler(server: PhoneServer, phone: bool):
                 self._send(401)
                 return
             mine = relay.begin()
+            with server.lock:
+                relay.open += 1
             log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
             sent = 0
             try:
@@ -645,6 +672,8 @@ def _handler(server: PhoneServer, phone: bool):
                     session.seen = time.monotonic()
             except (OSError, ValueError) as exc:
                 log.info("phone camera: the phone's stream ended (%s)", type(exc).__name__)
+            with server.lock:
+                relay.open -= 1
             self.close_connection = True
             log.info("phone camera: the phone stopped streaming (%.1f MB received)", sent / 1e6)
             try:
