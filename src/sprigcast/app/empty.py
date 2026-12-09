@@ -203,9 +203,6 @@ class EmptyState(QWidget):
         if need > 0 and need != self.minimumHeight():
             self.setMinimumHeight(need)
 
-    def set_text(self, text: str) -> None:
-        self.label.setText(tr(text))
-
 
 class LiveCheer(QWidget):
     """"You're live!": the waving sloth with a softly pulsing live dot, shown a few seconds when a stream starts.

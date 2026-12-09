@@ -468,6 +468,25 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | --- | --- | --- |
 | `viewers.counts` | While live: how many watch on each platform (YouTube, Twitch, Kick), read at most once a minute; never waits. A platform not live: live false; viewers null: no number yet. | none |
 
+### chat
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in) |
+
+### reward
+
+Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Rewards) can be paused; another
+app's answers `not_allowed` with reason `not_mine`. A connected app's message waits for Twitch or Kick; a web link
+or a step uses the rewards SprigCast read last.
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `rewards.list` | Every reward: `reward`, `rewardId`, `platform`, `cost`, `on`, `paused`, `mine` and its settings. | `platform` (optional: `twitch`, the default, or `kick`) |
+| `reward.pause` | Pause one: viewers see it but can't redeem it. | `reward` (name or id; `rewardId`: only an id), `platform` (optional) |
+| `reward.resume` | Let viewers redeem it again. | `reward`, `platform` (optional) |
+| `reward.toggle` | Pause it if it's open, open it if it's paused. | `reward`, `platform` (optional) |
+
 The answer: `{"platforms": {"youtube": {"live": true, "viewers": 4, "broadcasts": [...]}, "twitch": {"live": true, "viewers": 5}, "kick": {"live": false}}, "updatedAt": "2026-11-26T23:20:00Z"}`. A platform is live when SprigCast is sending to one of its places. `viewers` is null until the first read is in, or while the platform doesn't show the stream as live yet. `"signedIn": false` means SprigCast has no Twitch or Kick sign-in to read it with (Settings → Stream). YouTube's entry is youtube.viewers's answer. Each platform is read only while it's live and someone keeps asking, at most once a minute, with the sign-in SprigCast already has.
 
 ## Web page sources

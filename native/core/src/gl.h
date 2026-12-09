@@ -69,6 +69,12 @@ namespace sc::gl {
     X(glUniform3f, PFNGLUNIFORM3FPROC)                                       \
     X(glUniform4f, PFNGLUNIFORM4FPROC)                                       \
     X(glUniform4fv, PFNGLUNIFORM4FVPROC)                                     \
+    X(glUniform4uiv, PFNGLUNIFORM4UIVPROC)                                   \
+    X(glGenSamplers, PFNGLGENSAMPLERSPROC)                                   \
+    X(glDeleteSamplers, PFNGLDELETESAMPLERSPROC)                             \
+    X(glBindSampler, PFNGLBINDSAMPLERPROC)                                   \
+    X(glSamplerParameteri, PFNGLSAMPLERPARAMETERIPROC)                       \
+    X(glSamplerParameterfv, PFNGLSAMPLERPARAMETERFVPROC)                     \
     X(glGenVertexArrays, PFNGLGENVERTEXARRAYSPROC)                           \
     X(glDeleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC)                     \
     X(glBindVertexArray, PFNGLBINDVERTEXARRAYPROC)                           \

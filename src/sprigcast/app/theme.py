@@ -479,11 +479,6 @@ def ink_on(color: str, on: str, least: float = INK_TEXT) -> str:
     return _INKS[key]
 
 
-def tile_for_white(color: str) -> str:
-    """A colored tile that holds a white icon, as it is drawn in this run: itself in a dark theme; in a light one deep
-    enough for the white icon to read (INK_TILE)."""
-    return ink_on(color, "#ffffff", INK_TILE)
-
 
 # Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
 # The same in every theme: icons never change between Dark and Light.
@@ -871,13 +866,6 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
     )
 
-
-def round_button_style(size: int = 28) -> str:
-    """A round icon button (the mute and gear under each sound strip): a soft fill with no hard edge, a lighter
-    fill on hover, a soft red when checked (muted: "off", never green) and a green ring only for keyboard focus.
-    Its height is pinned in the style too: the app's min-height otherwise squeezed these to 20 px, too short for
-    their round ends, so Qt drew them square (StreamBridge / user 2026-11-21)."""
-    return disc_style(size, ring=True)
 
 
 _CROSS_ICONS: dict = {}  # (colour, size): one drawn × for every button that shows it
@@ -1636,27 +1624,6 @@ def paint_leaf(p: QPainter, rect: QRectF, filled: bool, colour: str | QColor = A
 ACCENT_DARK = _themed("ACCENT_DARK", "#2a9c5e")  # a deeper leaf green, for a sprout drawn on a light knob
 V1_KNOB = _themed("V1_KNOB", "#e6f8ec")  # Version 1's slider knob: a pale mint inside the green ring
 
-
-def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) -> None:
-    """Two small leaves on a stem, filling `rect` (the same sprout as a picked radio seed)."""
-    colour = QColor(colour)
-    x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
-    at = lambda u, v: QPointF(x + u / 24 * w, y + v / 24 * h)  # noqa: E731 (24 px design grid)
-    p.save()
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(QPen(colour, max(1.0, w / 14), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(at(12, 18), at(12, 11))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(colour)
-    right = QPainterPath(at(12, 12))
-    right.cubicTo(at(12, 8), at(15, 6), at(18, 6))
-    right.cubicTo(at(18, 9.5), at(15.5, 11.5), at(12, 12))
-    left = QPainterPath(at(12, 13.5))
-    left.cubicTo(at(12, 10.5), at(9.5, 9), at(6.5, 9))
-    left.cubicTo(at(6.5, 12), at(9, 13.5), at(12, 13.5))
-    p.drawPath(right)
-    p.drawPath(left)
-    p.restore()
 
 
 def _v1_box_svg(fill: str, edge: str, tick: str | None) -> str:

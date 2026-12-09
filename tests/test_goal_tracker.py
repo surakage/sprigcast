@@ -170,3 +170,26 @@ def test_a_real_count_from_all_places_shows_each_place_under_the_bar(monkeypatch
     assert g.split_places(rows[0]) == [("twitch", "1,120"), ("youtube", "—")]  # Kick shares no follower count
     rows = g.goals({"goal_1": "follows", "goal_1_target": 2500, "goal_1_real": True, "goal_1_from": "twitch"})
     assert g.split_places(rows[0]) == []
+
+
+def test_a_passed_goal_reads_reached_plus_the_extra(gt):
+    """(Dew 12-08 sweep #31) "6 / 5" looked wrong: the target reached and the extra on top."""
+    assert gt.line_text({"count": 6, "target": 5}) == "5 / 5 +1"
+    assert gt.line_text({"count": 5, "target": 5}) == "5 / 5"
+    assert gt.line_text({"count": 1200, "target": 1000}) == "1,000 / 1,000 +200"
+
+
+def test_simulate_counts_a_made_up_event_on_its_goal_only(gt):
+    """(sweep #31) Simulate: a follow, sub or bits per goal kind switched on; nothing saved."""
+    cls = gt.GoalTrackerSource
+    s = {**cls.defaults, "goal_1": "follows", "goal_1_from": "twitch", "goal_2": "bits", "goal_3": ""}
+    ids = [sid for sid, _label, _place in cls.simulations(s)]
+    assert ids == ["twitch:follow", "twitch:cheer"]  # follows only from Twitch; bits are Twitch's own
+    rows = gt.simulated_rows({**s, "goal_1_count": 4, "goal_1_target": 5, "goal_2_count": 0}, "twitch:follow")
+    assert (rows[0]["count"], rows[0]["done"], rows[1]["count"]) == (5, True, 0)
+    src = create_source(gt.KIND, "g1", dict(s))
+    before = src.settings["goal_1_count"]
+    assert src.simulate("twitch:follow") and not src.simulate("kick:follow")
+    assert src.video_frame() is not None and src.settings["goal_1_count"] == before
+    pic, sim = cls.sample(s), cls.sample(s, simulation="twitch:follow")
+    assert pic is not None and sim is not None and pic != sim

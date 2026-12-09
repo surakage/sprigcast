@@ -832,12 +832,6 @@ class LivePanel(QWidget):
         self._groups[box] = [s.id for s in scenes]
         column.addWidget(box)
 
-    def _add_grid(self, scenes, colour: str | None = None) -> None:
-        flow_box = QWidget()
-        flow = FlowLayout(flow_box, spacing=8)
-        for button in self._tiles(scenes, colour):
-            flow.addWidget(button)
-        self.rows.addWidget(flow_box)
 
     def _tiles(self, scenes, colour: str | None = None, plain: bool = False) -> list:
         tiles = []

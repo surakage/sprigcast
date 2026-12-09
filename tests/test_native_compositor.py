@@ -3,6 +3,7 @@
 The pictures in tests/native_golden are today's compositor's drawing of the cases in tests/native_cases.py.
 The engine must draw the same; today's compositor must still draw them too, or they are remade."""
 
+import ctypes
 import sys
 import time
 
@@ -118,16 +119,6 @@ def test_golden_nv12_matches_todays_compositor(python_compositor, shape):
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 # Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux (docs/native-engine.md).
 needs_drawing = pytest.mark.skipif(not sprigcore.drawing_available(), reason="libsprigcore isn't built here")
-# The OpenGL compositor (macOS, Linux; its engine too, with SPRIGCAST_ENGINE=native): Prism's shader files come in a
-# later step.
-GL_ONLY = sys.platform != "win32" and sprigcore.drawing_available()
-
-
-def not_on_gl_yet(case):
-    if GL_ONLY and case.name == "prism":
-        pytest.skip("the OpenGL compositor doesn't draw this yet")
-
-
 @pytest.fixture(scope="module")
 def device():
     with sprigcore.Device(warp=True) as dev:
@@ -137,7 +128,6 @@ def device():
 @needs_drawing
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
-    not_on_gl_yet(case)
     got = nc.draw_native(device, case)
     stats = nc.compare(got, golden(case))
     if not nc.close_enough(stats):
@@ -157,8 +147,7 @@ def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp
     assert nc.close_enough(stats), f"{name}: {stats} (native picture in {tmp_path})"
 
 
-@needs_engine
-@pytest.mark.skipif(GL_ONLY, reason="the OpenGL engine doesn't compile Prism's shader files yet")
+@needs_drawing
 def test_a_shader_file_the_card_wont_take_says_why_and_the_picture_is_drawn_as_it_is(device, tmp_path):
     """The reader passes anything shaped like a shader; the graphics card's compiler has the last word."""
     bad = tmp_path / "bad.shader"
@@ -527,3 +516,106 @@ def test_the_engine_shows_a_mac_screen_helpers_file_without_python_copying_it(tm
     finally:
         if fd >= 0:
             os.close(fd)
+
+
+@needs_drawing
+def test_a_move_is_drawn_by_the_card_where_python_puts_each_piece(device):
+    """sc_canvas_render_move on every engine (OpenGL too since 2026-12-09): a piece in both blooms glides from where
+    it was to where it goes, move.cpp's quads drawn straight onto the canvas."""
+    pic = np.zeros((16, 16, 4), np.uint8)
+    pic[...] = (255, 0, 0, 255)
+    device.upload("a", pic)
+
+    def quad(x):
+        return [(x, 0, 0, 0), (x + 16, 0, 1, 0), (x, 16, 0, 1), (x + 16, 16, 1, 1)]
+
+    spec = sprigcore.move_spec([("a", None, quad(0), 1.0, None)], [("a", None, quad(48), 1.0, None)], {0: 0},
+                               "linear", "fade")
+    with sprigcore.Canvas(device, 64, 16) as c:
+        for progress, left in ((0.0, 0), (0.5, 24), (1.0, 48)):
+            sprigcore._check(sprigcore._draw_lib().sc_canvas_render_move(c.handle, ctypes.byref(spec), ctypes.c_double(0.0),
+                                                                               ctypes.c_float(progress)))
+            got = np.frombuffer(c.read_bgra(), np.uint8).reshape(16, 64, 4)
+            red = np.nonzero(got[8, :, 2] > 128)[0]
+            assert red.size and abs(int(red.min()) - left) <= 1 and abs(int(red.max()) - (left + 15)) <= 1, \
+                (progress, red)
+    device.forget("a")
+
+
+@needs_engine
+def test_the_engines_frame_loop_draws_a_move_until_it_ends():
+    """sc_engine_canvas_move on the frame thread: while the Move runs the piece is where it was (a long Move), and
+    once a short one is over the canvas shows the new bloom."""
+    pic = np.zeros((16, 16, 4), np.uint8)
+    pic[...] = (255, 0, 0, 255)
+
+    def quad(x):
+        return [(x, 0, 0, 0), (x + 16, 0, 1, 0), (x, 16, 0, 1), (x + 16, 16, 1, 1)]
+
+    old = Scene(id="old", name="old", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    new = Scene(id="new", name="new", canvas="h",
+                items=[SceneItem(source="a", align="top_left", x=48)])
+    draws = [native_snapshot.SceneDraw("old", old, (64, 16)), native_snapshot.SceneDraw("new", new, (64, 16))]
+    spec = sprigcore.move_spec([("a", None, quad(0), 1.0, None)], [("a", None, quad(48), 1.0, None)], {0: 0},
+                               "linear", "fade")
+
+    def red_from(eng):
+        got = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(16, 64, 4)
+        red = np.nonzero(got[8, :, 2] > 128)[0]
+        return int(red.min()) if red.size else None
+
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", pic, keep=True)
+        native_snapshot.hand_over(eng, native_snapshot.build(draws, {}), native_snapshot.Resources())
+        eng.set_canvas(0, 64, 16)
+        eng.show(0, "old")
+        assert red_from(eng) == 0
+        eng.show(0, "new")
+        eng.move(0, "old", 3600.0, spec)
+        assert red_from(eng) is not None and red_from(eng) <= 1  # an hour-long Move: still where it was
+        eng.move(0, "old", 0.001, spec)
+        deadline = time.monotonic() + 3
+        while red_from(eng) != 48 and time.monotonic() < deadline:
+            pass
+        assert red_from(eng) == 48
+        assert not eng.stats()["faulted"]
+
+
+@needs_drawing
+@pytest.mark.parametrize(("mode", "swapped"), [(0, True), (1, False)])
+def test_a_streamers_shader_file_is_drawn_by_the_engine_with_its_settings(device, tmp_path, mode, swapped):
+    """An item's own shader on every engine (OpenGL too since 2026-12-09): the file's numbers, an int among them,
+    reach the shader through the engine's slots."""
+    from tests.test_shader_files import SWAP
+
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    pic = np.zeros((16, 16, 4), np.uint8)
+    pic[...] = (200, 40, 10, 255)
+    device.upload("a", pic, "RGBA", None)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    fx = VideoEffects(shader=str(path), shader_values=(("strength", (1.0,)), ("mode", (mode,))))
+    resources = native_snapshot.Resources()
+    native_snapshot.hand_over(device, native_snapshot.build([native_snapshot.SceneDraw("h", scene, (16, 16))],
+                                                            {"a": fx}), resources)
+    assert str(path) not in resources.load_errors
+    with sprigcore.Canvas(device, 16, 16) as canvas:
+        canvas.render("h", 0.0)
+        got = np.frombuffer(canvas.read_bgra(), np.uint8).reshape(16, 16, 4)[8, 8, [2, 1, 0]].astype(int)
+    want = (10, 40, 200) if swapped else (200, 40, 10)
+    assert np.abs(got - np.array(want)).max() <= 2, got
+    device.forget("a")
+
+
+@needs_drawing
+@pytest.mark.skipif(sys.platform == "win32", reason="the switch is the OpenGL engine's")
+def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path):
+    from tests.test_shader_files import SWAP
+
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_PRISM", "1")
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (16, 16))],
+                                  {"a": VideoEffects(shader=str(path))})
+    assert not built.shaders

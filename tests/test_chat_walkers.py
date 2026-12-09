@@ -354,3 +354,10 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
     assert "twitch:2" in cw._KNOCKED
     assert cw.face_off(crowd, {"mode": ""}, s) == set() and not cw._KNOCKED  # over: everyone walks again
     assert walker_arena.FIGHT_S > 0
+
+
+def test_preview_simulate_walk_in_changes_the_sample(cw):
+    """(Dew 12-08 sweep #21) Simulate > Twitch > Chatters Walk In changed nothing in the pop-up's Preview."""
+    cls = cw.ChatWalkersSource
+    plain, walking = cls.sample({}), cls.sample({}, simulation="twitch:chat")
+    assert plain != walking

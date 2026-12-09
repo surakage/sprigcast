@@ -544,7 +544,7 @@ def gpu_load() -> float | None:
 def free_space_gb(folder: Path) -> float | None:
     try:
         existing = folder if folder.exists() else Path(folder.anchor or Path.home())
-        return shutil.disk_usage(existing).free / 1e9
+        return shutil.disk_usage(existing).free / 2**30  # GB as Explorer counts them (GiB)
     except OSError:
         return None
 

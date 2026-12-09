@@ -160,6 +160,21 @@ VARIANTS = {
     "ducking": (("ducking", MINT), ("ducking", DIM)),  # Sound key, Ducking: lit while it's on
     "updates": (("updates", MINT), None),  # SprigCast key, Check for updates
     "move": (("move", MINT), ("move", DIM)),  # Show or hide key, Go there or come back: lit while it's moved
+    # Sound key VOD-safe (lit while in VODs); Freeze key Hang and Hide; the SprigCast key's plugin jobs
+    "vodsafe": (("vodsafe", MINT), ("vodsafe", DIM)),
+    "hang": (("hang", MINT), None),
+    "hide": (("hide", MINT), None),
+    "break": (("break", MINT), None),
+    "end": (("end", MINT), None),
+    "alerts": (("alerts", MINT), None),
+    "tts": (("tts", MINT), None),
+    "hydrate": (("hydrate", MINT), None),
+    "clipnext": (("clipnext", MINT), None),
+    "nametag": (("nametag", MINT), None),
+    "emotes": (("emotes", MINT), None),
+    "goal": (("goal", MINT), None),
+    "chat": (("chat", MINT), None),
+    "reward": (("reward", MINT), None),
 }
 KEYS.update({"countdown": (("countdown", DIM), ("countdown", MINT)), "app": (("optimize", MINT), None)})
 
@@ -181,6 +196,19 @@ APP = {
     "countdown": (("countdown", None), ("countdown", "amber")), "app": (("health", "green"),),
     "monitor": (("monitor", "blue"), ("monitor", None)), "ducking": (("duck", "green"), ("duck", None)),
     "updates": (("refresh", "slate"),), "move": (("move", "teal"), ("move", None)),
+    "vodsafe": (("vodsafe", "green"), ("vodsafe", None)),
+    "hang": (("hang", "blue"),),
+    "hide": (("pixel", "slate"),),
+    "break": (("break", "amber"),),
+    "end": (("end", "slate"),),
+    "alerts": (("alerts", "violet"),),
+    "tts": (("tts", "orange"),),
+    "hydrate": (("hydrate", "teal"),),
+    "clipnext": (("clipnext", "violet"),),
+    "nametag": (("nametag", "green"),),
+    "emotes": (("face", "violet"),),
+    "goal": (("goal", "amber"),),
+    "chat": (("tts", "blue"),), "reward": (("reward", "violet"),),
 }
 
 
@@ -195,7 +223,8 @@ def pack_lines(name: str) -> str:
 
 # The new keys' glyphs in the older styles come from the V1 icons too.
 GLYPHS.update({"countdown": pack_lines("countdown"), "optimize": pack_lines("health"), "updates": pack_lines("refresh"),
-               "monitor": pack_lines("monitor"), "ducking": pack_lines("duck"), "move": pack_lines("move")})
+               "monitor": pack_lines("monitor"), "ducking": pack_lines("duck"), "move": pack_lines("move"),
+               "vodsafe": pack_lines("vodsafe"), "hang": pack_lines("hang"), "hide": pack_lines("pixel"), "break": pack_lines("break"), "end": pack_lines("end"), "alerts": pack_lines("alerts"), "tts": pack_lines("tts"), "hydrate": pack_lines("hydrate"), "clipnext": pack_lines("clipnext"), "nametag": pack_lines("nametag"), "emotes": pack_lines("face"), "goal": pack_lines("goal"), "chat": pack_lines("tts"), "reward": pack_lines("reward")})
 
 # Groups for the Colour style (each kind of key its own colour; pink stays for live and recording).
 GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", "transition": "scene", "sprig-state": "scene",
@@ -205,7 +234,8 @@ GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", 
          "filter": "fx", "deaths": "fx", "pngtuber": "fx", "run": "fx",
          "timer": "fx", "timer-reset": "fx", "timer-add": "fx", "replay": "capture", "freeze": "fx",
          "record-pause": "capture", "chapter": "capture", "teleprompter": "sound", "countdown": "fx", "app": "fx",
-         "monitor": "sound", "ducking": "sound", "updates": "fx", "move": "scene"}
+         "monitor": "sound", "ducking": "sound", "updates": "fx", "move": "scene",
+         "vodsafe": "sound", "hang": "fx", "hide": "fx", "break": "scene", "end": "scene", "alerts": "fx", "tts": "sound", "hydrate": "fx", "clipnext": "capture", "nametag": "fx", "emotes": "fx", "goal": "fx", "chat": "sound", "reward": "fx"}
 GROUP_TILE = {"scene": ("#1f7a4d", "#0b3322"), "sound": ("#1f6f86", "#0a2b38"), "capture": ("#8a6a1e", "#3a2a08"),
               "fx": ("#5b4a9a", "#221a45"), "live": ("#b4305f", "#4a0f26")}
 

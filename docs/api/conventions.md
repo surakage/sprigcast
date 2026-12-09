@@ -39,8 +39,8 @@ names are kept working; later versions add the new spellings next to them.
   stop, play, pause, save, take, run.
 - **Events are `noun.pastTense`**: `bloom.shown`, `item.moved`, `clip.saved`.
 - **Ids and names**: everything has an `id` that never changes and a `name` that can. Fields like `bloom` take
-  either. `bloomId`, `sprigId`, `sourceId`, `itemId`, `soundId`, `mediaId`, `filterId` and `placeId` take only
-  an id, so a thing whose name happens to look like another's id is never picked by mistake:
+  either. `bloomId`, `sprigId`, `sourceId`, `itemId`, `soundId`, `mediaId`, `filterId`, `placeId` and `rewardId` take
+  only an id, so a thing whose name happens to look like another's id is never picked by mistake:
   `{"do": "item.hide", "bloomId": "chat-h", "itemId": "capture-3"}`. Giving `bloom` and `bloomId` naming
   different things is a `bad_request` with reason `conflict`. Save the id; show the name. (Store plugins'
   actions take the `*Id` spellings too, and look them up as they do a name or id.)
@@ -103,22 +103,29 @@ app    → {"events": ["bloom", "place.changed", "scenes"]}
 server → {"welcome": {"api": 0, "events": ["bloom", "place.changed"], "unknown": ["scenes"]}}
 ```
 
-## Platform happenings (`alert` and `chat`)
+## Stream events (`alert`) and chat (`chat`)
 
-Follows, subs, gifts, cheers, raids and reward redemptions come from store plugins, in their own event group,
-`alert`, so an app can ask for them without every other plugin event. Every one carries the same fields, whatever
-the platform:
+Follows, subs, gifts, cheers, raids, reward redemptions and going live or offline on Twitch, Kick and YouTube come
+in their own event group, `alert`, as `alert.follow`, `alert.sub`, `alert.resub`, `alert.gift`, `alert.cheer`,
+`alert.raid`, `alert.redeem`, `alert.online` and `alert.offline`. SprigCast listens only while something wants
+them (an Alerts leaf, a plugin, or an app that asked for `alert`). Every one carries the same fields, whatever the
+platform:
 
 | Field | About |
 | --- | --- |
-| `platform` | `twitch`, `kick`, `youtube` or `tiktok` (the same words as a place's `service`) |
-| `id` | The platform's own id for it: the same happening seen twice has the same `id` |
-| `user`, `userId`, `userLogin` | Who did it: display name, the platform's id and login (null when anonymous) |
-| `test` | true when it's a test alert |
+| `platform` | `twitch`, `kick` or `youtube` (the same words as a place's `service`) |
+| `kind` | `follow`, `sub`, `resub`, `gift`, `cheer`, `raid`, `redeem`, `online` or `offline` |
+| `user`, `user_id` | Who did it (empty for an anonymous gift or cheer). API 1: `userId` |
+| `amount` | Bits (cheer), viewers (raid), subs given (gift), months in all (resub), points (redeem) |
+| `money` | What was paid, as the platform shows it (`$5.00`, `100 Kicks`) |
+| `text` | Their message, or what they typed for a reward |
+| `reward`, `reward_id`, `ref` | The reward and the redemption's id (redeem). API 1: `rewardId` |
+| `tier` | `1`, `2`, `3` or `prime` (subs) |
+| `id` | The platform's own id: the same event seen twice (a reconnect) has the same `id` |
+| `test` | true when it came from `events.test` or a plugin's Simulate button |
 
-Chat lines are in the high-volume group `chat`, sent only when asked for by name (`"chat"` or `"chat.received"`).
-Nothing in either group comes until a plugin that sends them is added; [the reference](reference.md#events)
-lists the events.
+`{"do": "events.test", "kind": "raid"}` sends a made-up one to every plugin and app. The high-volume group `chat`
+is sent only to apps that ask for it by name.
 
 ## Errors
 
@@ -171,4 +178,6 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `actions.toggles` | `sound.toggle`, `media.toggleLoop`, `item.toggleLock`, `camera.toggle` |
 | `api.v1` | `"api": 1` in the first message: fields under `data`, camelCase answers and events, events with `group` and `at`, set actions need their value |
 | `actions.aliases` | `record.togglePause` and `filter.share`, newer names for `record.toggle_pause` and `filters.share` |
+| `actions.chat` | `chat.send` says something on Twitch, YouTube, Kick or all of them, as you or the Chat bot |
+| `actions.rewards` | `rewards.list`, and `reward.pause`, `reward.resume`, `reward.toggle` for rewards SprigCast made; `rewardId` |
 | `events.alert` | Event groups `alert` (follows, subs, cheers, raids, redemptions from plugins) and `chat` (chat lines, only when asked for by name) |
