@@ -1,4 +1,5 @@
-"""Tools → Phone Chat (user 2026-12-09): read your chat and answer it from your phone on the home Wi-Fi.
+"""Tools → Phone (user 2026-12-09): every phone piece in one place. Connect the SprigCast Companion app or the phone's
+browser on the home Wi-Fi, see the phones connected, remove one, and where the phone's camera and screen go.
 
 SprigCast serves a small page at http://<this PC>:<port>/phone on the Control API's own port (sprigcast/phone/,
 control/web.py). This window shows a QR code of that page with a one-time pairing code in it: the phone trades the
@@ -13,13 +14,16 @@ pressed. Closing the window ends the code it showed. Nothing here runs unless th
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
 from sprigcast.core.lang import tr
 
 QR_SIZE = 220
+# The names the two phone clients pair with: the Companion app (companion/lib/api/client.dart) and the browser page
+# (sprigcast/phone/). Other paired apps (Stream Deck, Streamer.bot) stay in Settings → Connections only.
+PHONE_NAMES = {"SprigCast Companion": "Companion App", "Phone chat": "Phone Browser"}
 
 
 def page_address(host: str, port: int, code: str = "") -> str:
@@ -34,13 +38,13 @@ def needs_turning_on(settings: dict) -> bool:
 
 class PhoneChatWindow(CardDialog):
     def __init__(self, window, lan_address=None) -> None:
-        super().__init__("Phone Chat", window, width=440)
+        super().__init__("Phone", window, width=440)
         self.window_ = window
         if lan_address is None:
             from sprigcast.app.phone_server import lan_address
         self._lan_address = lan_address
         self.add_close()
-        intro = QLabel(tr("Read and answer your chat from your phone, on the same Wi-Fi as this PC."))
+        intro = QLabel(tr("Run your stream, chat, camera and screen from your phone, on the same Wi-Fi as this PC."))
         intro.setWordWrap(True)
         intro.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(intro)
@@ -126,8 +130,15 @@ class PhoneChatWindow(CardDialog):
         self.joined_card = self.joined_frame.parentWidget()
         self.joined_card.hide()
 
-        tips = QLabel(tr("No camera? Open the address on the phone and type the code. Remove a phone in "
-                         "Settings → Connections."))
+        # Your Phones: the phones paired here, each with Remove
+        self.phones_frame = self.section("Your Phones")
+        self.phones_box = QVBoxLayout()
+        self.phones_box.setSpacing(8)
+        self.phones_frame.addLayout(self.phones_box)
+
+        tips = QLabel(tr("Use the SprigCast Companion app, or open the address in the phone's browser for chat only. "
+                         "Camera and screen: + Add → Phone Camera or Phone Screen (Wi-Fi), then the app's Camera or "
+                         "Screen tab."))
         tips.setWordWrap(True)
         tips.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(tips)
@@ -142,6 +153,7 @@ class PhoneChatWindow(CardDialog):
         self._paired = 0
         self.finished.connect(self._closed)
         self._show_state()
+        self._fill_phones()
 
     # -----------------------------------------------------------------------------------------------
 
@@ -233,13 +245,67 @@ class PhoneChatWindow(CardDialog):
         self.code_note.setText(tr("Code works for {value}:{value2}", value=left // 60,
                                   value2=format(left % 60, "02d")))
 
+    def phones(self) -> list:
+        """The paired phones (the app and the browser page), newest first."""
+        pairing = self.pairing
+        return [d for d in reversed(pairing.devices) if d.name in PHONE_NAMES] if pairing is not None else []
+
+    def _fill_phones(self) -> None:
+        from sprigcast.app.connections_page import last_seen
+
+        while self.phones_box.count():
+            item = self.phones_box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        sessions = getattr(self.server, "sessions", None) or []
+        sessions = list(sessions.values()) if isinstance(sessions, dict) else list(sessions)
+        here = {getattr(s, "key", "") for s in sessions}
+        phones = self.phones()
+        if not phones:
+            none = QLabel(tr("None yet."))
+            none.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+            self.phones_box.addWidget(none)
+        for device in phones:
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            name = QLabel(tr(PHONE_NAMES[device.name]))
+            name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
+            note = QLabel(tr("Connected") if device.key in here else last_seen(getattr(device, "last_seen", "")))
+            note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+            remove = QPushButton(tr("Remove"))
+            remove.setStyleSheet(theme.REMOVE_PILL)
+            remove.setCursor(Qt.CursorShape.PointingHandCursor)
+            remove.setAutoDefault(False)
+            remove.setToolTip(tr("It can't connect any more (connect it again to bring it back)"))
+            remove.clicked.connect(lambda _=False, d=device.id: self._remove(d))
+            row.addWidget(name)
+            row.addWidget(note)
+            row.addStretch(1)
+            row.addWidget(remove)
+            holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            row.setContentsMargins(0, 0, 0, 0)
+            holder.setLayout(row)
+            self.phones_box.addWidget(holder)
+
+    def _remove(self, device_id: str) -> None:
+        pairing = self.pairing
+        key = next((d.key for d in pairing.devices if d.id == device_id), "") if pairing else ""
+        if pairing is not None and pairing.remove(device_id):
+            if hasattr(self.server, "drop_key"):
+                self.server.drop_key(key)
+            self._paired = len(pairing.devices)
+            self._fill_phones()
+            self.adjustSize()
+
     def _connected(self, name: str) -> None:
         self._timer.stop()
         self._paired = len(self.pairing.devices)
         self.pairing.cancel()
         self.qr.clear()
-        self.joined.setText("\u2713 " + tr("{name} is connected.", name=name))
+        self.joined.setText("\u2713 " + tr("{name} is connected.", name=tr(PHONE_NAMES.get(name, name))))
         self.on_card.hide()
+        self._fill_phones()
         self.joined_card.show()
         self.adjustSize()
 
@@ -256,7 +322,7 @@ class PhoneChatWindow(CardDialog):
 
 
 def open_phone_chat(window) -> PhoneChatWindow:
-    """From the main window's Tools menu."""
+    """From the main window's Tools menu (Tools → Phone)."""
     from sprigcast.app.modal import modal
 
     card = PhoneChatWindow(window)

@@ -1,4 +1,4 @@
-// Reading what the phone is given to pair: the QR code from SprigCast (Tools → Phone Chat or Settings →
+// Reading what the phone is given to pair: the QR code from SprigCast (Tools → Phone or Settings →
 // Connections → Pair A Device) is http://<PC on the home network>:<port>/phone#pair=123456.
 import 'dart:convert';
 

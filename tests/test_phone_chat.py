@@ -163,6 +163,14 @@ def test_window_shows_a_code_and_ends_it_on_close():
     assert "Galaxy S25 Ultra is connected." in card.joined.text() and Server.pairing.code == ""
     card._add_another()  # a fresh code for the next phone
     assert not card.on_card.isHidden() and card.joined_card.isHidden() and len(Server.pairing.code) == 6
+    # Your Phones lists the app and the browser page, not other paired apps; Remove signs one out
+    assert card.phones() == []
+    Server.pairing.redeem(Server.pairing.code, "SprigCast Companion")
+    card._tick()
+    assert "Companion App is connected." in card.joined.text()
+    assert [d.name for d in card.phones()] == ["SprigCast Companion"]
+    card._remove(card.phones()[0].id)
+    assert card.phones() == [] and [d.name for d in Server.pairing.devices] == ["Galaxy S25 Ultra"]
     card.reject()
     assert Server.pairing.code == ""  # closing the window ends the code
 

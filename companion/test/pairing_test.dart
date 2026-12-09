@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sprigcast_companion/api/pairing.dart';
 
 void main() {
-  test('reads the QR link from Tools → Phone Chat', () {
+  test('reads the QR link from Tools → Phone', () {
     final link = PairLink.fromQr('http://192.168.1.20:4455/phone#pair=123456')!;
     expect(link.host, '192.168.1.20');
     expect(link.port, 4455);

@@ -4090,7 +4090,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
-        entry(tools_menu, "phone", tt("Phone Chat…")).triggered.connect(lambda: self.open_phone_chat())
+        entry(tools_menu, "phone", tt("Phone…")).triggered.connect(lambda: self.open_phone_chat())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -10185,7 +10185,7 @@ class MainWindow(QMainWindow):
         open_rewards(self)
 
     def open_phone_chat(self) -> None:
-        """Tools → Phone Chat: a QR code that opens chat on a phone on the home Wi-Fi (app/phone_chat_window.py)."""
+        """Tools → Phone: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
         from sprigcast.app.phone_chat_window import open_phone_chat
 
         open_phone_chat(self)
