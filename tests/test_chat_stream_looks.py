@@ -23,7 +23,7 @@ def test_each_look_draws_its_own_way():
     assert not boxes["outline"].bubble[3] and not boxes["minimal"].bubble[3] and not boxes["lines"].bubble[3]
     assert boxes["big"].size == round(chat.ChatBox({"chat_look": "outline"}).size * 1.5)
     assert boxes["outline"].stroke[0] >= 2 and boxes["card"].stroke[0] == 0
-    assert boxes["outline"].marks and not boxes["minimal"].marks and boxes["critter"].marks and boxes["post"].marks
+    assert boxes["outline"].marks and boxes["minimal"].marks and boxes["critter"].marks and boxes["post"].marks
     assert boxes["critter"].bubble[:3] == (244, 243, 238)  # the pale speech bubble, dark words
     assert boxes["critter"].colour[:3] == (29, 38, 34)
     pictures = {key: box.draw(_lines(3)) for key, box in boxes.items()}

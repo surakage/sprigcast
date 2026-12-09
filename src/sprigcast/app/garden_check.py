@@ -217,6 +217,7 @@ class GardenCheckPage(QWidget):
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 22px; font-weight: 900; background: transparent;")
         self.mood = QLabel("", self)
         self.mood.setObjectName("gardenMood")
+        self.mood.hide()  # (user 2026-12-08 "tighten that gap") empty, it still held a line under the title
         words.addStretch(1)
         words.addWidget(title)
         words.addWidget(self.mood)
@@ -320,6 +321,7 @@ class GardenCheckPage(QWidget):
             self.refresh()
         self.history.setText((tt("Back to now") if view == "health" else tt("Last streams")))
         if view == "health":
+            self.mood.hide()  # how things go right now: not a past stream's line
             self._fit_health()
 
     def refresh(self, in_parts: bool = False) -> None:

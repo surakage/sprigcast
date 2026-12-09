@@ -86,6 +86,7 @@ TILE = {
     "orange": ("#ffb27a", "#e8702e", "#7a330c"),
     "slate": ("#c4d2ca", "#7f948a", "#36443d"),
     "rose": ("#ff9ab8", "#e43a72", "#7a1238"),
+    "red": ("#ffa29b", "#e2463d", "#76150f"),  # (Dew's sweep 55) Remove's own: the same red as every other trash
     "lime": ("#d8f08a", "#8cbf26", "#3d5a08"),  # Chat (the colour sheet's own job for it: bring Chat back)
     # (user 2026-12-04 "edit, details, add and sound need there own color") Edit's own: pencil yellow, no longer
     # Cancel's slate

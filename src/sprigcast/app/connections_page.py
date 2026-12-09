@@ -317,7 +317,7 @@ class ConnectionsPage(QWidget):
         self.obs_door.setToolTip(tr("Apps made for OBS (Streamer.bot, THSV StreamBridge) connect as they would to OBS"))
         self.obs_door.setChecked(s["obs_door"])
         bl.addWidget(self.obs_door)
-        self.lan = QCheckBox(tr("Let phones and other computers on my network connect"))
+        self.lan = QCheckBox(tt("Let phones and other computers on my network connect"))
         self.lan.setToolTip(tr("Only needed when the app runs on another device. Keep a password on."))
         self.lan.setChecked(s["lan"])
         bl.addWidget(self.lan)
