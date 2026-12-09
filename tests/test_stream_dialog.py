@@ -392,7 +392,7 @@ def test_the_additional_canvas_says_the_size_the_place_sends_it_at(fake_keyring,
     d = StreamPage(col)
     row = d.extra_canvas.findData("vertical")
     assert d.extra_canvas.itemText(row) == "Vertical (720×1280)"
-    d.size.setCurrentIndex(d.size.findData(""))  # the canvas's own size
+    d.size_box.setCurrentIndex(d.size_box.findData(""))  # the canvas's own size
     assert d.extra_canvas.itemText(row) == "Vertical (1080×1920)"
 
 

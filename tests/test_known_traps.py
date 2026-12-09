@@ -29,25 +29,10 @@ STORE = {p.stem for p in (SRC / "store").glob("*.py") if not p.stem.startswith("
 # Older cases, kept until tidied: (file under src/sprigcast, class or function, name).
 # Qt widgets with an attribute named like one of their own Qt methods (self.size = QComboBox() hides size()).
 # None of these are called as methods on these objects today; renaming them touches pages other code reads.
-SHADOW_OK = {
-    ("app/audio_split_window.py", "Strip", "window"),
-    ("app/browser_host.py", "InteractWindow", "scroll"),
-    ("app/filters_dialog.py", "AddPicker", "scroll"),
-    ("app/pick_rows.py", "ComboRows", "find"),
-    ("app/pick_rows.py", "ComboRows", "scroll"),
-    ("app/pngtuber_dialog.py", "ValueSlider", "show"),
-    ("app/recording_dialog.py", "RecordingPage", "size"),
-    ("app/sound_strips.py", "SoundStrips", "scroll"),
-    ("app/starter.py", "StarterDialog", "screen"),
-    ("app/stream_dialog.py", "StreamPage", "size"),
-    ("app/video_requests_window.py", "QueueList", "window"),
-    ("app/video_requests_window.py", "QueueRow", "window"),
-}
+SHADOW_OK: set = set()  # all tidied (Root, 2026-12-09)
 # App code reading a store plugin's module directly. Gradient's picture/SHAPES are plain helpers; pngtuber_dialog
 # wants the copy that ships with SprigCast on purpose (see its comment).
 STORE_IMPORT_OK = {
-    ("app/leaf_pops.py", "gradient_image", "gradient"),
-    ("app/leaf_pops.py", "__init__", "gradient"),
     ("app/pngtuber_dialog.py", "tuber_module", "pngtuber"),
 }
 # processEvents() runs everything waiting, inside whatever called it. These run before the main window exists, keep

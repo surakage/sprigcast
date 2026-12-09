@@ -786,7 +786,7 @@ def test_recording_ticks_line_up_with_the_boxes(app):
     from PySide6.QtWidgets import QCheckBox, QComboBox
 
     tick = next(t for t in w.findChildren(QCheckBox) if t.accessibleName() == "Same as Stream While Live")
-    size = w.recording_page.size  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
+    size = w.recording_page.size_box  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
     assert isinstance(size, QComboBox)
     assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - size.mapTo(w, size.rect().topLeft()).x()) <= 2
     w.close()

@@ -160,7 +160,7 @@ class PlaceDialog(CardDialog):
         for spin in (page.bitrate, page.enhanced_kbps):
             spin.setMinimumWidth(0)
             spin.setFixedWidth(FIELD_W)
-        for row in (page.size.parentWidget(), page.enhanced_kbps.parentWidget()):
+        for row in (page.size_box.parentWidget(), page.enhanced_kbps.parentWidget()):
             box = row.layout()
             for i in range(box.count()):
                 box.setStretch(i, 0)
@@ -170,12 +170,12 @@ class PlaceDialog(CardDialog):
         # 2026-12-02: "60 fps is taking up too much space").
         from PySide6.QtGui import QFont, QFontMetrics
 
-        heavy = QFont(page.size.font())
+        heavy = QFont(page.size_box.font())
         heavy.setWeight(QFont.Weight.Bold)  # (measured a little heavy: the field's own weight never clips)
         bold = QFontMetrics(heavy)
-        for combo in (page.size, page.fps):
+        for combo in (page.size_box, page.fps):
             texts = [combo.itemText(i) for i in range(combo.count())] + [combo.currentText(), "1920×1080"
-                     if combo is page.size else "60 fps"]
+                     if combo is page.size_box else "60 fps"]
             widest = max(bold.horizontalAdvance(t) for t in texts)
             combo.setMinimumWidth(0)
             combo.setFixedWidth(widest + 70)  # its padding, the chevron and a small gap
@@ -223,7 +223,7 @@ class PlaceDialog(CardDialog):
         form = self.page.form_widget
         need = lambda: form.minimumSizeHint().width() + 36 + 6 + 12 + 40  # body, holder, scroll bar, shadow
         if most < mockup or need() > most:
-            for combo, letters in ((self.page.size, 9), (self.page.fps, 6)):
+            for combo, letters in ((self.page.size_box, 9), (self.page.fps, 6)):
                 combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
                 combo.setMinimumContentsLength(letters)
                 combo.setMinimumWidth(0)  # (card.fit_width pinned the 12-letter minimum: the shorter one instead)
