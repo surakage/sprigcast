@@ -974,10 +974,15 @@ def _add_season_looks() -> None:
 
     LOOKS[seasons.LOOK_NAMES[seasons.AUTO]] = _season_look(seasons.AUTO, "#0c1828f2", "#cfe9ff", "#7cc4ff")
     names = [seasons.LOOK_NAMES[seasons.AUTO]]
+    holidays = []
     for s in seasons.SEASONS.values():
         LOOKS[s.name] = _season_look(s.id, s.card, s.edge, s.accent)
-        names.append(s.name)
-    LOOK_GROUPS["Seasonal"] = tuple(names)
+        (names if s.id in SEASON_IDS else holidays).append(s.name)
+    LOOK_GROUPS["Seasons"] = tuple(names)  # (Dew's pass, user "the looks are good") seasons, then holidays
+    LOOK_GROUPS["Holidays"] = tuple(holidays)
+
+
+SEASON_IDS = ("winter", "spring", "summer", "fall")
 
 
 _add_season_looks()
