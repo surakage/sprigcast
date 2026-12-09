@@ -147,3 +147,19 @@ def test_rewards_fit_a_short_screen(qapp, monkeypatch):
         assert win._scroll._need() <= win._scroll._room()  # the window's own body needs no scroll bar
     finally:
         win.close()
+
+
+def test_linked_twins_follow_a_new_bloom_order(tmp_path):
+    """(Dew, 0.6 test build 5) a bloom moved on one list keeps its twin in the same place on the other list."""
+    from sprigcast.app.main import load_collection
+
+    col = load_collection(tmp_path / "scenes.json")
+    horizontal = col.scenes_for("horizontal")
+    assert len(horizontal) >= 2
+    first, second = horizontal[0], horizontal[1]
+    twin = {s.id: next(t for t in col.linked_with(s.id) if t.canvas == "vertical") for s in (first, second)}
+    a, b = col.scenes.index(first), col.scenes.index(second)
+    col.scenes[a], col.scenes[b] = second, first  # dragged second above first on Horizontal
+    col.mirror_order("horizontal")
+    vertical = col.scenes_for("vertical")
+    assert vertical.index(twin[second.id]) < vertical.index(twin[first.id])

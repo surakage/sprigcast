@@ -2523,6 +2523,7 @@ class MainWindow(QMainWindow):
                 scene = by_id[scene_id]
                 scene.folder = folder_id
                 self.collection.scenes[slot] = scene
+        self.collection.mirror_order(self.build_canvas)  # the other shape's twins line up the same way
         for order in (got_shows[1], got_parts[1]):  # folders keep their new order, in the slots they had
             folders = self.collection.folders
             slots = [i for i, f in enumerate(folders) if f.id in order]
