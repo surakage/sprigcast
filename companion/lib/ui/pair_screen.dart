@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../api/pairing.dart';
+import 'scanner_error.dart';
 import 'theme.dart';
 
 class PairScreen extends StatefulWidget {
@@ -78,7 +79,7 @@ class _PairScreenState extends State<PairScreen> {
               Center(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24),
-                  child: SizedBox(width: 260, height: 260, child: MobileScanner(onDetect: _scanned)),
+                  child: SizedBox(width: 260, height: 260, child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError)),
                 ),
               )
             else ...[

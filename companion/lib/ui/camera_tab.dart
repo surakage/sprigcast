@@ -12,6 +12,7 @@ import '../api/client.dart';
 import '../api/model.dart';
 import '../camera/camera_link.dart';
 import '../camera/camera_sender.dart';
+import 'scanner_error.dart';
 import 'theme.dart';
 
 /// Keeps the camera leaf link in the phone's secure storage.
@@ -122,6 +123,7 @@ class _CameraTabState extends State<CameraTab> {
           width: 300,
           height: 300,
           child: MobileScanner(
+            errorBuilder: scannerError,
             onDetect: (capture) {
               final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
               if (raw != null) Navigator.pop(context, raw);
