@@ -229,7 +229,7 @@ class _CameraTabState extends State<CameraTab> {
           Text(
             Theme.of(context).platform == TargetPlatform.iOS
                 ? (s.direct
-                      ? "Your iPhone's sound goes too. Turn your iPhone's volume down; SprigCast still gets full sound. "
+                      ? "Your iPhone's sound goes too. "
                             "Apple Music can't be shared."
                       : 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.')
                 : "The phone's sound goes too (Android 10 or later). Android shows a notification while you share.",
