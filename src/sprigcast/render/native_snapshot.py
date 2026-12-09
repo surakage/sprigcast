@@ -264,7 +264,7 @@ class Resources:
                     self.load_errors[name] = why
                     device.set_shader(SHADER + name, None)
                     continue
-                device.set_shader(SHADER + name, shader_files.hlsl(shader))
+                device.set_shader(SHADER + name, shader_files.engine_text(shader))
                 self.load_errors.pop(name, None)
             except sprigcore.NativeError as exc:
                 said = str(exc).split("shader: ", 1)[-1].strip()[:160]

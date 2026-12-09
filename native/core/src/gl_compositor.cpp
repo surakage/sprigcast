@@ -4,19 +4,45 @@
 // arithmetic as the Direct3D 11 compositor (compose_math.h). The scene walk below is compositor.cpp's, step for
 // step: change one, change the other (tests/test_native_compositor.py draws the same pictures with both).
 //
-// Not here yet: an item's own shader (the Prism plugin) and the Background filter, which the Python engine on a
-// Mac or Linux doesn't draw either; such an item is drawn as it is.
+// An item's own shader (the Prism plugin) is drawn here as in compositor.cpp, from the GLSL core/shader_files.py
+// glsl_engine writes. Not here yet: the Background filter, which the Python engine on a Mac or Linux doesn't draw
+// either; such an item is drawn as it is.
 #include "compose_math.h"
 #include "gl_internal.h"
 #include "shader_gl.h"
 
 #include <algorithm>
+#include <chrono>
+#include <ctime>
 #include <cmath>
 #include <cstring>
 #include <set>
 
 using namespace sc;
 using namespace sc::gl;
+
+namespace {
+
+constexpr int SHADER_FIRST_OWN = 5;  // core/shader_files.py FIRST_USER: the slots before it are the engine's
+constexpr int SHADER_SLOTS_ALL = SHADER_FIRST_OWN + SC_SHADER_SLOTS;
+constexpr int SHADER_ROOM_MAX = 4096;  // the most a stretched picture is drawn at for its look (compositor.cpp)
+
+// core/shader_files.py GLSL_VERTEX: the whole picture, sc_uv (0, 0) at its top left.
+const char ITEM_SHADER_VERTEX[] = R"GLSL(
+#version 330
+out vec2 sc_uv;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    sc_uv = corner;
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+
+double seconds_steady() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
 
 namespace {
 
@@ -105,6 +131,7 @@ struct Renderer {
     const Snapshot &snap;
     double time;
     bool in_drawn = false;  // drawing a list: its pictures are plain sources, never another list
+    bool shading = false;   // drawing a picture plain for its shader (no shader on that one)
     int target_w = 0, target_h = 0;
     std::vector<uint64_t> through;  // the sprigs being drawn straight onto the target right now (see laid_over)
     // The piece being drawn leans in depth (the Tilt plugin): its corners, and its halos', go through tilt_point.
@@ -287,11 +314,121 @@ struct Renderer {
         draw_piece(it.source, it.fade, p, q, fx, canvas_w, canvas_h);
     }
 
-    // compositor.cpp Renderer::draw_piece, but for an item's own shader and the Background filter (not drawn
-    // here yet, see the top of this file).
-    void draw_piece(uint64_t source, double fade, const Piece &p, Corner (&q)[4], const sc_effects &fx,
+    // compositor.cpp Renderer::shade: the item's picture after its own shader (sc_shader_set, the Prism plugin), as
+    // a piece to draw in its place. The picture is drawn plain first (premultiplied RGBA at its own size) when it
+    // isn't that already, then through the shader into a picture of the same size; the target drawn into before is
+    // bound again. False (the picture is drawn as it is) when the shader isn't there or a texture can't be made.
+    bool shade(uint64_t source, const Piece &p, const sc_effects &fx, Piece &out) {
+        auto &comp = dev.comp;
+        if (shading || !p.texture) return false;
+        auto shader = comp.shaders.find(fx.shader);
+        if (shader == comp.shaders.end() || !shader->second.id) return false;
+        int w = p.planar ? p.pic_w : p.tex_w, h = p.planar ? p.pic_h : p.tex_h;
+        if (w < 1 || h < 1) return false;
+        const bool stretched = !p.planar && p.size_w > w && p.size_h > h;  // compositor.cpp's rows 101, 102
+        if (stretched) {
+            w = std::min(p.size_w, SHADER_ROOM_MAX);
+            h = std::min(p.size_h, SHADER_ROOM_MAX);
+        }
+        if (comp.shaded.size() > 256) comp.shaded.clear();
+        Shaded &s = comp.shaded[std::make_pair(source, fx.shader)];
+        if (s.started < 0) s.started = time;
+        s.used = seconds_steady();
+        GLint was = 0;  // before make_target, which binds the framebuffer it makes
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+        const bool plain = !stretched && !p.planar && p.premul;
+        if (!plain && (s.flat.width() != w || s.flat.height() != h) && make_target(w, h, s.flat) != SC_OK) {
+            glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(was));
+            return false;
+        }
+        if ((s.out.width() != w || s.out.height() != h) && make_target(w, h, s.out) != SC_OK) {
+            glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(was));
+            return false;
+        }
+        const int was_w = target_w, was_h = target_h;
+        GLuint picture = p.texture;
+        if (!plain) {
+            bind_target(s.flat.fbo, w, h);
+            glClearColor(0, 0, 0, 0);
+            glClear(GL_COLOR_BUFFER_BIT);
+            Corner q[4] = {{0, 0, 0, 0}, {double(w), 0, 1, 0}, {0, double(h), 0, 1}, {double(w), double(h), 1, 1}};
+            Piece whole = p;
+            whole.detail = 0;
+            shading = true;
+            draw_piece(0, 1.0, whole, q, no_effects(), w, h);
+            shading = false;
+            picture = s.flat.texture.id;
+        }
+
+        // The numbers: the engine's own in the first slots (core/shader_files.py SLOTS), then the file's, as the
+        // Direct3D engine's cbuffer (the GLSL reads floats by their bits).
+        uint32_t numbers[SHADER_SLOTS_ALL][4] = {};
+        uint64_t stamp = 1469598103934665603ull;  // FNV-1a: rand_f changes with what the picture is made from
+        const auto mix = [&stamp](const void *data, size_t size) {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            for (size_t i = 0; i < size; ++i) stamp = (stamp ^ bytes[i]) * 1099511628211ull;
+        };
+        mix(fx.shader_numbers, sizeof fx.shader_numbers);
+        mix(&time, sizeof time);
+        mix(&picture, sizeof picture);
+        const float since = static_cast<float>(time - s.started);
+        const std::time_t now = std::time(nullptr);
+        std::tm clock{};
+        localtime_r(&now, &clock);
+        uint64_t start_bits = 0;
+        std::memcpy(&start_bits, &s.started, sizeof start_bits);
+        const uint64_t who = source * 0x9E3779B97F4A7C15ull ^ fx.shader;
+        const float engine_own[SHADER_FIRST_OWN][4] = {
+            {static_cast<float>(time), share_of(stamp), share_of(who), share_of(who ^ start_bits)},
+            {static_cast<float>(w), static_cast<float>(h), 1.0f / w, 1.0f / h},
+            {0, 0, 1, 1},
+            {clock.tm_hour * 3600.0f + clock.tm_min * 60.0f + clock.tm_sec, 0 /* loops: the int 0 */, since, since},
+            {since, since, 0, 0},
+        };
+        std::memcpy(numbers, engine_own, sizeof engine_own);
+        std::memcpy(numbers[SHADER_FIRST_OWN], fx.shader_numbers, sizeof fx.shader_numbers);
+
+        if (!comp.shade_sampler) {
+            const float clear[4] = {0, 0, 0, 0};
+            glGenSamplers(1, &comp.shade_sampler);
+            glSamplerParameteri(comp.shade_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glSamplerParameteri(comp.shade_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glSamplerParameteri(comp.shade_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+            glSamplerParameteri(comp.shade_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+            glSamplerParameterfv(comp.shade_sampler, GL_TEXTURE_BORDER_COLOR, clear);
+        }
+        const ItemShader &prog = shader->second;
+        bind_target(s.out.fbo, w, h);
+        glDisable(GL_BLEND);
+        glUseProgram(prog.id);
+        if (prog.slots >= 0) glUniform4uiv(prog.slots, SHADER_SLOTS_ALL, &numbers[0][0]);
+        if (prog.image >= 0) glUniform1i(prog.image, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, picture);
+        glBindSampler(0, comp.shade_sampler);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindSampler(0, 0);
+        set_compositor_state(dev);
+        bind_target(static_cast<GLuint>(was), was_w, was_h);
+
+        out = Piece{};
+        out.texture = s.out.texture.id;
+        out.tex_w = w;
+        out.tex_h = h;
+        out.premul = true;
+        out.detail = stretched ? 0 : p.detail;  // stretched: drawn at its laid-out size already
+        out.size_w = p.size_w;
+        out.size_h = p.size_h;
+        return true;
+    }
+
+    // compositor.cpp Renderer::draw_piece, but for the Background filter (not drawn here yet, see the top of this
+    // file).
+    void draw_piece(uint64_t source, double fade, const Piece &given, Corner (&q)[4], const sc_effects &fx,
                     int canvas_w, int canvas_h) {
         auto &comp = dev.comp;
+        Piece made;
+        const Piece &p = (fx.shader && shade(source, given, fx, made)) ? made : given;
         if (fx.spin_turns != 0.0f) {  // a barrel roll: eases in and out and lands where it began
             if (comp.spins.size() > 64) comp.spins.clear();
             double start = comp.spins.emplace(std::make_pair(source, fx.spin_run), time).first->second;
@@ -695,6 +832,9 @@ SC_API void sc_device_destroy(sc_device *device) {
             drop_program(device->comp.program);
             drop_program(device->comp.transition);
             drop_program(device->comp.nv12);
+            for (auto &[id, shader] : device->comp.shaders)
+                if (shader.id) glDeleteProgram(shader.id);
+            if (device->comp.shade_sampler) glDeleteSamplers(1, &device->comp.shade_sampler);
             if (device->comp.read_fbo) glDeleteFramebuffers(1, &device->comp.read_fbo);
             if (device->comp.draw_fbo) glDeleteFramebuffers(1, &device->comp.draw_fbo);
             device->comp = Compositor();
@@ -993,7 +1133,27 @@ SC_API int sc_mask_set(sc_device *device, uint64_t id, const uint8_t *rgba, int 
 SC_API int sc_shader_set(sc_device *device, uint64_t id, const char *text, int size) {
     return device_call(device, "sc_shader_set", [&]() -> int {
         if (!id || size > (1 << 20) || (size > 0 && !text)) return fail(SC_ERR_ARGUMENT, "sc_shader_set: bad shader");
-        return SC_OK;  // not drawn here yet (see the top of this file): an item with one is drawn as it is
+        auto &shaders = device->comp.shaders;
+        auto known = shaders.find(id);
+        if (known != shaders.end()) {
+            if (known->second.id) glDeleteProgram(known->second.id);
+            shaders.erase(known);
+        }
+        for (auto it = device->comp.shaded.begin(); it != device->comp.shaded.end();)
+            it = it->first.second == id ? device->comp.shaded.erase(it) : std::next(it);
+        if (size <= 0) return SC_OK;  // no text: forget it
+        // GLSL from core/shader_files.py glsl_engine. The driver's compiler has the last word: its first line of
+        // complaint comes back, and the picture is drawn as it is.
+        std::string why;
+        const std::string fragment(text, static_cast<size_t>(size));
+        GLuint made = program(ITEM_SHADER_VERTEX, fragment.c_str(), why);
+        if (!made) return fail(SC_ERR_SHADER, "shader: " + why);
+        ItemShader s;
+        s.id = made;
+        s.slots = glGetUniformLocation(made, "sc_slots");
+        s.image = glGetUniformLocation(made, "image");
+        shaders[id] = s;
+        return SC_OK;
     });
 }
 

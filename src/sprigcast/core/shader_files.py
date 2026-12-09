@@ -342,6 +342,51 @@ def glsl(shader: Shader) -> str:
     return "\n".join(lines) + "\n"
 
 
+_SLOT_PART = ("x", "xy", "xyz", "xyzw")
+
+
+def _slot_read(type_: str, slot: int, first: int = 0) -> str:
+    """How the OpenGL engine's GLSL reads a number from its slots (`sc_slots`: the Direct3D cbuffer's 16-byte slots,
+    the same bytes, as uvec4s): floats by their bits, ints and bools as they are."""
+    n = SIZES.get(type_, 1)
+    part = "xyzw"[first:first + n]
+    at = f"sc_slots[{slot}].{part}"
+    if type_.startswith("float"):
+        return f"uintBitsToFloat({at})"
+    if type_ == "bool":
+        return f"({at} != 0u)"
+    return f"int({at})" if n == 1 else f"ivec{n}({at})"
+
+
+def glsl_engine(shader: Shader) -> str:
+    """The fragment shader for the native engine's OpenGL compositor (macOS, Linux): glsl()'s, but every number
+    comes from `uniform uvec4 sc_slots[32]`, filled with the same bytes as the Direct3D engine's cbuffer (SLOTS,
+    then slots()), so the engine sets them all with one call and needs no names."""
+    text = glsl(shader)
+    lines = text.split("\n")
+    out = []
+    for line in lines:
+        m = re.match(r"uniform (\w+) (\w+);$", line)
+        if m and m.group(2) in SLOTS:
+            slot, part = SLOTS[m.group(2)]
+            out.append(f"#define {m.group(2)} {_slot_read(BUILTIN[m.group(2)], slot, part)}")
+            continue
+        if m and m.group(2) != "image":
+            continue  # the file's own settings: below
+        if line == "in vec2 sc_uv;":
+            out.append("uniform uvec4 sc_slots[32];")
+            out += [f"#define {p.name} {_slot_read(p.type, p.slot)}" for p in shader.params]
+        out.append(line)
+    return "\n".join(out)
+
+
+def engine_text(shader: Shader) -> str:
+    """What the native engine compiles: HLSL on Windows (Direct3D), the OpenGL engine's GLSL elsewhere."""
+    import sys
+
+    return hlsl(shader) if sys.platform == "win32" else glsl_engine(shader)
+
+
 GLSL_VERTEX = """
 #version 330
 out vec2 sc_uv;
