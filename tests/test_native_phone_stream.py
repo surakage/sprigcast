@@ -122,3 +122,35 @@ def test_a_phone_streams_sound_plays_as_it_comes(devices):
         for s in (conn, server):
             if s is not None:
                 s.close()
+
+
+def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
+    """Static on the iPhone's sound (Hawthorn 2026-12-09): every 10 s the engine logs how many pieces it dropped for
+    being late, how often it ran dry and how many holes the times had, so a log says where the sound broke."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        assert _wait(lambda: float(np.abs(player.read_audio(960)).max()) > 0.1)
+        for _ in range(40):  # read past the end: it runs dry
+            player.read_audio(960)
+        time.sleep(10.2)  # nothing read: the next piece is dropped for being late, and the report is due
+        conn.sendall(_ts(320, 176, 60, 120, start=300))  # a hole in the times: 240 frames skipped
+        lines = []
+
+        def reported():
+            sprigcore.drain_log()
+            lines.extend(r.getMessage() for r in caplog.records if "a phone's sound" in r.getMessage())
+            return bool(lines)
+
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            assert _wait(reported), "no report of the phone's sound"
+        line = lines[0]
+        assert "ran dry 1 times" in line or "ran dry 2 times" in line, line
+        assert "0 holes" not in line, line
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()

@@ -190,6 +190,11 @@ constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playin
 constexpr double SYNC_S = 0.08;          // sound further off the clock than this is skipped or waited for
 // A live input with sound (a phone's stream): played as it comes, no clock. At most this much waits; older goes.
 constexpr double LIVE_SOUND_MAX_S = 0.25;
+// A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
+// waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
+constexpr double LIVE_SOUND_START_S = 0.06;
+constexpr double LIVE_SOUND_GAP_S = 0.03;      // a phone's sound whose times jump more than this has a hole
+constexpr double LIVE_SOUND_REPORT_S = 10.0;   // how often the phone's sound counts are logged (only when not all 0)
 constexpr size_t LOOP_KEEP_BYTES = 48u * 1024 * 1024;  // a silent loop (a GIF) this small is decoded once
 constexpr int MAX_W = 1920, MAX_H = 1920;  // bigger videos are shrunk while decoding: no canvas needs more
 constexpr int RATE = 48000;
@@ -371,6 +376,11 @@ struct Core : std::enable_shared_from_this<Core> {
     std::deque<std::pair<double, PicturePtr>> frames;
     std::deque<Chunk> audio;
     double audio_s = 0;
+    // a phone's sound (live): playing once LIVE_SOUND_START_S waits; what was dropped, ran dry or had holes
+    bool live_primed = false;
+    uint64_t live_trimmed = 0, live_dry = 0, live_holes = 0, live_chunks = 0;
+    double live_next = -1, live_report_at = 0, live_trimmed_s = 0;
+    bool live_reported = false;
 
     // the clock and the state (sources/media.py MediaSource, field for field)
     int state = SC_MEDIA_PLAYING;
@@ -446,6 +456,8 @@ struct Core : std::enable_shared_from_this<Core> {
         frames.clear();
         audio.clear();
         audio_s = 0;
+        live_primed = false;
+        live_next = -1;
     }
     void jump(double seconds, int to) {
         ++generation;
@@ -1236,12 +1248,41 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
     std::unique_lock<std::mutex> hold(lock);
     if (live) {  // a phone's stream: never waits (its pictures would stop); the oldest sound goes instead
         if (!current(gen, serial)) return false;
-        audio_s += static_cast<double>(samples->size() / 2) / RATE;
+        const double span = static_cast<double>(samples->size() / 2) / RATE;
+        if (live_next >= 0 && std::abs(t - live_next) > LIVE_SOUND_GAP_S) ++live_holes;
+        live_next = t + span;
+        ++live_chunks;
+        audio_s += span;
         audio.push_back(Chunk{t, std::move(samples), 0});
         while (audio.size() > 1 && audio_s > LIVE_SOUND_MAX_S) {
-            audio_s -= static_cast<double>(audio.front().frames()) / RATE;
+            const double gone = static_cast<double>(audio.front().frames()) / RATE;
+            audio_s -= gone;
+            live_trimmed_s += gone;
+            ++live_trimmed;
             audio.pop_front();
         }
+        const double now = now_s();
+        if (live_report_at == 0) live_report_at = now + LIVE_SOUND_REPORT_S;
+        if (now < live_report_at) return true;
+        live_report_at = now + LIVE_SOUND_REPORT_S;
+        const bool any = live_trimmed || live_dry || live_holes;
+        if (!any && live_reported) {
+            live_chunks = 0;
+            return true;
+        }
+        char text[320];
+        std::snprintf(text, sizeof text,
+                      "media: a phone's sound over %.0f s: %llu pieces, %llu dropped for being late (%.2f s), "
+                      "ran dry %llu times, %llu holes in its times; %.0f ms waiting",
+                      LIVE_SOUND_REPORT_S, static_cast<unsigned long long>(live_chunks),
+                      static_cast<unsigned long long>(live_trimmed), live_trimmed_s,
+                      static_cast<unsigned long long>(live_dry), static_cast<unsigned long long>(live_holes),
+                      audio_s * 1000.0);
+        live_reported = true;
+        live_chunks = live_trimmed = live_dry = live_holes = 0;
+        live_trimmed_s = 0;
+        hold.unlock();
+        sc::log_line(any ? SC_LOG_WARNING : SC_LOG_INFO, text);
         return true;
     }
     wake.wait(hold, [&] {
@@ -2481,6 +2522,10 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state != SC_MEDIA_PLAYING || asleep) return SC_OK;
         if (c.live) {  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
+            if (!c.live_primed) {
+                if (c.audio_s < LIVE_SOUND_START_S) return SC_OK;
+                c.live_primed = true;
+            }
             size_t filled = 0;
             const size_t want = static_cast<size_t>(count);
             while (!c.audio.empty() && filled < want) {
@@ -2495,6 +2540,10 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                 } else {
                     chunk.at += take;
                 }
+            }
+            if (filled < want) {  // ran dry: silence until a little waits again, rather than a click per piece
+                ++c.live_dry;
+                c.live_primed = false;
             }
             return SC_OK;
         }
