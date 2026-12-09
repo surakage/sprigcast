@@ -50,3 +50,15 @@ def test_an_empty_view_projector_shows_the_note_then_plain_black(monkeypatch):
         assert not p.empty
     finally:
         p.close()
+
+
+def test_right_click_on_an_open_sprigs_empty_space_offers_its_projector(tmp_path, monkeypatch):
+    """PC 2026-12-08: in Build, right-click on the open sprig showed only Snapping."""
+    from test_add_menu import _window
+
+    col, w = _window(tmp_path, monkeypatch)
+    try:
+        menu = w._preview_menu("part:p", -1)
+        assert [a.text() for a in menu.actions() if a.text()] == ["Projector", "Snapping"]
+    finally:
+        w.close()
