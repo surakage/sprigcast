@@ -429,7 +429,7 @@ class _LeafRow extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  name,
+                  name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
                   style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
