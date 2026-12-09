@@ -8,12 +8,14 @@ import Foundation
 import Network
 
 final class StreamUploader {
-  /// Called once when the stream ends by itself, with words for the user.
-  var onEnd: ((String) -> Void)?
+  /// Called once when the stream ends by itself, with words for the user. forget = SprigCast no longer knows this
+  /// link (forgotten phone, gone leaf, or a new certificate after a reset): the app must drop it and link again.
+  var onEnd: ((String, Bool) -> Void)?
   /// A new connection replaced a failed one: the next frame must be a keyframe (with PAT/PMT).
   var onReconnect: (() -> Void)?
   private var startedAt: TimeInterval = 0
   private var retries = 0
+  private var pinFailed = false  // SprigCast showed a different certificate than the one pinned at pairing
 
   private var link: DirectLink
   /// Reads the leaf link again (the app may have just rewritten it) before a retry.
@@ -32,7 +34,7 @@ final class StreamUploader {
   func start() {
     startedAt = ProcessInfo.processInfo.systemUptime
     guard let host = link.url.host, let port = link.url.port.flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) })
-    else { return end("The link to SprigCast is broken. Connect the leaf again.") }
+    else { return end("The link to SprigCast is broken. Link this phone again.", retry: false, forget: true) }
     let tls = NWProtocolTLS.Options()
     let pinned = link.fingerprint.lowercased()
     sec_protocol_options_set_verify_block(
@@ -44,6 +46,7 @@ final class StreamUploader {
           let der = SecCertificateCopyData(leaf) as Data
           match = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined() == pinned
         }
+        if !match { self.pinFailed = true }
         complete(match)
       }, queue)
     let tcp = NWProtocolTCP.Options()
@@ -61,9 +64,11 @@ final class StreamUploader {
         self.listen()
       case .failed(let error):
         ShareLog.write("direct stream: connection failed: \(error)")
+        if self.pinFailed { return self.endChangedCertificate() }
         self.end("SprigCast didn't answer. Is it open, on the same Wi-Fi?")
       case .waiting(let error):
         ShareLog.write("direct stream: waiting: \(error)")
+        if self.pinFailed { return self.endChangedCertificate() }
       default:
         break
       }
@@ -119,8 +124,8 @@ final class StreamUploader {
         let code = text.split(separator: " ").dropFirst().first.map(String.init) ?? "?"
         ShareLog.write("direct stream: SprigCast answered \(code)")
         switch code {
-        case "401": return self.end("SprigCast forgot this phone. Connect the leaf again.", retry: false)
-        case "404": return self.end("That leaf isn't in SprigCast any more. Pick it again.", retry: false)
+        case "401": return self.end("SprigCast forgot this phone. Link it again.", retry: false, forget: true)
+        case "404": return self.end("This leaf isn't in SprigCast anymore. Link it again.", retry: false, forget: true)
         default: return self.end("SprigCast stopped receiving your screen (\(code)).")
         }
       }
@@ -134,7 +139,7 @@ final class StreamUploader {
   /// SprigCast sometimes turns a stream away the moment it starts (its leaf still waking up). A connection that
   /// fails within its first 5 s is tried again, up to 3 times 1 s apart, before the share gives up. Not for a
   /// forgotten phone (401) or a gone leaf (404). Runs on [queue].
-  private func end(_ why: String, retry: Bool = true) {
+  private func end(_ why: String, retry: Bool = true, forget: Bool = false) {
     guard !ended else { return }
     connection?.cancel()
     connection = nil
@@ -151,6 +156,13 @@ final class StreamUploader {
       return
     }
     ended = true
-    onEnd?(why)
+    onEnd?(why, forget)
+  }
+
+  /// The PC answered with a certificate other than the pinned one: SprigCast was reset or reinstalled (or it's
+  /// another machine at that address). Never retried.
+  private func endChangedCertificate() {
+    ShareLog.write("direct stream: SprigCast's certificate changed since pairing")
+    end("SprigCast was reset, so this phone needs linking again.", retry: false, forget: true)
   }
 }

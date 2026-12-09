@@ -53,7 +53,8 @@ enum StorefrontChannel {
 ///                 GET /phone/<code>/caps listed "mpegts-h264")
 ///   clearDirectLink -> back to the old way (frames handed to the app for WebRTC)
 ///   showPicker     -> opens iOS's Start Broadcast sheet with SprigCast picked
-///   status         -> {sharing: Bool (iOS is capturing the screen now), state: "live"|"ended"|"", note: String}
+///   status         -> {sharing: Bool (iOS is capturing the screen now), state: "live"|"ended"|"", note: String,
+///                      forget: Bool (SprigCast refused the link: 401, 404 or a new certificate; link again)}
 ///                     state/note come from the extension: why it ended, in words for the user
 ///   stop           -> asks the running broadcast to end (no-op if none)
 enum ShareChannel {
@@ -103,6 +104,8 @@ enum ShareChannel {
           "sharing": UIScreen.main.isCaptured,
           "state": saved["state"] as? String ?? "",
           "note": saved["note"] as? String ?? "",
+          // the share ended because SprigCast no longer knows the link (the extension already removed it)
+          "forget": saved["forget"] as? Bool ?? false,
         ])
       case "stop":
         CFNotificationCenterPostNotification(

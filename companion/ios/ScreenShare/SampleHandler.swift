@@ -80,9 +80,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
   static let stopName = "com.slothbloom.sprigcast.stopScreenShare" as CFString
 
   /// What the app's Screen tab shows (channel sprigcast/share "status"): "live" or "ended", and why.
-  private func report(_ state: String, _ note: String = "") {
+  /// forget = SprigCast no longer knows the saved link: the app drops it and asks to link again.
+  private func report(_ state: String, _ note: String = "", forget: Bool = false) {
     UserDefaults(suiteName: appGroup)?.set(
-      ["state": state, "note": note, "at": Date().timeIntervalSince1970], forKey: "screenShareState")
+      ["state": state, "note": note, "forget": forget, "at": Date().timeIntervalSince1970],
+      forKey: "screenShareState")
   }
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
@@ -109,7 +111,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     memoryWatch = pressure
     if let link = DirectLink.load(group: appGroup) {
       let stream = DirectStream(link: link)
-      stream.onEnd = { [weak self] why in self?.finish(why) }
+      stream.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
       direct = stream
       stream.start()
       return
@@ -310,8 +312,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
     socket = -1
   }
 
-  private func finish(_ why: String) {
-    report("ended", why)
+  private func finish(_ why: String, forget: Bool = false) {
+    if forget {
+      // the next Start must not try the dead link again: the app links afresh (or falls back to WebRTC)
+      ShareLog.write("SprigCast doesn't know this link any more; forgetting it")
+      DirectLink.forget(group: appGroup)
+    }
+    report("ended", why, forget: forget)
     CFNotificationCenterRemoveEveryObserver(
       CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
     finishBroadcastWithError(

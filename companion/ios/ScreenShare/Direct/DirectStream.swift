@@ -34,10 +34,20 @@ struct DirectLink {
     return DirectLink(url: url, key: key, fingerprint: print, audio: (saved["audio"] as? Bool) ?? true,
       hevc: (saved["video"] as? String) == "hevc")
   }
+
+  /// SprigCast no longer knows this link (reset, phone forgotten, leaf deleted): remove both saved copies.
+  static func forget(group: String) {
+    if let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+      .appendingPathComponent(fileName)
+    {
+      try? FileManager.default.removeItem(at: file)
+    }
+    UserDefaults(suiteName: group)?.removeObject(forKey: defaultsKey)
+  }
 }
 
 final class DirectStream {
-  var onEnd: ((String) -> Void)?
+  var onEnd: ((String, Bool) -> Void)?  // why, forget the link (see StreamUploader.onEnd)
 
   private let video: VideoEncoder
   private let audio: AudioEncoder?
@@ -62,7 +72,7 @@ final class DirectStream {
     muxer = TSMuxer(hasAudio: link.audio)
     video.onFrame = { [weak self] data, time, key in self?.packVideo(data, time: time, keyframe: key) }
     audio?.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
-    upload.onEnd = { [weak self] why in self?.finish(why) }
+    upload.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
     upload.onReconnect = { [weak self] in self?.video.keyframeNext() }
     upload.reload = { DirectLink.load(group: DirectLink.group) }
   }
@@ -179,9 +189,9 @@ final class DirectStream {
     return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
   }
 
-  private func finish(_ why: String) {
+  private func finish(_ why: String, forget: Bool) {
     idle?.cancel()
     idle = nil
-    onEnd?(why)
+    onEnd?(why, forget)
   }
 }
