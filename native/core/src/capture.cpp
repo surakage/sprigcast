@@ -144,6 +144,8 @@ struct sc_capture {
     std::vector<float> converted;
     sc::sound::DriftMeter drift;  // evens out a device whose clock runs slow or fast (capture_drift.h)
     std::string drift_name;       // the device, for the log line when that starts
+    double drift_said = 1.0;      // the evening-out last put in the log
+    static constexpr double DRIFT_SAY_STEP = 0.005;
 
     void set_state(int state, const std::string &error = "", const std::wstring &name = L"") {
         std::lock_guard<std::mutex> hold(lock);
@@ -167,8 +169,13 @@ struct sc_capture {
             drift.reset();
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (drift.feed(count, rate, now)) {
-            converter.ratio = drift.ratio;
+        // Said when it starts, ends or moves by 0.5% or more since last said: a clock wandering by 0.1-0.3% (a
+        // virtual machine's) logged a line every 20 s per device (L1-Ubuntu 0.6-5: 63 lines).
+        const bool moved = drift.feed(count, rate, now);
+        if (moved) converter.ratio = drift.ratio;
+        if (moved && (std::fabs(drift.ratio - drift_said) >= DRIFT_SAY_STEP ||
+                      (drift.ratio == 1.0) != (drift_said == 1.0))) {
+            drift_said = drift.ratio;
             sc::log_line(SC_LOG_INFO, "sound capture: " + (drift_name.empty() ? std::string("a device") : drift_name)
                                           + (drift.ratio == 1.0 ? " keeps time again, played as it comes"
                                                                 : " delivers " + std::to_string(static_cast<int>(
