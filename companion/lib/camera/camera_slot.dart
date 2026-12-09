@@ -1,0 +1,87 @@
+// The Camera and Screen tabs' senders live here, not in the tabs: a tab is rebuilt when the phone turns (one pane
+// becomes two) or when another tab is picked, and a share must only stop on Stop, Forget or when the app closes.
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import 'camera_link.dart';
+import 'camera_sender.dart';
+
+/// Keeps the camera leaf link in the phone's secure storage.
+class CameraKeeper {
+  const CameraKeeper([this.prefix = 'camera']);
+  final String prefix;
+  static const _s = FlutterSecureStorage();
+  static const _keys = ['url', 'key', 'fingerprint'];
+
+  Future<CameraLink?> load() async => CameraLink.fromMap({for (final k in _keys) k: await _s.read(key: '$prefix.$k')});
+
+  Future<void> save(CameraLink link) async {
+    for (final e in link.toMap().entries) {
+      await _s.write(key: '$prefix.${e.key}', value: e.value);
+    }
+  }
+
+  Future<void> forget() async {
+    for (final k in _keys) {
+      await _s.delete(key: '$prefix.$k');
+    }
+  }
+}
+
+/// One leaf link and its sender (the camera's or the screen's), kept as long as the PC stays paired.
+class CameraSlot extends ChangeNotifier {
+  CameraSlot({required this.screen, CameraKeeper? keeper})
+    : keeper = keeper ?? CameraKeeper(screen ? 'screen' : 'camera') {
+    this.keeper.load().then((saved) {
+      if (_gone) return;
+      loading = false;
+      if (saved != null && saved.key.isNotEmpty) {
+        use(saved);
+      } else {
+        notifyListeners();
+      }
+    });
+  }
+
+  final bool screen;
+  final CameraKeeper keeper;
+  CameraLink? link;
+  CameraSender? sender;
+  bool loading = true;
+  bool _gone = false;
+
+  void use(CameraLink l) {
+    sender?.dispose();
+    link = l;
+    sender = CameraSender(CameraSignal(l), screen: screen, iPhone: defaultTargetPlatform == TargetPlatform.iOS)
+      ..addListener(_changed);
+    notifyListeners();
+  }
+
+  void _changed() {
+    final s = sender;
+    if (s == null) return;
+    s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
+    // the certificate is remembered on first use: keep it
+    if (link != null) keeper.save(link!);
+    notifyListeners();
+  }
+
+  Future<void> forget() async {
+    await sender?.stop();
+    sender?.dispose();
+    await keeper.forget();
+    sender = null;
+    link = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    sender?.dispose();
+    WakelockPlus.disable();
+    super.dispose();
+  }
+}
