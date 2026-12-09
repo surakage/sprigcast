@@ -46,18 +46,17 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
+from sprigcast import community
 from sprigcast.core import cards, family, painted, style
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 3, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 4, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "New card look like the other overlays, and Start From My Real Count: a follows or subs goal starts at "
-                 "your channel's own total, on one place or all of them added together, with each place's own count "
-                 "under the bar."}
+          "new": "Simulate a follow, sub or bits from the Preview, and a goal you pass reads \"5 / 5 +1\" with Done."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -268,7 +267,12 @@ def number_text(n: int) -> str:
 
 
 def line_text(goal: dict[str, Any]) -> str:
-    return f"{number_text(goal['count'])} / {number_text(goal['target'])}"
+    """count / target; past the target (Dew 12-08 sweep #31, "6 / 5" looked wrong) the target reached and the extra
+    on top: "5 / 5 +1"."""
+    count, target = goal["count"], goal["target"]
+    if count > target:
+        return f"{number_text(target)} / {number_text(target)} +{number_text(count - target)}"
+    return f"{number_text(count)} / {number_text(target)}"
 
 
 def card_height(rows: int, look=None) -> int:
@@ -304,6 +308,39 @@ def family_card(rows: list[dict[str, Any]], look, detail: float = 1.0):
     card = family.Card(round(W * tall / 220), tall, family.LEAF, "Goals" if more else "Goal", pills, (),
                        line_text(first), False, str(first.get("name") or ""), foot)
     return family.paint(card, look, cards.H, detail)
+
+
+# Simulate: a made-up event's kind (events.SIMULATED) and which goal kind it counts toward, and by how much
+SIM_COUNTS = {"follow": ("follows", 1), "sub": ("subs", 1), "cheer": ("bits", 500)}
+SIMULATE_S = 6.0  # a Simulate moment stays on the leaf this long
+
+
+def _sim_kind(simulation: str) -> str:
+    from sprigcast.events import SIMULATED
+
+    return SIMULATED[simulation][1]
+
+
+def simulated_rows(settings: dict[str, Any], simulation: str) -> list[dict[str, Any]]:
+    """The goals with that made-up event counted (nothing saved): the matching goal one step on."""
+    from sprigcast.events import SIMULATED
+
+    rows = goals(settings)
+    found = SIMULATED.get(str(simulation or ""))
+    if found is None:
+        return rows
+    platform, kind = simulation.split(":")[0], found[1]
+    tracks, amount = SIM_COUNTS.get(kind, ("", 0))
+    if kind == "cheer":
+        amount = int(found[2].get("amount") or amount)
+    for goal in rows:
+        if goal["tracks"] == tracks and goal["from"] in ("all", platform):
+            goal["count"] = min(MOST, goal["count"] + amount)
+            goal["share"] = min(1.0, goal["count"] / goal["target"])
+            goal["done"] = goal["count"] >= goal["target"]
+            if goal["parts"] and platform in goal["parts"]:
+                goal["parts"] = {**goal["parts"], platform: goal["parts"][platform] + amount}
+    return rows
 
 
 # The card -----------------------------------------------------------------------------------------
@@ -406,6 +443,9 @@ class GoalTrackerSource(Source):
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         """Its goals part way there (the pop-up's Preview, and its sprig in Build): no counts change."""
         s = {**cls.defaults, **settings}
+        if simulation:  # Simulate (sweep #31): the sample's counts, then that event counted on its goal
+            base = cls._sample_settings(s)
+            return paint(s, simulated_rows(base, simulation), detail)
         rows = goals(s)
         for n, goal in enumerate(rows):
             goal["count"] = max(goal["count"], round(goal["target"] * (0.64 - 0.2 * n)))
@@ -417,8 +457,41 @@ class GoalTrackerSource(Source):
                                                       for p in places[1:]}}
         return paint(s, rows, detail)
 
+    @classmethod
+    def _sample_settings(cls, s: dict[str, Any]) -> dict[str, Any]:
+        """The settings with each goal's count part way there, as the sample shows it."""
+        out = dict(s)
+        for n, goal in enumerate(goals(s)):
+            out[_key(goal["n"], "count")] = max(goal["count"], round(goal["target"] * (0.64 - 0.2 * n)))
+            out[_key(goal["n"], "real")] = False
+        return out
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """A made-up follow, sub or bits for each goal kind switched on, on the places that goal counts from."""
+        from sprigcast.events import simulations_for
+
+        s = {**cls.defaults, **settings}
+        want = {(g["tracks"], g["from"]) for g in goals(s)}
+        out = []
+        for sid, label, place in simulations_for(SIM_COUNTS):
+            tracks = SIM_COUNTS[_sim_kind(sid)][0]
+            if tracks == "bits" and place != "twitch":  # Super Chats and Kicks are money, not bits
+                continue
+            if (tracks, "all") in want or (tracks, place) in want:
+                out.append((sid, label, place))
+        return out
+
+    def simulate(self, simulation: str) -> bool:
+        """The card with that event counted, on this leaf for a few seconds: no count saved."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        self._trial.show(simulated_rows(self.settings, simulation), SIMULATE_S)
+        return True
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)  # painted on the pictures lane, not the render thread
         self._h = card_height(len(goals(self.settings)))
@@ -444,7 +517,10 @@ class GoalTrackerSource(Source):
         rows = goals(settings)
         if any(g["real"] for g in rows):
             ask_real(settings)  # every READ_EVERY_S at most: a clock check otherwise
-        key = (tuple((g["name"], g["count"], g["target"]) for g in rows), cards.look_of(settings).key, self.detail)
+        trial = self._trial.now()
+        if trial is not None:
+            rows = trial
+        key = (tuple((g["name"], g["count"], g["target"], tuple(sorted(g["parts"].items()))) for g in rows), cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint, dict(settings), rows, self.detail)
         if frame is not None and self._card.landed:
             self._h = card_height(len(self._card.landed[0]), cards.look_of(settings))  # the card that landed

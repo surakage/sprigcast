@@ -53,6 +53,10 @@ class SourceInfo:
 
     sizes: dict[str, tuple[int, int]]
     statuses: dict[str, str]
+    # Plugins with nothing to show right now (a Clear picture), whatever their status says ("waiting for an
+    # alert"): Build shows their samples there. Only "ok" ones were marked idle before, so Alerts, Chat Walkers,
+    # Critter Catch, Emote Wall and Punishments showed nothing in Build (Dew's app sweep, 12-08).
+    idle: frozenset = frozenset()
 
 
 @dataclass

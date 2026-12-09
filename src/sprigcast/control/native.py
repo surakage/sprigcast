@@ -101,6 +101,8 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
+    "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
     "events.alert",        # event groups "alert" (follows, subs, cheers, raids, redemptions) and "chat" (by name)
 )
@@ -132,7 +134,8 @@ APIS = (0, 1)
 CAMEL_OUT = {"scale_x": "scaleX", "scale_y": "scaleY", "on_air": "onAir", "dry_run": "dryRun", "one_step": "oneStep",
              "same_on_both_canvases": "sameOnBothCanvases", "source_size": "sourceSize", "a_name": "aName",
              "a_in": "aIn", "b_name": "bName", "b_in": "bIn", "sources_removed": "sourcesRemoved",
-             "unmatched_choices": "unmatchedChoices", "bandwidth_test": "bandwidthTest"}
+             "unmatched_choices": "unmatchedChoices", "bandwidth_test": "bandwidthTest",
+             "user_id": "userId", "reward_id": "rewardId", "skip_queue": "skipQueue"}
 KEEP_INSIDE = frozenset({"settings", "data", "defaults"})  # keys whose contents are never renamed
 # For API 1: a set action needs the value it sets (toggling is its own action, so a retried message can't flip it).
 NEEDS_VALUE = {"sound.mute": ("muted", "sound.toggle"), "media.loop": ("on", "media.toggleLoop"),
@@ -234,6 +237,13 @@ def _bad(message: str, **extra: Any) -> ApiError:
     return ApiError("bad_request", message, **extra)
 
 
+def _vod_safe(source: Any) -> bool:
+    """In the VOD-safe mix (places set to VOD-safe sound hear it); music is out unless set in."""
+    from sprigcast.audio.mixer import is_music
+
+    return bool(source.settings.get("vod", not is_music(source)))
+
+
 def _missing(message: str, what: str = "", name: Any = None) -> ApiError:
     """not_found, saying what kind of thing (bloom, sprig, source, item, filter, shape, state, place, hotkey,
     kind) and the name asked for, so an app can say exactly what's missing."""
@@ -265,7 +275,7 @@ ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "
 
 # {"bloomId": ...} names exactly one thing by its id (never by a name); {"bloom": ...} takes a name or an id.
 ID_FIELDS = {"bloomId": "bloom", "sprigId": "sprig", "sourceId": "source", "itemId": "item", "soundId": "sound",
-             "mediaId": "media", "filterId": "filter", "placeId": "place"}
+             "mediaId": "media", "filterId": "filter", "placeId": "place", "rewardId": "reward"}
 EXACT = "_exact"  # in an action's data: the fields that came as an *Id, so their lookups take only ids
 
 
@@ -726,7 +736,7 @@ class NativeApi:
         st = source.settings
         return {"id": source.id, "name": source.name, "kind": source.kind, "muted": bool(st.get("muted", False)),
                 "volumeDb": float(st.get("volume_db", 0.0)), "balance": float(st.get("balance", 0.0) or 0.0),
-                "monitor": monitor_word(st.get("monitor"))}
+                "monitor": monitor_word(st.get("monitor")), "vodSafe": _vod_safe(source)}
 
     def _filter_info(self, f: Filter) -> dict[str, Any]:
         from sprigcast.core.filters import settings_for
@@ -1700,6 +1710,96 @@ class NativeApi:
                   if o.type == "stream" and o.service == "youtube" and o.id in running]
         return viewers(places)
 
+    # Chat and channel point rewards (2026-12-09). Twitch and Kick answer over the network, so an app's own message
+    # waits for them off the window's thread (Later); a web link or a step list gets what SprigCast knows already.
+
+    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
+            text="what to say", platform="?twitch, youtube, kick or all (default all)",
+            **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
+    def chat_send(self, data):
+        from sprigcast import chat_bot
+
+        text = _get(data, "text", str).strip()
+        if not text:
+            raise _bad("text is empty.")
+        platform = _get(data, "platform", str, optional=True, default="all")
+        if platform not in ("all", *chat_bot.PLACES):
+            raise _bad("platform must be one of all, twitch, youtube, kick.")
+        who = _get(data, "as", str, optional=True, default="me")
+        if who not in ("me", "bot"):
+            raise _bad("as must be one of me, bot.")
+        places = chat_bot.PLACES if platform == "all" else (platform,)
+        chat_bot.say(text, places, as_bot=who == "bot")
+        return {"sent": list(places)}
+
+    def _rewards(self, platform: str, then: Callable[[list[Any]], Any]) -> Any:
+        """then(the platform's rewards), read fresh when this answer may wait, else the last ones read."""
+        from sprigcast import rewards
+
+        if platform not in ("twitch", "kick"):
+            raise _bad("platform must be one of twitch, kick.")
+        if self.later_ok:
+            def done(future):
+                try:
+                    return then(future.result())
+                except rewards.RewardError as exc:
+                    raise ApiError("failed", str(exc)) from None
+            return Later(lambda: rewards.list_rewards(platform), done)
+        return then(list(rewards.LAST.get(platform) or []))
+
+    @staticmethod
+    def _reward_info(r: Any) -> dict[str, Any]:
+        return {"reward": r.title, "rewardId": r.id, "platform": r.platform, "cost": r.cost, "on": r.enabled,
+                "paused": r.paused, "mine": r.ours, "prompt": r.prompt, "needsInput": r.ask_text,
+                "cooldownSeconds": r.cooldown_s, "maxPerStream": r.max_per_stream, "maxPerViewer": r.max_per_viewer,
+                "skipQueue": r.skip_queue, "color": r.color}
+
+    @action("rewards.list", "Your channel point rewards on Twitch or Kick, SprigCast's own (mine) first.",
+            platform="?twitch (default) or kick")
+    def rewards_list(self, data):
+        platform = _get(data, "platform", str, optional=True, default="twitch")
+        return self._rewards(platform, lambda found: {"rewards": [self._reward_info(r) for r in found]})
+
+    def _reward_pause(self, data: dict[str, Any], paused: bool | None) -> Any:
+        from sprigcast import rewards
+
+        platform = _get(data, "platform", str, optional=True, default="twitch")
+        wanted = _exact(data, "reward")
+        name = _get(data, "reward", str)
+
+        def change(found: list[Any]) -> Any:
+            match = [r for r in found if r.id == name] if wanted else \
+                [r for r in found if r.id == name] or [r for r in found if r.title.lower() == name.lower()]
+            if not match:
+                raise _missing(f"No {platform} reward called {name!r}"
+                               + ("" if found else " (open Tools → Rewards once, or ask from a connected app)")
+                               + ".", "reward", name)
+            reward = match[0]
+            if not reward.ours:
+                raise ApiError("not_allowed", f"Another app made {reward.title!r}, so only that app can pause it.",
+                               reason="not_mine")
+            reward.paused = (not reward.paused) if paused is None else paused
+            from sprigcast.core import workers
+
+            workers.run(rewards.save, reward, name="reward-pause")
+            return {"reward": reward.title, "rewardId": reward.id, "paused": reward.paused}
+        return self._rewards(platform, change)
+
+    @action("reward.pause", "Pause one of SprigCast's rewards: viewers see it but can't redeem it.",
+            reward="name or id", platform="?twitch (default) or kick")
+    def reward_pause(self, data):
+        return self._reward_pause(data, True)
+
+    @action("reward.resume", "Let viewers redeem a paused reward again.", reward="name or id",
+            platform="?twitch (default) or kick")
+    def reward_resume(self, data):
+        return self._reward_pause(data, False)
+
+    @action("reward.toggle", "Pause a reward if it's open, open it if it's paused.", reward="name or id",
+            platform="?twitch (default) or kick")
+    def reward_toggle(self, data):
+        return self._reward_pause(data, None)
+
     @action("viewers.counts", "While live: how many watch on each platform (YouTube, Twitch, Kick), read at most "
             "once a minute; never waits. A platform not live: live false; viewers null: no number yet.")
     def viewers_counts(self, data):
@@ -2274,7 +2374,8 @@ class NativeApi:
             "places": places,
             "ducking": bool(col.audio.ducking),
             "sounds": {s.id: (bool(s.settings.get("muted", False)), float(s.settings.get("volume_db", 0.0)),
-                              float(s.settings.get("balance", 0.0) or 0.0), monitor_word(s.settings.get("monitor")))
+                              float(s.settings.get("balance", 0.0) or 0.0), monitor_word(s.settings.get("monitor")),
+                              _vod_safe(s))
                        for s in col.sources if self._has_sound(s)},
             "filters": filters,
             "settings": settings,

@@ -1040,6 +1040,7 @@ class Engine:
                                 sizes={sid: size_of(src) for sid, src in self._sources.items()},
                                 statuses={sid: "idle" if src.idle and src.status == "ok" else src.status
                                           for sid, src in self._sources.items()},
+                                idle=frozenset(sid for sid, src in self._sources.items() if src.idle),
                             )
                         )
                     except Exception:  # the once-a-second report must never end the drawing thread

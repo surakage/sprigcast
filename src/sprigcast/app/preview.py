@@ -117,6 +117,7 @@ class Preview(QWidget):
         # source id -> (its sample picture or None, its name): plugins with nothing to show now ("idle"), drawn
         # where they sit in Build only, so they can be seen, moved and sized (user 2026-12-05). Viewers see nothing.
         self.samples: dict[str, tuple] = {}
+        self.idle_ids: frozenset[str] = frozenset()  # plugins with nothing to show now, whatever their status says
         # sprig placement source id -> the idle plugin leaves inside that sprig (its layout for this canvas): a plugin
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
@@ -551,7 +552,7 @@ class Preview(QWidget):
             # only the picked one's anywhere.
             in_sprig = self.scene.kind == "part"
             sample = (self.show_samples and in_sprig) or index == self.selected_index
-            if status == "idle":
+            if status == "idle" or (item.visible and item.source in self.idle_ids):
                 if sample:
                     self._paint_sample(p, item)
                 continue
@@ -597,7 +598,8 @@ class Preview(QWidget):
         if not quad:
             return
         top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y, _u, _v in quad)
-        self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]))
+        self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]),
+                              QPolygonF(self.canvas_rect()))
 
     def _paint_sprig_samples(self, p: QPainter, placement) -> None:
         """The idle plugins inside a sprig placed on this bloom: each one's sample where it shows on the canvas (its
@@ -615,7 +617,7 @@ class Preview(QWidget):
             return self.to_widget(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
 
         outer = QPolygonF([self.to_widget(x0, y0), self.to_widget(x1, y1), self.to_widget(x3, y3),
-                           self.to_widget(x2, y2)])
+                           self.to_widget(x2, y2)]).intersected(QPolygonF(self.canvas_rect()))  # and the canvas
         for inner in self.sprig_insides.get(placement.source, []):
             inner_size = self.sizes.get(inner.source)
             inner_quad = inner.quad(inner_size) if inner.visible and inner_size and inner_size[0] and \
@@ -656,6 +658,12 @@ class Preview(QWidget):
                 p.drawText(box.adjusted(6, 2, -6, -2), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                            tr("{name}\nShows here when it has something", name=name))
         p.restore()
+        if clip is not None:  # its edge too stays inside the sprig's place (it ran past the canvas, Dew 12-08)
+            shape = shape.intersected(clip)
+            box = shape.boundingRect()
+            if box.width() < 6 or box.height() < 6:
+                p.restore()
+                return
         p.setPen(QPen(QColor(theme.ACCENT), 1.2, Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolygon(shape)

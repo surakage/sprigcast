@@ -1159,11 +1159,9 @@ class MainWindow(QMainWindow):
         if EVENTS.on_want_changed is None:
             EVENTS.on_want_changed = self._events_wanted
             EVENTS.listen(self._event_to_apps)
-            from sprigcast.control.native import register_action
-            from sprigcast.events import test_action
+            from sprigcast.events import register_actions
 
-            register_action("events.test", "Send a made-up stream event (follow, sub, resub, gift, cheer, raid, redeem,"
-                            " online, offline) to try alerts.", {"kind": "string", "platform": "string"}, test_action)
+            register_actions()
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
@@ -4681,6 +4679,7 @@ class MainWindow(QMainWindow):
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
+                self.source_idle = getattr(event, "idle", frozenset())
                 desk = frozenset(sid for sid, st in event.statuses.items() if st == DESKTOP_SOUND)
                 if desk != getattr(self, "_desktop_sounds", frozenset()):
                     self._desktop_sounds = desk  # a page's sound went to desktop audio: the Sound card says so
@@ -4703,6 +4702,7 @@ class MainWindow(QMainWindow):
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                     preview.samples = samples
+                    preview.idle_ids = self.source_idle
                     preview.sprig_insides = self._sprig_insides(preview.canvas_id, samples)
                 self._refresh_source_labels()
                 selected = self._item()
@@ -4743,7 +4743,8 @@ class MainWindow(QMainWindow):
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
         painted once per settings and kept; nothing is painted for a leaf that shows something."""
-        idle = {sid for sid, status in self.source_statuses.items() if status == "idle"}
+        idle = {sid for sid, status in self.source_statuses.items() if status == "idle"} | \
+            set(getattr(self, "source_idle", ()))
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}
@@ -11015,7 +11016,7 @@ class MainWindow(QMainWindow):
 
             def ask() -> None:
                 try:
-                    gb = shutil.disk_usage(folder if folder.exists() else folder.anchor or Path.home()).free / 1e9
+                    gb = shutil.disk_usage(folder if folder.exists() else folder.anchor or Path.home()).free / 2**30  # GB as Windows Explorer counts them (GiB), like Settings > Recording
                     self._disk_free = (folder, gb, time.monotonic())
                 except OSError:
                     pass
@@ -11035,7 +11036,8 @@ class MainWindow(QMainWindow):
 
         sample = getattr(self, "last_resources", None) or {}
         lost, due = self._dropped_share()
-        snap = GardenSnapshot(cpu=sample.get("cpu"), ram_mb=sample.get("ram_mb"), gpu=sample.get("gpu"),
+        snap = GardenSnapshot(cpu=sample.get("cpu"), ram_mb=sample.get("ram_mb"), own_ram_mb=sample.get("own_ram_mb"),
+                              gpu=sample.get("gpu"),
                               dropped=lost, due=due, word=getattr(self, "_render_word", "Smooth"),
                               word_cause=getattr(self, "_judge", None) and self._judge.cause or "")
         stats = getattr(self, "_last_stats", None)
@@ -11220,7 +11222,10 @@ class MainWindow(QMainWindow):
                  "No sound from your mic in the last two minutes: is it unplugged, or turned down?"),
                 ("audio_output", "Desktop sound", "Desktop sound is coming through",
                  "No desktop sound in the last two minutes (fine if nothing is playing)")):
-            sources = [s for s in self.collection.sources if s.kind == kind]
+            # A capture card's own sound is an audio input too, but not a mic: it said "Mic heard" from the game
+            # while Stream Doctor (which leaves those out) heard nothing from the mic (Dew's app sweep, 12-08).
+            sources = [s for s in self.collection.sources if s.kind == kind
+                       and not (kind == "audio_input" and s.settings.get("capture_of"))]
             if sources:
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
                 if not ok and all(s.settings.get("muted") for s in sources):
