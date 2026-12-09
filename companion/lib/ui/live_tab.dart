@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
+import 'my_buttons.dart';
 import 'theme.dart';
 
 class LiveTab extends StatefulWidget {
@@ -133,6 +134,8 @@ class _LiveTabState extends State<LiveTab> {
             _health(),
             SizedBox(height: 10),
             _blooms(connected),
+            SizedBox(height: 10),
+            MyButtons(model: m),
             SizedBox(height: 10),
             Section(
               title: 'Quick',

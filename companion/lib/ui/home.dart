@@ -1,6 +1,11 @@
 // The four tabs (phones get tabs, never one long page): Live, Chat, Camera, Screen. The top bar shows the LIVE timer
 // (pink) or a REC pill (pink outline) on every tab, and the connection when it isn't steady.
+//
+// Wider screens (a Fold or Flip opened wide, a Surface Duo across both screens, tablets, phones turned sideways at
+// 600 dp or more) get two panes: the picked tab on the left and Chat always on the right, split at the hinge when
+// there is one. Short screens (the Z Flip cover screen) get a slimmer top bar and icon-only tabs.
 import 'dart:async';
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -62,9 +67,89 @@ class _HomeState extends State<Home> {
     return SizedBox.shrink();
   }
 
+  Widget _page(CompanionModel m, int tab) => switch (tab) {
+    0 => LiveTab(model: m),
+    1 => ChatTab(model: m),
+    2 => CameraTab(key: const ValueKey('camera'), model: m),
+    _ =>
+      Theme.of(context).platform == TargetPlatform.android
+          ? CameraTab(key: const ValueKey('screen'), model: m, screen: true)
+          : SoonTab(
+              icon: Icons.smartphone_rounded,
+              title: 'Share Your Phone Screen',
+              text: 'Mobile games and apps into SprigCast over Wi-Fi. Coming to iPhone in a later build.',
+            ),
+  };
+
+  /// The tab bar: under the whole screen on a phone, under the left pane when wide.
+  Widget _nav(List<int> shown, int at, bool short) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Canopy.chrome,
+        border: Border(top: BorderSide(color: Canopy.edge)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: short ? EdgeInsets.fromLTRB(6, 4, 6, 4) : EdgeInsets.fromLTRB(8, 8, 8, 8),
+          child: Row(
+            children: [
+              for (final i in shown)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => tab = i),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
+                      decoration: BoxDecoration(
+                        color: i == at ? Canopy.pick : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            tabs[i].$2,
+                            size: short ? 22 : 24,
+                            color: i == at ? Canopy.bright : Canopy.muted,
+                            semanticLabel: short ? tabs[i].$1 : null,
+                          ),
+                          if (!short) ...[
+                            SizedBox(height: 2),
+                            Text(
+                              tabs[i].$1,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: i == at ? Canopy.bright : Canopy.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = widget.model;
+    final media = MediaQuery.of(context);
+    final shape = Shape.of(media);
+    final wide = shape.wide;
+    final short = shape.short;
+    // Chat has its own pane when wide, so the tabs leave it out.
+    final shown = [
+      for (var i = 0; i < tabs.length; i++)
+        if (!wide || i != 1) i,
+    ];
+    final at = shown.contains(tab) ? tab : 0;
     return ListenableBuilder(
       listenable: m,
       builder: (context, _) => Scaffold(
@@ -73,19 +158,21 @@ class _HomeState extends State<Home> {
           child: Column(
             children: [
               Container(
-                padding: EdgeInsets.fromLTRB(16, 8, 10, 10),
+                padding: short ? EdgeInsets.fromLTRB(10, 2, 4, 4) : EdgeInsets.fromLTRB(16, 8, 10, 10),
                 decoration: BoxDecoration(
                   color: Canopy.chrome,
                   border: Border(bottom: BorderSide(color: Canopy.edge)),
                 ),
                 child: Row(
                   children: [
-                    Image.asset(Canopy.logo, width: 30, height: 30),
-                    SizedBox(width: 10),
+                    Image.asset(Canopy.logo, width: short ? 24 : 30, height: short ? 24 : 30),
+                    SizedBox(width: short ? 8 : 10),
                     Expanded(
                       child: Text(
-                        tabs[tab].$1,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                        tabs[at].$1,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: short ? 16 : 18, color: Canopy.bright),
                       ),
                     ),
                     _pill(m),
@@ -110,69 +197,95 @@ class _HomeState extends State<Home> {
               ),
               if (m.link != Link.connected) _LinkBar(m.link),
               Expanded(
-                child: switch (tab) {
-                  0 => LiveTab(model: m),
-                  1 => ChatTab(model: m),
-                  2 => CameraTab(key: const ValueKey('camera'), model: m),
-                  _ =>
-                    Theme.of(context).platform == TargetPlatform.android
-                        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true)
-                        : SoonTab(
-                            icon: Icons.smartphone_rounded,
-                            title: 'Share Your Phone Screen',
-                            text: 'Mobile games and apps into SprigCast over Wi-Fi. Coming to iPhone in a later build.',
-                          ),
-                },
+                child: wide
+                    ? _TwoPanes(
+                        shape: shape,
+                        left: Column(
+                          children: [
+                            Expanded(child: _page(m, at)),
+                            _nav(shown, at, short),
+                          ],
+                        ),
+                        right: _page(m, 1),
+                      )
+                    : _page(m, at),
               ),
             ],
           ),
         ),
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: Canopy.chrome,
-            border: Border(top: BorderSide(color: Canopy.edge)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(8, 8, 8, 8),
-              child: Row(
+        bottomNavigationBar: wide ? null : _nav(shown, at, short),
+      ),
+    );
+  }
+}
+
+/// How much room the screen gives, and where a hinge or fold splits it.
+class Shape {
+  const Shape({required this.wide, required this.short, this.hinge});
+  final bool wide, short;
+  final Rect? hinge; // a vertical hinge or fold, in screen points, when it splits left from right
+
+  static const wideFrom = 600.0;
+  static const shortUnder = 520.0;
+
+  static Shape of(MediaQueryData media) {
+    final size = media.size;
+    Rect? hinge;
+    for (final f in media.displayFeatures) {
+      final b = f.bounds;
+      final splitsSides = b.height >= size.height * 0.9 && b.left > size.width * 0.2 && b.right < size.width * 0.8;
+      final real =
+          f.type == DisplayFeatureType.hinge || f.state == DisplayFeatureState.postureHalfOpened || b.width > 0;
+      if (splitsSides && real) hinge = b;
+    }
+    return Shape(wide: hinge != null || size.width >= wideFrom, short: size.height < shortUnder, hinge: hinge);
+  }
+}
+
+/// The picked tab and Chat side by side. With a hinge, each pane gets its own screen; without, Chat takes about
+/// two fifths (never under 300 or over 460 points).
+class _TwoPanes extends StatelessWidget {
+  const _TwoPanes({required this.shape, required this.left, required this.right});
+  final Shape shape;
+  final Widget left, right;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final hinge = shape.hinge;
+        final double leftWidth, gap;
+        if (hinge != null) {
+          leftWidth = hinge.left;
+          gap = hinge.width;
+        } else {
+          leftWidth = box.maxWidth - (box.maxWidth * 0.4).clamp(300.0, 460.0);
+          gap = 1;
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: leftWidth, child: left),
+            Container(width: gap, color: hinge != null ? Canopy.chrome : Canopy.edge),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = 0; i < tabs.length; i++)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => tab = i),
-                        child: Container(
-                          padding: EdgeInsets.symmetric(vertical: 6),
-                          decoration: BoxDecoration(
-                            color: i == tab ? Canopy.pick : Colors.transparent,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(tabs[i].$2, size: 24, color: i == tab ? Canopy.bright : Canopy.muted),
-                              SizedBox(height: 2),
-                              Text(
-                                tabs[i].$1,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: i == tab ? Canopy.bright : Canopy.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    color: Canopy.chrome,
+                    child: Text(
+                      'Chat',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
                     ),
+                  ),
+                  Expanded(child: right),
                 ],
               ),
             ),
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     );
   }
 }
