@@ -1760,6 +1760,11 @@
           "name": "recordDirectory",
           "type": "string",
           "about": "where recordings go"
+        },
+        {
+          "name": "helperRestarts",
+          "type": "integer",
+          "about": "times SprigCast's helper programs restarted since it opened"
         }
       ]
     },

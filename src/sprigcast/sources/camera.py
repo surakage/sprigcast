@@ -421,7 +421,12 @@ def choose_modes(modes, w: int, h: int, fps: int) -> list[dict[str, str]]:
     def exact_rate(m) -> str:  # the rate asked when the mode really covers it, else the mode's own nearest
         return str(fps) if m[4] <= fps <= m[5] else _rate(min(max(fps, m[4]), m[5]))
 
-    for group, rate in ((exact, exact_rate), (others, lambda m: _rate(m[5]))):
+    # A mode only faster than asked (the Facecam MK.2 lists 1080p raw at 120 only) is asked for the rate wanted
+    # first: many drivers honour a slower one, and reading 120 to keep 60 cost about 14% of a core all session
+    # (PC, 0.6 build 5). Its own rate follows if it refuses (the engine tries the next one).
+    near = any(fps < m[5] < fps * 1.5 for m in others)  # a listed rate close above: that one first, as before
+    slower = [] if exact or near else [m for m in others if m[5] >= fps * 1.5]
+    for group, rate in ((exact, exact_rate), (slower, lambda m: str(fps)), (others, lambda m: _rate(m[5]))):
         for m in sorted(group, key=lambda m: _FORMAT_ORDER.get(m[1], 9)):
             option = {"video_size": f"{size[0]}x{size[1]}", "framerate": rate(m)}
             option["vcodec" if m[0] == "vcodec" else "pixel_format"] = m[1]

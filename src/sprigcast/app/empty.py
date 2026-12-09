@@ -363,47 +363,76 @@ class _PulsingLive(ArtPicture):
 
 
 class SavedNote(QWidget):
-    """"Screenshot saved" / "Clip saved": a clear note over the bottom of the window for a few seconds, so a save
-    from a hotkey, the Stream Deck or a bot is easy to see. A click opens the folder."""
+    """"Screenshot saved" / "Recording saved" / a heads-up: a note over the bottom of the window for a few seconds,
+    so a save from a hotkey, the Stream Deck or a bot is easy to see. In the one look every note and pop-up wears
+    (app/notice.py, user 2026-12-09): the kind's disc, the title, a line under it, and its buttons. A saved file
+    gets Show in Explorer (Finder, Files), which opens its folder with the file picked, and Open."""
 
     SHOW_MS = 3000
+    FILE_MS = 6000  # a saved file's note stays longer: there's a button to reach for
     MAX_W = 620  # wider than this, the words wrap (and never past the window's edges)
 
     def __init__(self, parent: QWidget):
         from PySide6.QtCore import QPropertyAnimation, QTimer
-        from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout
+        from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QPushButton, QVBoxLayout
+
+        from sprigcast.app import notice
+        from sprigcast.app.card import PILL_SHAPE
 
         super().__init__(parent)
         self.setObjectName("savedNote")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet(f"#savedNote {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
-                           " border-radius: 20px; }")  # stands out from the cards it floats over
-        row = QHBoxLayout(self)
-        row.setContentsMargins(18, 10, 22, 10)
-        row.setSpacing(12)
-        self.tick = tick = QLabel("\u2713")
-        tick.setFixedSize(28, 28)
-        tick.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(tick, 0, Qt.AlignmentFlag.AlignTop)
-        from PySide6.QtWidgets import QVBoxLayout
-
-        words = QVBoxLayout()
-        words.setSpacing(2)
+        self.setStyleSheet(notice.card_style("savedNote"))
+        # (user 2026-12-09 "align the icons") the icon sits on the title's line, the close × at its end; the
+        # line under it and the buttons start under the title
+        column = QVBoxLayout(self)
+        column.setContentsMargins(16, 12, 12, 14)
+        column.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.tick = notice.disc("done", 30)
+        top.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignVCenter)
         self.title = QLabel("")
         self.title.setWordWrap(True)
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 16px; font-weight: 700; background: transparent;")
-        words.addWidget(self.title)
-        self.detail = QLabel("")  # a line under the title (what's new in an updated plugin)
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 16px; font-weight: 800; background: transparent;")
+        top.addWidget(self.title, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.close_button = QPushButton()
+        self.close_button.setToolTip(tr("Close"))
+        self.close_button.setAccessibleName(tr("Close"))
+        self.close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        theme.make_cross(self.close_button, 26, red=True)
+        self.close_button.clicked.connect(lambda: self._fade_to(0.0, 200))
+        top.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        column.addLayout(top)
+        words = QVBoxLayout()
+        words.setContentsMargins(30 + 12, 0, 0, 0)  # under the title, not under the icon
+        words.setSpacing(3)
+        self.detail = QLabel("")  # a line under the title (the file's name, what's new in an updated plugin)
         self.detail.setWordWrap(True)
-        self.detail.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        self.detail.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
         self.detail.hide()
         words.addWidget(self.detail)
-        row.addLayout(words, 1)
-        self.open = QLabel(tr("Open folder"))
-        self.open.setStyleSheet(f"color: {theme.ACCENT}; background: transparent;")
-        row.addWidget(self.open)
+        buttons = self.buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 8, 0, 0)
+        buttons.setSpacing(8)
+        small = (PILL_SHAPE.replace("padding: 9px 30px", "padding: 5px 18px").replace("font-size: 16px", "font-size: 14px")
+                 .replace("border-radius: 20px", "border-radius: 15px"))  # (Qt drops a radius past half the height)
+        self.show_file = QPushButton(tr(notice.reveal_label()))  # the folder, with the file picked
+        self.show_file.setStyleSheet(theme.PRIMARY_STYLE + small)
+        self.show_file.clicked.connect(self._show_file)
+        self.open = QPushButton(tr("Open folder"))  # Open (the file), Open Folder, or the note's own link
+        self.open.setStyleSheet(theme.button_style(15, "5px 18px") + small)
+        self.open.clicked.connect(self._open)
+        for button in (self.show_file, self.open):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # never takes a key press meant for the window
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        words.addLayout(buttons)
+        column.addLayout(words)
         self.folder = None
+        self.file = None
         self.on_click = None
         self.fade = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self.fade)
@@ -414,21 +443,34 @@ class SavedNote(QWidget):
         self.hide()
 
     def say(self, title: str, folder=None, detail: str = "", link: str = "", on_click=None, ms: int | None = None,
-            kind: str = "done") -> None:
-        """Show the note; a click opens `folder`, or runs `on_click` (named by `link`). kind "warn": an amber "!"
-        for a heads-up (the PC is busy) instead of the green tick."""
-        warn = kind == "warn"
-        self.tick.setText("!" if warn else "\u2713")
-        self.tick.setStyleSheet(f"background: {theme.WARN if warn else theme.ACCENT}; color: {theme.ACCENT_TEXT};"
-                                " border-radius: 14px; font-size: 16px; font-weight: 800;")
-        self.title.setText(tr(title))
+            kind: str = "done", file=None, icon: str | None = None) -> None:
+        """Show the note. `file`: a file just saved (Show in Explorer picks it, Open opens it; its name goes under
+        the title when there's no detail). Else Open Folder opens `folder`, or `link` runs `on_click`. kind:
+        "done" (green ✓), "info", "warn" (amber !, the PC is busy) or "bad" (red ×)."""
+        from pathlib import Path
+
+        from sprigcast.app import notice
+
+        if icon is None and file:
+            icon = notice.icon_for_file(file)  # a picture, a film: what was saved
+        elif icon is None and folder is not None and kind == "done":
+            icon = "folder"
+        notice.set_disc(self.tick, kind, 30, icon)
+        self.title.setText(tt(tr(title)))  # Title Case, as every pop-up's title
+        self.file = Path(file) if file else None
+        if self.file is not None and not detail:
+            detail = self.file.name
         self.detail.setText(tr(detail))
         self.detail.setVisible(bool(detail))
-        self.folder = folder
+        self.folder = folder if folder is not None or self.file is None else self.file.parent
         self.on_click = on_click
-        self.open.setText(tr(link or "Open folder"))
-        self.open.setVisible(folder is not None or on_click is not None)
-        self._timer.setInterval(ms or self.SHOW_MS)
+        self.show_file.setVisible(self.file is not None)
+        if self.file is not None:
+            self.open.setText(tr("Open"))
+        else:
+            self.open.setText(tr(link or "Open Folder"))
+        self.open.setVisible(self.file is not None or folder is not None or on_click is not None)
+        self._timer.setInterval(ms or (self.FILE_MS if self.file is not None else self.SHOW_MS))
         self._fit()
         parent = self.parentWidget()
         self.move(max(0, (parent.width() - self.width()) // 2), max(0, parent.height() - self.height() - 48))
@@ -438,20 +480,19 @@ class SavedNote(QWidget):
         self._timer.start()
 
     def _fit(self) -> None:
-        """As wide as its words, up to MAX_W (and the window less a margin each side); longer words wrap onto
-        more lines, so nothing is ever cut off. Sized after its look is applied: the 16 px bold title is
-        wider than the plain font a not-yet-styled label measures with."""
-        for w in (self, self.tick, self.title, self.detail, self.open):
+        """As wide as its words and buttons, up to MAX_W (and the window less a margin each side); longer words
+        wrap onto more lines, so nothing is ever cut off. Sized after its look is applied: the 16 px bold title
+        is wider than the plain font a not-yet-styled label measures with."""
+        for w in (self, self.tick, self.title, self.detail, self.open, self.show_file, self.close_button):
             w.ensurePolished()
         parent = self.parentWidget()
         limit = min(self.MAX_W, (parent.width() if parent is not None else self.MAX_W) - 64)
         margins = self.layout().contentsMargins()
-        spacing = self.layout().spacing()
-        fixed = margins.left() + margins.right() + self.tick.width() + spacing
-        if self.open.isVisibleTo(self):
-            fixed += self.open.sizeHint().width() + spacing
+        fixed = margins.left() + margins.right() + self.tick.width() + self.close_button.width() + 2 * 12
         room = max(120, limit - fixed)
-        words = 0
+        row = sum(b.sizeHint().width() + self.buttons.spacing() for b in (self.show_file, self.open)
+                  if b.isVisibleTo(self))
+        words = min(row, room)
         for label in (self.title, self.detail):
             label.setMinimumSize(0, 0)
             label.setMaximumSize(16777215, 16777215)
@@ -468,13 +509,36 @@ class SavedNote(QWidget):
         self.layout().activate()
         self.adjustSize()
 
-    def mousePressEvent(self, _event) -> None:  # noqa: N802 (Qt naming)
-        if self.on_click is not None:
+    def _show_file(self) -> None:
+        from sprigcast.app import notice
+
+        if self.file is not None:
+            notice.reveal(self.file)
+        self._done()
+
+    def _open(self) -> None:
+        from sprigcast.app import notice
+
+        if self.file is not None:
+            notice.open_file(self.file)
+        elif self.on_click is not None:
             self.on_click()
         elif self.folder is not None:
             open_folder(self.folder)
+        self._done()
+
+    def _done(self) -> None:
         self._timer.stop()
         self._fade_to(0.0, 200)
+
+    def enterEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        self._timer.stop()  # stays while the pointer is on it, so a button can be reached
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        if self.isVisible() and self.fade.opacity() > 0.01:
+            self._timer.start(2000)
+        super().leaveEvent(event)
 
     def _fade_to(self, value: float, ms: int, start: float | None = None) -> None:
         self._anim.stop()

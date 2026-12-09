@@ -55,10 +55,20 @@ class MessageCard(CardDialog):
         self.clicked: QPushButton | None = None
         self._buttons: list[QPushButton] = []
         self._shown_at: float | None = None
-        if kind in DOT and not plain_title:
-            self.heading.setText(tr("<span style='color: {value};'>●</span>&nbsp; {title}", value=DOT[kind], title=title))
-            self.heading.setTextFormat(Qt.TextFormat.RichText)
+        # (user 2026-12-09 "all warnings and popups... look similar") the kind's disc beside the title, as on every
+        # note (app/notice.py): ! amber for a heads-up, × red for a problem, ? for a question, i for the rest
+        from sprigcast.app import notice
+
+        self.mark = notice.disc({"ask": "ask", "warn": "warn", "bad": "bad"}.get(kind, "info"), 28)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        index = self.body.indexOf(self.heading)
+        self.body.removeWidget(self.heading)
+        top.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
+        top.addWidget(self.heading, 1)
+        self.body.insertLayout(max(0, index), top)
         self.heading.setVisible(not plain_title)
+        self.mark.setVisible(not plain_title)
         self.label = QLabel(tr(text))
         self.label.setVisible(bool(text))
         self.label.setWordWrap(True)

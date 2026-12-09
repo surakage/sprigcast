@@ -483,6 +483,11 @@ class RecordingSettings(BaseModel):
     # Split long recordings into several files, with nothing lost between them (0: one file). FAT32 drives
     # can't hold a file over 4 GB.
     record_when_live: bool = False  # going live starts a recording too, and ending the stream stops that one
+    # Sound only (P1): the recording is just the sound, to "wav", "flac" or "mp3" (output/sound_record.py), with no
+    # picture and no video encoder. "off": a normal recording.
+    sound_only: Literal["off", "wav", "flac", "mp3"] = "off"
+    # Each mic also as its own WAV beside the recording (P2), after its filters and volume, for editing.
+    mic_files: bool = False
     split_minutes: int = 0
     split_gb: float = 0.0
     encoder: EncoderSettings = Field(default_factory=lambda: EncoderSettings(rate_control="vbr", audio_kbps=192, b_frames=0))
@@ -854,6 +859,23 @@ class SceneCollection(BaseModel):
         groups: list[tuple[SceneFolder | None, list[Scene]]] = [(None, [s for s in shows if s.folder is None])]
         groups += [(f, [s for s in shows if s.folder == f.id]) for f in self.folders_for(canvas_id)]
         return groups
+
+    def mirror_order(self, canvas_id: str) -> None:
+        """After the blooms on one canvas are put in a new order, their linked twins on the other canvases follow
+        it, so a bloom sits in the same place on both lists (Dew, 0.6 test build 5: NC Stream Ending was third in
+        Vertical, last in Horizontal). Each canvas keeps its own folders; twins only swap the slots they hold."""
+        shows = self.scenes_for(canvas_id)
+        for canvas in self.canvases:
+            if canvas.id == canvas_id:
+                continue
+            twins: list[Scene] = []
+            for show in shows:
+                twin = next((t for t in self.linked_with(show.id) if t.canvas == canvas.id), None)
+                if twin is not None and twin not in twins:
+                    twins.append(twin)
+            slots = sorted(self.scenes.index(t) for t in twins)
+            for slot, twin in zip(slots, twins):
+                self.scenes[slot] = twin
 
     def live_scenes(self, canvas_id: str) -> list[tuple[SceneFolder | None, list[Scene]]]:
         """What Live mode shows as buttons: the shows in the canvas's Live folders.

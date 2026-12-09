@@ -11,6 +11,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, field_label
 
 from sprigcast.core.device_makers import label as camera_label
+from sprigcast.sources.camera import _rate as _camera_rate
 from sprigcast.sources.camera import (
     MAX_DELAY_MS,
     SIZES,
@@ -400,6 +401,12 @@ def describe_mode(modes: list, w: int, h: int, fps: int, noun: str = "camera") -
         return ""
     first = options[0]
     mw, mh = (int(v) for v in first["video_size"].split("x"))
+    # A mode listed only faster than asked is first asked for the slower rate (camera.choose_modes), which the
+    # camera may refuse: say what it surely sends, its own listed rate (Elgato Virtual Camera: 60 only).
+    kind = "vcodec" if "vcodec" in first else "pixel_format"
+    listed = [m for m in modes if (m[2], m[3]) == (mw, mh) and m[0] == kind and m[1] == first[kind]]
+    if listed and _rate_value(first.get("framerate", str(fps))) < min(m[4] for m in listed) - 0.01:
+        first = {**first, "framerate": _camera_rate(max(m[5] for m in listed))}
     parts = []
     if (mw, mh) != (w, h):
         parts.append(f"shrinks it to {w} x {h}")

@@ -135,20 +135,20 @@ class ComboRows(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(10)
-        self.find: QLineEdit | None = None
+        self.find_box: QLineEdit | None = None
         if find is not None:
             from sprigcast.app.card import FIELD_STYLE
 
-            self.find = QLineEdit()
-            self.find.setPlaceholderText(tr(find))
-            self.find.setAccessibleName(tr(find))
-            self.find.setStyleSheet(FIELD_STYLE)
-            self.find.setMinimumHeight(34)
-            self.find.setClearButtonEnabled(True)
-            self.find.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
-            self.find.textChanged.connect(lambda _t: self._filter())
-            self.find.installEventFilter(self)
-            col.addWidget(self.find)
+            self.find_box = QLineEdit()
+            self.find_box.setPlaceholderText(tr(find))
+            self.find_box.setAccessibleName(tr(find))
+            self.find_box.setStyleSheet(FIELD_STYLE)
+            self.find_box.setMinimumHeight(34)
+            self.find_box.setClearButtonEnabled(True)
+            self.find_box.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
+            self.find_box.textChanged.connect(lambda _t: self._filter())
+            self.find_box.installEventFilter(self)
+            col.addWidget(self.find_box)
         self.holder = QWidget()
         self.holder.setStyleSheet("background: transparent;")
         self.grid = QGridLayout(self.holder)
@@ -156,13 +156,13 @@ class ComboRows(QWidget):
         self.grid.setHorizontalSpacing(10)
         self.grid.setVerticalSpacing(GAP)
         if visible:
-            self.scroll = QScrollArea()
-            self.scroll.setWidgetResizable(True)
-            self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-            self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            self.scroll.setStyleSheet(theme.CLEAR_SCROLL)
-            self.scroll.setWidget(self.holder)
-            col.addWidget(self.scroll)
+            self.scroller = QScrollArea()
+            self.scroller.setWidgetResizable(True)
+            self.scroller.setFrameShape(QFrame.Shape.NoFrame)
+            self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.scroller.setStyleSheet(theme.CLEAR_SCROLL)
+            self.scroller.setWidget(self.holder)
+            col.addWidget(self.scroller)
         else:
             col.addWidget(self.holder)
         self.none_found = QLabel(tr("Nothing matches."))
@@ -177,7 +177,7 @@ class ComboRows(QWidget):
         self.rebuild()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if watched is self.find and event.type() == QEvent.Type.FocusIn and self.on_look is not None:
+        if watched is self.find_box and event.type() == QEvent.Type.FocusIn and self.on_look is not None:
             QTimer.singleShot(0, self, self.on_look)
         return super().eventFilter(watched, event)
 
@@ -217,7 +217,7 @@ class ComboRows(QWidget):
             self._light()
             return
         self._made_for = same
-        scroll = self.scroll if isinstance(getattr(self, "scroll", None), QScrollArea) else None  # (QWidget.scroll is a method)
+        scroll = self.scroller if isinstance(getattr(self, "scroller", None), QScrollArea) else None
         kept = scroll.verticalScrollBar().value() if scroll is not None else 0
         while self.grid.count():
             item = self.grid.takeAt(0)
@@ -264,7 +264,7 @@ class ComboRows(QWidget):
             row.setChecked(i == current)
 
     def _filter(self) -> None:
-        text = self.find.text().strip().casefold() if self.find is not None else ""
+        text = self.find_box.text().strip().casefold() if self.find_box is not None else ""
         shown = 0
         for row in self.rows.values():
             keep = not text or text in f"{row.title} {row.detail}".casefold()
@@ -277,7 +277,7 @@ class ComboRows(QWidget):
         if self.visible:
             one = (ROW_H if any(r.detail for r in self.rows.values()) else ONE_LINE_H) + GAP
             rows = -(-max(1, shown) // self.columns)
-            self.scroll.setFixedHeight(int(min(self.visible, rows) * one - GAP + (one * 0.4 if rows > self.visible else 0)))
+            self.scroller.setFixedHeight(int(min(self.visible, rows) * one - GAP + (one * 0.4 if rows > self.visible else 0)))
 
 
 class ComboSegments(QFrame):

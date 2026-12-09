@@ -1,4 +1,5 @@
 // Live: Go Live / End Stream and Record, how each place is doing, which bloom is on air, and quick buttons.
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
@@ -77,7 +78,9 @@ class _LiveTabState extends State<LiveTab> {
     return answer ?? false;
   }
 
+  // a light tap feel on the big buttons, so a press is felt without looking (iPhone Taptic Engine / Android vibrator)
   Future<void> _streamButton() async {
+    HapticFeedback.lightImpact();
     if (m.live) {
       if (await _confirm('End The Stream?', 'Every place goes offline.', 'End Stream')) await _run('stream.stop');
     } else {
@@ -86,6 +89,7 @@ class _LiveTabState extends State<LiveTab> {
   }
 
   Future<void> _recordButton() async {
+    HapticFeedback.lightImpact();
     if (m.recording) {
       if (await _confirm('Stop Recording?', 'The file is saved and closed.', 'Stop')) await _run('record.stop');
     } else {
@@ -248,7 +252,13 @@ class _LiveTabState extends State<LiveTab> {
                 for (final b in shown)
                   _BloomTile(
                     bloom: b,
-                    onAir: shape == 'both' ? b.onAir.isNotEmpty : b.onAir.contains(shape),
+                    // Both view: a full pick only when it's on air on every canvas it has; a Both bloom that another
+                    // pick replaced on one canvas only shows "On Vertical"/"On Horizontal" (user 2026-12-09: both
+                    // tiles looked picked after a one-shape bloom replaced half of a Both one)
+                    onAir: shape == 'both' ? b.shapes.every(b.onAir.contains) : b.onAir.contains(shape),
+                    partly: shape == 'both' && b.onAir.isNotEmpty && !b.shapes.every(b.onAir.contains)
+                        ? (b.onAir.contains('vertical') ? 'vertical' : 'horizontal')
+                        : null,
                     live: m.live,
                     onTap: connected ? () => _run('bloom.show', data: {'bloom': b.id, 'shape': shape}) : null,
                   ),
@@ -312,12 +322,17 @@ class _ShapePicker extends StatelessWidget {
 }
 
 class _BloomTile extends StatelessWidget {
-  const _BloomTile({required this.bloom, required this.onAir, required this.live, required this.onTap});
+  const _BloomTile({required this.bloom, required this.onAir, required this.live, required this.onTap, this.partly});
   final Bloom bloom;
   final bool onAir, live;
   final VoidCallback? onTap;
 
-  String get _badge => bloom.shapes.length > 1
+  /// On air on this one canvas only (Both view): no full pick, an "On Vertical"/"On Horizontal" badge instead.
+  final String? partly;
+
+  String get _badge => partly != null
+      ? (partly == 'vertical' ? 'On Vertical' : 'On Horizontal')
+      : bloom.shapes.length > 1
       ? 'Both'
       : bloom.shapes.contains('vertical')
       ? 'Vertical'
@@ -377,9 +392,9 @@ class _BloomTile extends StatelessWidget {
               if (onAir && live) ...[_Badge(text: 'ON AIR', fill: Canopy.live, ink: Colors.white), SizedBox(width: 4)],
               _Badge(
                 text: _badge,
-                fill: onAir ? Canopy.pickEdge : Canopy.section,
-                ink: onAir ? Canopy.pickText : Canopy.text,
-                edge: onAir ? null : Canopy.buttonEdge,
+                fill: onAir || partly != null ? Canopy.pickEdge : Canopy.section,
+                ink: onAir || partly != null ? Canopy.pickText : Canopy.text,
+                edge: onAir || partly != null ? null : Canopy.buttonEdge,
               ),
             ],
           ),

@@ -74,6 +74,20 @@ def applications_dir(environ=None) -> Path:
     return Path(base) / "applications"
 
 
+def _keep_icon(icon: str, environ) -> str | None:
+    """The AppImage: its logo copied into the desktop's own icons folder once, and named by its theme name."""
+    target = applications_dir(environ).parent / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ID}.svg"
+    try:
+        data = Path(icon).read_bytes()
+        if not target.is_file() or target.read_bytes() != data:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    except OSError as exc:
+        log.info("launcher icon not kept: %s", exc.__class__.__name__)
+        return APP_ID if target.is_file() else None
+    return APP_ID
+
+
 def _quoted(path: str) -> str:
     """A path as the Exec line wants it (quoted, with its reserved characters escaped)."""
     for ch in ("\\", '"', "`", "$"):
@@ -102,6 +116,8 @@ def keep_entry(icon: str, environ=None) -> Path | None:
     launcher = (env.get(LAUNCHER_ENV) or "").strip()
     if not is_linux() or not launcher or not os.path.isfile(launcher):
         return None
+    if env.get("APPIMAGE"):  # the AppImage's own files move each run (/tmp/.mount_...): the icon is kept outside
+        icon = _keep_icon(icon, env) or icon
     path = applications_dir(env) / f"{APP_ID}.desktop"
     text = entry_text(launcher, icon)
     try:

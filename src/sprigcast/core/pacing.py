@@ -1252,7 +1252,8 @@ def memory_line() -> str:
             from sprigcast.app.resources import windows_private_working_set
 
             shown = windows_private_working_set()
-        parts.append(f"{'Activity Monitor' if sys.platform == 'darwin' else 'Task Manager'} {(shown or info.rss) / 1e6:.0f} MB")
+        shown_by = {"darwin": "Activity Monitor", "win32": "Task Manager"}.get(sys.platform, "resident")
+        parts.append(f"{shown_by} {(shown or info.rss) / 1e6:.0f} MB")
         committed = getattr(info, "private", None)
         if committed:
             parts.append(f"committed {committed / 1e6:.0f} MB")
@@ -1569,4 +1570,78 @@ def private_mb() -> float:
         info = psutil.Process().memory_info()
         return getattr(info, "private", info.rss) / 1e6  # private: Windows only (cheap, unlike a USS walk)
     except Exception:
+        return 0.0
+
+
+# Pop-ups giving memory back (U3, user 2026-12-09): opening Settings, Rewards or Optimize climbed from 192 to 438 MB
+# on the PC (~796 MB on Linux) and stayed there after they closed. When a big pop-up closes and nothing is going out,
+# the young objects it left are collected here (a few ms, on the window's thread: Qt objects are only freed there),
+# then a worker hands the freed pages back to the system: Windows' heaps and working set, glibc's malloc_trim, the
+# Mac's malloc zones. Several closing at once do it once. Never while live, recording or keeping clips: the pages
+# would only fault back in mid-show.
+POPUP_GIVE_BACK_S = 1.5
+_popup_busy = [lambda: False]  # main_window sets what "going out" is
+_popup_due = [0.0]
+_popup_timer: list = []
+
+
+def set_popup_busy(check) -> None:
+    _popup_busy[0] = check
+
+
+def _mac_pressure_relief() -> float:
+    """macOS: the malloc zones give back free pages they keep (malloc_zone_pressure_relief). MB given back."""
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        libc.malloc_zone_pressure_relief.restype = ctypes.c_size_t
+        libc.malloc_zone_pressure_relief.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        return libc.malloc_zone_pressure_relief(None, 0) / (1024 * 1024)
+    except Exception:  # noqa: BLE001 (a nicety)
+        return 0.0
+
+
+def popup_closed(name: str) -> None:
+    """A big pop-up closed (window thread). Gives memory back POPUP_GIVE_BACK_S later, once for all that closed."""
+    try:
+        from PySide6.QtCore import QTimer
+    except ImportError:
+        return
+    if not _popup_timer:
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(_give_back_after_popups)
+        _popup_timer.append(timer)
+    _popup_due[0] = time.monotonic()
+    _popup_timer[0].setProperty("why", name)
+    _popup_timer[0].start(int(POPUP_GIVE_BACK_S * 1000))
+
+
+def _give_back_after_popups() -> None:
+    try:
+        if _popup_busy[0]():
+            return
+    except Exception:  # noqa: BLE001
+        return
+    why = str(_popup_timer[0].property("why") or "a pop-up") if _popup_timer else "a pop-up"
+    before = _rss_mb()
+    tidy()
+
+    def done(_trimmed: bool) -> None:
+        if sys.platform == "darwin":
+            _mac_pressure_relief()
+        after = _rss_mb()
+        if before and after and before - after >= 8:
+            log.info("memory: %.0f MB given back after %s closed (%.0f -> %.0f MB)", before - after, why, before, after)
+
+    trim_working_set_later(done, compact=True)
+
+
+def _rss_mb() -> float:
+    try:
+        import psutil
+
+        return psutil.Process().memory_info().rss / (1024 * 1024)
+    except Exception:  # noqa: BLE001
         return 0.0

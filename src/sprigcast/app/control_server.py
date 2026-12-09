@@ -449,6 +449,12 @@ class WindowHost:
             out["availableDiskSpace"] = psutil.disk_usage(out["recordDirectory"]).free / (1024 * 1024)
         except Exception:
             pass
+        try:  # helpers restarted since SprigCast opened (S1: a build whose helpers keep restarting looks flat on memory)
+            from sprigcast.core import helper_health
+
+            out["helperRestarts"] = int(sum(helper_health.RESTARTS.values()))
+        except ImportError:
+            pass
         native = getattr(getattr(self.w, "engine", None), "_native", None)
         if native is not None and not getattr(native, "failed", False):
             try:  # the native engine's own counts: frames, and canvases really drawn (a still bloom isn't redrawn)
@@ -768,7 +774,9 @@ class ControlServer(QObject):
         is this PC's own, not the password, and changes with the password. Gone again when the API stops."""
         if self._other_copy_owns():
             return
-        info = {"app": "SprigCast", "port": self.port, "path": NATIVE_PATH, "password": key}
+        # pid: the running app itself, for tools that follow it (the soak test before each build, S1): a launcher
+        # that hands over would hide the real process behind the one they started.
+        info = {"app": "SprigCast", "port": self.port, "path": NATIVE_PATH, "password": key, "pid": os.getpid()}
         self._write(self.info_path, info)
         self.write_connection()
 

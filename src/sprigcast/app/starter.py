@@ -410,19 +410,19 @@ class StarterDialog(QDialog):
         if cameras:
             self.camera.setCurrentIndex(1)
         form.addRow(_row_label("Camera", self.camera), self.camera)
-        self.screen = QComboBox()
-        self.screen.setStyleSheet(style)
-        self.screen.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.screen.addItem(tr("No screen"), None)
+        self.screen_box = QComboBox()
+        self.screen_box.setStyleSheet(style)
+        self.screen_box.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.screen_box.addItem(tr("No screen"), None)
         for monitor in monitors:
-            self.screen.addItem(tr(monitor.label), monitor)
+            self.screen_box.addItem(tr(monitor.label), monitor)
         if monitors:
-            self.screen.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
+            self.screen_box.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
         if systems.has("screen_capture") and monitors:  # (Wayland lists none: the system asks later)
-            form.addRow(_row_label("Screen (for Gaming)", self.screen), self.screen)
+            form.addRow(_row_label("Screen (for Gaming)", self.screen_box), self.screen_box)
         else:  # no screen capture on this system yet: not asked (user 2026-11-29)
-            self.screen.setCurrentIndex(0)
-            self.screen.hide()
+            self.screen_box.setCurrentIndex(0)
+            self.screen_box.hide()
         self.mic = QComboBox()
         self.mic.setStyleSheet(style)
         self.mic.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -431,7 +431,7 @@ class StarterDialog(QDialog):
             self.mic.addItem(sound_label(name), name)
         self.mic.addItem(tr("No mic"), None)
         form.addRow(_row_label("Mic", self.mic), self.mic)
-        for box in (self.camera, self.screen, self.mic):
+        for box in (self.camera, self.screen_box, self.mic):
             box.setFixedHeight(BOX_HEIGHT)
         root.addLayout(form)
         root.addWidget(self._desktop_section(style, speakers or [], running_apps or []))
@@ -652,7 +652,7 @@ class StarterDialog(QDialog):
     def choice(self, camera_settings) -> StarterChoice:
         """The answer. `camera_settings(device)` turns the picked camera into source settings."""
         cam = self.camera.currentData()
-        monitor = self.screen.currentData()
+        monitor = self.screen_box.currentData()
         return StarterChoice(
             camera=camera_settings(cam) if cam is not None else None,
             monitor=(monitor.index, monitor.width, monitor.height) if monitor is not None else None,

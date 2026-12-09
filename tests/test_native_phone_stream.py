@@ -45,16 +45,20 @@ def devices(player_lib):  # noqa: F811
     return True
 
 
-def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0) -> bytes:
-    """MPEG-TS as a phone sends it: H.264 with no B-frames, SPS/PPS before each keyframe, AAC 48 kHz."""
+def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0, hevc: bool = False) -> bytes:
+    """MPEG-TS as a phone sends it: H.264 (or HEVC) with no B-frames, headers before each keyframe, AAC 48 kHz."""
     import av
 
     out = io.BytesIO()
     box = av.open(out, "w", format="mpegts")
-    video = box.add_stream("libx264", rate=30)
+    video = box.add_stream("libx265" if hevc else "libx264", rate=30)
     video.width, video.height, video.pix_fmt = w, h, "yuv420p"
-    video.options = {"preset": "ultrafast", "tune": "zerolatency", "bframes": "0",
-                     "x264-params": "keyint=15:repeat-headers=1"}
+    if hevc:
+        video.options = {"preset": "ultrafast", "tune": "zerolatency",
+                         "x265-params": "keyint=15:bframes=0:repeat-headers=1:log-level=none"}
+    else:
+        video.options = {"preset": "ultrafast", "tune": "zerolatency", "bframes": "0",
+                         "x264-params": "keyint=15:repeat-headers=1"}
     audio = box.add_stream("aac", rate=48000) if sound else None
     for i in range(count):
         img = np.full((h, w, 3), level, np.uint8)
@@ -166,6 +170,40 @@ def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
                 s.close()
 
 
+def test_sound_sent_before_it_first_plays_is_told_apart_from_late_pieces(devices, caplog):
+    """An iPhone's share start (Hawthorn 2026-12-09): 4.16 s came at once before anything played, and the log called
+    it 195 pieces "dropped for being late". Sent before anyone listened, it's dropped (sound stays with the picture)
+    but said as such, with the longest wait between pieces and the least sound waiting, so a log tells a network
+    stall from too small a cushion."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        _listen(player, 0.05)
+        conn.sendall(_ts(320, 176, 60, 120))  # 2 s at once, before anything played
+        lines = []
+
+        def reported():
+            player.read_audio(480)
+            sprigcore.drain_log()
+            lines.extend(r.getMessage() for r in caplog.records if "a phone's sound" in r.getMessage())
+            return bool(lines)
+
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            _listen(player, 10.2)
+            conn.sendall(_ts(320, 176, 60, 30, start=200))
+            assert _wait(reported, 5), "no report of the phone's sound"
+        line = lines[0]
+        assert ", 0 dropped for being late" in line and "sent before it was played dropped" in line, line
+        assert " 0 sent before" not in line, line
+        assert "longest between pieces" in line and "least waiting" in line, line
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
 def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
     """A backlog under the ceiling (a stall, clocks drifting) plays 1% fast instead of dropping 21 ms pieces, each a
     blip you hear (Hawthorn 2026-12-09)."""
@@ -270,6 +308,26 @@ def test_a_hidden_phone_leafs_sound_isnt_kept(devices, caplog):
         conn.sendall(_ts(320, 176, 30, 120, start=60))
         heard = []
         assert _wait(lambda: heard.append(float(np.abs(player.read_audio(960)).max())) or heard[-1] > 0.1), max(heard)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phone_stream_in_hevc_shows_and_turns(devices):
+    """\"mpegts-hevc\": HEVC instead of H.264 in the same stream, about 40% fewer bits for the same picture (less
+    Wi-Fi and phone battery). The engine decodes it the same way (on the card where there is one), turns included."""
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_decode(True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (320, 176)), player.info()
+        conn.sendall(_ts(176, 320, 30, 60, start=30, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (176, 320)), player.info()
+        assert player.info().status_text == "ok"
     finally:
         player.close()
         for s in (conn, server):

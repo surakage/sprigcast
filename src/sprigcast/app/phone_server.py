@@ -47,8 +47,14 @@ log = logging.getLogger(__name__)
 PHONE_PORT = 4466  # the phone's page (HTTPS, home network); the next free one when taken
 VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
-STREAM_CAPS = {"stream": ["mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+# Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
+# A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
+# REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
+# saw "connection reset" 8 ms after connecting, never the 401/404 (Hawthorn, 0.6 build 5).
+REFUSE_DRAIN = 512 * 1024
+REFUSE_DRAIN_S = 1.0
 STREAM_LIVE_S = 5.0  # a phone stream with no piece for this long (and no request open) has stopped
 TS_PACKET = 188  # MPEG-TS packet size: the relay passes and drops whole packets only
 STREAM_SYNC_LOOK = 64 * 1024  # bytes looked through for the first TS packet before saying it isn't MPEG-TS
@@ -405,6 +411,10 @@ class PhoneServer:
         self.codes: set[str] = set()
         self.sessions: dict[str, Session] = {}
         self.lock = threading.Lock()
+        # Called (from the render thread) when a phone's stream picture changes size: the window refits the leaf on
+        # that same first frame. Waiting for its 250 ms look and then a whole save left an iPhone's turned picture in
+        # the old box for 0.5-0.7 s (Hawthorn/user, 0.6 build 5: "vertical for a second holds horizontal").
+        self.on_new_size = None
         self.phone_port = 0
         self.view_port = 0
         self.address = None
@@ -566,6 +576,12 @@ class PhoneServer:
             s = self.sessions.get(code)
             if s is not None and size[0] > 0 and size[1] > 0:
                 s.stream_video = (int(size[0]), int(size[1]))
+        wake = self.on_new_size
+        if wake is not None:  # the window refits now, not on its next quarter-second look
+            try:
+                wake()
+            except Exception:  # noqa: BLE001 (render thread: never)
+                pass
 
     def stream_live(self, code: str) -> bool:
         """A phone is streaming this leaf's picture straight to the engine: a /stream request is open, or a piece
@@ -667,6 +683,28 @@ def _handler(server: PhoneServer, phone: bool):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def _refuse_stream(self, code: int) -> None:
+            """Turn a /stream away so the phone reads the answer: send it, say we're done writing, read (and drop)
+            what the phone already sent for a moment, then close."""
+            self.close_connection = True
+            try:
+                self._send(code)
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                return
+            ends = time.monotonic() + REFUSE_DRAIN_S
+            left = REFUSE_DRAIN
+            try:
+                while left > 0 and time.monotonic() < ends:
+                    self.connection.settimeout(max(0.05, ends - time.monotonic()))
+                    piece = self.connection.recv(min(left, STREAM_PIECE))
+                    if not piece:
+                        break
+                    left -= len(piece)
+            except (OSError, ValueError):
+                pass
+
         def _route(self):
             if not is_home(self.client_address[0]):
                 self._send(403)
@@ -680,6 +718,10 @@ def _handler(server: PhoneServer, phone: bool):
             with server.lock:
                 session = server.session(parts[1])
             if session is None:
+                if len(parts) > 2 and parts[2] == "stream":  # said: a refused stream closed with nothing in the log
+                    log.info("phone camera: a phone's stream was turned away: no Phone leaf has its code now (404)")
+                    self._refuse_stream(404)
+                    return None
                 self._send(404)
                 return None
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
@@ -726,13 +768,18 @@ def _handler(server: PhoneServer, phone: bool):
                 if known:
                     session.state, session.seen = "live", time.monotonic()
             if relay is None:
-                self._send(401)
+                # The Mac closed a phone's first stream 26 ms after it opened with no line saying why (Hawthorn,
+                # 0.6 build 5): a stream with an old key is turned away here.
+                log.info("phone camera: a phone's stream was turned away: its key isn't one this computer paired "
+                         "(401); the phone pairs again")
+                self._refuse_stream(401)
                 return
             mine = relay.begin()
             with server.lock:
                 relay.open += 1
             log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
             sent = 0
+            began = time.monotonic()
             try:
                 for piece in self._pieces():
                     if not relay.send(mine, piece):
@@ -741,11 +788,13 @@ def _handler(server: PhoneServer, phone: bool):
                     sent += len(piece)
                     session.seen = time.monotonic()
             except (OSError, ValueError) as exc:
-                log.info("phone camera: the phone's stream ended (%s)", type(exc).__name__)
+                log.info("phone camera: the phone's stream ended after %.1f s (%s: %s)", time.monotonic() - began,
+                         type(exc).__name__, str(exc)[:120])
             with server.lock:
                 relay.open -= 1
             self.close_connection = True
-            log.info("phone camera: the phone stopped streaming (%.1f MB received)", sent / 1e6)
+            log.info("phone camera: the phone stopped streaming after %.1f s (%.1f MB received)",
+                     time.monotonic() - began, sent / 1e6)
             try:
                 self._send(200, b"{}", "application/json")
             except OSError:

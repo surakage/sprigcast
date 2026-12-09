@@ -188,6 +188,64 @@ def windows_store_only() -> None:
         os.environ.setdefault("PYTHON_KEYRING_BACKEND", WINDOWS_STORE)
 
 
+# (user 2026-12-09, Dew's thread: "why does some credentials say local computer but ours say enterprise?" -> yes)
+# keyring saves to Credential Manager as "Enterprise" (roams with a domain profile) unless told otherwise.
+# SprigCast's keys and sign-ins belong to this computer: they're saved as "Local computer", and ones saved
+# before are moved over once at start (same name, same secret: nobody is signed out).
+LOCAL_MACHINE = 2  # win32cred.CRED_PERSIST_LOCAL_MACHINE
+ENTERPRISE = 3  # win32cred.CRED_PERSIST_ENTERPRISE
+OUR_SERVICES = ("SprigCast", "SprigCast control")
+
+
+def local_machine(backend) -> None:
+    """Save through this Windows store as "Local computer" from now on. Other stores are left alone."""
+    if sys.platform == "win32" and type(backend).__name__ == "WinVaultKeyring":
+        backend.persist = LOCAL_MACHINE
+
+
+def _ours(target: str) -> bool:
+    return any(target == name or target.endswith("@" + name) for name in OUR_SERVICES)
+
+
+def move_to_local(cred=None) -> int:
+    """Rewrite SprigCast's own Credential Manager entries saved as Enterprise as Local computer: same target,
+    user name and secret. Returns how many moved. Windows only; never raises."""
+    if sys.platform != "win32" and cred is None:
+        return 0
+    try:
+        if cred is None:
+            import win32cred as cred
+        found = []
+        for pattern in ("SprigCast*", "*@SprigCast*"):
+            try:
+                found += cred.CredEnumerate(pattern, 0) or []
+            except Exception:  # noqa: BLE001 (1168: nothing matches)
+                pass
+        moved, seen = 0, set()
+        for entry in found:
+            target = entry.get("TargetName", "")
+            if target in seen or not _ours(target) or entry.get("Persist") != ENTERPRISE \
+                    or entry.get("Type") != cred.CRED_TYPE_GENERIC:
+                continue
+            seen.add(target)
+            blob = entry.get("CredentialBlob") or b""
+            try:
+                secret = blob.decode("utf-16") if isinstance(blob, bytes) else str(blob)
+            except UnicodeDecodeError:
+                continue  # not one keyring wrote: left as it is
+            cred.CredWrite({"Type": cred.CRED_TYPE_GENERIC, "TargetName": target,
+                            "UserName": entry.get("UserName"), "CredentialBlob": secret,
+                            "Comment": entry.get("Comment") or "Stored using python-keyring",
+                            "Persist": LOCAL_MACHINE}, 0)
+            moved += 1
+        if moved:
+            log.info("warm-up: %d saved key(s) moved from Enterprise to Local computer", moved)
+        return moved
+    except Exception as exc:  # noqa: BLE001 (they still work where they are)
+        log.info("warm-up: saved keys not moved to Local computer: %s", type(exc).__name__)
+        return 0
+
+
 keyring_loading = threading.Event()  # set while warm_keyring is at it: a read from the window would wait for it
 
 
@@ -203,6 +261,8 @@ def warm_keyring() -> None:
         import keyring
 
         backend = keyring.get_keyring()
+        local_machine(backend)
+        move_to_local()
         log.info("warm-up: password store ready in %.0f ms (%s)", 1000 * (time.perf_counter() - began),
                  type(backend).__name__)
     except Exception as exc:  # noqa: BLE001 (no store here: reading a key says so when it happens)

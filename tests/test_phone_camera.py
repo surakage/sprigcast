@@ -416,12 +416,22 @@ def test_a_turned_phone_reshapes_without_waiting_for_the_source_report():
     from sprigcast.app.main_window import MainWindow
 
     calls = []
-    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _changed=lambda: calls.append("changed"))
+    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _send_to_engine=lambda: calls.append("engine"),
+                          _changed_later=lambda: calls.append("saved later"))
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]  # the new shape reaches the engine first (Hawthorn, 0.6 build 5)
     win._turn_phone_cameras = lambda: False
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]
+
+
+def test_a_new_stream_size_wakes_the_window_at_once(tmp_path):
+    """The refit runs on the first frame of the new size, not on the next quarter-second look."""
+    woke = []
+    server = phone_server.PhoneServer(tmp_path)
+    server.on_new_size = lambda: woke.append(1)
+    server.note_stream_size("nobody", (1920, 888))
+    assert woke == [1]
 
 
 def test_the_view_goes_blank_when_the_phone_stops_sending():
@@ -567,7 +577,7 @@ def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
     assert _status(phone + "/caps") == 401
     key = _pair(server)
     caps = json.loads(_get(phone + "/caps", key=key)[1])
-    assert caps["stream"] == ["mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
     assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
     assert _status(phone + "/health") == 401
     assert _status(phone + "/stream", b"x") == 401
@@ -812,3 +822,25 @@ def test_a_streamed_phone_turns_the_leaf_at_once(server, monkeypatch):
                                                      phone_camera.FOLLOW: True})
     assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
         [((592, 1280), (1280, 592))]
+
+
+@pytest.mark.parametrize(("path", "status"), [("code1", 401), ("nobody", 404)])
+def test_a_refused_stream_reads_its_answer_not_a_reset(server, path, status):
+    """Hawthorn 0.6 build 5: the iPhone's first stream got a reset 8 ms after connecting, never the 401/404, because
+    the answer was sent and the connection closed with the phone's video still unread."""
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    raw = socket.create_connection(("127.0.0.1", server.phone_port), timeout=5)
+    conn = context.wrap_socket(raw, server_hostname="127.0.0.1")
+    conn.sendall(f"POST /phone/{path}/stream HTTP/1.1\r\nHost: x\r\nX-Key: old\r\n"
+                 "Transfer-Encoding: chunked\r\n\r\n".encode())
+    piece = b"\x47" + bytes(187)
+    for _ in range(200):  # ~37 KB of video already on its way, as a phone sends before reading anything
+        conn.sendall(b"%x\r\n%s\r\n" % (len(piece), piece))
+    reply = b""
+    while b"\r\n" not in reply:
+        more = conn.recv(4096)
+        assert more, "closed with no answer"
+        reply += more
+    assert reply.startswith(f"HTTP/1.0 {status}".encode()) or reply.startswith(f"HTTP/1.1 {status}".encode())
+    conn.close()

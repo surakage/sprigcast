@@ -12,11 +12,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
-import '../log.dart';
-import '../main.dart' show look;
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
+import 'menu_sheet.dart';
 import 'theme.dart';
 import 'tip.dart';
 
@@ -54,23 +53,6 @@ class _HomeState extends State<Home> {
   void dispose() {
     tick?.cancel();
     super.dispose();
-  }
-
-  Future<void> _picked(String picked) async {
-    switch (picked) {
-      case 'forget':
-        widget.onForget();
-      case 'sendLogs':
-        PhoneLog.sendToPc.value = !PhoneLog.sendToPc.value;
-        if (PhoneLog.sendToPc.value) PhoneLog.unsent.addAll(PhoneLog.recent);
-        widget.model.logs.arm();
-        setState(() {});
-      case 'sendNow':
-        final said = await widget.model.logs.sendNow();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
-      default:
-        look.value = picked;
-    }
   }
 
   Widget _pill(CompanionModel m) {
@@ -212,35 +194,11 @@ class _HomeState extends State<Home> {
                     ),
                     _pill(m),
                     const TipButton(),
-                    PopupMenuButton<String>(
+                    IconButton(
                       tooltip: 'Menu',
                       padding: EdgeInsets.symmetric(horizontal: 4),
+                      onPressed: () => showMenuSheet(context, m, widget.onForget),
                       icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
-                      color: Canopy.panel,
-                      onSelected: _picked,
-                      itemBuilder: (_) => [
-                        for (final (id, label) in const [
-                          ('system', 'Look: Same As Phone'),
-                          ('dark', 'Look: Dark'),
-                          ('light', 'Look: Light'),
-                        ])
-                          CheckedPopupMenuItem(value: id, checked: look.value == id, child: Text(label)),
-                        const PopupMenuDivider(),
-                        CheckedPopupMenuItem(
-                          value: 'sendLogs',
-                          checked: PhoneLog.sendToPc.value,
-                          child: const Text('Send Logs to My PC'),
-                        ),
-                        const PopupMenuItem(value: 'sendNow', child: Text('Send Logs Now')),
-                        const PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: 'forget',
-                          child: Text(
-                            'Forget This PC',
-                            style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),

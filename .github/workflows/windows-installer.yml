@@ -11,6 +11,10 @@ on:
         description: "A private build's name, shown in the app instead of the run number (V1 build 5). Leave empty otherwise."
         required: false
         default: ""
+      soak_minutes:
+        description: "How long the soak test runs before anything is published (minutes; 0 skips it, only for an emergency fix)."
+        required: false
+        default: "20"
   push:
     tags: ["v*", "test-*"]
 
@@ -203,6 +207,40 @@ jobs:
             Remove-Item $gl -Force
           }
           if ($code -ne 0) { throw "SprigCast didn't start cleanly (see the log above)" }
+      # The soak test (user, 2026-12-09, S1): the built app runs for a while with a web page drawing every frame, a
+      # looping video and a bloom switch every 30 s, and the build fails before anything is published when
+      # SprigCast or any helper keeps climbing in memory or CPU, or a helper keeps restarting (packaging/soak.py).
+      # 0.6 test build 3's page helper grew 20 MB a second and nothing caught it. Its numbers go with a test build
+      # (soak-windows.json), and each run is printed beside the last test build's.
+      - name: Soak test (SprigCast and its helpers must not keep climbing)
+        if: ${{ inputs.soak_minutes != '0' }}
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOAK_MINUTES: ${{ inputs.soak_minutes || '20' }}
+        run: |
+          $home_ = "packaging\build\python"
+          $before = Join-Path $env:RUNNER_TEMP "soak-before.json"
+          # The last test build that has soak numbers, to print this run beside it
+          $tags = gh api "repos/${{ github.repository }}/releases?per_page=20" --jq '.[] | select(.assets[].name == "soak-windows.json") | .tag_name' 2>$null | Select-Object -First 1
+          if ($tags) {
+            gh release download $tags --repo "${{ github.repository }}" --pattern soak-windows.json --output $before 2>$null
+            if (Test-Path $before) { "Comparing with $tags" }
+          }
+          $gl = Join-Path $home_ "opengl32.dll"
+          Copy-Item (Join-Path $home_ "Lib\site-packages\PySide6\opengl32sw.dll") $gl
+          $env:SPRIGCAST_ENGINE = "native"
+          try {
+            & "$home_\python.exe" packaging\soak.py $env:SOAK_MINUTES (Resolve-Path "$home_\SprigCast.exe").Path --out packaging\out\soak-windows.json --compare $before
+            $code = $LASTEXITCODE
+          } finally {
+            Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith((Resolve-Path $home_).Path) } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            Remove-Item $gl -Force
+            Remove-Item Env:SPRIGCAST_ENGINE
+          }
+          if ($code -ne 0) { throw "The soak test failed: something kept climbing (see above). Nothing was published." }
       - name: Where a start that crashed was
         if: failure()
         shell: pwsh
@@ -283,8 +321,8 @@ jobs:
             packaging/out/screens/*.png
           retention-days: 14
       # A v* tag also publishes a GitHub Release with the installer, SHA256.txt and that version's CHANGELOG
-      # section. SprigCast's "Check for updates" reads the newest one; it checks the installer against
-      # SHA256.txt before running it. Runs only after the Defender scan passed.
+      # section, staged first (see below). SprigCast's "Check for updates" reads the newest full one; it checks the
+      # installer against SHA256.txt before running it. Runs only after the Defender scan and the soak test passed.
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -298,7 +336,11 @@ jobs:
           & packaging\build\python\python.exe packaging\release_notes.py $version notes.md
           if ($LASTEXITCODE -ne 0) { throw "CHANGELOG.md needs a section for $version" }
           $shown = (& packaging\build\python\python.exe -c "import sprigcast; print(sprigcast.display_version())").Trim()
-          gh release create $tag $setup packaging\out\SHA256.txt --title "SprigCast $shown" --notes-file notes.md --verify-tag --latest
+          # Staged (user, 2026-12-09, S4): published as a pre-release first. Copies on a public version only ever look
+          # at the latest full release, so nobody is offered it yet; testers try it first. staged-release.yml makes it
+          # the full, latest release for everyone after STAGE_DAYS with no hold (or at once when run by hand).
+          $soak = @(Get-ChildItem packaging\out\soak-windows.json -ErrorAction SilentlyContinue | ForEach-Object FullName)
+          gh release create $tag $setup packaging\out\SHA256.txt @soak --title "SprigCast $shown" --notes-file notes.md --verify-tag --prerelease
       # A public release isn't posted to Discord from here: the Discord office posts it by hand in the right
       # channel (user, 2026-12-03). Test builds still post their card to #tester-news below.
       # A test-* tag (for example test-2026-11-21) publishes a pre-release for testers: a download link that
@@ -324,7 +366,8 @@ jobs:
           $label = (& packaging\build\python\python.exe -c "import sprigcast; print(sprigcast.build_label())").Trim()
           $setup = Get-ChildItem packaging\out\SprigCast-Setup-*.exe | Select-Object -First 1
           if (-not $setup) { throw "No installer was built" }
-          gh release create $tag $setup.FullName packaging\out\SHA256.txt --title "SprigCast $label" --notes-file docs\tester-guide.md @target --prerelease
+          $soak = @(Get-ChildItem packaging\out\soak-windows.json -ErrorAction SilentlyContinue | ForEach-Object FullName)
+          gh release create $tag $setup.FullName packaging\out\SHA256.txt @soak --title "SprigCast $label" --notes-file docs\tester-guide.md @target --prerelease
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "label=$label" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "setup=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -415,6 +458,13 @@ jobs:
           Check ((Test-Path $data[0]) -or (Test-Path 'HKCU:\Software\Slothbloom')) "SprigCast wrote its settings (so the uninstall has something to delete)"
           Get-ChildItem $app -Recurse -File | Measure-Object | ForEach-Object { "  files in the install folder: $($_.Count)" }
 
+          "== 2b. Update over it: the version it replaces is kept for going back"
+          $log1b = Install "1b"
+          Check (Test-Path "$app\python\SprigCast.exe") "the update is installed in $app\python"
+          Check (Test-Path "$app\previous\python\SprigCast.exe") "the replaced version is kept in $app\previous\python"
+          Check (Test-Path "$app\previous\kept.txt") "previous\kept.txt says when it was kept"
+          Select-String -Path $log1b -Pattern "Going back:" | ForEach-Object { "  setup said: $($_.Line)" }
+
           "== 3. Uninstall with /DELETEEVERYTHING"
           $ulog = Join-Path $logs "uninstall.log"
           Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DELETEEVERYTHING", "/LOG=`"$ulog`"" -Wait
@@ -470,6 +520,27 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || github.ref_name }}
         run: |
           ls -l others || true
-          files=$(find others -type f \( -name 'SprigCast-*' -o -name 'SHA256-*.txt' \) 2>/dev/null)
+          files=$(find others -type f \( -name 'SprigCast-*' -o -name 'SHA256-*.txt' -o -name 'soak-*.json' \) 2>/dev/null)
           if [ -z "$files" ]; then echo "::warning::No Linux or macOS download was built for $TAG"; exit 0; fi
           gh release upload "$TAG" $files --clobber --repo "${{ github.repository }}"
+      # A public version: its winget and Homebrew files (packaging/package_managers.py), downloads from the website.
+      # Kept with the run; the winget-pkgs and Homebrew tap pull requests are made by hand (user, 2026-12-09, A2).
+      - uses: actions/checkout@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: src
+      - name: winget and Homebrew files
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p hashes
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern 'SHA256*.txt' --dir hashes
+          python3 src/packaging/package_managers.py "$TAG" hashes package-managers
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: package-managers
+          path: package-managers
+          retention-days: 90

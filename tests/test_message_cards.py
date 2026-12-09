@@ -44,7 +44,7 @@ def test_the_card_shows_the_message_not_the_app_name(app):
     plain = MessageCard("SprigCast", "Select a scene first.")
     assert isinstance(plain, CardDialog) and plain.heading.isHidden() and plain.label.text() == "Select a scene first."
     named = MessageCard("Import settings", "Couldn't open the file.", kind="warn")
-    assert not named.heading.isHidden() and "Import settings" in named.heading.text()
+    assert not named.heading.isHidden() and "Import Settings" in named.heading.text()  # Title Case, as every pop-up
     cancel = named.add_button("Cancel", default=True)
     delete = named.add_button("Delete everything", danger=True)
     assert cancel.isDefault() and not delete.isDefault()  # Enter never deletes

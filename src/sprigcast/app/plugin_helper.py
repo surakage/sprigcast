@@ -369,6 +369,9 @@ class PluginHost:
                 source.status = "plugin helper stopped, starting it again"
         if again:
             log.warning("plugin helper stopped (code %s): starting it again", proc.returncode)
+            from sprigcast.core import helper_health
+
+            helper_health.note_restart("plugin helper", f"code {proc.returncode}")
             time.sleep(RESTART_AFTER_S)
             with self._lock:
                 sources = list(self._sources.values())
@@ -462,7 +465,7 @@ def serve() -> None:
     from PySide6.QtCore import QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QGuiApplication
 
-    from sprigcast.app.browser_helper import _PipeLog
+    from sprigcast.app.browser_helper import _PipeLog, leave
 
     out = sys.stdout.buffer
     sys.stdout = sys.stderr  # nothing else may write into the message pipe
@@ -634,6 +637,7 @@ def serve() -> None:
                 inbox.got.emit(json.loads(line))
             except ValueError:
                 continue
+        log.info("plugin helper: ending (SprigCast's pipe closed)")
         inbox.got.emit({"op": "quit"})  # SprigCast closed (or stopped): the sources go with it
 
     threading.Thread(target=listen, name="plugin-helper-inbox", daemon=True).start()
@@ -644,3 +648,4 @@ def serve() -> None:
         sound.stop()
         for source_id in list(sources):
             close(source_id)
+    leave(out, out_lock)

@@ -124,3 +124,34 @@ def test_a_copy_already_in_applications_is_never_told_to_move_there(tmp_path, mo
     why = update_unix.why_not(python)
     assert "can't be written" in why and update_unix.MOVE_TO_APPLICATIONS not in why
     assert not mac_move.should_offer(python)
+
+
+def test_an_appimage_updates_to_the_appimage_and_is_swapped_as_one_file(tmp_path, monkeypatch):
+    """A1 (2026-12-09): Linux also ships as one .AppImage file. A copy run from it (its runtime sets APPIMAGE)
+    downloads the next AppImage, and the helper swaps that file in place of the old one."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    app = tmp_path / "Apps" / "SprigCast-x86_64.AppImage"
+    app.parent.mkdir()
+    app.write_text("old")
+    env = {"APPIMAGE": str(app)}
+    assert update_unix.appimage(env) == app and update_unix.appimage({}) is None
+    assert update_unix.appimage({"APPIMAGE": str(tmp_path / "gone")}) is None
+    assert update_unix.archive_name("0.6.0", ("linux", "x86_64"), env) == "SprigCast-0.6.0-linux-x86_64.AppImage"
+    assert update_unix.archive_name("0.6.0", ("linux", "x86_64"), {}) == "SprigCast-0.6.0-linux-x86_64.tar.gz"
+    assert update_unix.archive_name("0.6.0", ("macos", "arm64"), env).endswith(".zip")  # never on a Mac
+    monkeypatch.setenv("APPIMAGE", str(app))
+    assert update_unix.app_dir() == app
+    download = tmp_path / "Updates" / "SprigCast-0.6.0-linux-x86_64.AppImage"
+    download.parent.mkdir()
+    download.write_text("new")
+    staged = update_unix.unpack(download, download.parent)
+    assert staged.read_text() == "new" and os.access(staged, os.X_OK)
+    running = subprocess.Popen(["sleep", "1"])
+    update_unix.launch(staged, running.pid, False, download.parent / update.HELPER_LOG, app=app)
+    running.wait()
+    deadline = time.monotonic() + 10
+    while app.read_text() != "new" and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(0.3)
+    assert app.read_text() == "new" and os.access(app, os.X_OK)
+    assert not (app.parent / (app.name + ".old")).exists()

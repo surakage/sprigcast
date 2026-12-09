@@ -1,4 +1,4 @@
-"""Render data/logo.svg into the app icon: a Windows .ico for the installer and shortcuts, and a Mac .icns for
+"""Render data/logo.svg into the app icon: a Windows .ico for the installer and shortcuts, a Linux AppImage .png, and a Mac .icns for
 SprigCast.app (Contents/Resources/SprigCast.icns, named by CFBundleIconFile in packaging/unix/Info.plist).
 
 Every size is drawn straight from the vector (never scaled up from another size), on a
@@ -53,6 +53,9 @@ def render(size: int):
 
 
 def main(out: str) -> None:
+    if out.endswith(".png"):  # the Linux AppImage's icon (packaging/build_unix.sh)
+        render(256).save(out, format="PNG")
+        return
     if out.endswith(".icns"):
         images = [render(size) for size in MAC_SIZES]
         images[-1].save(out, format="ICNS", append_images=images[:-1])
