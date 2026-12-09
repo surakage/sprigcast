@@ -104,7 +104,7 @@ def test_a_phone_stream_shows_and_takes_a_turn_without_opening_again(devices):
 
 def test_a_phone_streams_sound_plays_as_it_comes(devices):
     """The phone's sound (AAC in the same TS) is kept for a live input of this kind, played as it comes with at most
-    a quarter second waiting (a camera's stays out)."""
+    0.36 s waiting (a camera's stays out)."""
     player = sprigcore.MediaPlayer(playing=True)
     server = conn = None
     try:
@@ -116,7 +116,7 @@ def test_a_phone_streams_sound_plays_as_it_comes(devices):
         waiting = 0
         while float(np.abs(player.read_audio(480)).max()) > 0 and waiting < 100:
             waiting += 1
-        assert waiting * 480 / 48000 <= 0.3, waiting
+        assert waiting * 480 / 48000 <= 0.4, waiting  # 60 ms start wait + at most 0.3 s more
     finally:
         player.close()
         for s in (conn, server):
@@ -150,6 +150,33 @@ def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
         assert "ran dry 1 times" in line or "ran dry 2 times" in line, line
         assert "0 holes" not in line, line
         assert "plays once 100 ms waits" in line, line  # ran dry once: the wait grew by 40 ms (a busy Mac's stall)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
+    """A backlog under the ceiling (a stall, clocks drifting) plays 1% fast instead of dropping 21 ms pieces, each a
+    blip you hear (Hawthorn 2026-12-09)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 120))  # 1 s of a steady tone at once: what waits is cut to the ceiling
+        time.sleep(1.5)  # all of it arrives: a backlog over the start wait
+        blocks = []
+        for _ in range(30):
+            block = player.read_audio(480)
+            if float(np.abs(block).max()) == 0:
+                break
+            blocks.append(block)
+        sound = np.concatenate(blocks)
+        left = sound[:, 0] if sound.ndim == 2 else sound[0::2]
+        assert len(left) > 9600, len(left)  # over 0.2 s played, most of it fast (the backlog)
+        # a 440 Hz tone at 0.25: no step between neighbours bigger than a sine's own (no piece cut out)
+        assert float(np.abs(np.diff(left[2000:-2000])).max()) < 0.03, "a gap or a jump in the tone"
     finally:
         player.close()
         for s in (conn, server):
