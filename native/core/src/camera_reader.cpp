@@ -1029,6 +1029,10 @@ private:
         std::vector<BYTE> caps_bytes(static_cast<size_t>(size));
         bool compressed = false;  // a mode matched but wasn't raw (FFmpeg's to read)
         std::string refused;
+        // Pass 0: a mode that lists the rate asked. Pass 1: a mode listed only faster than asked, asked to go slower
+        // anyway; many UVC drivers honour a slower frame time (the Facecam MK.2 lists 1080p raw only at 120 and ran
+        // at 120 for a 60 canvas, every other picture read to be skipped: ~14.5% of a core, Dew 2026-12-09).
+        for (int pass = 0; pass < (want.interval ? 2 : 1); ++pass)
         for (int i = 0; i < count; ++i) {
             TypePtr mt;
             if (FAILED(config->GetStreamCaps(i, mt.out(), caps_bytes.data())) || !mt.mt) continue;
@@ -1053,7 +1057,9 @@ private:
                 const bool fits = ranged ? want.interval >= caps->MinFrameInterval &&
                                                want.interval <= caps->MaxFrameInterval
                                          : *interval > 0 && std::llabs(*interval - want.interval) * 100 <= *interval;
-                if (!fits) continue;
+                const REFERENCE_TIME fastest = ranged ? caps->MinFrameInterval : *interval;
+                const bool slower = fastest > 0 && want.interval > fastest;
+                if (pass == 0 ? !fits : (fits || !slower)) continue;
             }
             Layout layout;
             const bool raw = layout_of(mt.mt->subtype, layout);
