@@ -176,6 +176,15 @@ def kind_works_with(kind: str) -> str:
     return works_with(head) if isinstance(head, dict) else ""
 
 
+def plugin_kinds() -> set[str]:
+    """Every source kind a loaded store plugin (or a plugin file of your own) registered."""
+    import sys
+
+    from sprigcast.core.source import _REGISTRY
+
+    return {kind for kind, cls in list(_REGISTRY.items())
+            if isinstance(getattr(sys.modules.get(getattr(cls, "__module__", "") or ""), "PLUGIN", None), dict)}
+
 def installed_path(plugins_dir: Path, plugin_id: str) -> Path:
     return plugins_dir / f"{plugin_id}.py"
 

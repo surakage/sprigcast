@@ -57,11 +57,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 11, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 12, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Its settings open at once: the computer's voices are read in the background."}
+          "new": "Its settings open at once: the computer's voices are read in the background. Default Voice shows in your language."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -306,7 +306,9 @@ def system_voices() -> list[tuple[str, str]]:
             except Exception as exc:  # noqa: BLE001 (none to list: the default voice still speaks)
                 log.info("text to speech: computer voices not listed (%s)", type(exc).__name__)
                 _SYSTEM_VOICES = []
-    return [("", "Default Voice")] + _SYSTEM_VOICES
+    from sprigcast.core.lang import tr
+
+    return [("", tr("Default Voice"))] + _SYSTEM_VOICES
 
 
 def voices_listed() -> list[tuple[str, str]]:
@@ -315,7 +317,9 @@ def voices_listed() -> list[tuple[str, str]]:
     opened 0.55 s late on Windows, the form reading the classic voices through PowerShell itself."""
     if _SYSTEM_VOICES is None:
         warm_voices()
-        return [("", "Default Voice")]
+        from sprigcast.core.lang import tr
+
+        return [("", tr("Default Voice"))]
     return system_voices()
 
 

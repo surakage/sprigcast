@@ -16,6 +16,12 @@ from sprigcast.app.card import PILL_SHAPE, section
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.lang import tr, tt
 
+
+def _shown(name: str) -> str:
+    """A queue's name as shown: the built-in Redemptions queue in the chosen language, your own as you named it."""
+    return tr(name) if name == community.MAIN_QUEUE else name
+
+
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
 WORDS_CSS = f"color: {theme.TEXT}; font-weight: 600; background: transparent;"
@@ -47,7 +53,7 @@ class QueueRow(QFrame):
         row.setSpacing(8)
         words = QVBoxLayout()
         words.setSpacing(0)
-        name = QLabel(queue["name"])
+        name = QLabel(_shown(queue["name"]))
         name.setStyleSheet(NAME_CSS)
         words.addWidget(name)
         if queue["built_in"]:
@@ -265,7 +271,7 @@ class QueuesPage(QWidget):
             self._show(queue)
 
     def _show(self, queue: dict) -> None:
-        self.title.setText(queue["name"])
+        self.title.setText(_shown(queue["name"]))
         for switch, value in ((self.blocking, queue["blocking"]), (self.paused, queue["paused"])):
             switch.blockSignals(True)
             switch.setChecked(value)

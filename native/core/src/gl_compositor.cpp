@@ -501,6 +501,26 @@ struct Renderer {
         done.insert(id);
         return SC_OK;
     }
+
+    // compositor.cpp Renderer::draw_move: one frame of a Move, its pieces straight onto the target, bottom first.
+    void draw_move(const sc::MovePlan &plan, const std::vector<sc::MoveDraw> &draws, GLuint fbo, int width,
+                   int height) {
+        bind_target(fbo, width, height);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        for (const sc::MoveDraw &d : draws) {
+            sc_item it = {};
+            it.source = d.source;
+            it.part = d.part;
+            Piece p;
+            if (!piece_for(it, p) || !p.texture) continue;
+            Corner q[4];
+            for (int i = 0; i < 4; ++i) q[i] = {d.quad[i].x, d.quad[i].y, d.quad[i].u, d.quad[i].v};
+            const sc_effects &fx = (d.effects >= 0 && static_cast<size_t>(d.effects) < plan.effects.size())
+                                       ? plan.effects[static_cast<size_t>(d.effects)] : no_effects();
+            draw_piece(d.source, d.opacity, p, q, fx, width, height);
+        }
+    }
 };
 
 // A texture from memory (glTexImage2D the first time and at a new size, glTexSubImage2D after), rows `stride` bytes.
@@ -642,6 +662,30 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     code = r.draw_parts(scene, width, height, done, open, 0);
     if (code != SC_OK) return code;
     r.draw_scene(scene, fbo, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return SC_OK;
+}
+
+int sc::gl::render_move(sc_canvas &canvas, const sc::MovePlan &plan, double time, float progress) {
+    sc_device &dev = *canvas.device;
+    int ready = dev.prepare_compositor();
+    if (ready != SC_OK) return ready;
+    static const Snapshot empty;
+    std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
+    set_compositor_state(dev);
+    Renderer r(dev, snap ? *snap : empty, time);
+    int code = r.draw_lists();
+    if (code != SC_OK) return code;
+    std::set<uint64_t> done, open;
+    for (const auto *list : {&plan.old_pieces, &plan.new_pieces}) {
+        for (const sc_move_piece &piece : *list) {  // sprigs drawn whole: their pictures first
+            code = r.draw_part(piece.part, done, open, 0);
+            if (code != SC_OK) return code;
+        }
+    }
+    std::vector<sc::MoveDraw> &draws = canvas.move_draws;  // kept: no allocation each frame
+    sc::move_frame(plan, progress, canvas.width, canvas.height, draws);
+    r.draw_move(plan, draws, canvas.target.fbo, canvas.width, canvas.height);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return SC_OK;
 }
@@ -1027,6 +1071,17 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot) {
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
     return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render", [&]() -> int {
         return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time);
+    });
+}
+
+SC_API int sc_canvas_render_move(sc_canvas *canvas, const sc_move *move, double time, float progress) {
+    return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render_move", [&]() -> int {
+        if (!move) return fail(SC_ERR_ARGUMENT, "sc_canvas_render_move: no move");
+        sc::MovePlan plan;
+        const char *why = nullptr;
+        if (!sc::move_plan(*move, plan, why))
+            return fail(SC_ERR_ARGUMENT, std::string("sc_canvas_render_move: ") + why);
+        return render_move(*canvas, plan, time, progress);
     });
 }
 

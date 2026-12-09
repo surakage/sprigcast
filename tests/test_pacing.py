@@ -522,3 +522,15 @@ def test_a_ui_burst_ends_even_when_the_window_thread_is_starved(monkeypatch):
     while theme.bursting() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not theme.bursting() and sys.getswitchinterval() == usual
+
+
+def test_freed_memory_is_handed_back_only_on_linux(monkeypatch):
+    from sprigcast.core import pacing
+
+    monkeypatch.setattr(pacing.sys, "platform", "win32")
+    assert pacing.give_back_freed() == 0.0
+    monkeypatch.setattr(pacing.sys, "platform", "linux")
+    calls = []
+    monkeypatch.setattr(pacing, "_trim_libc", [lambda pad: calls.append(pad) or 1])
+    assert pacing.give_back_freed() >= 0.0
+    assert calls == [0]

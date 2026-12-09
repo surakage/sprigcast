@@ -300,25 +300,6 @@ def family(look: style.Style) -> bool:
     return look.corners == "leaf" and look.radius is None
 
 
-def leaf_card_path(x: float, y: float, w: float, h: float):
-    """The card's outline: big round corners top left and bottom right, small ones top right and bottom left."""
-    from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QPainterPath
-
-    big, small = min(h * 0.34, w / 2), min(h * 0.11, w / 2)
-    path = QPainterPath()
-    path.moveTo(x + big, y)
-    path.lineTo(x + w - small, y)
-    path.arcTo(QRectF(x + w - 2 * small, y, 2 * small, 2 * small), 90, -90)
-    path.lineTo(x + w, y + h - big)
-    path.arcTo(QRectF(x + w - 2 * big, y + h - 2 * big, 2 * big, 2 * big), 0, -90)
-    path.lineTo(x + small, y + h)
-    path.arcTo(QRectF(x, y + h - 2 * small, 2 * small, 2 * small), 270, -90)
-    path.lineTo(x, y + big)
-    path.arcTo(QRectF(x, y, 2 * big, 2 * big), 180, -90)
-    path.closeSubpath()
-    return path
-
 
 def _leaf(base, tip, bulge: float):
     """A leaf from base to tip, fattest in the middle; bulge > 0 bows it to the left of base -> tip."""

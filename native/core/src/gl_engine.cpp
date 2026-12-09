@@ -9,8 +9,8 @@
 // What only Windows has stays out (each call says so and Python does that part as before): preview windows the
 // engine shows itself (Python shows the copies), screen and window capture, the virtual camera's block, and frames
 // kept on the card for an encoder. Browser pages and helpers' pictures come from their shared memory (shm_open),
-// as on Windows. Move transitions and items' own shaders aren't drawn here yet (Python draws a Move; an item with a
-// shader is drawn as it is, as the OpenGL compositor does).
+// as on Windows. Move transitions are drawn here as on Windows (move.cpp); items' own shaders aren't yet (an item
+// with a shader is drawn as it is, as the OpenGL compositor does).
 //
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
@@ -262,11 +262,13 @@ struct TransitionCfg {  // shared: the transition Python started last on a canva
     uint64_t from = 0;
     sc_transition how{};
     uint64_t serial = 0;
+    std::shared_ptr<const sc::MovePlan> move;  // a Move's pieces (how.mode SC_TRANSITION_MOVE)
 };
 
 struct RunningTransition {  // the frame thread's
     uint64_t from = 0;
     sc_transition how{};
+    std::shared_ptr<const sc::MovePlan> move;
     double start = 0;
     uint64_t serial = 0;
     bool on = false;
@@ -1034,6 +1036,18 @@ bool canvas_taken(sc_engine &e, int index, const Watch &watch, const bool *due, 
     return watch.width > 0 && picture_due(watch.max_fps, e.readers[index].last, now);
 }
 
+// A frame of a Move on a canvas, under the crash gate: the bloom it moves to, once the one it moves from is gone from
+// the snapshot (as sc_canvas_render_transition does).
+int render_move_on(sc_canvas *c, uint64_t from, uint64_t to, const sc::MovePlan &plan, double seconds,
+                   float progress) {
+    return sc::gl::device_call(c->device, "Move", [&]() -> int {
+        const auto &snap = c->device->comp.snapshot;
+        if (!snap || !snap->by_id.count(from))
+            return sc::gl::render_scene(*c->device, c->target.fbo, c->width, c->height, to, seconds);
+        return sc::gl::render_move(*c, plan, seconds, progress);
+    });
+}
+
 bool scene_still(sc_device &dev, uint64_t scene, const std::unordered_set<uint64_t> &changed, uint64_t *why) {
     std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
     if (!snap) return false;
@@ -1294,6 +1308,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
             run.serial = transitions[i].serial;
             run.from = transitions[i].from;
             run.how = transitions[i].how;
+            run.move = transitions[i].move;
             run.start = seconds;
             run.on = run.from != 0;
         }
@@ -1322,7 +1337,12 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         still.why = run.on ? SC_REDRAW_SWITCH : 0;
         if (run.on) {
             const double progress = (seconds - run.start) / std::max(0.001, static_cast<double>(run.how.seconds));
-            if (progress < 1.0) {
+            if (progress < 1.0 && run.how.mode == SC_TRANSITION_MOVE) {
+                if (run.move) {
+                    check(render_move_on(c, run.from, cfg.scene, *run.move, seconds, static_cast<float>(progress)));
+                    continue;
+                }
+            } else if (progress < 1.0) {
                 const int easing = run.how.mode == SC_TRANSITION_STINGER ? 0 : run.how.easing;
                 const double eased = easing > 0 ? sc::move_ease(easing - 1, progress) : progress;
                 check(sc_canvas_render_transition(c, run.from, cfg.scene, seconds, &run.how,
@@ -2135,18 +2155,31 @@ SC_API int sc_engine_canvas_transition(sc_engine *engine, int index, uint64_t fr
         TransitionCfg &t = engine->transitions[index];
         t.from = stop ? 0 : from;
         t.how = stop ? sc_transition{} : *how;
+        t.move.reset();
         ++t.serial;
         return SC_OK;
     });
 }
 
+// engine.cpp's, line for line: the pieces are checked and copied once, and each frame draws them (move.cpp).
 SC_API int sc_engine_canvas_move(sc_engine *engine, int index, uint64_t from, float seconds, const sc_move *move) {
-    (void)index;
-    (void)from;
-    (void)seconds;
-    (void)move;
-    return engine_call(engine, "sc_engine_canvas_move",
-                       [] { return not_here("sc_engine_canvas_move", "a Move drawn by the engine"); });
+    return engine_call(engine, "sc_engine_canvas_move", [&]() -> int {
+        if (index < 0 || index >= SC_ENGINE_CANVASES || !from || !move || !(seconds > 0))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_move: no such slot, no scene or move, or no length");
+        auto plan = std::make_shared<sc::MovePlan>();
+        const char *why = nullptr;
+        if (!sc::move_plan(*move, *plan, why))
+            return fail(SC_ERR_ARGUMENT, std::string("sc_engine_canvas_move: ") + why);
+        std::lock_guard<std::mutex> lock(engine->state);
+        TransitionCfg &t = engine->transitions[index];
+        t.from = from;
+        t.how = sc_transition{};
+        t.how.mode = SC_TRANSITION_MOVE;
+        t.how.seconds = seconds;
+        t.move = std::move(plan);
+        ++t.serial;
+        return SC_OK;
+    });
 }
 
 SC_API int sc_engine_canvas_watch(sc_engine *engine, int index, int width, int height, int max_fps) {
