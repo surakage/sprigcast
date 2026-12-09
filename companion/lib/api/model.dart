@@ -1,0 +1,179 @@
+// What the phone shows, kept up to date from SprigCast's answers and events. Light on purpose: one connection,
+// events instead of polling, and a single slow health check (every 5 s) only while live.
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'client.dart';
+
+class ChatLine {
+  ChatLine({
+    required this.platform,
+    required this.id,
+    required this.user,
+    required this.userId,
+    required this.text,
+    this.color,
+    this.action = false,
+    this.notice = false,
+  });
+
+  factory ChatLine.from(Map<String, dynamic> d) => ChatLine(
+    platform: d['platform'] as String? ?? '',
+    id: '${d['id'] ?? ''}',
+    user: d['user'] as String? ?? '',
+    userId: '${d['userId'] ?? ''}',
+    text: d['text'] as String? ?? '',
+    color: _color(d['color']),
+    action: d['action'] == true,
+    notice: d['notice'] == true,
+  );
+
+  final String platform, id, user, userId, text;
+  final Color? color;
+  final bool action, notice;
+
+  static Color? _color(Object? hex) {
+    if (hex is! String) return null;
+    final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(hex.trim());
+    return m == null ? null : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
+  }
+}
+
+class Bloom {
+  Bloom(this.id, this.name, this.shapes, this.onAir, this.live);
+  final String id, name;
+  final Set<String> shapes; // horizontal, vertical
+  final Set<String> onAir; // the shapes it's on air in
+  final bool live; // in a Live folder
+}
+
+class Health {
+  const Health({this.places = const [], this.droppedPercent = 0, this.reconnecting = false});
+  final List<Map<String, dynamic>> places;
+  final double droppedPercent;
+  final bool reconnecting;
+}
+
+class CompanionModel extends ChangeNotifier {
+  CompanionModel(this.client) {
+    _subs.add(client.links.listen(_onLink));
+    _subs.add(client.stream.listen(_onEvent));
+  }
+
+  final SprigCastClient client;
+  final List<StreamSubscription> _subs = [];
+  static const keep = 200;
+
+  static const wanted = ['chat', 'output', 'bloom'];
+
+  Link link = Link.connecting;
+  DateTime? liveSince;
+  DateTime? recordSince;
+  bool recordPaused = false;
+  Health health = const Health();
+  List<Bloom> blooms = [];
+  final List<ChatLine> chat = [];
+  Map<String, dynamic> reading = {};
+  Timer? _healthTimer;
+
+  bool get live => liveSince != null;
+  bool get recording => recordSince != null;
+
+  void _onLink(Link next) {
+    link = next;
+    if (next == Link.connected) _loadAll();
+    if (next != Link.connected) _healthTimer?.cancel();
+    notifyListeners();
+  }
+
+  Future<void> _loadAll() async {
+    await Future.wait([_loadStream(), _loadRecord(), loadBlooms(), _loadChat()].map((f) => f.catchError((_) {})));
+  }
+
+  Future<void> _loadStream() async {
+    final s = await client.ask('stream.status');
+    final on = s['on'] == true;
+    final seconds = (s['seconds'] as num?)?.toDouble() ?? 0;
+    liveSince = on ? DateTime.now().subtract(Duration(milliseconds: (seconds * 1000).round())) : null;
+    final frames = (s['frames'] as num?)?.toDouble() ?? 0;
+    final skipped = (s['skipped'] as num?)?.toDouble() ?? 0;
+    health = Health(
+      places: ((s['places'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
+      droppedPercent: frames + skipped > 0 ? 100 * skipped / (frames + skipped) : 0,
+      reconnecting: s['reconnecting'] == true,
+    );
+    _healthTimer?.cancel();
+    if (on) _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
+    notifyListeners();
+  }
+
+  Future<void> _loadRecord() async {
+    final r = await client.ask('record.status');
+    final on = r['on'] == true;
+    final seconds = (r['seconds'] as num?)?.toDouble() ?? 0;
+    recordSince = on ? DateTime.now().subtract(Duration(milliseconds: (seconds * 1000).round())) : null;
+    recordPaused = on && r['paused'] == true;
+    notifyListeners();
+  }
+
+  Future<void> loadBlooms() async {
+    final b = await client.ask('blooms.list');
+    blooms = ((b['blooms'] as List?) ?? const []).whereType<Map>().map((m) {
+      final shapes = (m['shapes'] as Map?)?.keys.map((k) => '$k').toSet() ?? <String>{};
+      final onAir = ((m['onAir'] as List?) ?? const []).map((s) => '$s').toSet();
+      return Bloom('${m['id']}', '${m['name']}', shapes, onAir, m['live'] == true);
+    }).toList();
+    notifyListeners();
+  }
+
+  Future<void> _loadChat() async {
+    final c = await client.ask('chat.recent');
+    chat
+      ..clear()
+      ..addAll(((c['lines'] as List?) ?? const []).whereType<Map>().map((m) => ChatLine.from(m.cast())));
+    reading = (c['reading'] as Map?)?.cast<String, dynamic>() ?? {};
+    notifyListeners();
+  }
+
+  void _onEvent(ApiEvent e) {
+    switch (e.name) {
+      case 'chat.received':
+        chat.add(ChatLine.from(e.data));
+        if (chat.length > keep) chat.removeRange(0, chat.length - keep);
+      case 'chat.deleted':
+        chat.removeWhere((l) => l.platform == e.data['platform'] && l.id == '${e.data['id']}');
+      case 'chat.cleared':
+        final user = '${e.data['userId'] ?? ''}';
+        chat.removeWhere((l) => l.platform == e.data['platform'] && (user.isEmpty || l.userId == user));
+      case 'stream.changed' || 'place.changed':
+        _loadStream().catchError((_) {});
+        return;
+      case 'record.changed' || 'record.paused':
+        _loadRecord().catchError((_) {});
+        return;
+      case 'bloom.shown' || 'blooms.changed':
+        loadBlooms().catchError((_) {});
+        return;
+      default:
+        return;
+    }
+    notifyListeners();
+  }
+
+  /// Platforms chat is read from now, for the reply picker.
+  List<String> get chatPlatforms {
+    final from = reading.keys.where((p) => reading[p] != null).toList();
+    return from.isEmpty ? const ['twitch', 'youtube', 'kick'] : from;
+  }
+
+  @override
+  void dispose() {
+    _healthTimer?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+    client.close();
+    super.dispose();
+  }
+}

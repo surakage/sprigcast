@@ -1,0 +1,159 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/api/pairing.dart';
+
+import 'fake_sprigcast.dart';
+
+Future<void> settle() => Future.delayed(const Duration(milliseconds: 20));
+
+void main() {
+  test('pairs once with the code, keeps the key, and asks in API 1', () async {
+    final pc = FakeSprigCast();
+    String? kept;
+    final client = SprigCastClient(
+      host: 'pc',
+      port: 4455,
+      code: '123456',
+      events: CompanionModel.wanted,
+      onKey: (k) => kept = k,
+      socket: pc.connect,
+    );
+    client.connect();
+    await settle();
+    expect(pc.got.first['pair'], '123456');
+    expect(pc.got.first['api'], 1);
+    expect(pc.got.first['events'], ['chat', 'output', 'bloom']);
+    expect(kept, 'sc_new');
+    expect(client.state, Link.connected);
+
+    pc.answers['bloom.current'] = {'onAir': {}};
+    expect(await client.ask('bloom.current'), {'onAir': {}});
+    expect(pc.got.last['data'], {});
+    client.close();
+  });
+
+  test('signs in with the kept key, never sending the key itself', () async {
+    final pc = FakeSprigCast();
+    final client = SprigCastClient(host: 'pc', port: 4455, key: 'sc_test', events: const [], socket: pc.connect);
+    client.connect();
+    await settle();
+    expect(pc.got.first['auth'], authAnswer('sc_test', 'abc', 'xyz'));
+    expect(pc.got.first.toString().contains('sc_test'), isFalse);
+    client.close();
+  });
+
+  test('a wrong code ends as codeExpired; a removed phone as unpaired', () async {
+    final pc = FakeSprigCast();
+    final client = SprigCastClient(host: 'pc', port: 4455, code: '000000', events: const [], socket: pc.connect);
+    client.connect();
+    await settle();
+    expect(client.state, Link.codeExpired);
+
+    final again = SprigCastClient(host: 'pc', port: 4455, key: 'sc_old', events: const [], socket: pc.connect);
+    again.connect();
+    await settle();
+    pc.last!.hangUp(4009);
+    await settle();
+    expect(again.state, Link.unpaired);
+    expect(again.key, isNull);
+  });
+
+  test('errors come back with their code and extra fields', () async {
+    final pc = FakeSprigCast()
+      ..errors['stream.start'] = {
+        'code': 'doctor_warnings',
+        'message': 'Not going live: low space.',
+        'warnings': ['Low space.'],
+      };
+    final client = SprigCastClient(host: 'pc', port: 4455, key: 'k', events: const [], socket: pc.connect);
+    client.connect();
+    await settle();
+    await expectLater(
+      client.ask('stream.start'),
+      throwsA(
+        isA<ApiError>().having((e) => e.code, 'code', 'doctor_warnings').having(
+          (e) => e.extra['warnings'],
+          'warnings',
+          ['Low space.'],
+        ),
+      ),
+    );
+    client.close();
+  });
+
+  test('the model follows chat, blooms, stream and recording', () async {
+    final pc = FakeSprigCast()
+      ..answers['stream.status'] = {
+        'on': true,
+        'seconds': 65,
+        'frames': 990,
+        'skipped': 10,
+        'places': [
+          {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+        ],
+      }
+      ..answers['record.status'] = {'on': false}
+      ..answers['blooms.list'] = {
+        'blooms': [
+          {
+            'id': 'b1',
+            'name': 'Gaming',
+            'shapes': {'horizontal': 'b1', 'vertical': 'b1v'},
+            'onAir': ['horizontal'],
+          },
+          {
+            'id': 'b2',
+            'name': 'BRB',
+            'shapes': {'horizontal': 'b2'},
+            'onAir': [],
+          },
+        ],
+      }
+      ..answers['chat.recent'] = {
+        'lines': [
+          {'platform': 'twitch', 'id': '1', 'user': 'MossyMoth', 'userId': 'u1', 'text': 'hi', 'color': '#B48CFF'},
+        ],
+        'reading': {'twitch': 'live', 'kick': 'connecting'},
+      };
+    final model = CompanionModel(
+      SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+    );
+    model.client.connect();
+    await settle();
+    expect(model.live, isTrue);
+    expect(model.health.droppedPercent, closeTo(1.0, 0.001));
+    expect(model.recording, isFalse);
+    expect(model.blooms.map((b) => b.name), ['Gaming', 'BRB']);
+    expect(model.blooms.first.onAir, {'horizontal'});
+    expect(model.chat.single.user, 'MossyMoth');
+    expect(model.chatPlatforms, ['twitch', 'kick']);
+
+    pc.event('chat.received', {'platform': 'kick', 'id': '2', 'user': 'leaf', 'userId': 'u2', 'text': 'GG', 'time': 1});
+    pc.event('chat.received', {
+      'platform': 'kick',
+      'id': '3',
+      'user': 'leaf',
+      'userId': 'u2',
+      'text': 'again',
+      'time': 2,
+    });
+    await settle();
+    expect(model.chat.length, 3);
+    pc.event('chat.deleted', {'platform': 'kick', 'id': '2'});
+    await settle();
+    expect(model.chat.map((l) => l.id), ['1', '3']);
+    pc.event('chat.cleared', {'platform': 'kick', 'userId': 'u2'});
+    await settle();
+    expect(model.chat.map((l) => l.id), ['1']);
+    pc.event('chat.cleared', {'platform': 'twitch', 'userId': ''});
+    await settle();
+    expect(model.chat, isEmpty);
+
+    pc.answers['stream.status'] = {'on': false};
+    pc.event('stream.changed', {'on': false});
+    await settle();
+    expect(model.live, isFalse);
+    model.dispose();
+  });
+}
