@@ -57,12 +57,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 14, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 15, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Uses the one Ignore List (Tools > Chat Bot): bots and accounts on it never walk. Old Also Hide names "
-                 "move there."}
+          "new": "Simulate > Chatters Walk In shows each walker saying hello in the Preview."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -72,6 +71,7 @@ _LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source 
 FPS = 15
 SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-through border cut off
 FLOOR = 18  # gap under the walkers' feet
+GREETINGS = ("hi chat!", "hello!", "hey hey", "o/", "just got here")  # Simulate: what each one says walking in
 SPEED = 40.0  # canvas pixels a second at a walk
 BUBBLE_S = 5.0
 # (user 2026-12-08, walkers mockup) accounts that never walk: the usual chat bots (your own bot is added by name)
@@ -631,11 +631,12 @@ class ChatWalkersSource(Source):
                 tag = PICTURES.label(name, max(12, side // 5), False, colours)
                 y -= tag.height()
                 d.image(f"walker-name:{name}:{side}:{colours}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
-            if i == 1 and s.get("bubbles", True):
-                bubble = PICTURES.label("hi chat!", max(12, side // 5), True, colours)
+            said = GREETINGS[i % len(GREETINGS)] if simulation else ("hi chat!" if i == 1 else "")
+            if said and s.get("bubbles", True):  # Simulate: each one walks in saying hello (Dew 12-08 sweep #21)
+                bubble = PICTURES.label(said, max(12, side // 5), True, colours)
                 y -= bubble.height() + 4
-                d.image(f"walker-bubble:hi:{side}:{colours}", bubble, x - bubble.width() / 2, y, bubble.width(),
-                        bubble.height())
+                d.image(f"walker-bubble:{said}:{side}:{colours}", bubble, x - bubble.width() / 2, y,
+                        bubble.width(), bubble.height())
         band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
         wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
         return d.paint().copy(0, H - band, wide, band)
