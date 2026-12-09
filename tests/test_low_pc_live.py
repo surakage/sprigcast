@@ -46,6 +46,21 @@ def test_a_device_that_delivers_nothing_is_quiet_not_slow():
     assert all(watch.feed(float(s), 0, 48_000) is None for s in range(30))  # a capture card with no signal
 
 
+
+def test_a_device_that_stopped_and_came_back_isnt_slow():
+    """The sound server restarting (L1-Ubuntu 0.6-5): 2 s with nothing, then full rate. Counted over the window,
+    that read as 38,000 of 48,000 and reopened the device in the same second as the engine's own reconnect."""
+    from sprigcast.audio.native_mixer import SlowDevice
+
+    watch, frames, said, t = SlowDevice(), 0, [], 0.0
+    while t < 20.0:  # polled 5 times a second, as the mixer does
+        said.append(watch.feed(t, frames, 48_000))
+        if not 8.0 <= t < 10.0:  # stopped for 2 s
+            frames += 48_000 // 5
+        t += 0.2
+    assert set(said) == {None}, said
+
+
 def test_a_slow_device_coming_back_is_said():
     from sprigcast.audio import native_mixer
     from sprigcast.audio.native_mixer import SlowDevice

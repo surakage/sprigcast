@@ -68,7 +68,12 @@ class SlowDevice:
     """Watches one captured device's delivery: feed(now, frames, rate) the counts as they come; it answers "reopen"
     once the device has delivered under SLOW_SHARE of its rate for SLOW_FOR_S, "started" the first time it's seen
     slow, "recovered" when it's back, else None. A device that delivers nothing at all (a capture card with no
-    signal) isn't slow: it is quiet, and has no gaps to hear."""
+    signal) isn't slow: it is quiet, and has no gaps to hear. Nor is one that stopped and came back (the sound server
+    restarting): a stop of STOPPED_S or more starts the window again from where it delivers, so the reconnect gap
+    isn't read as choppy sound (L1-Ubuntu 0.6-5: reopened in the same second as the engine's own reconnect, and
+    twice of four the reconnected sound stayed silent)."""
+
+    STOPPED_S = 1.0
 
     def __init__(self) -> None:
         self.samples: list[tuple[float, int]] = []
@@ -77,10 +82,17 @@ class SlowDevice:
         self.reopens = 0
         self.gave_up = False
         self.share = 1.0
+        self.moved_at = float("-inf")  # when its count last went up
 
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
             self.samples.clear()  # a new capture counts from 0
+        if self.samples and frames == self.samples[-1][1]:
+            if now - self.moved_at >= self.STOPPED_S:
+                self.samples.clear()  # stopped (a reconnect, no signal): judged from when it delivers again
+                self.moved_at = now
+            return None
+        self.moved_at = now
         self.samples.append((now, frames))
         while len(self.samples) > 2 and now - self.samples[1][0] >= SLOW_FOR_S:
             self.samples.pop(0)
