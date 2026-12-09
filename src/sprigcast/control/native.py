@@ -1739,8 +1739,9 @@ class NativeApi:
 
         return [s for s in self.col.sources if is_phone(s)]
 
-    @action("phone.cameras", "The garden's Phone Camera leaves: where a phone sends its camera (url, empty without a "
-            "home network), whether a phone is sending now (live) and whether one has paired (paired).")
+    @action("phone.cameras", "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone "
+            "sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether "
+            "one has paired (paired).")
     def phone_cameras(self, data):
         from sprigcast.app import phone_camera
 
@@ -1750,7 +1751,9 @@ class NativeApi:
         for source in phones:
             code = source.settings["phone"]
             session = srv.sessions.get(code)
-            out.append({"source": source.name, "sourceId": source.id, "name": source.name, "url": srv.phone_url(code),
+            kind = "screen" if source.settings.get("phone_kind") == "screen" else "camera"  # a Phone Screen leaf
+            out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
+                        "url": srv.phone_url(code),
                         "live": srv.connected(code), "state": session.state if session is not None else "",
                         "paired": srv.paired(code)})
         return {"cameras": out}

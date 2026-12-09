@@ -1033,11 +1033,11 @@ A new phone key for a Phone Camera leaf, as typing its pairing code gives: an ap
 
 #### `phone.cameras`
 
-The garden's Phone Camera leaves: where a phone sends its camera (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).
+The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `cameras` | array | {source, sourceId, name, url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired} |
+| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired} |
 
 ```json
 {"id": "1", "do": "phone.cameras"}
