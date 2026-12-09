@@ -177,6 +177,29 @@ def item_key(scene_id: str, source_id: str) -> str:
     return f"{scene_id}/{source_id}"
 
 
+LEAF_TRANSITIONS = ("none", "fade", "slide", "swipe")  # (user 2026-12-09 "basic transitions, no need for stingers")
+LEAF_DIRECTIONS = ("left", "right", "up", "down")
+
+
+class LeafTransition(BaseModel):
+    """How a leaf shows or hides (Show Transition / Hide Transition, user 2026-12-09): played whenever its eye,
+    a hotkey, a Seed, the Control API or a sprig's state shows or hides it. "none": it pops, as before.
+    slide: in from (or out to) that side of the canvas; swipe: revealed (or wiped away) from that side."""
+
+    kind: Literal["none", "fade", "slide", "swipe"] = "none"
+    direction: Literal["left", "right", "up", "down"] = "left"
+    duration_ms: int = 300
+
+    @field_validator("duration_ms")
+    @classmethod
+    def _sane(cls, value: int) -> int:
+        return max(0, min(5000, int(value)))
+
+    @property
+    def plays(self) -> bool:
+        return self.kind != "none" and self.duration_ms > 0
+
+
 class SceneItem(BaseModel):
     source: str
     x: float = 0.0  # top-left corner of its box (unrotated), canvas pixels
@@ -196,6 +219,8 @@ class SceneItem(BaseModel):
     bounds_align: str = "center"  # where the picture sits in its box when it doesn't fill it
     visible: bool = True
     locked: bool = False
+    show_transition: LeafTransition | None = None  # None / kind "none": it pops in, as before
+    hide_transition: LeafTransition | None = None
     # Effects on this item only (Pixelate, Blackout, Barrel roll, Freeze), not on its source wherever else it
     # shows (user 2026-11-20). Plugin kinds; they do nothing while their plugin isn't added.
     effects: list[Filter] = Field(default_factory=list)

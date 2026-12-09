@@ -279,6 +279,10 @@ class Engine:
         self._release_later: list[tuple[str, str]] = []  # ("canvas" | "texture", key) to free on the next tick
         self._pruned_at = 0.0  # when idle output targets were last let go (compositor.prune)
         self._state_fades: dict[str, tuple] = {}
+        # Leaves showing or hiding with their own Show/Hide Transition: (main sprig id, source id) ->
+        # (started, showing, LeafTransition). Drawn through _state_view, like a state fade.
+        self._leaf_moves: dict[tuple[str, str], tuple] = {}
+        self._held_clears: dict[str, tuple] = {}  # source id -> (its empty frame, when to hand it over)
         # Build: canvas id -> the bloom being edited there when it isn't on air. Rendered to "next:<canvas>"
         # for the preview only. The UI replaces the whole dict, so the render thread sees a consistent one.
         self.staged: dict[str, str] = {}
@@ -1162,6 +1166,7 @@ class Engine:
                 eye_opened = self._eye_opened(self._collection, command.collection)
                 self._start_transitions(self._collection, command.collection)
                 self._start_state_fades(self._collection, command.collection)
+                self._start_leaf_moves(self._collection, command.collection)
                 self._collection = command.collection
                 self._warm_stingers(self._collection)
                 for canvas in self._collection.canvases:
@@ -1179,6 +1184,7 @@ class Engine:
         went_on_air = self._went_on_air(old, new)
         self._start_transitions(old, new)
         self._start_state_fades(old, new)
+        self._start_leaf_moves(old, new)
         self._collection = new
         self._warm_stingers(new)
         self.mixer.bloom_out = new.sounds_off_here()  # sound per bloom, as blooms switch
@@ -1546,8 +1552,150 @@ class Engine:
             if old_hidden != new_hidden:
                 self._state_fades[part.id] = (time.perf_counter(), old_hidden, new_hidden)
 
+    def _start_leaf_moves(self, old: SceneCollection, new: SceneCollection) -> None:
+        """A leaf shown or hidden (its eye, a hotkey, a Seed, the API, a sprig's state) with a Show or Hide
+        Transition plays it. Only sprigs that exist on both sides; a new garden plays nothing."""
+        now = time.perf_counter()
+        before = {p.id: p for p in old.parts()}
+        for part in new.parts():
+            was = before.get(part.id)
+            if was is None:
+                continue
+            old_hidden, new_hidden = old.state_hidden(was), new.state_hidden(part)
+            seen_before = {i.source: i.visible and i.source not in old_hidden for i in was.items}
+            for item in part.items:
+                if item.source not in seen_before:
+                    continue
+                shown_now = item.visible and item.source not in new_hidden
+                if shown_now == seen_before[item.source]:
+                    continue
+                how = item.show_transition if shown_now else item.hide_transition
+                key = (part.id, item.source)
+                if how is None or not how.plays:
+                    self._leaf_moves.pop(key, None)
+                    continue
+                started = now
+                running = self._leaf_moves.get(key)
+                if running is not None:  # turned back half way: carries on from where it is
+                    gone = min(1.0, (now - running[0]) / max(0.001, running[2].duration_ms / 1000))
+                    started = now - (1.0 - gone) * how.duration_ms / 1000
+                self._leaf_moves[key] = (started, shown_now, how)
+
+    def _triggered(self, source_id: str, frame, showing: bool):
+        """A plugin overlay started showing something (an alert, an event) or went back to nothing: each leaf
+        placing it plays its Show or Hide Transition, with no hiding by hand (user 2026-12-09). While it hides,
+        its last picture stays up: the empty frame is held until the transition ends (_hold_clear)."""
+        now = time.perf_counter()
+        longest = 0.0
+        for part in self._collection.parts():
+            hidden = self._collection.state_hidden(part)
+            for item in part.items:
+                if item.source != source_id or not item.visible or item.source in hidden:
+                    continue
+                how = item.show_transition if showing else item.hide_transition
+                if how is None or not how.plays:
+                    continue
+                self._leaf_moves[(part.id, source_id)] = (now, showing, how)
+                longest = max(longest, how.duration_ms / 1000)
+        if showing:
+            self._held_clears.pop(source_id, None)
+        elif longest > 0.0:
+            self._held_clears[source_id] = (frame, now + longest)
+            return None  # the last picture stays while it goes
+        return frame
+
+    def _hold_clear(self, source_id: str, frame):
+        """The empty frame of a plugin playing its Hide Transition, handed over once the transition is done."""
+        held = self._held_clears.get(source_id)
+        if held is None:
+            return frame
+        if frame is not None and type(frame) is not _Clear:  # showing again: the new picture wins
+            self._held_clears.pop(source_id, None)
+            return frame
+        if time.perf_counter() >= held[1]:
+            del self._held_clears[source_id]
+            return held[0]
+        return None
+
+    def _leaf_view(self, collection: SceneCollection, layout, view, fades):
+        """The leaves of this sprig layout that are mid Show/Hide Transition, drawn where the transition has them
+        now. A hiding leaf is drawn (its eye already off) until its transition ends."""
+        main = collection.main_part(layout)
+        moving = {sid: v for (pid, sid), v in self._leaf_moves.items() if pid == main.id}
+        if not moving:
+            return view, fades
+        now = time.perf_counter()
+        canvas = next((c for c in collection.canvases if c.id == layout.canvas), None)
+        cw, ch = (canvas.width, canvas.height) if canvas is not None else (1920, 1080)
+        fades = dict(fades or {})
+        items = []
+        for item in view.items:
+            move = moving.get(item.source)
+            if move is None:
+                items.append(item)
+                continue
+            started, showing, how = move
+            t = (now - started) / max(0.001, how.duration_ms / 1000)
+            if t >= 1.0:
+                self._leaf_moves.pop((main.id, item.source), None)
+                items.append(item)
+                continue
+            t = max(0.0, t)
+            eased = t * t * (3 - 2 * t)
+            shown = eased if showing else 1.0 - eased  # how much of it is in: 0 gone, 1 all there
+            items.append(self._moved_item(item, how, shown, cw, ch, fades))
+        return view.model_copy(update={"items": items}), fades
+
+    def _moved_item(self, item, how, shown: float, cw: int, ch: int, fades: dict):
+        """One leaf part way through its transition (shown: 0 gone .. 1 all there)."""
+        update = {"visible": True}
+        fades[item.source] = min(fades.get(item.source, 1.0), 1.0)
+        if how.kind == "slide":
+            away = 1.0 - shown
+            size = getattr(self._sources.get(item.source), "size", None)
+            # Just far enough to clear the canvas edge, so it's on screen for the whole slide (the canvas size
+            # when the box isn't simple to know).
+            bw, bh = item.drawn_size(size) if size and not item.rotation else (0, 0)
+            if how.direction == "left":
+                update["x"] = item.x - away * (item.x + bw if bw else cw)
+            elif how.direction == "right":
+                update["x"] = item.x + away * (cw - item.x if bw else cw)
+            elif how.direction == "up":
+                update["y"] = item.y - away * (item.y + bh if bh else ch)
+            else:
+                update["y"] = item.y + away * (ch - item.y if bh else ch)
+            return item.model_copy(update=update)
+        if how.kind == "swipe":
+            size = getattr(self._sources.get(item.source), "size", None)
+            if size and not item.bounded and not item.rotation:
+                left, top, right, bottom = item.crop
+                w, h = max(1, size[0] - left - right), max(1, size[1] - top - bottom)
+                hide_w, hide_h = min(w - 1, (1.0 - shown) * w), min(h - 1, (1.0 - shown) * h)  # never 0 wide
+                if how.direction == "left":  # revealed from the left edge: the right part waits
+                    update["crop"] = (left, top, right + int(hide_w), bottom)
+                elif how.direction == "right":
+                    update["crop"] = (left + int(hide_w), top, right, bottom)
+                    update["x"] = item.x + int(hide_w) * item.scale
+                elif how.direction == "up":
+                    update["crop"] = (left, top, right, bottom + int(hide_h))
+                else:
+                    update["crop"] = (left, top + int(hide_h), right, bottom)
+                    update["y"] = item.y + int(hide_h) * item.sy
+                if shown <= 0.0:
+                    fades[item.source] = 0.0
+                return item.model_copy(update=update)
+            # Turned or boxed: a swipe's edge isn't simple there, so it fades instead.
+        fades[item.source] = fades[item.source] * shown
+        return item.model_copy(update=update)
+
     def _state_view(self, collection: SceneCollection, layout):
         """A sprig layout as its Live state shows it right now: (layout to draw, per-item fade opacities)."""
+        view, fades = self._state_view_only(collection, layout)
+        if self._leaf_moves:
+            return self._leaf_view(collection, layout, view, fades)
+        return view, fades
+
+    def _state_view_only(self, collection: SceneCollection, layout):
         main = collection.main_part(layout)
         fade = self._state_fades.get(main.id)
         if fade is not None:
@@ -1856,6 +2004,7 @@ class Engine:
             drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
         for scene in drawn:
             _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
+        visible.update(sid for (_pid, sid), (_t, showing, _how) in self._leaf_moves.items() if not showing)
         return visible
 
     def _on_air_visible(self) -> set[str]:
@@ -2625,7 +2774,8 @@ class Engine:
         every sprig was drawn 60 times a second while the previews were copied 15-30 times and nothing was live or
         recording: the 2018 MacBook Pro's graphics card sat at 100% at rest (sprigs up to 36.6 ms a frame, V1
         build 7, 2026-12-05). Anything unusual (a switch, a fade, a screenshot, the sprig editor) draws as before."""
-        if self._grabs or self._transitions or self._state_fades or self._waking or self.editing_part:
+        if self._grabs or self._transitions or self._state_fades or self._leaf_moves or self._waking \
+                or self.editing_part:
             return True
         canvases = {c.id: c for c in self._collection.canvases if c.enabled}
         for key, callbacks in taps.items():
@@ -2683,7 +2833,8 @@ class Engine:
 
     def _sprig_view(self, plan: _SprigPlan, collection: SceneCollection, part):
         """_state_view, kept for the collection while no state fade runs (a fade's view changes every frame)."""
-        if self._state_fades.get(collection.main_part(part).id) is not None:
+        main_id = collection.main_part(part).id
+        if self._state_fades.get(main_id) is not None or any(pid == main_id for pid, _sid in self._leaf_moves):
             return self._state_view(collection, part)
         view = plan.views.get(part.id)
         if view is None:
@@ -2906,7 +3057,8 @@ class Engine:
         itself, no source of Python's made a picture lately, nothing was asked since the last working tick and
         no preview is due yet. SPRIGCAST_NO_REST=1: every tick works, as before."""
         if self._stirred or os.environ.get("SPRIGCAST_NO_REST") or now - self._busy_at < REST_CALM_S or self._refresh_outputs or self._release_later \
-                or self._grabs or self._transitions or self._state_fades or self._waking or self._woke \
+                or self._grabs or self._transitions or self._state_fades or self._leaf_moves or self._waking \
+                or self._held_clears or self._woke \
                 or self._missed or self._failing:
             return False
         native = self._native
@@ -3006,7 +3158,11 @@ class Engine:
                 else:
                     frame = source.video_frame()
                     if frame is not None:  # a plugin with nothing to show now: Build shows its sample instead
+                        was_idle = source.idle
                         source.idle = type(frame) is _Clear
+                        if was_idle != source.idle:
+                            frame = self._triggered(source_id, frame, showing=not source.idle)
+                    frame = self._hold_clear(source_id, frame)
             except Exception as exc:  # this source's problem only: the canvas keeps its last picture of it
                 self._failing[source_id] = now + FAIL_RETRY_S
                 self._source_failed(source_id, source, "video_frame", exc)
@@ -3080,7 +3236,8 @@ class Engine:
             # A stinger waiting for its clip: the engine goes on showing the bloom it changes from (native_soon).
             kept = {cid: r.outgoing for cid, r in self._transitions.items() if native_soon(r)}
             kept.update({cid: w[0] for cid, w in self._waking.items()})
-            native.sync(self._collection, getattr(compositor, "effects", {}), self._state_view, bool(self._state_fades),
+            native.sync(self._collection, getattr(compositor, "effects", {}), self._state_view,
+                        bool(self._state_fades or self._leaf_moves),
                         {cid: r for cid, r in self._transitions.items() if cid not in self._waking}, self._wipe_map,
                         views=self._engine_views, held=kept, move_pieces=self._move_layout,
                         holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()))
