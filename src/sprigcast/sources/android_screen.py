@@ -48,6 +48,8 @@ log = logging.getLogger(__name__)
 
 SEGMENT_S = 170.0  # screenrecord's own limit is 180 s: the next one starts before that
 RETRY_S = 2.0
+IPHONE_LOOK_S = 5.0  # a Mac leaf's look for its iPhone, then doubling while none is there ...
+IPHONE_LOOK_MOST_S = 120.0  # ... up to this
 # The leaf's line with no phone there. A Mac shows iPhones too (Maple, 0.6 build 4: "no Android phone" on a Mac).
 NO_PHONE = ("no iPhone or Android phone connected by USB (unlock an iPhone and tap Trust)" if sys.platform == "darwin"
             else "no Android phone connected by USB")
@@ -202,14 +204,15 @@ def parse_devices(text: str) -> list[dict[str, str]]:
 IPHONE = "iphone:"  # an iPhone's serial: this, then the name macOS gives it
 
 
-def list_iphones() -> list[dict[str, str]]:
+def list_iphones(quiet: bool = False) -> list[dict[str, str]]:
     """Plugged-in iPhones and iPads on a Mac, listed like Android phones (state "device": ready)."""
     if sys.platform != "darwin":
         return []
     from sprigcast.sources import avfoundation
 
     try:
-        return [{"serial": IPHONE + name, "state": "device", "model": name} for name in avfoundation.phone_screens()]
+        return [{"serial": IPHONE + name, "state": "device", "model": name} for name in
+                avfoundation.phone_screens(quiet)]
     except Exception as exc:  # noqa: BLE001
         log.info("iPhones couldn't be listed: %s", exc)
         return []
@@ -437,6 +440,9 @@ class AndroidScreenSource(Source):
         super().__init__(source_id, settings)
         self._frames: Mailbox = Mailbox()
         self._size = (1280, 720)
+        self._iphones: list[str] = []  # a Mac's last look for iPhones (_iphone), and when to look again
+        self._iphone_next = 0.0
+        self._iphone_misses = 0
         self.status = "starting"
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -799,7 +805,17 @@ class AndroidScreenSource(Source):
         want = str(self.settings.get("serial") or "")
         if want and not want.startswith(IPHONE):
             return None
-        names = [p["model"] for p in list_iphones()]
+        now = time.monotonic()
+        if now < self._iphone_next:  # no iPhone a moment ago: AVFoundation isn't asked every turn
+            names = self._iphones
+        else:
+            # Each look lists every Mac video device (most of a second's work): a leaf with no iPhone looked every
+            # 2-5 s for good, 82 log lines in 12 min and ~6% more idle CPU (Maple, 0.6 build 4). Found: looked at
+            # again soon; not found: less often, up to IPHONE_LOOK_MOST_S.
+            names = self._iphones = [p["model"] for p in list_iphones(quiet=True)]
+            self._iphone_misses = 0 if names else self._iphone_misses + 1
+            self._iphone_next = now + (IPHONE_LOOK_S if names else min(
+                IPHONE_LOOK_S * 2 ** min(self._iphone_misses, 6), IPHONE_LOOK_MOST_S))
         if want:
             return want[len(IPHONE):] if want[len(IPHONE):] in names else ""
         return names[0] if names else None

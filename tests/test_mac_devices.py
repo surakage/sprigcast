@@ -136,7 +136,7 @@ def test_phone_screen_lists_iphones_on_a_mac(monkeypatch):
     from sprigcast.sources import android_screen
 
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(avfoundation, "phone_screens", lambda: ["Sam's iPhone"])
+    monkeypatch.setattr(avfoundation, "phone_screens", lambda quiet=False: ["Sam's iPhone"])
     monkeypatch.setattr(android_screen, "_run", lambda args, timeout=5.0: "List of devices attached\n"
                         "R58M123 device usb:1 model:Galaxy_S21\n")
     phones = android_screen.list_phones("adb")
@@ -152,7 +152,7 @@ def test_phone_screen_shows_an_iphone(monkeypatch):
     from sprigcast.sources import android_screen
 
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(avfoundation, "phone_screens", lambda: ["Sam's iPhone"])
+    monkeypatch.setattr(avfoundation, "phone_screens", lambda quiet=False: ["Sam's iPhone"])
     frames = []
     for _ in range(3):
         frame = av.VideoFrame(1170, 2532, "yuv420p")

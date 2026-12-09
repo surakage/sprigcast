@@ -2,40 +2,17 @@
 // leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
 // Camera and Screen each keep their own leaf, so both can go at once to two leaves.
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
 import '../camera/camera_link.dart';
 import '../camera/camera_sender.dart';
+import '../camera/camera_slot.dart';
 import 'scanner_error.dart';
 import 'theme.dart';
-
-/// Keeps the camera leaf link in the phone's secure storage.
-class CameraKeeper {
-  const CameraKeeper([this.prefix = 'camera']);
-  final String prefix;
-  static const _s = FlutterSecureStorage();
-  static const _keys = ['url', 'key', 'fingerprint'];
-
-  Future<CameraLink?> load() async => CameraLink.fromMap({for (final k in _keys) k: await _s.read(key: '$prefix.$k')});
-
-  Future<void> save(CameraLink link) async {
-    for (final e in link.toMap().entries) {
-      await _s.write(key: '$prefix.${e.key}', value: e.value);
-    }
-  }
-
-  Future<void> forget() async {
-    for (final k in _keys) {
-      await _s.delete(key: '$prefix.$k');
-    }
-  }
-}
 
 class CameraTab extends StatefulWidget {
   const CameraTab({super.key, required this.model, this.screen = false, this.keeper});
@@ -48,11 +25,12 @@ class CameraTab extends StatefulWidget {
 }
 
 class _CameraTabState extends State<CameraTab> {
-  late final CameraKeeper keeper = widget.keeper ?? CameraKeeper(widget.screen ? 'screen' : 'camera');
+  late final CameraSlot slot = widget.model.cameraSlot(screen: widget.screen, keeper: widget.keeper);
   bool get screen => widget.screen;
-  CameraLink? link;
-  CameraSender? sender;
-  bool loading = true;
+  CameraKeeper get keeper => slot.keeper;
+  CameraLink? get link => slot.link;
+  CameraSender? get sender => slot.sender;
+  bool get loading => slot.loading;
   String? note;
   final pin = TextEditingController();
   CameraLink? scanned;
@@ -60,47 +38,26 @@ class _CameraTabState extends State<CameraTab> {
   @override
   void initState() {
     super.initState();
-    keeper.load().then((saved) {
-      if (!mounted) return;
-      setState(() => loading = false);
-      if (saved != null && saved.key.isNotEmpty) _use(saved);
-    });
+    slot.addListener(_changed);
   }
 
   @override
   void dispose() {
-    sender?.dispose();
-    WakelockPlus.disable();
+    // the sender stays with the slot: turning the phone or picking another tab never stops a share
+    slot.removeListener(_changed);
+    pin.dispose();
     super.dispose();
   }
 
-  void _use(CameraLink l) {
-    sender?.dispose();
-    setState(() {
-      link = l;
-      sender = CameraSender(CameraSignal(l), screen: screen, iPhone: Theme.of(context).platform == TargetPlatform.iOS)
-        ..addListener(_changed);
-    });
-  }
+  void _use(CameraLink l) => slot.use(l);
 
   void _changed() {
-    final s = sender;
-    if (s == null) return;
-    s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
-    // the certificate is remembered on first use: keep it
-    if (link != null) keeper.save(link!);
     if (mounted) setState(() {});
   }
 
   Future<void> _forget() async {
-    await sender?.stop();
-    sender?.dispose();
-    await keeper.forget();
-    setState(() {
-      sender = null;
-      link = null;
-      scanned = null;
-    });
+    await slot.forget();
+    setState(() => scanned = null);
   }
 
   Future<void> _pickFromSprigCast(Map<String, dynamic> camera) async {
@@ -223,6 +180,14 @@ class _CameraTabState extends State<CameraTab> {
               ),
               const SizedBox(width: 7),
             ],
+            if (screen && !s.iPhone) ...[
+              Chip2(
+                label: s.mic ? 'Phone Sound On' : 'Phone Sound Off',
+                on: s.mic,
+                onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
+              ),
+              const SizedBox(width: 7),
+            ],
             Chip2(
               label: s.height >= 1080 ? '1080p' : '720p',
               on: true,
@@ -232,7 +197,9 @@ class _CameraTabState extends State<CameraTab> {
         ),
         const SizedBox(height: 10),
         Text(
-          s.note,
+          screen && s.phoneSound == false && sending && s.mic
+              ? "${s.note}\nPhone sound didn't start (it needs Android 10 or later)."
+              : s.note,
           textAlign: TextAlign.center,
           style: TextStyle(
             color: s.state == Sending.failed ? Canopy.warn : Canopy.muted,
@@ -253,7 +220,7 @@ class _CameraTabState extends State<CameraTab> {
           Text(
             Theme.of(context).platform == TargetPlatform.iOS
                 ? 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.'
-                : 'Phone sound comes in a later build. Android shows a notification while you share.',
+                : "The phone's sound goes too (Android 10 or later). Android shows a notification while you share.",
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
           ),

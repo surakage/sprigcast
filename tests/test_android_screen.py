@@ -973,3 +973,29 @@ def test_a_found_phone_with_no_picture_says_so_not_that_adb_is_missing(fake_adb,
         assert source.status == "waiting for the phone's picture (is its screen on?)"
     finally:
         source.stop()
+
+
+def test_a_mac_leaf_without_an_iphone_looks_less_and_less(monkeypatch):
+    """Maple (0.6 build 4): a Phone Screen leaf with no iPhone listed every Mac video device every 2-5 s for good."""
+    from sprigcast.sources import android_screen
+
+    looks = []
+    monkeypatch.setattr(android_screen, "sys", type("S", (), {"platform": "darwin"}))
+    monkeypatch.setattr(android_screen, "list_iphones", lambda quiet=False: looks.append(quiet) or [])
+    clock = [0.0]
+    monkeypatch.setattr(android_screen.time, "monotonic", lambda: clock[0])
+    leaf = android_screen.AndroidScreenSource("android-screen-1", {"serial": ""})
+    gaps = []
+    for _ in range(12):
+        before = len(looks)
+        leaf._iphone()
+        if len(looks) > before:
+            gaps.append(leaf._iphone_next - clock[0])
+        clock[0] += 2.0
+    assert looks and all(looks)  # quiet: a leaf's look isn't logged each time
+    assert gaps[0] == 2 * android_screen.IPHONE_LOOK_S and gaps == sorted(gaps)
+    clock[0] = 10_000.0
+    leaf._iphone_misses = 50
+    leaf._iphone_next = 0.0
+    leaf._iphone()
+    assert leaf._iphone_next - clock[0] == android_screen.IPHONE_LOOK_MOST_S

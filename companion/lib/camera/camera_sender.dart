@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_background/flutter_background.dart';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -57,7 +58,8 @@ class CameraSender extends ChangeNotifier {
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
-    } catch (_) {
+    } catch (e) {
+      debugPrint('CameraSender: ${screen ? 'screen share' : 'camera'} did not start: $e');
       _running = false;
       await _background(false);
       await _set(
@@ -97,8 +99,43 @@ class CameraSender extends ChangeNotifier {
         'audio': false,
       });
     }
+    // Android 14+: a mediaProjection foreground service may only start AFTER the "Start now" yes, or Android kills
+    // the app (S25, Android 16, 2026-12-09). So ask first; getDisplayMedia then uses that yes. Asked every time:
+    // Android hands out each yes for one share only.
+    if (!await Helper.requestCapturePermission()) throw StateError('screen capture refused');
     if (!await _background(true)) throw StateError('no foreground service');
-    return navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    if (mic) await _addPhoneSound(display);
+    return display;
+  }
+
+  static const _sound = MethodChannel('sprigcast/screen_sound');
+
+  /// Whether the phone's own sound goes with the screen (Android 10+, see ScreenSound.kt). null: not tried.
+  bool? phoneSound;
+
+  /// The phone's sound with the screen: one audio track whose blocks ScreenSound.kt swaps for the phone's playback
+  /// sound. If the swap can't start, the track is dropped at once, so the mic is never sent in its place.
+  Future<void> _addPhoneSound(MediaStream display) async {
+    phoneSound = false;
+    try {
+      if (await _sound.invokeMethod<bool>('supported') != true) return;
+      final audio = await navigator.mediaDevices.getUserMedia({
+        'audio': {'echoCancellation': false, 'noiseSuppression': false, 'autoGainControl': false},
+        'video': false,
+      });
+      final track = audio.getAudioTracks().first;
+      if (await _sound.invokeMethod<bool>('start') == true) {
+        await display.addTrack(track);
+        phoneSound = true;
+      } else {
+        await track.stop();
+        await audio.dispose();
+      }
+    } catch (e) {
+      debugPrint('CameraSender: phone sound did not start: $e');
+      phoneSound = false;
+    }
   }
 
   bool _backgroundReady = false;
@@ -137,7 +174,9 @@ class CameraSender extends ChangeNotifier {
         final p = sender.parameters;
         // a screen goes at the chosen size (long side 1280 or 1920), not the phone's full resolution
         final longSide = height >= 1080 ? 1920 : 1280;
-        final scale = screen && screenLongSide > longSide ? screenLongSide / longSide : 1.0;
+        // (iPhone: the ScreenShare extension already sends a 1280 long side, inside iOS's extension memory limit, so it
+        // isn't scaled twice; Hawthorn 2026-12-09: 299x647 arrived)
+        final scale = screen && !iPhone && screenLongSide > longSide ? screenLongSide / longSide : 1.0;
         p.encodings = [
           RTCRtpEncoding(
             maxBitrate: height >= 1080 ? 6000000 : 3500000,
@@ -189,12 +228,15 @@ class CameraSender extends ChangeNotifier {
   }
 
   void _retry(String text) {
+    debugPrint('CameraSender: retrying: $text');
     _set(Sending.retrying, text);
     _again?.cancel();
     if (_running) _again = Timer(const Duration(seconds: 3), start);
   }
 
   Future<void> _stopMedia() async {
+    if (phoneSound == true) await _sound.invokeMethod('stop').catchError((_) => null);
+    phoneSound = null;
     await _pc?.close();
     _pc = null;
     for (final t in _stream?.getTracks() ?? <MediaStreamTrack>[]) {
