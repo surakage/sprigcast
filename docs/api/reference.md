@@ -15,6 +15,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
+  - **chat**: [`chat.send`](#chatsend)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
@@ -26,6 +27,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
+  - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
@@ -67,6 +69,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
+  - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -84,6 +87,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - [plugin](#plugin-events)
   - [garden](#garden-events)
   - [path](#path-events)
+  - [alert](#alert-events)
   - [meters](#meters-events)
 - [Error codes](#error-codes)
 - [Error reasons](#error-reasons)
@@ -309,6 +313,22 @@ Turn SprigCast Camera on if it's off, off if it's on.
 
 ```json
 {"id": "1", "do": "camera.toggle"}
+```
+
+### chat
+
+#### `chat.send`
+
+Say something in chat. It goes out on a helper thread; sent lists where it's going.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | what to say |
+| `platform` | no | string | twitch, youtube, kick or all (default all) |
+| `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
+
+```json
+{"id": "1", "do": "chat.send", "text": "Name"}
 ```
 
 ### clip
@@ -1112,6 +1132,63 @@ Pause, or carry on after a pause.
 {"id": "1", "do": "record.toggle_pause"}
 ```
 
+### reward
+
+#### `reward.pause`
+
+Pause one of SprigCast's rewards: viewers see it but can't redeem it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `reward` | yes | string | name or id |
+| `platform` | no | string | twitch (default) or kick |
+
+```json
+{"id": "1", "do": "reward.pause", "reward": "Name"}
+```
+
+#### `reward.resume`
+
+Let viewers redeem a paused reward again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `reward` | yes | string | name or id |
+| `platform` | no | string | twitch (default) or kick |
+
+```json
+{"id": "1", "do": "reward.resume", "reward": "Name"}
+```
+
+#### `reward.toggle`
+
+Pause a reward if it's open, open it if it's paused.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `reward` | yes | string | name or id |
+| `platform` | no | string | twitch (default) or kick |
+
+```json
+{"id": "1", "do": "reward.toggle", "reward": "Name"}
+```
+
+#### `rewards.list`
+
+Your channel point rewards on Twitch or Kick, SprigCast's own (mine) first. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | no | string | twitch (default) or kick |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `rewards` | array | {reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, cooldownSeconds, maxPerStream, maxPerViewer, skipQueue, color}, SprigCast's own first |
+
+```json
+{"id": "1", "do": "rewards.list"}
+```
+
 ### screenshot
 
 #### `screenshot.take`
@@ -1229,7 +1306,7 @@ Every sound in the mixer with its volume, mute and monitor, and whether ducking 
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `sounds` | array | {id, name, kind, muted, volumeDb, balance, monitor} |
+| `sounds` | array | {id, name, kind, muted, volumeDb, balance, monitor, vodSafe} |
 | `ducking` | boolean | Ducking is on |
 
 ```json
@@ -2098,7 +2175,7 @@ Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside
 | `sprig` | no | string | name or id |
 | `source` | no | string | name or id (instead of sprig) |
 | `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-| `how` | no | `pixelate` \| `blackout` | sideways, upside_down or both (no how: its usual) |
+| `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both (no how: its usual) |
 | `seconds` | no | number | how long |
 
 ```json
@@ -2128,7 +2205,7 @@ Flip a sprig or source until toggled again, or flip it back if it's hanging.
 | `sprig` | no | string | name or id |
 | `source` | no | string | name or id (instead of sprig) |
 | `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
-| `how` | no | `pixelate` \| `blackout` | sideways, upside_down or both |
+| `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both |
 
 ```json
 {"id": "1", "do": "hang.toggle"}
@@ -2190,7 +2267,7 @@ Hide a source until toggled again, or show it if it's hidden.
 | `source` | no | string | name or id |
 | `sprig` | no | string | with in: that sprig placed in there (name or id) |
 | `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
-| `how` | no | `pixelate` \| `blackout` | pixelate (default) or blackout |
+| `how` | no | `pixelate` \| `blackout`, default `"pixelate"` | pixelate (default) or blackout |
 
 ```json
 {"id": "1", "do": "hide.toggle"}
@@ -2948,6 +3025,21 @@ Resume a queue by name (none given: every queue).
 {"id": "1", "do": "queue.resume", "queue": "Name"}
 ```
 
+### events
+
+#### `events.test`
+
+Send a made-up stream event to every plugin and app, to try alerts without waiting for a real one. Apps hear it as alert.<kind> with test true.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, online or offline |
+| `platform` | no | string | twitch (default), youtube or kick |
+
+```json
+{"id": "1", "do": "events.test"}
+```
+
 ### now_playing
 
 #### `nowplaying.get`
@@ -2975,6 +3067,7 @@ Fields that name exactly one thing by its id, never by a name:
 - `mediaId` in place of `media`
 - `filterId` in place of `filter`
 - `placeId` in place of `place`
+- `rewardId` in place of `reward`
 
 ## Events
 
@@ -3011,7 +3104,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `sound.changed` | `id` string, `name` string, `muted` boolean, `volumeDb` number, `balance` number, `monitor` string | A sound's mute, volume, balance or monitor (off, on, only) changed. |
+| `sound.changed` | `id` string, `name` string, `muted` boolean, `volumeDb` number, `balance` number, `monitor` string, `vodSafe` boolean | A sound's mute, volume, balance, monitor (off, on, only) or VOD-safe mix changed. |
 | `sound.ducking` | `on` boolean | Ducking (lower everything else while your mic talks) was turned on or off. |
 
 ### filter events
@@ -3097,6 +3190,20 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | --- | --- | --- |
 | `path.changed` | `path` string | Another path is in use. |
 | `paths.changed` | `paths` array | Paths were added, removed or renamed. |
+
+### alert events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was paid, as the platform shows it). |
+| `alert.follow` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone followed. |
+| `alert.gift` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone gifted subs; amount says how many (user empty: anonymous). |
+| `alert.offline` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went offline there. |
+| `alert.online` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went live on that platform. |
+| `alert.raid` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone raided in; amount is how many viewers came. |
+| `alert.redeem` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they typed); ref is the redemption's id. |
+| `alert.resub` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone subscribed again; amount is their months in all, text their message. |
+| `alert.sub` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone subscribed (tier says which; YouTube: a new member). |
 
 ### meters events
 
