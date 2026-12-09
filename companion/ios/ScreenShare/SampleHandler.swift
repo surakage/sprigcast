@@ -74,8 +74,29 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private var summaryAt: TimeInterval = 0
   private var direct: DirectStream?  // straight to SprigCast's engine (Direct/), when the app saved a direct link
 
+  /// The app's Stop button posts this Darwin notification; the extension then ends the broadcast.
+  static let stopName = "com.slothbloom.sprigcast.stopScreenShare" as CFString
+
+  /// What the app's Screen tab shows (channel sprigcast/share "status"): "live" or "ended", and why.
+  private func report(_ state: String, _ note: String = "") {
+    UserDefaults(suiteName: appGroup)?.set(
+      ["state": state, "note": note, "at": Date().timeIntervalSince1970], forKey: "screenShareState")
+  }
+
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
     ShareLog.write("started")
+    report("live")
+    let center = CFNotificationCenterGetDarwinNotifyCenter()
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let me = Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue()
+        ShareLog.write("stopped from the app")
+        me.direct?.stop()
+        me.report("ended", "Stopped from the SprigCast app.")
+        me.finish("Stopped from the SprigCast app.")
+      }, Self.stopName, nil, .deliverImmediately)
     if let link = DirectLink.load(group: appGroup) {
       let stream = DirectStream(link: link)
       stream.onEnd = { [weak self] why in self?.finish(why) }
@@ -97,6 +118,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
   override func broadcastFinished() {
     ShareLog.write("finished by the user")
+    report("ended", "Stopped.")
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
     direct?.stop()
     direct = nil
     idle?.cancel()
@@ -275,6 +299,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   private func finish(_ why: String) {
+    report("ended", why)
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
     finishBroadcastWithError(
       NSError(domain: "SprigCast", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: why]))
   }

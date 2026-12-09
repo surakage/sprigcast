@@ -53,6 +53,9 @@ enum StorefrontChannel {
 ///                 GET /phone/<code>/caps listed "mpegts-h264")
 ///   clearDirectLink -> back to the old way (frames handed to the app for WebRTC)
 ///   showPicker     -> opens iOS's Start Broadcast sheet with SprigCast picked
+///   status         -> {sharing: Bool (iOS is capturing the screen now), state: "live"|"ended"|"", note: String}
+///                     state/note come from the extension: why it ended, in words for the user
+///   stop           -> asks the running broadcast to end (no-op if none)
 enum ShareChannel {
   static let group = "group.com.slothbloom.sprigcastCompanion"
   static let key = "directScreenLink"  // must match DirectLink.defaultsKey in the extension
@@ -78,6 +81,18 @@ enum ShareChannel {
         result(nil)
       case "showPicker":
         showPicker()
+        result(nil)
+      case "status":
+        let saved = defaults?.dictionary(forKey: "screenShareState") ?? [:]
+        result([
+          "sharing": UIScreen.main.isCaptured,
+          "state": saved["state"] as? String ?? "",
+          "note": saved["note"] as? String ?? "",
+        ])
+      case "stop":
+        CFNotificationCenterPostNotification(
+          CFNotificationCenterGetDarwinNotifyCenter(),
+          CFNotificationName("com.slothbloom.sprigcast.stopScreenShare" as CFString), nil, nil, true)
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
