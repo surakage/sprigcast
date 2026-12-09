@@ -11018,7 +11018,7 @@ class MainWindow(QMainWindow):
 
             def ask() -> None:
                 try:
-                    gb = shutil.disk_usage(folder if folder.exists() else folder.anchor or Path.home()).free / 1e9
+                    gb = shutil.disk_usage(folder if folder.exists() else folder.anchor or Path.home()).free / 2**30  # GB as Windows Explorer counts them (GiB), like Settings > Recording
                     self._disk_free = (folder, gb, time.monotonic())
                 except OSError:
                     pass
@@ -11038,7 +11038,8 @@ class MainWindow(QMainWindow):
 
         sample = getattr(self, "last_resources", None) or {}
         lost, due = self._dropped_share()
-        snap = GardenSnapshot(cpu=sample.get("cpu"), ram_mb=sample.get("ram_mb"), gpu=sample.get("gpu"),
+        snap = GardenSnapshot(cpu=sample.get("cpu"), ram_mb=sample.get("ram_mb"), own_ram_mb=sample.get("own_ram_mb"),
+                              gpu=sample.get("gpu"),
                               dropped=lost, due=due, word=getattr(self, "_render_word", "Smooth"),
                               word_cause=getattr(self, "_judge", None) and self._judge.cause or "")
         stats = getattr(self, "_last_stats", None)
@@ -11223,7 +11224,10 @@ class MainWindow(QMainWindow):
                  "No sound from your mic in the last two minutes: is it unplugged, or turned down?"),
                 ("audio_output", "Desktop sound", "Desktop sound is coming through",
                  "No desktop sound in the last two minutes (fine if nothing is playing)")):
-            sources = [s for s in self.collection.sources if s.kind == kind]
+            # A capture card's own sound is an audio input too, but not a mic: it said "Mic heard" from the game
+            # while Stream Doctor (which leaves those out) heard nothing from the mic (Dew's app sweep, 12-08).
+            sources = [s for s in self.collection.sources if s.kind == kind
+                       and not (kind == "audio_input" and s.settings.get("capture_of"))]
             if sources:
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
                 if not ok and all(s.settings.get("muted") for s in sources):

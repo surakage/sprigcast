@@ -57,11 +57,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 11, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 12, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "The Default Voice choice shows in your language."}
+          "new": "Its settings open at once: the computer's voices are read in the background. Default Voice shows in your language."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -311,11 +311,33 @@ def system_voices() -> list[tuple[str, str]]:
     return [("", tr("Default Voice"))] + _SYSTEM_VOICES
 
 
+def voices_listed() -> list[tuple[str, str]]:
+    """The voices for a settings form, never waiting: the Default Voice only while they're still being read (they
+    are read on a helper thread from start-up, warm_voices). Dew's app sweep (0.6 test build 2): the settings
+    opened 0.55 s late on Windows, the form reading the classic voices through PowerShell itself."""
+    if _SYSTEM_VOICES is None:
+        warm_voices()
+        from sprigcast.core.lang import tr
+
+        return [("", tr("Default Voice"))]
+    return system_voices()
+
+
 def warm_voices() -> None:
     """Read the voices on a helper thread as a leaf is made, so its settings open at once (Dew, 0.6 test build 2:
     1.2 s on Windows, the classic voices are listed by a PowerShell)."""
-    if _SYSTEM_VOICES is None:
+    global _WARMING
+    if _SYSTEM_VOICES is None and not _WARMING:
+        _WARMING = True
         threading.Thread(target=system_voices, name="tts voices", daemon=True).start()
+
+
+_WARMING = False
+# Read once SprigCast has settled after opening (a TTS leaf in a bloom off air isn't made until it's shown, so its
+# settings would otherwise be the first to ask): ready long before anyone opens the form.
+_warm_later = threading.Timer(20.0, warm_voices)
+_warm_later.daemon = True
+_warm_later.start()
 
 
 def _read_system_voices() -> list[tuple[str, str]]:
@@ -640,7 +662,7 @@ def read_secrets() -> dict[str, str]:
 
 def voices_for(engine: str) -> list[tuple[str, str]]:
     if engine == "system":
-        return system_voices()
+        return voices_listed()
     if engine == "piper":
         return [("", "The Voice File Below")]
     return list(CLOUD_VOICES.get(engine, []))
@@ -696,7 +718,7 @@ class TextToSpeechSource(Source):
     choices = {
         community.QUEUE_KEY: community.queue_choices,
         "engine": tuple((key, f"{name}  ·  {group}") for key, (name, group) in ENGINES.items()),
-        "backup_voice": system_voices,
+        "backup_voice": voices_listed,
         "chat_who": (("everyone", "Everyone"), ("subs", "Subs, VIPs and Mods"), ("vips", "VIPs and Mods"),
                      ("mods", "Mods Only")),
         "chat_mode": (("command", "Only With the Command"), ("all", "Every Message")),
