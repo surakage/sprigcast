@@ -48,6 +48,18 @@ KEYS_ONLY = {
  'run': '<path d="M7 4.5Q4.5 4.5 4.5 7v2.5Q4.5 12 3 12q1.5 0 1.5 2.5V17q0 2.5 2.5 2.5M17 4.5q2.5 0 2.5 2.5v2.5q0 2.5 1.5 2.5-1.5 0-1.5 2.5V17q0 2.5-2.5 2.5"/><path S_ d="M10 9l5 3-5 3z"/>',
  'clips': '<circle T_ cx="12" cy="12.5" r="7.5"/><path d="M12 8.5v4l2.8 1.8"/><path d="M3 6.5l2.2 2.3 2.4-2"/>',
  'move': '<rect T_ x="8" y="8" width="8" height="8" rx="2"/><path d="M2.5 12h4M4.5 10l-2 2 2 2M21.5 12h-4M19.5 10l2 2-2 2M12 3.5v2M12 18.5v2"/>',
+ 'vodsafe': '<path T_ d="M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+ 'hang': '<rect T_ x="3.5" y="6" width="7" height="12" rx="1.8"/><path d="M12 3.5v17" stroke-dasharray="2 2"/><rect x="13.5" y="6" width="7" height="12" rx="1.8"/><path d="M6 3.5h12M15.8 1.8L18 3.5l-2.2 1.7"/>',
+ 'pixel': '<rect T_ x="3.5" y="3.5" width="17" height="17" rx="3"/><rect S_ x="6.5" y="6.5" width="4" height="4"/><rect S_ x="13.5" y="6.5" width="4" height="4"/><rect S_ x="10" y="10" width="4" height="4"/><rect S_ x="6.5" y="13.5" width="4" height="4"/><rect S_ x="13.5" y="13.5" width="4" height="4"/>',
+ 'break': '<path T_ d="M4.5 9h12v5.5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M16.5 10.5h1.2a2.6 2.6 0 0 1 0 5.2h-1.4M8 3.5q-1 1.5 0 3M11.5 3.5q-1 1.5 0 3"/>',
+ 'end': '<path d="M6 21V3.5"/><path T_ d="M6 4h12l-2.5 4 2.5 4H6z"/>',
+ 'alerts': '<path T_ d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0M12 3v2"/>',
+ 'tts': '<path T_ d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-9l-4.5 3.5V17H4a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 4 5.5z"/><path d="M7.5 10h9M7.5 13h6"/>',
+ 'hydrate': '<path T_ d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/><path d="M9 14.5a3 3 0 0 0 3 3"/>',
+ 'clipnext': '<rect T_ x="3" y="5" width="18" height="14" rx="3"/><path S_ d="M8.5 9l5 3-5 3z"/><path d="M15.5 9v6"/>',
+ 'nametag': '<path T_ d="M3.5 7.5A1.5 1.5 0 0 1 5 6h9.5l6 6-6 6H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M7 10.5h5M7 13.5h3"/>',
+ 'goal': '<circle T_ cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle S_ cx="12" cy="12" r="1.8"/>',
+ 'reward': '<path T_ d="M4 9.5h16v3.5H4zM5.5 13h13v7.5h-13z"/><path d="M12 9.5v11M12 9.5Q9 3.5 6.5 6t5.5 3.5Q15 3.5 17.5 6T12 9.5"/>',
  'duck': '<rect T_ x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.8v3M2.5 6l2 2.2-2 2.2M21.5 6l-2 2.2 2 2.2"/>',
 }
 

@@ -17,3 +17,14 @@ export function filterOwner(s) {
 	const shape = SHAPES.has(s?.shape) ? s.shape : "both";
 	return shape === "both" ? { source: s?.source } : { sprig: s?.source, shape };
 }
+
+/** A Goal key's goal: 1, 2 or 3 (1 unless set). */
+export function goalNumber(s) {
+	const n = Number(s?.goal);
+	return [1, 2, 3].includes(n) ? n : 1;
+}
+/** How much a Goal key adds: 1 unless set (below 0 takes off). */
+export function goalAmount(s) {
+	const n = Number(String(s?.amount ?? "").trim() || 1);
+	return Number.isInteger(n) && n !== 0 ? n : 1;
+}

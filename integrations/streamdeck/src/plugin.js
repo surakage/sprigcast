@@ -4,7 +4,7 @@
 import streamDeck, { SingletonAction } from "@elgato/streamdeck";
 
 import { SprigCast, addSeconds, clockText, countdownText, placeTitle, timerText } from "./sprigcast.js";
-import { NEST, filterOwner, itemTarget } from "./items.js";
+import { NEST, filterOwner, goalAmount, goalNumber, itemTarget } from "./items.js";
 import { NoPageError, TELEPROMPTER_TITLES, teleprompterCommand, teleprompterPort, teleprompterSend } from "./teleprompter.js";
 
 const ID = "com.slothbloom.sprigcast";
@@ -126,6 +126,14 @@ function sendStatus() {
 	return streamDeck.ui.sendToPropertyInspector({ event: "status", text: sprigcast.status }).catch(() => {});
 }
 
+/** What a failed press says on the key: what to do, when SprigCast says why. */
+function errorWord(error) {
+	if (error?.code === "plugin_missing") return "Add\nplugin";
+	if (error?.code === "unknown_action") return "Update\nSprigCast";
+	if (error?.code === "doctor_warnings") return "Check\nSprigCast";
+	return sprigcast.ready ? "Didn't\nwork" : "Not\nconnected";
+}
+
 /** A word on the key for a moment, then the key's own title again (a tick alone is easy to miss). */
 async function flash(action, text) {
 	if (!text) return;
@@ -194,7 +202,8 @@ class SprigCastAction extends SingletonAction {
 		} catch (error) {
 			streamDeck.logger.warn(`${this.manifestId}: ${error.message}`);
 			await ev.action.showAlert();
-			if (this.okAfterPress) await flash(ev.action, sprigcast.ready ? "Didn't\nwork" : "Not\nconnected");
+			// A missing plugin or an older SprigCast always says so (else the alert alone is a mystery).
+			if (this.okAfterPress || ["plugin_missing", "unknown_action"].includes(error?.code)) await flash(ev.action, errorWord(error));
 		}
 	}
 
@@ -228,7 +237,8 @@ class MuteSound extends SprigCastAction {
 	constructor() { super("mute"); }
 	variant(s) {
 		const mode = String(s?.mode ?? "");
-		return mode.startsWith("monitor") ? "monitor" : mode.startsWith("ducking") ? "ducking" : this.suffix;
+		return mode.startsWith("monitor") ? "monitor" : mode.startsWith("ducking") ? "ducking"
+			: mode.startsWith("vod") ? "vodsafe" : this.suffix;
 	}
 	async press(s, action) {
 		const mode = String(s.mode ?? "toggle");
@@ -246,6 +256,12 @@ class MuteSound extends SprigCastAction {
 			sprigcast.state.ducking = typeof result?.on === "boolean" ? result.on : on;
 			return this.paint(action, s);
 		}
+		if (mode.startsWith("vod")) { // in or out of the VOD-safe mix (places set to VOD-safe sound)
+			const on = { "vod-on": true, "vod-off": false }[mode];
+			const result = await sprigcast.run("sound.vodSafe", { sound: s.sound, ...(on === undefined ? {} : { on }) });
+			if (typeof result?.vodSafe === "boolean") sprigcast.state.vodSafe[s.sound] = result.vodSafe;
+			return this.paint(action, s);
+		}
 		const muted = { mute: true, unmute: false }[mode];
 		return sprigcast.run("sound.mute", { sound: s.sound, ...(muted === undefined ? {} : { muted }) });
 	}
@@ -257,6 +273,7 @@ class MuteSound extends SprigCastAction {
 			return action.setTitle(sprigcast.ready && word ? MONITOR_TITLES[word] : undefined);
 		}
 		if (pictures === "ducking") return action.setState(sprigcast.state.ducking ? 0 : 1);
+		if (pictures === "vodsafe") return action.setState(sprigcast.state.vodSafe[s.sound] === false ? 1 : 0); // lit while in VODs
 		return action.setState(sprigcast.state.sounds[s.sound] ? 1 : 0);
 	}
 }
@@ -277,9 +294,7 @@ class ToggleItem extends SprigCastAction {
 		} catch (error) {
 			streamDeck.logger.warn(`${this.manifestId}: ${error.message}`);
 			await ev.action.showAlert();
-			const word = error.code === "plugin_missing" || error.code === "unknown_action" ? "Add\nMove"
-				: sprigcast.ready ? "Didn't\nwork" : "Not\nconnected";
-			await flash(ev.action, word);
+			await flash(ev.action, error.code === "plugin_missing" ? "Add\nMove" : errorWord(error));
 		}
 	}
 	async press(s, action) {
@@ -460,8 +475,7 @@ class GoLive extends SprigCastAction {
 		} catch (error) {
 			streamDeck.logger.warn(`${this.manifestId}: ${error.message}`);
 			await ev.action.showAlert();
-			const word = error.code === "doctor_warnings" ? "Check\nSprigCast" : sprigcast.ready ? "Didn't\nwork" : "Not\nconnected";
-			await flash(ev.action, word);
+			await flash(ev.action, errorWord(error));
 		}
 	}
 	paint(action) { return action.setState(sprigcast.state.stream ? 1 : 0); }
@@ -546,8 +560,9 @@ class DeathCount extends SprigCastAction {
 
 class TimerKey extends SprigCastAction {
 	constructor() { super("timer"); this.shown = new Map(); } // action id -> the time on it (set only when it changes)
-	async press(_s, action) {
-		sprigcast.setTimer(await sprigcast.run("timer.toggle"));
+	async press(s, action) {
+		const verb = { start: "timer.start", pause: "timer.pause" }[s?.mode] ?? "timer.toggle";
+		sprigcast.setTimer(await sprigcast.run(verb));
 		return this.paint(action);
 	}
 	async paint(action) {
@@ -588,8 +603,8 @@ class TimerAdd extends SprigCastAction {
 
 class ReplayKey extends SprigCastAction {
 	constructor() { super("replay", 1); this.okAfterPress = true; }
-	press() { return sprigcast.run("replay.play"); }
-	said() { return "Replay"; }
+	press(s) { return s?.mode === "stop" ? sprigcast.run("replay.stop").then(() => "stop") : sprigcast.run("replay.play"); }
+	said(result) { return result === "stop" ? "Stopped" : "Replay"; }
 }
 
 class Pngtuber extends SprigCastAction {
@@ -604,16 +619,31 @@ class Pngtuber extends SprigCastAction {
 }
 
 class FreezeKey extends SprigCastAction {
+	// Freeze, Hang (flip it sideways or back) or Hide (pixelate or black out, or show again): each its own plugin.
 	constructor() { super("freeze", 1); this.okAfterPress = true; }
+	variant(s) {
+		const mode = String(s?.mode ?? "");
+		return mode === "hang" ? "hang" : mode.startsWith("hide") ? "hide" : this.suffix;
+	}
 	async press(s) {
 		const name = s.what ?? "";
 		const which = (await sprigNames()).includes(name) ? { sprig: name } : { source: name }; // a sprig: everywhere it's shown
+		if (s.mode === "hang") return { hang: await sprigcast.run("hang.toggle", which) };
+		if (String(s.mode ?? "").startsWith("hide")) {
+			if (which.sprig) throw new Error("Hide works on a source, not a sprig");
+			const how = s.mode === "hide-blackout" ? "blackout" : "pixelate";
+			return { hide: await sprigcast.run("hide.toggle", { ...which, how }) };
+		}
 		if (s.mode === "toggle") return sprigcast.run("freeze.toggle", which);
 		if (s.mode === "stop") return sprigcast.run("freeze.stop", which);
 		const seconds = String(s.seconds ?? "").trim() === "" ? NaN : Number(s.seconds);
 		return sprigcast.run("freeze.start", { ...which, ...(Number.isFinite(seconds) ? { seconds } : {}) }); // none: its usual time
 	}
-	said(result) { return result?.frozen?.length ? "Frozen" : "Moving"; }
+	said(result) {
+		if (result?.hang) return result.hang.hanging?.length ? "Flipped" : "Back";
+		if (result?.hide) return result.hide.hidden ? "Hidden" : "Shown";
+		return result?.frozen?.length ? "Frozen" : "Moving";
+	}
 }
 
 class CountdownKey extends SprigCastAction {
@@ -649,11 +679,48 @@ class CountdownKey extends SprigCastAction {
 	}
 }
 
+/** The SprigCast key's plugin jobs: [action, fields, word after, pictures]. */
+const APP_JOBS = {
+	"break": ["break.start", {}, "Break", "break"],
+	"break-end": ["break.end", {}, "Back", "break"],
+	"end-stop": ["end.stop", {}, "Staying\nlive", "end"],
+	"end-later": ["end.later", {}, "Later", "end"],
+	"alerts-pause": ["alerts.pause", {}, "Held", "alerts"],
+	"alerts-resume": ["alerts.resume", {}, "Alerts\non", "alerts"],
+	"alerts-skip": ["alerts.skip", {}, "Skipped", "alerts"],
+	"tts-skip": ["tts.skip", {}, "Skipped", "tts"],
+	"tts-clear": ["tts.clear", {}, "Cleared", "tts"],
+	"hydrate": ["hydrate.show", {}, "Sip!", "hydrate"],
+	"hydrate-snooze": ["hydrate.snooze", {}, "Later", "hydrate"],
+	"clip-next": ["clips.next", {}, "Next", "clipnext"],
+	"nametag": ["nametag.show", {}, "Hello", "nametag"],
+	"emotes-clear": ["emotes.clear", {}, "Cleared", "emotes"],
+	"goal": ["goal.add", null, "", "goal"],
+	"chat": ["chat.send", null, "Sent", "chat"],
+	"reward": ["reward.toggle", null, "", "reward"],
+};
+
 class AppKey extends SprigCastAction {
-	// SprigCast itself: Optimize for this PC, or Check for updates (SprigCast shows its own pop-up for either).
+	// SprigCast itself: Optimize for this PC, or Check for updates (SprigCast shows its own pop-up for either);
+	// or a plugin's job (a break, alerts, Text to Speech, a goal...): the plugin needs adding in SprigCast first.
 	constructor() { super("app", 1); this.okAfterPress = true; }
-	variant(s) { return s?.mode === "updates" ? "updates" : this.suffix; }
+	variant(s) {
+		if (s?.mode === "updates") return "updates";
+		return APP_JOBS[s?.mode]?.[3] ?? this.suffix;
+	}
 	async press(s) {
+		const job = APP_JOBS[s.mode];
+		if (job) {
+			if (s.mode === "chat" && !sprigcast.has("actions.chat")) throw new Error("Chat needs a newer SprigCast");
+			if (s.mode === "reward" && !sprigcast.has("actions.rewards")) throw new Error("Rewards need a newer SprigCast");
+			// Chat goes anywhere (all by default); rewards live on Twitch or Kick only
+			const platform = s.mode === "chat" ? s.platform || "all" : s.platform === "kick" ? "kick" : "twitch";
+			const fields = s.mode === "goal" ? { goal: goalNumber(s), amount: goalAmount(s) }
+				: s.mode === "chat" ? { text: String(s.text ?? ""), platform, as: s.as === "bot" ? "bot" : "me" }
+					: s.mode === "reward" ? { reward: String(s.reward ?? ""), platform } : job[1];
+			const result = await sprigcast.run(job[0], fields);
+			return { job: s.mode, result, goal: fields.goal };
+		}
 		if (s.mode === "updates") {
 			if (!sprigcast.has("app.checkUpdates")) throw new Error("Needs a newer SprigCast");
 			return { updates: await sprigcast.run("app.checkUpdates") };
@@ -664,6 +731,16 @@ class AppKey extends SprigCastAction {
 		return result;
 	}
 	said(result) {
+		if (result?.job === "goal") {
+			const goal = (result.result?.goals ?? []).find((g) => g.goal === result.goal);
+			return goal?.count !== undefined && goal?.target ? `${goal.count}/${goal.target}` : "Added";
+		}
+		if (result?.job === "reward") {
+			const r = result.result ?? {};
+			const paused = r.paused ?? (r.enabled === undefined ? undefined : !r.enabled);
+			return paused === undefined ? "Done" : paused ? "Paused" : "On";
+		}
+		if (result?.job) return APP_JOBS[result.job][2];
 		if (!result?.updates) return "Optimize";
 		return result.updates.available ? `Update\n${result.updates.version ?? ""}`.trim() : "Up to\ndate";
 	}

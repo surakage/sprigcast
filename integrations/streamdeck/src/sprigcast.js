@@ -44,6 +44,7 @@ export function readInfo(path) {
 function freshState() {
 	return {
 		onAir: {}, sounds: {}, volumes: {}, monitors: {}, items: {},
+		vodSafe: {}, // sound name -> in the VOD-safe mix (once SprigCast says)
 		moves: {}, // "<bloom or sprig>/<name>" -> "moved" or "home" (Move plugin's move.changed)
 		media: {}, filters: {}, sprigs: {},
 		places: {}, // place id -> "connecting", "live" or "reconnecting" while it's sent to (none: stopped)
@@ -354,6 +355,7 @@ export class SprigCast extends EventEmitter {
 			st.sounds[s.name] = s.muted;
 			st.volumes[s.name] = s.volumeDb;
 			if (s.monitor) st.monitors[s.name] = s.monitor;
+			if (typeof s.vodSafe === "boolean") st.vodSafe[s.name] = s.vodSafe;
 		}
 		st.ducking = typeof sounds?.ducking === "boolean" ? sounds.ducking : null;
 		st.stream = Boolean(stream?.on);
@@ -416,6 +418,7 @@ export class SprigCast extends EventEmitter {
 			st.sounds[message.name] = message.muted;
 			st.volumes[message.name] = message.volumeDb;
 			if (message.monitor) st.monitors[message.name] = message.monitor;
+			if (typeof message.vodSafe === "boolean") st.vodSafe[message.name] = message.vodSafe;
 		} else if (event === "sound.ducking") st.ducking = Boolean(message.on);
 		else if (event === "stream.changed") {
 			st.stream = Boolean(message.on);
