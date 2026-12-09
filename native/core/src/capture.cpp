@@ -12,6 +12,11 @@
 // loopback 2: everything the PC plays except SprigCast's own sound (Windows' process loopback, 10 2004 and newer),
 // the desktop sound that leaves SprigCast out. Python read it packet by packet before, and on a 4 GB PC that reader
 // took 60-75% of a core whenever a pop-up opened while live (Mikedog151, 2026-12-04, report SC-2MHNVN).
+//
+// loopback 3: the sound of a few apps (App Sound): one process-loopback client per app (its process tree), read on
+// this one thread and added together before the push. sc_capture_set_apps says which apps, and changes them while
+// it runs. Python had a reader thread per app: six on a 4 GB PC, one of them busy through its freezes (Mikedog151,
+// build 48).
 #include "base.h"
 #include "capture_drift.h"
 
@@ -23,6 +28,7 @@
 #include <cstring>
 #include <cwchar>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -115,6 +121,10 @@ struct sc_capture {
     std::wstring device;  // empty: the Windows default
     bool loopback = false;
     bool others = false;  // loopback 2: every process's sound but this one's
+    bool apps = false;    // loopback 3: the sound of the apps sc_capture_set_apps names
+    std::mutex apps_lock;
+    std::vector<uint32_t> apps_wanted;  // their process ids (each with what it started)
+    bool apps_changed = false;
     int handover_tries = 15;    // quiet quick retries while Python's reader hands "everything but SprigCast" over
     bool quick_retry = false;   // the last others_session() asked for one of them
     std::atomic<bool> stop{false};
@@ -428,7 +438,10 @@ struct sc_capture {
         int mode;     // PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE = 1
     };
 
-    ComPtr<IAudioClient> activate_others(std::string *error) {
+    ComPtr<IAudioClient> activate_others(std::string *error) { return activate_process(GetCurrentProcessId(), true, error); }
+
+    // A process-loopback client for one process tree's sound (exclude: every sound but that tree's).
+    static ComPtr<IAudioClient> activate_process(DWORD pid, bool exclude, std::string *error) {
         using Activate = HRESULT(WINAPI *)(LPCWSTR, REFIID, PROPVARIANT *, IActivateAudioInterfaceCompletionHandler *,
                                            IActivateAudioInterfaceAsyncOperation **);
         static const Activate activate = [] {
@@ -437,10 +450,12 @@ struct sc_capture {
                        : nullptr;
         }();
         if (!activate) {
-            *error = "this Windows can't leave SprigCast out of the desktop sound";
+            *error = exclude ? "this Windows can't leave SprigCast out of the desktop sound"
+                             : "this Windows can't capture one app's sound";
             return {};
         }
-        LoopbackParams params{1, GetCurrentProcessId(), 1};
+        LoopbackParams params{1, pid, exclude ? 1 : 0};
+        const std::string what = exclude ? "the desktop sound without SprigCast" : "the app's sound";
         PROPVARIANT prop{};
         prop.vt = VT_BLOB;
         prop.blob.cbSize = sizeof(params);
@@ -451,11 +466,11 @@ struct sc_capture {
                               operation.GetAddressOf());
         ComPtr<IAudioClient> client;
         if (FAILED(hr)) {
-            *error = "Windows refused the desktop sound without SprigCast (" + std::to_string(hr) + ")";
+            *error = "Windows refused " + what + " (" + std::to_string(hr) + ")";
         } else if (WaitForSingleObject(handler->done, 5000) != WAIT_OBJECT_0) {
-            *error = "Windows didn't hand over the desktop sound without SprigCast";
+            *error = "Windows didn't hand over " + what;
         } else if (FAILED(handler->result)) {
-            *error = "Windows refused the desktop sound without SprigCast (" + std::to_string(handler->result) + ")";
+            *error = "Windows refused " + what + " (" + std::to_string(handler->result) + ")";
         } else {
             client = handler->client;
         }
@@ -552,9 +567,170 @@ struct sc_capture {
         return going;
     }
 
+    // One app's process-loopback client and what it delivered that isn't mixed yet.
+    struct Lane {
+        ComPtr<IAudioClient> client;
+        ComPtr<IAudioCaptureClient> reader;
+        std::vector<float> waiting;  // stereo frames read, not pushed yet
+        std::chrono::steady_clock::time_point heard{}, retry{};
+        std::chrono::milliseconds wait{1000};
+        bool said = false;  // its refusal was logged
+        void close() {
+            if (client) client->Stop();
+            reader.Reset();
+            client.Reset();
+            waiting.clear();
+        }
+    };
+
+    static bool open_lane(DWORD pid, Lane &lane, std::string *error) {
+        ComPtr<IAudioClient> client = activate_process(pid, false, error);
+        if (!client) return false;
+        WAVEFORMATEX want{};
+        want.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+        want.nChannels = 2;
+        want.nSamplesPerSec = RATE;
+        want.wBitsPerSample = 32;
+        want.nBlockAlign = 8;
+        want.nAvgBytesPerSec = RATE * 8;
+        HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                        10000000, 0, &want, nullptr);  // 1 s of room for a PC that stalls
+        ComPtr<IAudioCaptureClient> reader;
+        if (SUCCEEDED(hr))
+            hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void **>(reader.GetAddressOf()));
+        if (SUCCEEDED(hr)) hr = client->Start();
+        if (FAILED(hr)) {
+            *error = "starting its sound failed (" + std::to_string(hr) + ")";
+            return false;
+        }
+        lane.client = client;
+        lane.reader = reader;
+        lane.waiting.clear();
+        lane.heard = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    // Everything waiting in one lane's client into lane.waiting. False when the stream ended (the app closed).
+    static bool read_lane(Lane &lane) {
+        UINT32 waiting = 0;
+        HRESULT hr = lane.reader->GetNextPacketSize(&waiting);
+        while (SUCCEEDED(hr) && waiting) {
+            BYTE *data = nullptr;
+            UINT32 frames = 0;
+            DWORD got = 0;
+            hr = lane.reader->GetBuffer(&data, &frames, &got, nullptr, nullptr);
+            if (FAILED(hr)) break;
+            const size_t at = lane.waiting.size();
+            lane.waiting.resize(at + static_cast<size_t>(frames) * 2, 0.0f);
+            if (!(got & AUDCLNT_BUFFERFLAGS_SILENT) && data && frames)
+                std::memcpy(lane.waiting.data() + at, data, static_cast<size_t>(frames) * 2 * sizeof(float));
+            lane.reader->ReleaseBuffer(frames);
+            if (frames) lane.heard = std::chrono::steady_clock::now();
+            hr = lane.reader->GetNextPacketSize(&waiting);
+        }
+        constexpr size_t MOST = RATE * 2;  // 1 s: an app nobody mixes for that long loses its oldest
+        if (lane.waiting.size() > MOST)
+            lane.waiting.erase(lane.waiting.begin(),
+                               lane.waiting.begin() + static_cast<std::ptrdiff_t>(lane.waiting.size() - MOST));
+        return SUCCEEDED(hr);
+    }
+
+    void apps_loop() {
+        using clock = std::chrono::steady_clock;
+        constexpr auto QUIET = std::chrono::milliseconds(100);  // a lane with nothing for this long counts as silent
+        static const std::wstring name = L"app sound";
+        std::map<uint32_t, Lane> lanes;
+        std::vector<float> mixed;
+        int shown = -1;  // lanes open when the state was last set
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        drift_name = narrow(name);
+        while (!stop) {
+            std::vector<uint32_t> wanted;
+            bool changed = false;
+            {
+                std::lock_guard<std::mutex> hold(apps_lock);
+                if (apps_changed) {
+                    wanted = apps_wanted;
+                    apps_changed = false;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                for (auto it = lanes.begin(); it != lanes.end();) {
+                    if (std::find(wanted.begin(), wanted.end(), it->first) == wanted.end()) {
+                        it->second.close();
+                        it = lanes.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+                for (uint32_t pid : wanted) lanes.try_emplace(pid);
+            }
+            const auto now = clock::now();
+            int open = 0;
+            for (auto &[pid, lane] : lanes) {
+                if (!lane.client && now >= lane.retry) {
+                    std::string error;
+                    if (open_lane(static_cast<DWORD>(pid), lane, &error)) {
+                        lane.wait = std::chrono::milliseconds(1000);
+                        lane.said = false;
+                    } else {
+                        lane.retry = now + lane.wait;
+                        lane.wait = std::min(lane.wait * 2, std::chrono::milliseconds(30000));
+                        if (!lane.said) {
+                            lane.said = true;
+                            sc::log_line(SC_LOG_INFO, "sound capture: app " + std::to_string(pid) + ": " + error +
+                                                          ", trying again");
+                        }
+                        continue;
+                    }
+                }
+                if (!lane.client) continue;
+                if (!read_lane(lane)) {  // the app closed or Windows reset its stream: asked again in a second
+                    lane.close();
+                    lane.retry = now + std::chrono::milliseconds(1000);
+                    continue;
+                }
+                ++open;
+            }
+            // Add the apps together: as far as every app still playing has delivered; one gone quiet is silence.
+            size_t n = SIZE_MAX;
+            for (auto &[pid, lane] : lanes)
+                if (lane.client && now - lane.heard < QUIET) n = std::min(n, lane.waiting.size() / 2);
+            if (n == SIZE_MAX) {  // none playing: what the quiet ones left goes out as it is
+                n = 0;
+                for (auto &[pid, lane] : lanes) n = std::max(n, lane.waiting.size() / 2);
+            }
+            if (n) {
+                mixed.assign(n * 2, 0.0f);
+                for (auto &[pid, lane] : lanes) {
+                    const size_t take = std::min(n * 2, lane.waiting.size());
+                    for (size_t i = 0; i < take; ++i) mixed[i] += lane.waiting[i];
+                    lane.waiting.erase(lane.waiting.begin(), lane.waiting.begin() + static_cast<std::ptrdiff_t>(take));
+                }
+                push(mixed.data(), n, 2, RATE);
+            }
+            if (open != shown) {
+                shown = open;
+                // Capturing even with no app open yet: an app that isn't running is ordinary, not a lost device.
+                set_state(SC_CAPTURE_CAPTURING, "", name);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        for (auto &[pid, lane] : lanes) lane.close();
+    }
+
     void capture() {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (others) {
+        if (apps) {
+            apps_loop();
+        } else if (others) {
             while (!stop) {
                 quick_retry = false;
                 if (!others_session()) wait(quick_retry ? HANDOVER_RETRY : RETRY);
@@ -826,6 +1002,7 @@ SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, i
         c->device = device ? device : L"";
         c->loopback = loopback != 0;
         c->others = loopback == 2;
+        c->apps = loopback == 3;
         c->stats.state = SC_CAPTURE_STARTING;
         c->thread = std::thread([p = c.get()] { p->run(); });
         *out = c.release();
@@ -836,6 +1013,17 @@ SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, i
 SC_API int sc_audio_windows_ducking(int opt_out) {
     no_windows_ducking.store(opt_out ? 1 : 0);  // captures opened from now on (and reopened ones) follow it
     return SC_OK;
+}
+
+SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int count) {
+    return sc::guarded("sc_capture_set_apps", [&]() -> int {
+        if (!capture || count < 0 || (count && !pids))
+            return sc::fail(SC_ERR_ARGUMENT, "sc_capture_set_apps: nothing given");
+        std::lock_guard<std::mutex> hold(capture->apps_lock);
+        capture->apps_wanted.assign(pids, pids + count);
+        capture->apps_changed = true;
+        return SC_OK;
+    });
 }
 
 SC_API int sc_capture_stats_get(sc_capture *capture, sc_capture_stats *out) {

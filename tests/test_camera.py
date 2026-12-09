@@ -734,6 +734,8 @@ def test_the_engine_tries_the_size_wanted_first(monkeypatch):
 
     from sprigcast.sources import camera as cam_mod
 
+    monkeypatch.setattr(cam_mod.sys, "platform", "win32")  # DirectShow's modes (Mac and Linux: their own lists)
+
     cam_mod._not_given.clear()
     card = [("pixel_format", "nv12", 2560, 1440, 60.0, 60.0)]
     monkeypatch.setattr(cam_mod, "listed_modes", lambda name: card)
@@ -845,12 +847,14 @@ def test_a_card_offering_one_bigger_size_is_said_once(caplog):
     cam_mod._said_only_size.clear()
 
 
-def test_custom_device_mode_is_tried_first():
+def test_custom_device_mode_is_tried_first(monkeypatch):
     """Custom device mode (like a capture app's device properties): the size, rate and format picked are asked of
     the device before anything SprigCast would choose; the source's size is still what's shown."""
     from types import SimpleNamespace
 
     from sprigcast.sources import camera as cam_mod
+
+    monkeypatch.setattr(cam_mod.sys, "platform", "win32")  # DirectShow's modes
 
     card = [("pixel_format", "nv12", 1920, 1080, 59.9999, 59.9999), ("pixel_format", "yuyv422", 1920, 1080, 59.9999,
                                                                       59.9999),

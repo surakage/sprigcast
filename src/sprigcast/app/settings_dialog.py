@@ -20,6 +20,8 @@ A source class can also give:
 
 from __future__ import annotations
 
+import functools
+
 import logging
 from typing import Any
 
@@ -726,8 +728,17 @@ class SettingsDialog(CardDialog):
                          if callable(getattr(cls, "sample", None)) else None)
         self.look_tiles = None
         off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
+        # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
+        # picked from the ones made in Tools > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
+        # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
+        self.reward_picks = _reward_picks(cls, settings)
+        if self.reward_picks:
+            defaults = {**defaults, **{key: "" for key in self.reward_picks}}
+            settings = {**settings, **{key: shown for key, (_place, shown) in self.reward_picks.items()}}
         self._kept = {k: v for k, v in settings.items() if k not in defaults}  # what the form doesn't show
         self.choices: dict[str, Any] = dict(getattr(cls, "choices", None) or {})
+        for key, (place, _shown) in self.reward_picks.items():
+            self.choices[key] = functools.partial(_reward_list, place)
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
@@ -1945,9 +1956,11 @@ class SettingsDialog(CardDialog):
                 box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
             if index < 0 and value not in (None, ""):  # a device that isn't plugged in now stays picked
-                box.addItem(str(value), value)
+                box.addItem(tt("A Reward Not Listed") if key in self.reward_picks else str(value), value)
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
+            if key in self.reward_picks:
+                box.setToolTip(tr("Make rewards in Tools → Rewards, then pick one here."))
             self.fields[key] = box
             return box
         if isinstance(default, bool):
@@ -2135,6 +2148,38 @@ class SettingsDialog(CardDialog):
         if getattr(self, "extras", None) is not None:
             out["font_file"] = self.extras.font_file.path
         return out
+
+
+def _reward_picks(cls: type | None, settings: dict[str, Any]) -> dict[str, tuple[str, str]]:
+    """{key: (platform, the reward id the drop-down shows)} for a plugin's `reward_picks`: the one saved, or (never
+    saved) the one the plugin made before rewards were picked, so older setups open as they run."""
+    out: dict[str, tuple[str, str]] = {}
+    for key, (place, reward) in dict(getattr(cls, "reward_picks", None) or {}).items():
+        value = settings.get(key)
+        if value is None:
+            try:
+                held = reward() if callable(reward) else reward
+            except Exception:  # noqa: BLE001 (a reward not made yet: nothing picked)
+                held = None
+            value = str(getattr(held, "id", "") or "")
+            if not value and held is not None:
+                value = str(getattr(held, "_old", None) or "")
+                made_before = getattr(held, "_made_before", None)
+                if not value and callable(made_before):
+                    try:
+                        value = str(made_before() or "")
+                    except Exception:  # noqa: BLE001
+                        value = ""
+        out[key] = (place, str(value or ""))
+    return out
+
+
+def _reward_list(place: str) -> list[tuple[str, str]]:
+    """A reward drop-down's list: None, then the rewards SprigCast can handle on that place (Tools > Rewards)."""
+    from sprigcast import community
+
+    choices = getattr(community, "reward_choices", None)
+    return list(choices(place)) if choices is not None else [("", "None")]
 
 
 def _list_of(fn, collection) -> Any:

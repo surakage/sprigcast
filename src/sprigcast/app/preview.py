@@ -97,6 +97,8 @@ class Preview(QWidget):
     menu_requested = Signal(str, int, QPoint)
     # canvas id: the small "twin" of the other shape in Build was clicked (swap to editing it)
     swap_requested = Signal(str)
+    # canvas id, source id, new width, new height: a leaf that lays itself out again (Chat) was resized by a handle
+    reflowed = Signal(str, str, int, int)
     back_requested = Signal()  # Esc with nothing open inside: the sprig editor goes back to its bloom
     # A sprig dragged in from the library: canvas id, part id.
     sprig_dropped = Signal(str, str)
@@ -133,6 +135,10 @@ class Preview(QWidget):
         self._panning: QPointF | None = None
         self._space_down = False
         self.keep_aspect = True  # resizing keeps the shape; Shift while dragging does the opposite
+        # (user 2026-12-08 "chat to be resize freely so it can shape to any chat border") a source id -> True for a
+        # leaf that draws itself at any size (Chat): its handles shape it freely and, let go, it lays itself out
+        # again at that size (its Width and Height) instead of stretching. The main window sets it.
+        self.reflows = lambda _source_id: False
         self.twin = False  # Build's small view of the other shape: click to swap, never edited
         self.ghost_index: int | None = None  # on a twin: the item matching the one selected, outlined  # a colour ring round the picture, such as LIVE pink while on air
         self.editable = True  # False in Live mode: the previews only show, so a stray click can't move things
@@ -965,6 +971,8 @@ class Preview(QWidget):
                                             center=prefs["center"], others=others) if snap else []
         elif mode == "scale":
             keep = self.keep_aspect != bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            if self.reflows(item.source):
+                keep = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)  # free; Shift keeps the shape
             prefs = getattr(self, "_drag_prefs", None) or snap_settings()
             off = not prefs["enabled"] or event.modifiers() & Qt.KeyboardModifier.ControlModifier
             snap = 0.0 if off else prefs["distance"] / self._scale()
@@ -987,12 +995,32 @@ class Preview(QWidget):
             return
         if self._drag is not None and event.button() == Qt.MouseButton.LeftButton:
             moved = event.position() != self._drag[2]
+            mode = self._drag[0]
             self._drag = None
+            if moved and mode == "scale":
+                self._reflow_selected()
             if getattr(self, "_guides", None):
                 self._guides = []
                 self.update()
             if moved:
                 self.edited.emit(self.canvas_id, True)
+
+    def _reflow_selected(self) -> None:
+        """A leaf that lays itself out (Chat) let go after a handle drag: the size it was dragged to becomes its own
+        Width and Height at 100%, so its lines lay out again, sharp, rather than the picture stretching."""
+        selected = self._selected_item()
+        if selected is None:
+            return
+        item, size = selected
+        if not self.reflows(item.source) or item.bounded or any(item.crop) or not size[0] or not size[1]:
+            return  # (a cropped one keeps stretching: what's cut off depends on its old size)
+        w, h = (round(v) for v in item.drawn_size(size))
+        if w < 8 or h < 8 or (abs(item.scale - 1) < 1e-6 and abs(item.sy - 1) < 1e-6):
+            return
+        item.scale, item.scale_y = 1.0, None
+        self.sizes[item.source] = (w, h)  # the box stays where it was let go until the new picture comes
+        self.reflowed.emit(self.canvas_id, item.source, w, h)
+        self.update()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if event.button() != Qt.MouseButton.LeftButton or self.scene is None or not self.editable:

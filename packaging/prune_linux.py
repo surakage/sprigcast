@@ -186,6 +186,46 @@ def prune_pyside(pyside: Path) -> None:
         remove(f)
 
 
+# Parts of Python only developers use, as prune.py leaves out on Windows: the 2to3 converter, help()'s topic texts,
+# venv, Tk and IDLE, turtle's demos, Python's own C-API test modules and the files for building C extensions.
+PYTHON_DEV = ("lib/python3.12/lib2to3", "lib/python3.12/pydoc_data", "lib/python3.12/venv", "lib/python3.12/tkinter",
+              "lib/python3.12/idlelib", "lib/python3.12/turtledemo", "lib/python3.12/ensurepip", "lib/python3.12/test",
+              "include", "lib/pkgconfig")
+# Programs in bin/ for those parts and for Qt's developer tools (all removed); python3.12 and sprigcast's own stay.
+BIN_KEEP = ("python", "sprigcast")
+
+
+def prune_python(home: Path) -> None:
+    """Python's developer-only parts, Pillow's AVIF support and libpython when the python program doesn't load it."""
+    for rel in PYTHON_DEV:
+        remove(home / rel)
+    lib = home / "lib" / "python3.12"
+    for f in lib.glob("config-3.12*"):
+        remove(f)
+    for f in (lib / "lib-dynload").glob("*"):
+        if f.name.startswith(("_test", "_tkinter", "xxlimited", "_xxtestfuzz", "xxsubtype", "_ctypes_test")):
+            remove(f)
+    for f in (home / "bin").iterdir() if (home / "bin").is_dir() else []:
+        if not f.name.startswith(BIN_KEEP):
+            remove(f)
+    # Pillow's AVIF pictures (5 MB): SprigCast's pickers never offer .avif, and Pillow carries on without it.
+    site = lib / "site-packages"
+    for f in list((site / "PIL").glob("_avif*")) + list((site / "pillow.libs").glob("libavif*")):
+        remove(f)
+    # The python program here has Python built in (python-build-standalone): the 32 MB shared copy beside it is only
+    # for programs that embed Python, and nothing in the download does. Checked, not assumed: it stays if anything
+    # in the download loads it.
+    shared = sorted((home / "lib").glob("libpython3*.so*"))
+    if shared:
+        names = {f.name for f in shared}
+        users = [f for f in elf_files(home) if f.name not in names and needed(f) & names]
+        if users:
+            print(f"libpython stays: {users[0]} loads it")
+        else:
+            for f in shared:
+                remove(f)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print(__doc__.splitlines()[2], file=sys.stderr)
@@ -196,6 +236,7 @@ def main(argv: list[str]) -> int:
 
     if (site / "PySide6").is_dir():
         prune_pyside(site / "PySide6")
+    prune_python(home)
     for package in site.iterdir():
         if package.is_dir() and not package.name.lower().startswith("sprigcast"):
             for f in package.rglob("*.pyi"):

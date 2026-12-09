@@ -1,0 +1,882 @@
+"""Tools → Video Requests (user 2026-12-08, mockup "Video Requests", user OK "make sure the design stick to the brand
+design"): the list of YouTube videos viewers asked for, in one V1 window.
+
+Left: Now Playing (its picture, title, who asked, how far along, Play or Pause and Skip) over Up Next (drag a row by
+its grip to move it in line, Play Now, Remove, and a box to add a link yourself). Right: the rules (Settings) and the
+reward each place uses, picked from the ones made in Tools → Rewards (user rule 2026-12-08: plugins never make their
+own). Done alone at the bottom.
+
+The list itself is the Video Requests plugin (store/video_requests.py, Root); this window only shows it and calls it.
+While open it looks at the plugin's version() twice a second and fills the list again only when it moved; video
+pictures are read once each from YouTube's picture server on a worker thread.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from typing import Any, Callable
+
+from PySide6.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QDrag, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sprigcast.app import platform_logos, theme
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, section
+from sprigcast.app.leaf_pops import _number
+from sprigcast.app.live_stage import Switch
+from sprigcast.app.media_dialog import Choice
+from sprigcast.app.rewards_window import _Runner, _tile_button
+from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
+
+KIND = "video_requests"
+WIDTH = 1000
+SETTINGS_W = 340
+THUMB_W, THUMB_H = 200, 113
+ROW_THUMB_W, ROW_THUMB_H = 96, 54
+ROW_H = 72
+LIST_ROWS = 4  # Up Next shows this many rows before it scrolls
+POLL_MS = 500
+MIME = "application/x-sprigcast-video-request"
+PICTURE_URL = "https://i.ytimg.com/vi/{video}/mqdefault.jpg"  # YouTube's own 320x180 picture of a video
+PICTURES: dict[str, bytes] = {}  # video id -> its picture, read once a run
+_ASKED: set[str] = set()
+WHO_SKIPS = (("you", "You"), ("mods", "Mods"))
+REWARD_PLACES = (("twitch", "Twitch", "reward_id"), ("kick", "Kick", "kick_reward_id"))
+SMALL_PILL = ("QPushButton { border-radius: 14px; padding: 4px 14px; font-size: 13px; font-weight: 800;"
+              " min-height: 18px; }")
+# the round buttons' colours: Play the leaf green (Save's), Skip the slate (Cancel's), as the pills
+MINE_REFUSED = {"no link": "that isn't a YouTube video link", "in list": "it's already in the list",
+                "played": "it already played this stream", "full": "the list is full", "too long": "it's too long",
+                "not embeddable": "it can't play outside YouTube", "live": "live streams can't be requested",
+                "not found": "YouTube couldn't find it"}
+ROUND = {"play": ("#7cebaa", "#43cf84", "#2a9a5c", "#0c2b1a"), "skip": ("#b3c2d3", "#8597ad", "#5d6f86", "#101b27")}
+
+
+def plugin():
+    """The Video Requests plugin's module (added from the store, so never imported by name), or None."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(KIND)
+    return sys.modules.get(cls.__module__) if cls is not None else None
+
+
+def _quiet() -> str:
+    return f"color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent;"
+
+
+def _note_css() -> str:
+    return f"color: {theme.MUTED}; font-size: 13px; font-weight: 700; background: transparent;"
+
+
+def _name_css(size: int = 14, weight: int = 800) -> str:
+    return f"color: {theme.TEXT_BRIGHT}; font-size: {size}px; font-weight: {weight}; background: transparent;"
+
+
+def _pill(words: str, colours: str, tip: str = "") -> QPushButton:
+    button = QPushButton(tt(words))
+    button.setStyleSheet(PRIMARY_PILL + colours + SMALL_PILL)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    if tip:
+        button.setToolTip(tr(tip))
+    return button
+
+
+def _remove_pill() -> QPushButton:
+    button = QPushButton(tt("Remove"))
+    button.setStyleSheet(theme.REMOVE_PILL + SMALL_PILL)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
+
+
+def _rounded(picture: QPixmap, w: int, h: int, radius: float, ratio: float) -> QPixmap:
+    """The video's picture filling w x h (cut to fit, never stretched), with round corners."""
+    out = QPixmap(round(w * ratio), round(h * ratio))
+    out.setDevicePixelRatio(ratio)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
+    p.setClipPath(clip)
+    scaled = picture.scaled(round(w * ratio), round(h * ratio), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                            Qt.TransformationMode.SmoothTransformation)
+    scaled.setDevicePixelRatio(ratio)
+    p.drawPixmap(QPointF((w - scaled.width() / ratio) / 2, (h - scaled.height() / ratio) / 2), scaled)
+    p.end()
+    return out
+
+
+class Thumb(QWidget):
+    """A video's picture (16:9, round corners, a hairline edge); a soft leaf-green stand-in until it's read."""
+
+    def __init__(self, w: int, h: int, radius: float):
+        super().__init__()
+        self.setFixedSize(w, h)
+        self.radius = radius
+        self.video = ""
+        self._made: tuple[str, QPixmap] | None = None
+
+    def show_video(self, video: str) -> None:
+        if video != self.video:
+            self.video = video
+            self._made = None
+            self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        data = PICTURES.get(self.video) if self.video else None
+        if data:
+            if self._made is None or self._made[0] != self.video:
+                picture = QPixmap()
+                picture.loadFromData(data)
+                ratio = max(1.0, self.devicePixelRatioF())
+                self._made = (self.video, _rounded(picture, self.width(), self.height(), self.radius, ratio))
+            p.drawPixmap(0, 0, self._made[1])
+        else:  # the mockup's stand-in: deep greens with a soft glow, and a play mark while there's a video
+            fill = QLinearGradient(r.topLeft(), r.bottomRight())
+            fill.setColorAt(0, QColor("#2c5a45"))
+            fill.setColorAt(0.6, QColor("#14261d"))
+            fill.setColorAt(1, QColor("#3a2f12"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(fill)
+            p.drawRoundedRect(r, self.radius, self.radius)
+            mark = QColor(theme.ACCENT if self.video else "#ffffff")
+            mark.setAlphaF(0.55 if self.video else 0.22)
+            p.setBrush(mark)
+            s = min(r.width(), r.height()) * 0.2
+            c = r.center()
+            p.drawPolygon(QPolygonF([QPointF(c.x() - s * 0.6, c.y() - s), QPointF(c.x() - s * 0.6, c.y() + s),
+                                     QPointF(c.x() + s, c.y())]))
+        edge = QColor(255, 255, 255, 31) if theme.mode_in_use != "light" else QColor(0, 0, 0, 40)
+        p.setPen(QPen(edge, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(r, self.radius, self.radius)
+
+
+class Progress(QWidget):
+    """How far the video is: a slim track with the leaf green filled in."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(8)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.part = 0.0
+
+    def set_part(self, part: float) -> None:
+        part = max(0.0, min(1.0, part))
+        if abs(part - self.part) > 0.001:
+            self.part = part
+            self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        track = QColor(255, 255, 255, 26) if theme.mode_in_use != "light" else QColor(0, 0, 0, 26)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(track)
+        p.drawRoundedRect(r, 4, 4)
+        if self.part > 0:
+            done = QRectF(r.x(), r.y(), max(8.0, r.width() * self.part), r.height())
+            fill = QLinearGradient(done.topLeft(), done.topRight())
+            fill.setColorAt(0, QColor("#2f9b67"))
+            fill.setColorAt(1, QColor("#4fd88f"))
+            p.setBrush(fill)
+            p.drawRoundedRect(done, 4, 4)
+
+
+class RoundButton(QAbstractButton):
+    """The mockup's round Play / Pause (leaf green) and Skip (slate) buttons: a raised disc with its mark."""
+
+    def __init__(self, job: str, mark: str, tip: str):
+        super().__init__()
+        self.job = job
+        self.mark = mark
+        self.setFixedSize(44, 44)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.set_mark(mark, tip)
+
+    def set_mark(self, mark: str, tip: str) -> None:
+        self.mark = mark
+        self.setToolTip(tr(tip))
+        self.setAccessibleName(tr(tip))
+        self.update()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(44, 44)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        top, bottom, edge, ink = ROUND[self.job]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        fill = QLinearGradient(r.topLeft(), r.bottomLeft())
+        lift = 1.06 if self.underMouse() and self.isEnabled() else 1.0
+        fill.setColorAt(0, QColor(top).lighter(round(100 * lift)))
+        fill.setColorAt(1, QColor(bottom).darker(110 if self.isDown() else 100))
+        p.setOpacity(1.0 if self.isEnabled() else 0.4)
+        p.setPen(QPen(QColor(edge), 1))
+        p.setBrush(fill)
+        p.drawEllipse(r)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(ink))
+        c = r.center()
+        if self.mark == "pause":
+            for dx in (-5.5, 1.5):
+                p.drawRoundedRect(QRectF(c.x() + dx, c.y() - 7, 4, 14), 1.4, 1.4)
+        elif self.mark == "play":
+            p.drawPolygon(QPolygonF([QPointF(c.x() - 4.5, c.y() - 7.5), QPointF(c.x() - 4.5, c.y() + 7.5),
+                                     QPointF(c.x() + 7.5, c.y())]))
+        else:  # skip: a triangle up to a bar
+            p.drawPolygon(QPolygonF([QPointF(c.x() - 7, c.y() - 7), QPointF(c.x() - 7, c.y() + 7),
+                                     QPointF(c.x() + 3.5, c.y())]))
+            p.drawRoundedRect(QRectF(c.x() + 3.5, c.y() - 7, 3.5, 14), 1.2, 1.2)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(theme.ACCENT), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5))
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.update()
+        super().leaveEvent(event)
+
+
+def _who(platform: str, name: str, words: str = "{name}") -> tuple[QHBoxLayout, QLabel, QLabel]:
+    row = QHBoxLayout()
+    row.setSpacing(6)
+    mark = QLabel()
+    mark.setStyleSheet("background: transparent;")
+    if platform:
+        mark.setPixmap(platform_logos.tile(platform, 18))
+    mark.setVisible(bool(platform))
+    who = QLabel(words.format(name=name))
+    who.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent;")
+    row.addWidget(mark)
+    row.addWidget(who)
+    row.addStretch(1)
+    return row, mark, who
+
+
+class _Elided(QLabel):
+    """One line that ends in … when it doesn't fit (a long video title)."""
+
+    def __init__(self, text: str = ""):
+        super().__init__()
+        self.full = text
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(40)
+        self.setText(text)
+
+    def set_full(self, text: str) -> None:
+        self.full = text
+        self.setToolTip(text)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        self.setText(self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight, max(20, self.width())))
+
+
+class QueueRow(QFrame):
+    """One request in Up Next: grip, picture, title and who asked, length, Play Now, Remove."""
+
+    def __init__(self, entry: dict, window: "VideoRequestsWindow"):
+        super().__init__()
+        self.entry = entry
+        self.window = window
+        self._press: QPointF | None = None
+        self.setObjectName("vrRow")
+        self.setFixedHeight(ROW_H)
+        self.setStyleSheet(f"#vrRow {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 14px; }")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(8, 8, 10, 8)
+        row.setSpacing(10)
+        self.grip = QLabel()
+        from sprigcast.app import icons
+
+        self.grip.setPixmap(icons.pixmap("pack:grip", theme.MUTED, 18))
+        self.grip.setStyleSheet("background: transparent;")
+        self.grip.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.grip.setToolTip(tr("Drag to move it in line"))
+        row.addWidget(self.grip)
+        self.thumb = Thumb(ROW_THUMB_W, ROW_THUMB_H, 10)
+        self.thumb.show_video(str(entry.get("video") or ""))
+        row.addWidget(self.thumb)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.title = _Elided()
+        self.title.setStyleSheet(_name_css(14, 800))
+        self.title.set_full(str(entry.get("title") or tr("A video")))
+        words.addWidget(self.title)
+        length = str(entry.get("length") or "")
+        who, _mark, _name = _who(str(entry.get("platform") or ""), str(entry.get("by") or ""),
+                                 "{name} · " + length if length else "{name}")
+        words.addLayout(who)
+        row.addLayout(words, 1)
+        self.play_now = _pill("Play Now", theme.APPLY_COLORS, "Play it now, ahead of the one playing")
+        self.play_now.clicked.connect(lambda: window.play_now(entry["id"]))
+        row.addWidget(self.play_now)
+        self.remove = _remove_pill()
+        self.remove.setToolTip(tr("Take it off the list"))
+        self.remove.clicked.connect(lambda: window.remove(entry["id"]))
+        row.addWidget(self.remove)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.grip.geometry().contains(event.position().toPoint()):
+            self._press = event.position()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._press is None or (event.position() - self._press).manhattanLength() < 6:
+            return super().mouseMoveEvent(event)
+        self._press = None
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(MIME, str(self.entry["id"]).encode())
+        drag.setMimeData(data)
+        drag.setPixmap(self.grab())
+        drag.setHotSpot(event.position().toPoint())
+        drag.exec(Qt.DropAction.MoveAction)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._press = None
+        super().mouseReleaseEvent(event)
+
+
+class QueueList(QWidget):
+    """Up Next's rows; a row dropped here moves to where it was let go (a green line shows the spot)."""
+
+    def __init__(self, window: "VideoRequestsWindow"):
+        super().__init__()
+        self.window = window
+        self.setAcceptDrops(True)
+        self.box = QVBoxLayout(self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(8)
+        self.drop_at: int | None = None
+
+    def rows(self) -> list[QueueRow]:
+        return [w for i in range(self.box.count()) if isinstance(w := self.box.itemAt(i).widget(), QueueRow)]
+
+    def index_at(self, y: float) -> int:
+        rows = self.rows()
+        for i, row in enumerate(rows):
+            if y < row.geometry().center().y():
+                return i
+        return len(rows)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(MIME):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(MIME):
+            self.drop_at = self.index_at(event.position().y())
+            event.acceptProposedAction()
+            self.update()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self.drop_at = None
+        self.update()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        entry = bytes(event.mimeData().data(MIME)).decode()
+        at = self.index_at(event.position().y())
+        self.drop_at = None
+        self.update()
+        ids = [row.entry["id"] for row in self.rows()]
+        if entry in ids and ids.index(entry) < at:
+            at -= 1  # it leaves its own place first
+        event.acceptProposedAction()
+        self.window.move(entry, at)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if self.drop_at is None:
+            return
+        rows = self.rows()
+        if not rows:
+            return
+        if self.drop_at < len(rows):
+            y = rows[self.drop_at].geometry().top() - 4
+        else:
+            y = rows[-1].geometry().bottom() + 4
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.ACCENT), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(8, y), QPointF(self.width() - 8, y))
+
+
+def _card_head(title: str) -> tuple[QHBoxLayout, QLabel]:
+    from sprigcast.app.card import section_title
+
+    row = QHBoxLayout()
+    row.addWidget(section_title(title))
+    row.addStretch(1)
+    note = QLabel()
+    note.setStyleSheet(_note_css())
+    row.addWidget(note)
+    return row, note
+
+
+def _setting_row(box: QVBoxLayout, name: str, *widgets, unit: str = "", tip: str = "") -> None:
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    label = QLabel(tt(name))
+    label.setStyleSheet(_name_css())
+    if tip:
+        label.setToolTip(tr(tip))
+    row.addWidget(label, 1)
+    for widget in widgets:
+        row.addWidget(widget)
+    if unit:
+        words = QLabel(tt(unit))
+        words.setStyleSheet(f"color: {theme.LABEL}; font-size: 14px; font-weight: 800; background: transparent;")
+        words.setFixedWidth(62)
+        row.addWidget(words)
+    box.addLayout(row)
+
+
+class VideoRequestsWindow(CardDialog):
+    """Tools → Video Requests."""
+
+    def __init__(self, parent: QWidget | None = None, host=None, run: Callable | None = None, vr=None):
+        super().__init__("Video Requests", parent, width=WIDTH)
+        self.add_close("pack:play", theme.ACCENT)
+        if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
+            self._cross.hide()
+        self.vr = vr if vr is not None else plugin()
+        self.host = host if host is not None else parent
+        self.run = run or _Runner(self)
+        self._seen = -1
+        self._filling = False
+
+        cols = QHBoxLayout()
+        cols.setSpacing(16)
+        left = QVBoxLayout()
+        left.setSpacing(16)
+        left.addWidget(self._now_card())
+        left.addWidget(self._next_card())
+        left.addStretch(1)
+        cols.addLayout(left, 1)
+        cols.addWidget(self._settings_card(), 0, Qt.AlignmentFlag.AlignTop)
+        self.body.addLayout(cols)
+
+        self.done_button = self.add_buttons("Done", cancel=None, close=True)
+        self.done_button.setAutoDefault(False)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(POLL_MS)
+        self._timer.timeout.connect(self.look)
+        self._timer.start()
+        self.look()
+
+    # Now Playing -----------------------------------------------------------------------------------------------
+
+    def _now_card(self) -> QFrame:
+        frame, box = section("", 10)
+        head, self.now_note = _card_head("Now Playing")
+        box.addLayout(head)
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        self.now_thumb = Thumb(THUMB_W, THUMB_H, 14)
+        row.addWidget(self.now_thumb, 0, Qt.AlignmentFlag.AlignVCenter)
+        side = QVBoxLayout()
+        side.setSpacing(4)
+        self.now_title = QLabel()
+        self.now_title.setWordWrap(True)
+        self.now_title.setStyleSheet(_name_css(19, 900))
+        side.addWidget(self.now_title)
+        who, self.now_mark, self.now_who = _who("", "")
+        side.addLayout(who)
+        side.addSpacing(6)
+        self.bar = Progress()
+        side.addWidget(self.bar)
+        times = QHBoxLayout()
+        self.at = QLabel()
+        self.length = QLabel()
+        for label in (self.at, self.length):
+            label.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; font-weight: 800; background: transparent;")
+        times.addWidget(self.at)
+        times.addStretch(1)
+        times.addWidget(self.length)
+        side.addLayout(times)
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        self.play = RoundButton("play", "pause", "Pause")
+        self.play.clicked.connect(self.pause_or_play)
+        self.skip = RoundButton("skip", "skip", "Skip")
+        self.skip.clicked.connect(self.skip_one)
+        self.state = QLabel()
+        self.state.setStyleSheet(_note_css())
+        controls.addWidget(self.play)
+        controls.addWidget(self.skip)
+        controls.addSpacing(4)
+        controls.addWidget(self.state)
+        controls.addStretch(1)
+        side.addSpacing(4)
+        side.addLayout(controls)
+        row.addLayout(side, 1)
+        box.addLayout(row)
+        return frame
+
+    # Up Next ---------------------------------------------------------------------------------------------------
+
+    def _next_card(self) -> QFrame:
+        frame, box = section("", 10)
+        head, self.count = _card_head("Up Next")
+        box.addLayout(head)
+        self.rows = QueueList(self)
+        self.area = QScrollArea()
+        self.area.setWidgetResizable(True)
+        self.area.setFrameShape(QFrame.Shape.NoFrame)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.area.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
+                                " { background: transparent; }")
+        self.area.setWidget(self.rows)
+        self.area.setFixedHeight(LIST_ROWS * ROW_H + (LIST_ROWS - 1) * 8)
+        box.addWidget(self.area)
+        self.empty = QLabel()
+        self.empty.setWordWrap(True)
+        self.empty.setStyleSheet(_note_css())
+        self.empty.hide()
+        box.addWidget(self.empty)
+        add = QHBoxLayout()
+        add.setSpacing(8)
+        self.link = QLineEdit()
+        self.link.setStyleSheet(FIELD_STYLE)
+        self.link.setFixedHeight(36)
+        self.link.setPlaceholderText(tr("Paste a YouTube link to add one yourself"))
+        self.link.textChanged.connect(self._link_changed)
+        self.link.returnPressed.connect(self.add_link)
+        self.add = _tile_button("add", "green", tr("Add it to the list"), tr("Add"))
+        self.add.clicked.connect(self.add_link)
+        add.addWidget(self.link, 1)
+        add.addWidget(self.add)
+        box.addLayout(add)
+        self.tip = QLabel()
+        self.tip.setWordWrap(True)
+        self.tip.setStyleSheet(_note_css())
+        box.addWidget(self.tip)
+        self._link_changed()
+        return frame
+
+    # Settings --------------------------------------------------------------------------------------------------
+
+    def _settings_card(self) -> QFrame:
+        frame, box = section("Settings", 12)
+        frame.setFixedWidth(SETTINGS_W)
+        s = self.settings()
+        self.only_live = Switch()
+        self.only_live.setChecked(bool(s.get("only_live", True)))
+        self.only_live.setAccessibleName(tt("Only While Live"))
+        self.only_live.toggled.connect(lambda on: self.change("only_live", on))
+        _setting_row(box, "Only While Live", self.only_live, tip="Take requests only while you're live")
+        self.longest = _number(s.get("max_minutes", 10), 1, 600)
+        self.longest.valueChanged.connect(lambda v: self.change("max_minutes", v))
+        _setting_row(box, "Longest Video", self.longest, unit="Minutes")
+        self.per_viewer = _number(s.get("per_viewer", 2), 1, 50)
+        self.per_viewer.valueChanged.connect(lambda v: self.change("per_viewer", v))
+        _setting_row(box, "Per Viewer", self.per_viewer, unit="Waiting")
+        self.no_repeats = Switch()
+        self.no_repeats.setChecked(bool(s.get("no_repeats", True)))
+        self.no_repeats.setAccessibleName(tt("No Repeats"))
+        self.no_repeats.toggled.connect(lambda on: self.change("no_repeats", on))
+        _setting_row(box, "No Repeats", self.no_repeats, tip="A video already played this stream can't be asked again")
+        self.who_skips = Choice(WHO_SKIPS, "mods" if s.get("mods_skip", True) else "you", pill=True, stretch=False)
+        self.who_skips.group.idClicked.connect(lambda i: self.change("mods_skip", WHO_SKIPS[i][0] == "mods"))
+        _setting_row(box, "Who Can Skip", self.who_skips, tip="Mods can type !skip in chat")
+
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme.EDGE};")
+        box.addWidget(line)
+        reward = QLabel(tt("Reward"))
+        reward.setStyleSheet(_name_css(15, 900))
+        box.addWidget(reward)
+        self.rewards: dict[str, Any] = {}
+        for platform, name, key in REWARD_PLACES:
+            pick = combo(10)
+            pick.setAccessibleName(tr("{place} reward", place=name))
+            pick.currentIndexChanged.connect(lambda _i, key=key, pick=pick: self.change(key, pick.currentData()))
+            self.rewards[key] = pick
+            self._place_row(box, platform, name, pick)
+        youtube = QLabel()
+        youtube.setStyleSheet(_note_css())
+        self.youtube = youtube
+        self._place_row(box, "youtube", "YouTube", youtube)
+        self.fill_rewards()
+        note = QLabel(tr("Make rewards in Tools → Rewards, then pick one here. Too long, a repeat or not a YouTube"
+                         " link: the viewer is told why in chat and gets their points back."))
+        note.setWordWrap(True)
+        note.setStyleSheet(_note_css())
+        box.addWidget(note)
+        self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs → Plugins) to change these."))
+        self.no_leaf.setWordWrap(True)
+        self.no_leaf.setStyleSheet(f"color: {theme.WARN}; font-size: 13px; font-weight: 800; background: transparent;")
+        box.addWidget(self.no_leaf)
+        placed = bool(self.sources())
+        self.no_leaf.setVisible(not placed)
+        for widget in (self.only_live, self.longest, self.per_viewer, self.no_repeats, self.who_skips,
+                       *self.rewards.values()):
+            widget.setEnabled(placed)
+        return frame
+
+    def _place_row(self, box: QVBoxLayout, platform: str, name: str, widget: QWidget) -> None:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        mark = QLabel()
+        mark.setPixmap(platform_logos.tile(platform, 24))
+        mark.setStyleSheet("background: transparent;")
+        row.addWidget(mark)
+        label = QLabel(name)
+        label.setStyleSheet(_name_css())
+        label.setFixedWidth(70)
+        row.addWidget(label)
+        row.addWidget(widget, 1)
+        box.addLayout(row)
+
+    def fill_rewards(self) -> None:
+        """Each place's drop-down: None, then the rewards made in Tools → Rewards (A-Z)."""
+        from sprigcast import community
+
+        s = self.settings()
+        self._filling = True
+        try:
+            for platform, _name, key in REWARD_PLACES:
+                pick = self.rewards[key]
+                pick.clear()
+                try:
+                    choices = community.reward_choices(platform)
+                except Exception:  # noqa: BLE001 (no sign-in yet: just None)
+                    log.debug("video requests: rewards not listed", exc_info=True)
+                    choices = [("", "None")]
+                for value, title in choices:
+                    pick.addItem(tr(title) if not value else title, value)
+                held = self._picked(s, key)
+                at = pick.findData(held)
+                if at < 0 and held:
+                    pick.addItem(tr("A reward not listed"), held)
+                    at = pick.count() - 1
+                pick.setCurrentIndex(max(0, at))
+            if s.get("chat_requests", True):
+                command = str(s.get("chat_command") or "vr").lstrip("!")
+                self.youtube.setText(tr("In chat: !{command} and a link", command=command))
+            else:
+                self.youtube.setText(tr("No channel points"))
+        finally:
+            self._filling = False
+
+    def _picked(self, settings: dict, key: str) -> str:
+        from sprigcast import community
+
+        vr = self.vr
+        reward = getattr(vr, "KICK_REWARD" if key.startswith("kick") else "REWARD", None) if vr else None
+        if reward is not None and hasattr(community, "picked_reward"):
+            return community.picked_reward(settings, key, reward)
+        return str(settings.get(key) or "")
+
+    # The plugin's settings (on its leaf) -----------------------------------------------------------------------
+
+    def sources(self) -> list:
+        col = getattr(self.host, "collection", None)
+        return [s for s in getattr(col, "sources", []) if s.kind == KIND] if col is not None else []
+
+    def settings(self) -> dict:
+        from sprigcast.core.source import source_class
+
+        cls = source_class(KIND)
+        found = self.sources()
+        return {**(dict(cls.defaults) if cls is not None else {}), **(found[0].settings if found else {})}
+
+    def change(self, key: str, value: Any) -> None:
+        if self._filling:
+            return
+        found = self.sources()
+        for source in found:
+            source.settings[key] = value
+        if found and hasattr(self.host, "_settings_changed"):
+            self.host._settings_changed(found)
+        self._seen = -1  # the notes follow (Remove's refund words)
+
+    # The list --------------------------------------------------------------------------------------------------
+
+    def look(self) -> None:
+        """Twice a second while open: the one playing's place always (cheap), the list only when it changed."""
+        if self.vr is None:
+            return
+        now = self.vr.current()
+        self.show_now(now)
+        version = self.vr.version()
+        if version != self._seen:
+            self._seen = version
+            self.fill(self.vr.queue(), now)
+
+    def show_now(self, now: dict | None) -> None:
+        paused = bool(getattr(getattr(self.vr, "QUEUE", None), "paused", False)) if now is None else now["paused"]
+        if now is None:
+            self.now_thumb.show_video("")
+            self.now_title.setText(tt("Nothing Playing"))
+            self.now_mark.hide()
+            self.now_who.setText(tr("The next request starts by itself."))
+            self.bar.set_part(0)
+            self.at.setText("")
+            self.length.setText("")
+            self.now_note.setText("")
+        else:
+            video = str(now.get("video") or "")
+            self.now_thumb.show_video(video)
+            self._ask_picture(video)
+            self.now_title.setText(str(now.get("title") or tr("A video")))
+            platform = str(now.get("platform") or "")
+            if platform:
+                self.now_mark.setPixmap(platform_logos.tile(platform, 18))
+            self.now_mark.setVisible(bool(platform))
+            self.now_who.setText(tr("Requested by {name}", name=str(now.get("by") or "")))
+            duration = float(now.get("duration") or 0)
+            position = float(now.get("position") or 0)
+            self.bar.set_part(position / duration if duration else 0)
+            self.at.setText(self._clock(position))
+            self.length.setText(str(now.get("length") or ""))
+            self.now_note.setText(tr("Paused") if paused else tr("Live on stream"))
+        self.play.set_mark("play" if paused or now is None else "pause", "Play" if paused or now is None else "Pause")
+        waiting = bool(self.vr.queue()) if now is None else True
+        self.play.setEnabled(now is not None or (paused and waiting) or waiting)
+        self.skip.setEnabled(now is not None)
+        self.state.setText(tr("Paused") if paused else (tr("Playing") if now is not None else tr("Waiting")))
+
+    def _clock(self, seconds: float) -> str:
+        clock = getattr(self.vr, "clock", None)
+        if clock is not None:
+            return clock(seconds)
+        seconds = int(seconds)
+        return f"{seconds // 60}:{seconds % 60:02d}"
+
+    def fill(self, items: list[dict], now: dict | None = None) -> None:
+        box = self.rows.box
+        while box.count():
+            item = box.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        for entry in items:
+            box.addWidget(QueueRow(entry, self))
+            self._ask_picture(str(entry.get("video") or ""))
+        box.addStretch(1)
+        count = len(items)
+        self.count.setText("" if not count else tr("{n} waiting", n=count) if count != 1 else tr("1 waiting"))
+        settings = self.settings()
+        command = str(settings.get("chat_command") or "vr").lstrip("!")
+        self.empty.setText(tr("Nothing waiting. Viewers ask with the reward you picked, or with !{command} and a link"
+                              " in YouTube chat.", command=command) if settings.get("chat_requests", True)
+                           else tr("Nothing waiting. Viewers ask with the reward you picked."))
+        self.area.setVisible(bool(items))
+        self.empty.setVisible(not items)
+        refund = settings.get("refund_removed", True)
+        self.tip.setText(tr("Play Now jumps it ahead of the one playing. Remove gives the viewer's points back.")
+                         if refund else tr("Play Now jumps it ahead of the one playing."))
+        self.tip.setVisible(bool(items))
+
+    def _ask_picture(self, video: str) -> None:
+        if not video or video in PICTURES or video in _ASKED:
+            return
+        _ASKED.add(video)
+
+        def job() -> bytes:
+            import urllib.request
+
+            with urllib.request.urlopen(PICTURE_URL.format(video=video), timeout=8) as reply:
+                return reply.read(256 * 1024)
+
+        def back(data, error) -> None:
+            if error is None and data:
+                PICTURES[video] = data
+                self.now_thumb.update()
+                for row in self.rows.rows():
+                    if row.thumb.video == video:
+                        row.thumb.update()
+            else:
+                log.info("video requests: a picture wasn't read (%s)", type(error).__name__ if error else "empty")
+
+        self.run(job, back)
+
+    # What the buttons do ---------------------------------------------------------------------------------------
+
+    def pause_or_play(self) -> None:
+        self.vr.pause(None)
+        self.look()
+
+    def skip_one(self) -> None:
+        self.vr.skip()
+        self.look()
+
+    def play_now(self, entry: str) -> None:
+        self.vr.play_now(entry)
+        self.look()
+
+    def remove(self, entry: str) -> None:
+        self.vr.remove(entry)
+        self.look()
+
+    def move(self, entry: str, index: int) -> None:
+        self.vr.move(entry, index)
+        self.look()
+
+    def _link_changed(self) -> None:
+        good = bool(self.vr is not None and self.vr.video_id(self.link.text()))
+        self.add.setEnabled(good)
+
+    def add_link(self) -> None:
+        if self.vr is None or not self.vr.video_id(self.link.text()):
+            return
+        why = self.vr.request(self.link.text(), tr("You"), mine=True)
+        if why:
+            self.tip.setText(tr("Not added: {why}.", why=tr(MINE_REFUSED.get(why, why))))
+            self.tip.show()
+            return
+        self.link.clear()
+        self.tip.setText(tr("Checking the link… it shows up in a moment."))
+        self.tip.show()
+
+    def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
+        self._timer.stop()
+        super().done(result)
+
+
+def open_video_requests(window) -> VideoRequestsWindow | None:
+    """Tools → Video Requests (the plugin adds the entry). None when the plugin isn't added."""
+    from sprigcast.app.modal import modal
+
+    if plugin() is None:
+        return None
+    card = VideoRequestsWindow(window, host=window)
+    modal(card)
+    return card
