@@ -25,3 +25,48 @@ def test_a_mac_screen_shown_small_is_captured_small_and_keeps_its_size(monkeypat
     assert source.shrink == 1.0  # another screen: its size is learnt at full size again
     monkeypatch.setattr(mac_screen, "here", lambda: False)
     assert not source.shrinks  # Windows and Linux capture as before
+
+
+def test_a_mac_screen_captured_small_keeps_the_screens_own_size(monkeypatch):
+    """The leaf is laid out by the screen's own size, and the next shrink is worked out from it: the shrunk
+    picture's size there made each shrink shrink again (768x480, 192x120, 48x30) and the leaf with it (2018
+    MacBook Pro, 0.6 test build 3)."""
+    import threading
+
+    import numpy as np
+
+    from sprigcast.sources import capture, mac_screen
+
+    stop = threading.Event()
+    asked = []
+
+    class Small:
+        feed = None
+        alive = True
+
+        def __init__(self, target, fps, cursor, max_height=0):
+            asked.append(max_height)
+            self.size = (840, 525)
+            self._given = False
+
+        def take(self):
+            if self._given:
+                stop.set()
+                return None
+            self._given = True
+            return np.zeros((525, 840, 4), np.uint8)
+
+        def exit_code(self):
+            return None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mac_screen, "Capture", Small)
+    source = capture.DisplayCaptureSource("screen", {"monitor": 1})
+    source._size, source.shrink = (3360, 2100), 0.25
+    assert source._grab_mac({"mac_display": 1}, stop) == ""
+    assert asked == [525] and source._size == (3360, 2100)
+    stop.clear()
+    assert source._grab_mac({"mac_display": 1}, stop) == ""
+    assert asked == [525, 525]  # the same size again, not a quarter of a quarter
