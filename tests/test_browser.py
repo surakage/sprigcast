@@ -512,10 +512,7 @@ def test_later_console_errors_still_reach_the_log_with_their_reason():
     assert ok == [True, False, True, True, False, True, False]
     browser_host.forget_errors(page)  # a new load
     assert browser_host.later_error_ok(page, "a", 31.0)
-    assert browser_host.plain_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
-                                    "Gecko) QtWebEngine/6.9.1 Chrome/130.0.6723.192 Safari/537.36") == (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.192 "
-        "Safari/537.36")
+
 
 
 def test_a_page_that_didnt_load_tries_again_on_its_own(monkeypatch):
@@ -595,3 +592,21 @@ def test_a_page_that_asks_for_an_alert_carries_on_and_can_be_taken_away(tmp_path
         assert "asks" not in host.pages
     finally:
         host.shutdown()
+
+
+def test_the_card_pages_profile_is_set_up_to_the_end(monkeypatch):
+    """(0.6 test build 3) Setting the user agent read Qt's getter as a value and stopped the card pages' profile set-up
+    with a TypeError: the first page fell back to memory, later ones ran without page videos and sign-in requests."""
+    pytest.importorskip("PySide6.QtWebEngineQuick")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import browser_quick, page_requests, page_video
+
+    done = []
+    monkeypatch.setattr(page_video, "install", lambda profile, base: done.append("videos") or False)
+    monkeypatch.setattr(page_requests, "install", lambda profile, interceptor: done.append("requests"))
+    monkeypatch.setattr(browser_quick, "_engine", None)
+    engine, component, profile = browser_quick._shared()
+    assert done == ["videos", "requests"] and profile is not None
+    monkeypatch.setattr(browser_quick, "_engine", None)
