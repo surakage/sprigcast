@@ -3598,7 +3598,12 @@ class MainWindow(QMainWindow):
         self.menu_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["menu"]) + MENU_OPEN_STYLE)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
-        bar.addWidget(self.menu_button)
+        menu_slot = bar.addWidget(self.menu_button)
+        if sys.platform == "darwin":
+            # a Mac keeps its own menu bar at the top of the screen, and that alone: the button showed the same
+            # menus a second time in the window (user 2026-12-08). The toolbar's slot is hidden: a toolbar shows
+            # its widgets again by itself
+            menu_slot.setVisible(False)
         self.settings_button = QToolButton()
         self.settings_button.setIcon(icons.icon("gear", "#ffffff", 18))
         self.settings_button.setIconSize(QSize(18, 18))

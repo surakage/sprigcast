@@ -161,3 +161,31 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
     assert window.library.tab == ""  # back on Blooms for the leaves
     assert t._spot() is not None
     t.end()
+
+
+def test_a_mac_shows_its_menus_once(tmp_path, monkeypatch):
+    """(user 2026-12-08) on a Mac the menus are in the Mac's own menu bar only: no menu button in the window."""
+    import sys
+
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("TourTestMac")
+    QSettings().clear()
+    from sprigcast.app import main_window as mw
+    from sprigcast.app.main import load_collection
+
+    monkeypatch.setattr(mw.sys, "platform", "darwin")
+    w = mw.MainWindow(load_collection(tmp_path / "scenes.json"), tmp_path / "scenes.json")
+    w.show()
+    app.processEvents()
+    try:
+        assert not w.menu_button.isVisible()
+        assert w.palette_button.isVisible() and w.settings_button.isVisible()
+    finally:
+        w.close()
+        QSettings().clear()
