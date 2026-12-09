@@ -56,7 +56,7 @@ func tone(start: Int, frames: Int) -> CMSampleBuffer {
   let bytes = samples.count * 2
   CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil,
     customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: 0, blockBufferOut: &block)
-  samples.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: bytes) }
+  _ = samples.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: bytes) }
   var sample: CMSampleBuffer?
   CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block!, formatDescription: format!,
     sampleCount: frames, presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: 44100),
@@ -69,7 +69,7 @@ for i in 0..<120 {  // 4 s at 30 fps
   let t = base + Double(i) / 30
   let turned: CGImagePropertyOrientation = i < 60 ? .up : .left
   _ = video.encode(picture(i), orientation: turned, time: t)
-  if i % 2 == 0 { _ = audio.encode(tone(start: Int((t - base) * 44100) + Int(base * 44100), frames: 2940)) }
+  if i % 2 == 0 { audio.encode(tone(start: Int((t - base) * 44100) + Int(base * 44100), frames: 2940)) }
   usleep(10_000)
 }
 video.close()

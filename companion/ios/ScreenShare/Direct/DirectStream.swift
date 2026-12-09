@@ -5,6 +5,7 @@
 // share keeps going whatever the app does, and the phone's sound comes along.
 import CoreMedia
 import Foundation
+import ImageIO
 
 /// The leaf this phone shares to, saved by the app in the App Group (channel sprigcast/share).
 struct DirectLink {

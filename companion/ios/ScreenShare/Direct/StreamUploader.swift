@@ -33,7 +33,7 @@ final class StreamUploader {
       { _, trust, complete in
         let chain = sec_trust_copy_ref(trust).takeRetainedValue()
         var match = false
-        if let leaf = SecTrustGetCertificateAtIndex(chain, 0) {
+        if let leaf = (SecTrustCopyCertificateChain(chain) as? [SecCertificate])?.first {
           let der = SecCertificateCopyData(leaf) as Data
           match = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined() == pinned
         }
