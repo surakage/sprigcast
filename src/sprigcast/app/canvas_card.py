@@ -75,7 +75,8 @@ class CanvasCard(QFrame):
                  open_window: Callable[[], None], open_canvas: Callable[[], None],
                  zones: tuple[list[str], str, Callable[[str], None]] | None = None,
                  fit: Callable[[], None] | None = None, parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.NoDropShadowWindowHint)  # (Dew's sweep 16) no square system shadow round the card
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         outer = QVBoxLayout(self)

@@ -123,6 +123,32 @@ class ShrinkEdit(QLineEdit):
             font.setPixelSize(size)
             self.setFont(font)
 
+    def _cut(self) -> bool:
+        from PySide6.QtGui import QFontMetrics
+
+        return QFontMetrics(self.font()).horizontalAdvance(self.text()) > self.contentsRect().width() - 8
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(Dew's sweep 11) still too long at the least size: it ends in "…" while you're not typing in it, never
+        cut off mid-letter ("NC Watch Party" lost its end in a small window)."""
+        if self.hasFocus() or not self.text() or not self._cut():
+            super().paintEvent(event)
+            return
+        from PySide6.QtGui import QFontMetrics, QPainter, QPalette
+        from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+        p = QPainter(self)
+        option = QStyleOptionFrame()
+        self.initStyleOption(option)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, option, p, self)
+        room = self.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, self)
+        room = room.marginsRemoved(self.textMargins()).adjusted(2, 0, -2, 0)
+        p.setFont(self.font())
+        p.setPen(self.palette().color(QPalette.ColorRole.Text))
+        p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                   QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, room.width()))
+        p.end()
+
 
 def fit_texts(root: QWidget) -> int:
     """Every box in a window as wide as its own words, measured with the fonts this PC really draws: a box given a

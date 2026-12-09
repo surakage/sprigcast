@@ -1320,7 +1320,7 @@ class MainWindow(QMainWindow):
         Blooms chip; it closes on a click anywhere else, like a menu."""
         card = self.live_stage.transitions_card
         chip = self.live_panel.transition_chip
-        card.setParent(self, Qt.WindowType.Popup)
+        card.setParent(self, Qt.WindowType.Popup | Qt.WindowType.NoDropShadowWindowHint)
         panel = self.live_transitions
         panel.on_shape = self._fit_live_transitions
         self._fit_live_transitions(move=True)

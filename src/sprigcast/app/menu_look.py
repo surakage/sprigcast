@@ -92,6 +92,20 @@ class V1Menu(QMenu):
                             | Qt.WindowType.NoDropShadowWindowHint)
         self.aboutToShow.connect(self._ready)
 
+    def addMenu(self, *args):  # noqa: N802 (Qt naming)
+        """A submenu made by name is a V1Menu too, so its picked choices get the ✓ (Dew's sweep 15: Chat's
+        ⋯ > Look showed which look and which extras were on with no mark at all)."""
+        if len(args) == 1 and isinstance(args[0], str):
+            sub = V1Menu(args[0], self)
+            super().addMenu(sub)
+            return sub
+        if len(args) == 2 and isinstance(args[0], QIcon) and isinstance(args[1], str):
+            sub = V1Menu(args[1], self)
+            sub.setIcon(args[0])
+            super().addMenu(sub)
+            return sub
+        return super().addMenu(*args)
+
     def heading(self, text: str, before: QAction | None = None) -> QAction:
         """A small group heading (RECORDINGS, SETTINGS…): not an entry, it can't be picked."""
         action = QAction(text, self)

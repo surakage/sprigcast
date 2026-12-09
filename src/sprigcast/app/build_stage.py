@@ -215,7 +215,10 @@ class BuildStage(QWidget):
         title = heading(tr("Leaves"), 15)
         title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
         top.addWidget(title)
-        self.inside_note = QLabel("")
+        from sprigcast.app.live_stage import Elided
+
+        # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it
+        self.inside_note = Elided("")
         self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
         top.addWidget(self.inside_note, 1)
         self.add_slot = QHBoxLayout()

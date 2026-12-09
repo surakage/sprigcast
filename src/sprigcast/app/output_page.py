@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QLabel,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -170,7 +171,9 @@ class EncoderForm(QGroupBox):
         self.chip.setObjectName("encoderChip")
         self.chip.setStyleSheet(f"QLabel#encoderChip {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
                                 " border: none; border-radius: 11px; padding: 4px 12px; font-weight: 600; }")
-        encoder_row.addWidget(self.chip)
+        # (Dew's sweep 13) a small chip, as tall as its words: in a tall row it stretched into a big grey block
+        self.chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        encoder_row.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignVCenter)
         encoder_row.addStretch(1)
         form.addRow(tt("Video encoder"), encoder_row)
         self.quick = Segmented(list(QUICK_QUALITY))
