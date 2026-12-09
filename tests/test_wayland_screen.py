@@ -333,6 +333,7 @@ def test_a_canceled_question_waits_until_the_leaf_asks_again(wayland, monkeypatc
 
 
 def test_a_kept_pick_that_no_longer_works_is_dropped(wayland, monkeypatch):
+    monkeypatch.setattr(wayland_screen, "REFUSED_AGAIN_SECONDS", 0.05)  # refused twice: asked once more first
     wayland_screen.keep_token("display-1", 0, "stale")
     monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": _Refuse(token))
     source = _source("display")
@@ -530,3 +531,27 @@ def test_refused_twice_says_the_desktop_stopped_it(wayland, monkeypatch):
     source = _source("display")
     said = source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
     assert said == wayland_screen.REFUSED and len(made) == 2
+
+
+def test_a_kept_pick_survives_one_refusal(wayland, monkeypatch):
+    """GNOME's share helper crashed during quick switches and the kept answer was dropped, so the question came
+    back (Ubuntu test PC, 0.6 test build 4): one refusal asks again with the kept pick first."""
+    monkeypatch.setattr(wayland_screen, "REFUSED_AGAIN_SECONDS", 0.05)
+    wayland_screen.keep_token("display-1", 0, "kept")
+    tokens = []
+
+    class Once(_Refuse):
+        def open(self, stop=None):
+            if len(tokens) == 1:
+                raise wayland_screen.Cancelled("refused")
+            raise RuntimeError("stop here")  # the second try got the kept pick; no portal needed past that
+
+    def make(kind, cursor, token=""):
+        tokens.append(token)
+        return Once(token)
+
+    monkeypatch.setattr(wayland_screen, "Share", make)
+    source = _source("display")
+    source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
+    assert tokens == ["kept", "kept"]
+    assert wayland_screen.restore_token("display-1", 0) == "kept"
