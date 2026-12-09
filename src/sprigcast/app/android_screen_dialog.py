@@ -254,9 +254,11 @@ class AndroidScreenDialog(CardDialog):
             self.status.setText(tr("Tap Allow on your phone, then Look again."))
         elif sys.platform == "darwin":
             # macOS adds a plugged-in iPhone about 20 s after SprigCast asks for phone screens (Maple, 0.6 build 3:
-            # the first look missed it), so the pop-up keeps looking for a while.
-            self.status.setText(tr("No phone found yet. Unlock your iPhone, tap Trust, and plug it in again: it can "
-                                   "take about 20 seconds to show up. An Android phone needs USB debugging on."))
+            # the first look missed it), so the pop-up keeps looking for a while. Behind a USB 2.0 hub an iPhone 14 never
+            # offered its screen at all, QuickTime included (Maple).
+            self.status.setText(tr("No phone found yet. Unlock your iPhone, tap Trust, and plug it straight into the "
+                                   "Mac (not a hub): it can take about 20 seconds to show up. An Android phone needs "
+                                   "USB debugging on."))
             if time.monotonic() - self._opened < MAC_LOOK_FOR_S and self._lister is android_screen.list_phones:
                 QTimer.singleShot(int(MAC_LOOK_EVERY_S * 1000), self, self._look_again_quietly)
         else:
