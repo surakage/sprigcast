@@ -207,6 +207,15 @@ class _CameraTabState extends State<CameraTab> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        if (s.direct && s.state == Sending.live) ...[
+          const SizedBox(height: 6),
+          Text(
+            'You can leave the app now. Your screen keeps going to SprigCast. '
+            'Stop from the red bar, Control Center, or here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ],
         const SizedBox(height: 10),
         CanopyButton.job(
           sending ? Canopy.remove : Canopy.save,
@@ -219,7 +228,10 @@ class _CameraTabState extends State<CameraTab> {
           const SizedBox(height: 8),
           Text(
             Theme.of(context).platform == TargetPlatform.iOS
-                ? 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.'
+                ? (s.direct
+                      ? "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. "
+                            "Apple Music can't be shared."
+                      : 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.')
                 : "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
