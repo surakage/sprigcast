@@ -138,7 +138,10 @@ final class AudioEncoder {
   // iOS stops handing over sound while nothing plays, mid-wave. Ending the stream there clicked on the Mac, and
   // the last part-frame sat unsent until sound came back. So while video goes on, silence keeps the sound going.
   static let gapFill = 0.03  // fill a gap longer than this with silence
-  static let quietFor = 0.12  // iOS counts as quiet once no sound has come for this long (its own delay is less)
+  // iOS counts as quiet once no sound has come for this long (it hands over a buffer every ~23 ms while playing).
+  // Short, because the AAC encoder still holds the last ~40 ms of music: the filler is what pushes it out, and
+  // the later it does, the later those last bits reach SprigCast (they played as a scrap after a gap at 0.12 s).
+  static let quietFor = 0.05
   private var lastArrival: TimeInterval = 0
   private var swallowing = false  // dropping a late burst after the filler started
   static let burstGap = 0.008  // buffers this close together are one burst (the normal pace is ~23 ms)
