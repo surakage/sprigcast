@@ -456,7 +456,8 @@ def simulations_of(cls, settings: Callable[[], dict | None] | dict | None = None
         return []
 
 
-WIDE = 2.4  # a sample this many times wider than tall goes across the top of the pop-up (Alerts, Live Captions)
+WIDE = 1.7  # a sample this many times wider than tall goes across the top of the pop-up (Alerts, Live Captions;
+# Dew's sweep 53: the overlay family cards too, Roll Call and Fan Crown were drawn tiny in the left column)
 
 
 def wide_shape(grab, settings: Callable[[], dict | None]) -> tuple[int, int] | None:

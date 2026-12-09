@@ -1436,12 +1436,25 @@ class SettingsDialog(CardDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._align_sliders()
+        QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
         if not getattr(self, "_room_made", False):
             self._room_made = True
             self._room_for_tallest_tab()
             if self.tabs is not None and self.tabs.count() > 1:  # then one steady size for every tab
                 self._steady_queue = list(range(self.tabs.count()))
                 QTimer.singleShot(0, self, self._steady_step)
+
+    def _align_sliders(self) -> None:
+        """(Dew's sweep 48) every slider's number box as wide as the widest one: one straight column."""
+        import shiboken6
+
+        boxes = [b for b in getattr(self, "_slider_boxes", []) if shiboken6.isValid(b)]
+        if boxes:
+            widest = max(b.width() for b in boxes)
+            for b in boxes:
+                if b.width() != widest:
+                    b.setFixedWidth(widest)
 
     def _steady_step(self) -> None:
         """(Lichen, 0.6 test build 2: Live Captions' pop-up still changed size and moved with each tab) right after
@@ -1459,6 +1472,7 @@ class SettingsDialog(CardDialog):
             QTimer.singleShot(0, self, self._steady_step)
         else:
             self._steady_size()
+            QTimer.singleShot(0, self, self._align_sliders)  # every tab's boxes are made now
 
     def _steady_size(self) -> None:
         from sprigcast.app.card import screen_room
@@ -2078,6 +2092,7 @@ class SettingsDialog(CardDialog):
             layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
             box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
+            self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
             unit.setStyleSheet(NAME_CSS.replace("font-weight: 800", "font-weight: 700"))
@@ -2148,6 +2163,8 @@ class SettingsDialog(CardDialog):
         """(box width, unit width) shared by every slider row of this pop-up, so the boxes stand in one column."""
         if getattr(self, "_slider_w", None) is None:
             from PySide6.QtGui import QFont, QFontMetrics
+
+            self._slider_boxes = []
 
             sliders = [r for k, r in self.ranges.items() if isinstance(self.defaults.get(k), int)
                        and not isinstance(self.defaults.get(k), bool)]
