@@ -644,6 +644,7 @@ class MainWindow(QMainWindow):
         self._start_sizes: dict[str, str] = {}  # new source id -> its layout's id, until it's sized (_place_new_sources)
         self.source_statuses: dict[str, str] = {}
         self.recording: SharedRecording | None = None
+        self._hand_popup_memory_back()
         self.replay: SharedReplay | None = None
         self.streaming: StreamSession | None = None
         self._stream_status_at = 0.0
@@ -10668,6 +10669,12 @@ class MainWindow(QMainWindow):
         # _sync_camera (run next by _after_settings, and at start) lets the camera go when it's off
 
     REST_AFTER_MS = 10_000
+
+    def _hand_popup_memory_back(self) -> None:
+        """Big pop-ups give their memory back when they close, never while something is going out (U3)."""
+        from sprigcast.core import pacing
+
+        pacing.set_popup_busy(self._busy_with_outputs)
 
     def _rest_soon(self) -> None:
         """A recording, the stream or clips just stopped: once nothing is left running, give memory back.
