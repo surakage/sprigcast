@@ -75,6 +75,7 @@ class CompanionModel extends ChangeNotifier {
   List<Bloom> blooms = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
+  Set<String> features = {};
   Timer? _healthTimer;
 
   bool get live => liveSince != null;
@@ -88,7 +89,15 @@ class CompanionModel extends ChangeNotifier {
   }
 
   Future<void> _loadAll() async {
-    await Future.wait([_loadStream(), _loadRecord(), loadBlooms(), _loadChat()].map((f) => f.catchError((_) {})));
+    await Future.wait(
+      [_loadInfo(), _loadStream(), _loadRecord(), loadBlooms(), _loadChat()].map((f) => f.catchError((_) {})),
+    );
+  }
+
+  Future<void> _loadInfo() async {
+    final info = await client.ask('app.info');
+    features = ((info['features'] as List?) ?? const []).map((f) => '$f').toSet();
+    notifyListeners();
   }
 
   Future<void> _loadStream() async {

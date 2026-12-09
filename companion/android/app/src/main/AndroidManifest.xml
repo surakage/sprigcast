@@ -1,7 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Talks only to SprigCast on the home network (ws://, no outside servers); camera scans the pairing QR. -->
+    <!-- Talks only to SprigCast on the home network (no outside servers); camera scans the pairing QR and, with
+         the mic, is sent to a Phone Camera leaf (WebRTC). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:label="SprigCast"
         android:usesCleartextTraffic="true"
