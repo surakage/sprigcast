@@ -110,7 +110,30 @@ class CameraSender extends ChangeNotifier {
     // Android hands out each yes for one share only.
     if (!await Helper.requestCapturePermission()) throw StateError('screen capture refused');
     if (!await _background(true)) throw StateError('no foreground service');
-    final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    // Media mode, not call mode: call mode (flutter_webrtc's default) runs the phone's sound through call routing
+    // and volume, so quieting the speaker didn't hold, and adds echo cancelling. No audio focus either, so a game's
+    // music keeps playing.
+    await Helper.setAndroidAudioConfiguration(
+      AndroidAudioConfiguration(
+        manageAudioFocus: false,
+        androidAudioMode: AndroidAudioMode.normal,
+        androidAudioStreamType: AndroidAudioStreamType.music,
+        androidAudioAttributesUsageType: AndroidAudioAttributesUsageType.media,
+        androidAudioAttributesContentType: AndroidAudioAttributesContentType.unknown,
+      ),
+    ).catchError((_) {});
+    // The foreground service can take a moment to count as running; until then Android refuses the capture
+    // ("Media projections require a foreground service"), which made the first tap fail (S25, 2026-12-09).
+    MediaStream? display;
+    for (var i = 0; display == null; i++) {
+      try {
+        display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+      } catch (e) {
+        if (i >= 4 || !'$e'.toLowerCase().contains('foreground service')) rethrow;
+        debugPrint('CameraSender: waiting for the foreground service ($i)');
+        await Future.delayed(Duration(milliseconds: 300 * (i + 1)));
+      }
+    }
     if (mic) await _addPhoneSound(display);
     return display;
   }
