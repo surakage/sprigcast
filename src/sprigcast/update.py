@@ -113,6 +113,9 @@ class Release:
     test: int = 0  # the test build number; 0 for a published version
     tag: str = ""
     file: str = ""  # the installer's file name, when it isn't SprigCast-Setup-<version>.exe
+    # A published version still a GitHub pre-release: staged for testers first (Pollen's release workflow keeps a
+    # v* release a pre-release for 3 days before it becomes latest), so stable copies only get it after that.
+    staged: bool = False
 
     @property
     def installer_name(self) -> str:
@@ -142,18 +145,23 @@ def _setup_asset(assets: dict, version: str) -> dict | None:
 
 def release_from_json(data: dict, tests: bool = False) -> Release | None:
     """A GitHub release -> Release, or None if it isn't a finished release with an installer and hashes.
-    Pre-releases count only with `tests`, and only numbered test builds (test-0.5-3)."""
+    Pre-releases count only with `tests`: numbered test builds (test-0.5-3), and a published version still staged
+    for testers (a v0.6.0 pre-release, S4 staged updates)."""
     if data.get("draft"):
         return None
     tag = str(data.get("tag_name", ""))
     test = 0
+    staged = False
     if data.get("prerelease"):
         match = _TEST_TAG.match(tag) if tests else None
-        if not match:
+        if tests and match is None and parse_version(tag) is not None and tag.startswith("v"):
+            version, staged = tag.removeprefix("v"), True
+        elif not match:
             return None
-        version, test = f"{int(match[1])}.{int(match[2])}.0", int(match[3])
-        if test < 1:
-            return None
+        else:
+            version, test = f"{int(match[1])}.{int(match[2])}.0", int(match[3])
+            if test < 1:
+                return None
     elif parse_version(tag) is None:
         return None
     else:
@@ -178,6 +186,7 @@ def release_from_json(data: dict, tests: bool = False) -> Release | None:
         test=test,
         tag=tag,
         file="" if name == installer_name(version) else name,
+        staged=staged,
     )
 
 
@@ -187,8 +196,10 @@ def newer_than_this(release: Release | None, current: Key | None = None) -> bool
 
 
 def pick(releases: list[Release], channel: str) -> Release | None:
-    """The newest release the channel allows: "stable" published versions, "test" test builds, "both" either."""
-    allowed = [r for r in releases if (channel != STABLE or not r.test) and (channel != TESTS or r.test)]
+    """The newest release the channel allows: "stable" published versions, "test" test builds (and a published
+    version staged for testers), "both" either. Stable never gets a staged one: it reads GitHub's latest."""
+    allowed = [r for r in releases if (channel != STABLE or not (r.test or r.staged))
+               and (channel != TESTS or r.test or r.staged)]
     return max(allowed, key=lambda r: r.key, default=None)
 
 

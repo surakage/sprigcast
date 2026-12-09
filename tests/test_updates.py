@@ -442,9 +442,7 @@ def test_test_builds_default_to_both_and_check_more_often(monkeypatch):
     QSettings().setValue(updates.CHANNEL, "weird")
     assert updates.channel() == update.BOTH
     QSettings().remove(updates.CHANNEL)
-    assert not updates.channel_choice_shown()  # it joins Settings with Version 1
-    monkeypatch.setattr(updates, "__version__", "1.0.0")
-    assert updates.channel_choice_shown()
+    assert updates.channel_choice_shown() != update.private_copy()  # A5: Stable or Test builds, in Settings now
 
 
 def test_the_prompt_names_test_builds(qt, monkeypatch):
@@ -603,3 +601,16 @@ def test_a_private_build_is_never_offered_an_update(qt, monkeypatch):
     updater.check(manual=False)
     updater.check(manual=True)
     assert started == [] and messages == ["Private build"]
+
+
+def test_a_staged_release_reaches_testers_first():
+    """S4: a published version stays a pre-release for 3 days; testers get it, stable copies wait for latest."""
+    staged = _release_json("9.1.0", prerelease=True)
+    assert update.release_from_json(staged) is None  # stable never reads it
+    r = update.release_from_json(staged, tests=True)
+    assert r is not None and r.staged and r.test == 0 and r.version == "9.1.0"
+    test = update.release_from_json(_release_json("9.0.0", tag_name="test-9.0-4", prerelease=True), tests=True)
+    plain = update.release_from_json(_release_json("9.0.0"))
+    assert update.pick([plain, test, r], update.BOTH) is r
+    assert update.pick([plain, test, r], update.TESTS) is r
+    assert update.pick([plain, test, r], update.STABLE) is plain
