@@ -152,13 +152,13 @@ def test_throws_catch_miss_cooldown_and_journal(cc):
     assert cc.throw(s, "twitch:1", "Fern", "jar", 5.0, paid=False, rng=Rolls([0.0])) == "cooldown"
     assert said(cc)[-1] == "Fern, catch your breath. You can throw again in 26s."
     assert cc.throw(s, "twitch:1", "Fern", "jar", 31.0, paid=False, rng=Rolls([0.0])) == "caught"
-    assert said(cc)[-2] == "Fern caught Moplet with a Jar! Field Journal: 1 of 151."
+    assert said(cc)[-2] == "Fern caught Moplet with a Basket! Field Journal: 1 of 151."
     assert said(cc)[-1].startswith("Field Journal #001 Moplet: ")
     assert cc.throw(s, "twitch:1", "Fern", "jar", 62.0, paid=False) == "already"
     assert cc.throw(s, "kick:9", "Pal", "jar", 63.0, paid=False, rng=Rolls([0.0])) == "caught"
     assert not said(cc)[-1].startswith("Field Journal")  # the entry is said once a visit
     cc.end(s, 64.0)
-    assert [m[3:] for m in cc.STATE.moves if m[0] == "throw"][-1] == ("caught", "Pal")  # played one after another
+    assert [m[3:5] for m in cc.STATE.moves if m[0] == "throw"][-1] == ("caught", "Pal")  # played one after another
     assert cc.JOURNAL.top(3)[0]["name"] == "Fern"
     # the journal is kept in its file
     again = cc.Journal(cc.JOURNAL.path)
@@ -178,7 +178,7 @@ def test_jar_rewards_throw_and_refund(cc):
     event = StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="honey", ref="r1")
     assert cc.heard(event, now=0.0) == "none"
     assert ("settle", ("honey", "r1", False)) in cc.calls
-    assert said(cc)[-1] == "Fern, your Honey Jar wasn't thrown: no critter is here right now. Your points are back."
+    assert said(cc)[-1] == "Fern, your Honey Basket wasn't thrown: no critter is here right now. Your points are back."
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     random.seed(1)
     result = cc.heard(StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="honey", ref="r2"), now=1.0)
@@ -230,9 +230,11 @@ def test_the_stream_ending_sends_it_away_quietly(cc):
     assert visit.status == "left" and len(said(cc)) == before and cc.STATE.next_at is None
 
 
-def test_the_stage_paints_the_critter_and_its_name_plate(cc):
-    """User 2026-12-08: StreamBridge's spawn, no card: the critter at the bottom right, its plate above it."""
-    s = cc._SETTINGS
+def test_the_stage_paints_the_critter_and_its_name_plate(cc, monkeypatch):
+    """User 2026-12-08: StreamBridge's spawn, no card: the critter at the bottom right, its plate above it (the Name
+    and Timer look)."""
+    s = {**cc._SETTINGS, "look": "card"}
+    monkeypatch.setattr(cc.time, "monotonic", lambda: 1.0)
     source = create_source("critter_catch", "cc-1", dict(s))
     assert source.size == (cc.W, cc.TALL)
     frame = source.video_frame()
@@ -263,10 +265,10 @@ def test_the_critter_dex_and_ones_already_caught(cc):
     assert said(cc)[-1] == "Fern, Moplet is already in your Field Journal (#001). Let someone else catch it!"
     event = StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="jar", ref="r9")
     assert cc.heard(event, now=42.0) == "have it" and ("settle", ("jar", "r9", False)) in cc.calls
-    assert said(cc)[-1] == "Fern, your Jar wasn't thrown: Moplet is already in your Field Journal. Your points are back."
+    assert said(cc)[-1] == "Fern, your Basket wasn't thrown: Moplet is already in your Field Journal. Your points are back."
     s["catch_again"] = True
     assert cc.throw(s, "twitch:1", "Fern", "jar", 80.0, paid=False, rng=Rolls([0.0])) == "caught"
-    assert said(cc)[-1] == "Fern caught Moplet again with a Jar! It's already in their Field Journal (1 of 151)."
+    assert said(cc)[-1] == "Fern caught Moplet again with a Basket! It's already in their Field Journal (1 of 151)."
     assert cc.command("!catch dex", "Fern", "twitch:1", False, s, 81.0) == "journal"
     assert said(cc)[-1].startswith("Fern's Field Journal: 1 of 151 critters (0/")
     assert "1/" in said(cc)[-1] and "Uncommon" in said(cc)[-1]
@@ -347,7 +349,7 @@ def test_a_critter_that_walks_off_leaves_the_stage(cc, monkeypatch):
     cc.end(s, clock[0], "left")
     assert cc.moving()[0] == "run"
     assert cc.card_now(s, clock[0])[6] is False  # still drawn while it walks off
-    clock[0] += cc.LEAVE_S + 0.1
+    clock[0] += cc._move_length("run") + 0.1
     assert cc.card_now(s, clock[0]) == () and cc.STATE.visit is None
 
 
@@ -380,4 +382,74 @@ def test_kick_jars_throw_and_settle_on_kick(cc):
     event = StreamEvent("redeem", "kick", user="Kat", user_id="5", reward_id="kj", ref="r1")
     assert cc.heard(event, now=1.0) in ("caught", "missed", "fled")
     assert settled == [("r1", True)] and "kick:5" in cc.STATE.visit.last_throw
-    assert cc._how(s, "kick").startswith('Redeem "Throw a Jar" in Kick')
+    assert cc._how(s, "kick").startswith('Redeem "Throw a Basket" in Kick')
+
+
+def test_just_the_critter_breathes_blinks_and_calls(cc, monkeypatch):
+    """User 2026-12-08 "i want it to feel alive": it breathes (a new picture as time goes by), blinks where its art
+    has eyes, and now and then hops and calls out while it waits."""
+    s = cc._SETTINGS
+    assert s.get("look", "critter") == "critter"
+    assert len(cc.art_info("moplet")["eyes"]) == 2 and cc.art_info("moplet")["shadow"]
+    clock = [10.0]
+    monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
+    source = create_source("critter_catch", "cc-1", dict(s))
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves = []
+    cc.STATE.card = cc.card_now(s, 1.0)
+    first = np.asarray(source.video_frame()).copy()
+    assert source.video_frame() is None  # the same moment: nothing painted again
+    clock[0] += cc.BREATH_S / 2
+    assert not np.array_equal(first, np.asarray(source.video_frame()))  # breathing
+    blinks = []
+    for i in range(int(cc.BLINK_EVERY_S * 100)):
+        pose = cc._Pose()
+        cc._alive(pose, cc.STATE.card, i / 100)
+        blinks.append(pose.blink)
+    assert max(blinks) > 0.9 and blinks.count(0.0) > len(blinks) * 0.8
+    cc.STATE.next_call = 0.0
+    count = cc.STATE.call[0]
+    cc.tick(s, 5.0)
+    assert cc.STATE.call[0] == count + 1 and cc.STATE.moves[-1][0] == "call"
+
+
+def test_the_basket_breaks_before_the_critter_shows_again(cc):
+    """User 2026-12-08: the Basket falls from the sky; on a break-out it breaks (or flies away) first, then the
+    critter grows back from small; a fled one hops off only once it's back."""
+    cc.spawn(cc._SETTINGS, 0.0, cc.find("Moplet"), rng=Rolls())
+    card = cc.card_now(cc._SETTINGS, 1.0)
+    start = cc._pose(card, ("throw", 0.05, "jar", "missed", "Fern", False))
+    assert start.basket[1] < 0  # above the stage: it comes from the sky
+    out = cc.PRE_S + cc.STRUGGLE_WAIT_S + cc.STRUGGLE_S
+    for flung in (False, True):
+        breaking = cc._pose(card, ("throw", out + 0.3, "jar", "fled", "Fern", flung))
+        assert not breaking.shown  # the critter isn't out yet
+        assert (breaking.basket is not None) == flung and bool(breaking.pieces) != flung
+        grown = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + 0.1, "jar", "fled", "Fern", flung))
+        assert grown.shown and grown.basket is None and not grown.pieces and grown.critter[2] < 1  # growing
+        assert grown.critter[0] == 0  # still where it was: no hopping off yet
+    hop = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + cc.GROW_S + cc.OUT_HOLD_S + 0.3, "jar",
+                          "fled", "Fern", False))
+    assert hop.critter[0] < 0
+    names = [n for _, n in cc.cues("throw", "fled", True)]
+    assert names.index("fling") < names.index("pop") < names.index("escape") and "crack" not in names
+    assert [n for _, n in cc.cues("throw", "caught")][-1] == "caught"
+
+
+def test_a_throw_plays_its_sounds_as_it_goes(cc, monkeypatch):
+    s = cc._SETTINGS
+    clock = [100.0]
+    monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
+    source = create_source("critter_catch", "cc-1", dict(s))
+    cc.spawn(s, clock[0], cc.find("Moplet"), rng=Rolls())
+    for _ in range(200):  # the spawn sparkle and call, played through
+        source.read_block(512)
+    cc.STATE.moves = []
+    cc._queue("throw", "jar", "caught", "Fern", now=clock[0])
+    clock[0] += 0.01
+    assert np.abs(source.read_block(512)).max() > 0.01  # the whoosh as it falls
+    for _ in range(60):
+        source.read_block(512)
+    assert not source.read_block(512).any()  # quiet until the beam
+    clock[0] += cc.FALL_S
+    assert np.abs(source.read_block(512)).max() > 0.01  # the hum
