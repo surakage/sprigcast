@@ -267,8 +267,7 @@ class _CameraTabState extends State<CameraTab> {
   }
 
   /// SprigCast's phone leaves for this tab. Newer PCs mark each leaf "kind": "camera" or "screen" (a Phone Screen
-  /// leaf), so each tab lists only its own kind. Older PCs don't, so the Screen tab leaves out the leaf the Camera
-  /// tab already sends to and lists leaves named for the screen first.
+  /// leaf), so each tab lists only its own kind. Older PCs don't, so names and the other tab's leaf decide.
   bool kinds = false; // the PC marks leaves camera or screen (it has Phone Screen leaves)
   Future<Map<String, dynamic>>? listed;
 
@@ -280,16 +279,19 @@ class _CameraTabState extends State<CameraTab> {
       final want = screen ? 'screen' : 'camera';
       return {...got, 'cameras': all.where((c) => (c['kind'] == 'screen' ? 'screen' : 'camera') == want).toList()};
     }
-    if (!screen) return got;
-    final used = (await const CameraKeeper('camera').load())?.url;
-    final free = all.where((c) {
-      if (used == null) return true;
-      final u = Uri.tryParse('${c['url']}');
-      return u == null || u.host != used.host || u.port != used.port || u.path != used.path;
-    }).toList();
+    // Older PCs: a leaf named for the screen, or the one the Screen tab sends to, is a screen leaf; the rest are
+    // cameras. Each tab lists only its own, so Phone Screen never shows under Camera.
     bool named(Map c) => '${c['name']}'.toLowerCase().contains('screen');
-    free.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
-    return {...got, 'cameras': free};
+    final other = (await CameraKeeper(screen ? 'camera' : 'screen').load())?.url;
+    bool usedByOther(Map c) {
+      if (other == null) return false;
+      final u = Uri.tryParse('${c['url']}');
+      return u != null && u.host == other.host && u.port == other.port && u.path == other.path;
+    }
+
+    final mine = all.where((c) => !usedByOther(c) && (screen ? true : !named(c))).toList();
+    if (screen) mine.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
+    return {...got, 'cameras': mine};
   }
 
   Widget _connect() {
