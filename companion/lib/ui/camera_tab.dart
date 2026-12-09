@@ -241,7 +241,7 @@ class _CameraTabState extends State<CameraTab> {
         const SizedBox(height: 10),
         Text(
           screen && s.phoneSound == false && sending && s.mic
-              ? '${s.note}\nPhone sound didn't start (it needs Android 10 or later).'
+              ? "${s.note}\nPhone sound didn't start (it needs Android 10 or later)."
               : s.note,
           textAlign: TextAlign.center,
           style: TextStyle(
