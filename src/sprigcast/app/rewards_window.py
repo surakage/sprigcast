@@ -14,7 +14,7 @@ from typing import Callable
 
 import time
 
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDrag, QPen, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -519,6 +519,26 @@ def _counted(text: str) -> tuple[QHBoxLayout, QLabel]:
     return row, count
 
 
+class _FitScroll(QScrollArea):
+    """Its widget whole when there's room (a plain scroll area asks for at most ~24 lines); on a screen too short
+    for it, the window can shrink and this scrolls instead of the cards running off the bottom."""
+
+    def __init__(self, inner: QWidget):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setStyleSheet(theme.CLEAR_SCROLL)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidget(inner)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        inner = self.widget().sizeHint()
+        return QSize(inner.width(), inner.height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.widget().minimumSizeHint().width(), 160)
+
+
 class RewardsWindow(CardDialog):
     """Tools → Rewards."""
 
@@ -580,6 +600,7 @@ class RewardsWindow(CardDialog):
         row.addWidget(self._form_card())
         card_frame, card_box = section(tt("What Viewers See"), 10)
         card_frame.setFixedWidth(CARD_W)
+        self.viewer_frame = card_frame
         self.viewer = ViewerCard()
         card_box.addWidget(self.viewer)
         card_box.addStretch(1)
@@ -684,7 +705,7 @@ class RewardsWindow(CardDialog):
         self.fields.setStyleSheet("background: transparent;")
         fields = QVBoxLayout(self.fields)
         fields.setContentsMargins(0, 0, 0, 0)
-        fields.setSpacing(10)
+        fields.setSpacing(8)
         name_row, self.name_count = _counted("Name")
         fields.addLayout(name_row)
         self.name = QLineEdit()
@@ -697,7 +718,7 @@ class RewardsWindow(CardDialog):
         fields.addLayout(prompt_row)
         self.prompt = QPlainTextEdit()
         self.prompt.setStyleSheet(TEXT_BOX)
-        self.prompt.setFixedHeight(64)
+        self.prompt.setFixedHeight(54)  # (two lines: 64 left the window too tall for Ubuntu at 1280x800)
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
         fields.addWidget(self.prompt)
@@ -775,7 +796,12 @@ class RewardsWindow(CardDialog):
             self.limit_boxes[key] = (switch, number)
         limits.addLayout(row)
         fields.addWidget(self.limits)
-        box.addWidget(self.fields)
+        # (Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the bottom of the three cards was under the screen's
+        # edge) the fields scroll when a short screen can't hold them; Delete and Apply stay at the card's foot
+        self.fields_scroll = _FitScroll(self.fields)
+        box.addWidget(self.fields_scroll)
+        # the scroll bar, when there is one, beside the fields and not over their right edge: the card grows by it
+        self.fields_scroll.verticalScrollBar().rangeChanged.connect(self._room_for_bar)
         self.problem = QLabel()
         self.problem.setWordWrap(True)
         self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
@@ -808,6 +834,31 @@ class RewardsWindow(CardDialog):
         return frame
 
     # The list ---------------------------------------------------------------------------------------------
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        QTimer.singleShot(0, self, self._fit_screen)
+
+    BAR = 14
+
+    def _room_for_bar(self, _low: int, high: int) -> None:
+        bar = self.BAR if high > 0 else 0
+        self.fields.layout().setContentsMargins(0, 0, bar, 0)
+        if self.form_frame.width() != FORM_W + bar:  # (What Viewers See gives up the room: the window keeps its width)
+            self.viewer_frame.setFixedWidth(CARD_W - bar)
+            self.form_frame.setFixedWidth(FORM_W + bar)
+
+    def _fit_screen(self) -> None:
+        """(Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the three cards ran under the screen's bottom edge) on
+        a screen too short for the window, the cards row gives up the height it's over by: the editor's fields
+        and the list scroll inside their cards, and Delete, Apply and Done stay on screen."""
+        self.main.setMaximumHeight(16777215)
+        scroll = self._scroll
+        over = scroll._need() - scroll._room()
+        if over > 0:
+            self.main.setMaximumHeight(max(self.main.minimumSizeHint().height(), self.main.sizeHint().height() - over))
+        scroll._needed = None
+        scroll._refit()
 
     def show_view(self, view: str) -> None:
         """Rewards (the place's rewards) or Queues (which redemptions wait for each other)."""

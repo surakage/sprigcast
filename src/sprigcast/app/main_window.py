@@ -2784,7 +2784,9 @@ class MainWindow(QMainWindow):
 
         def pair(*widgets) -> QHBoxLayout:
             row = QHBoxLayout()
-            row.setSpacing(12)
+            # (Lichen, 0.6 test build 5: with a sprig picked the panel scrolls, and beside its scroll bar the rows
+            # were wider than the room at 1280x800, so Only Here, Open Sprig, the tabs and H were cut on the right)
+            row.setSpacing(8)
             for widget in widgets:
                 row.addWidget(widget, 0 if isinstance(widget, QPushButton) else 1)
             return row
@@ -2799,7 +2801,7 @@ class MainWindow(QMainWindow):
         self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
         turn = QHBoxLayout()
-        turn.setSpacing(12)
+        turn.setSpacing(8)
         turn.addWidget(field("rotation", "Turn", -360, 360, 1, "°"), 1, Qt.AlignmentFlag.AlignVCenter)
         pin_label = QLabel(tr("Pin Point"))
         pin_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
@@ -2916,6 +2918,7 @@ class MainWindow(QMainWindow):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(panel)
+        self.prop_scroll = scroll
         right.addWidget(scroll, 1)
 
     def _fill_bloom_tools(self) -> None:
@@ -3948,6 +3951,7 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._refresh_previews()
         self._show_part_editor()
+        self._show_sound_where()
 
     def _tabs_follow(self, canvas_id: str, scene_id: str) -> None:
         """The canvas tabs go to the canvas of the sprig layout that was just opened (one it has no layout of its
@@ -5840,6 +5844,11 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "sound_strips"):
             return
         bloom = next((s for s in self.collection.scenes if s.id == getattr(self, "last_bloom_id", None)), None)
+        canvas = getattr(self, "build_canvas", None)
+        if bloom is not None and canvas and bloom.canvas != canvas:
+            # The bloom's own shape for the canvas on screen: after Vertical -> Horizontal the header still named
+            # "Be right back (vertical)" (Lichen, 0.6 test build 5).
+            bloom = next((s for s in self.collection.linked_with(bloom.id) if s.canvas == canvas), bloom)
         self.sound_strips.set_where(bloom.name if bloom else "")
         self.sound_strips.set_here(self.collection.sounds_in(bloom.id) if bloom else None)
 
@@ -6898,7 +6907,8 @@ class MainWindow(QMainWindow):
         self.previews[canvas_id].setFocus()
         uses = len(self.collection.part_uses(part.id))
         others = f" (also used in {uses - 1} other place{'s' if uses != 2 else ''})" if uses > 1 else ""
-        self.statusBar().showMessage(tr("Editing {name} in place{others}. Esc to finish.", name=repr(part.name), others=others), 8000)
+        self._in_place_note = tr("Editing {name} in place{others}. Esc to finish.", name=repr(part.name), others=others)
+        self.statusBar().showMessage(self._in_place_note, 8000)
 
     def _exit_in_place(self) -> None:
         """Finish editing in place: back to the show, with the part's placement selected."""
@@ -6906,6 +6916,8 @@ class MainWindow(QMainWindow):
             return
         canvas_id, show_id, placement_id, _layout = self.in_place
         self.in_place = None
+        if self.statusBar().currentMessage() == getattr(self, "_in_place_note", None):
+            self.statusBar().clearMessage()  # (it stayed up to 8 s after Esc, over the next canvas: Lichen, 0.6-5)
         self.engine.editing_part = None
         show = next((s for s in self.collection.scenes if s.id == show_id), None)
         row = None

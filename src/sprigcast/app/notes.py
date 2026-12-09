@@ -15,6 +15,7 @@ from sprigcast.app import theme
 
 MARGIN = 16  # from the window's bottom edge
 MAX_WIDTH = 640  # long notes wrap rather than cross the whole window
+TITLE_LINE = 26  # the canvas title line along the top of the canvas card (preview.canvas_rect's 24 px and a gap)
 
 
 class Notes(QFrame):
@@ -96,7 +97,8 @@ class Notes(QFrame):
             from PySide6.QtCore import QPoint
 
             top = anchor.mapTo(window, QPoint(anchor.width() // 2, 0))
-            self.move(top.x() - self.width() // 2, top.y() + MARGIN)
+            # under the canvas's own title line ("Horizontal 1920×1080"), never over it (Lichen, 0.6 test build 5)
+            self.move(top.x() - self.width() // 2, top.y() + MARGIN + TITLE_LINE)
             return
         self.move((window.width() - self.width()) // 2, window.height() - self.height() - MARGIN)
 

@@ -714,10 +714,17 @@ class Preview(QWidget):
             p.fillRect(box, QColor(255, 95, 162, 38))
             p.setPen(QPen(QColor(255, 95, 162, 150), 1, Qt.PenStyle.DashLine))
             p.drawRect(box)
-            if box.width() > 40 and box.height() > 12:
+            # One line, cut short with … when it doesn't fit, and only when a whole line fits the box:
+            # a label never spills out of its zone (Lichen, 0.6 test build 5).
+            room = box.adjusted(3, 2, -3, -2)
+            metrics = p.fontMetrics()
+            if room.width() > 24 and room.height() >= metrics.height():
+                text = metrics.elidedText(tr(label), Qt.TextElideMode.ElideRight, int(room.width()))
                 p.setPen(QColor(255, 220, 235))
-                p.drawText(box.adjusted(3, 2, -3, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
-                           | Qt.TextFlag.TextWordWrap, tr(label))
+                p.save()
+                p.setClipRect(box)
+                p.drawText(room, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+                p.restore()
         clear = safe_zones.clear_area(self.safe_zones, w, h)
         if clear is not None:
             x, y, cw, ch = clear
