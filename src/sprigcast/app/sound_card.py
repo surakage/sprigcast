@@ -981,8 +981,8 @@ class TunePage(QWidget):
         self.apps.setWordWrap(True)
         change = self._with_button(self.apps, tr("Change"), "Change where this sound comes from",
                                    lambda: on_apps and on_apps(self.sound_id))
-        change.itemAt(1).widget().setVisible(on_apps is not None)
-        box.addLayout(change)
+        box.addLayout(change)  # first, so the button has a parent: shown before, it flashed up as a window of its
+        change.itemAt(1).widget().setVisible(on_apps is not None)  # own (Dew, 0.6 test build 4, every sound pop-up)
         self.apps_card.hide()
 
         _level, box = self._section(col, tt("Volume"))
