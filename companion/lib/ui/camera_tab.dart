@@ -305,7 +305,7 @@ class _CameraTabState extends State<CameraTab> {
                 ? 'In SprigCast, add a Phone Camera leaf to a bloom (+ Add → Phone Camera). '
                       'Then pick it here, and your phone becomes that camera.'
                 : kinds
-                ? 'In SprigCast, add a Phone Screen leaf to a bloom (+ Add → Phone Screen). '
+                ? 'In SprigCast, add a Phone Screen leaf to a bloom (+ Add → Phone Screen (Wi-Fi)). '
                       'Then pick it here.'
                 : 'In SprigCast, add a Phone Camera leaf for your screen (+ Add → Phone Camera, '
                       'name it Phone Screen). Then pick it here.',
