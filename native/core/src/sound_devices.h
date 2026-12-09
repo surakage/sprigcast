@@ -82,7 +82,7 @@ inline bool read_format(const WAVEFORMATEX *mix, Opened &out) {
 inline bool short_period_allowed() {
     wchar_t off[8] = {};
     const DWORD n = GetEnvironmentVariableW(L"SPRIGCAST_NO_LOW_LATENCY_WASAPI", off, 8);
-    return n == 0 || n >= 8 || off[0] == L'0';
+    return n == 0 || (n == 1 && off[0] == L'0');  // unset or "0"
 }
 
 inline bool open_short_period(IMMDevice *device, DWORD flags, Opened &out) {
