@@ -122,13 +122,14 @@ class HealthPage(QWidget):
         self.places = QVBoxLayout()
         self.places.setSpacing(6)
         box.addLayout(self.places)
+        self.more = None
         if open_logs is not None:
-            more = QPushButton(tt("Open the full report"))
+            # (user 2026-12-08) in the empty spot beside Hitches, not on a line of its own under the places
+            more = self.more = QPushButton(tt("Open the full report"), self)
             more.setStyleSheet(theme.LINK_STYLE)
             more.setCursor(Qt.CursorShape.PointingHandCursor)
             more.setToolTip(tr("Every 5 seconds of the stream, in the Logs folder"))
             more.clicked.connect(open_logs)
-            box.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
         # (user's Windows picture 2026-12-08) the Garden Check page is taller than a stream's lines: spare room
         # went between the drop-down, the verdict and the tiles as big gaps. It goes under everything now.
         box.addStretch(1)
@@ -147,7 +148,9 @@ class HealthPage(QWidget):
         level, line = r.verdict()
         self.verdict.setText(tr("<span style=\"color:{value}\">●</span>&nbsp;&nbsp;{line}", value=LEVEL_COLOURS[level], line=line))
         while self.tiles.count():
-            self.tiles.takeAt(0).widget().deleteLater()
+            widget = self.tiles.takeAt(0).widget()
+            if widget is not self.more:
+                widget.deleteLater()
         came_back = r.comebacks
         tiles = [
             (duration(r.seconds), "Length", ""),
@@ -171,6 +174,8 @@ class HealthPage(QWidget):
             # five tiles: three, then two, every tile the same size (user 2026-12-08: the last one stretched wide
             # was "way too long, too much space")
             self.tiles.addWidget(tile, i // 3, i % 3)
+        if self.more is not None:
+            self.tiles.addWidget(self.more, len(tiles) // 3, len(tiles) % 3, Qt.AlignmentFlag.AlignCenter)
         while self.places.count():
             item = self.places.takeAt(0)
             if item.widget() is not None:
