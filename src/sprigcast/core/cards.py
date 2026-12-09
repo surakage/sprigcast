@@ -643,7 +643,27 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
         p.drawPath(shape)
     if look.rivets and (card.alpha() or look.card_image):
         _rivets(p, x, y, w, h, look)
+    if look.season and card.alpha():
+        _season_touches(p, shape, x, y, w, h, look)
     return x, y, w, h, card, ink, look
+
+
+def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: style.Style) -> None:
+    """(user 2026-12-09: every layout the same glass card, "the colors and design different") a seasonal look's
+    own touches inside the card: a few faint particles, and its corner piece tucked in the bottom right."""
+    from sprigcast.core import seasons
+
+    season = seasons.resolve(look.season)
+    if season is None:
+        return
+    p.save()
+    p.setClipPath(shape)
+    for sx, sy, size in seasons.SPOTS:
+        seasons.draw(p, f"particle-{season.particle}", x + sx * w, y + sy * h, size * 1.4, 0.18)
+    corner = f"{season.id}-corner"
+    ch = max(28.0, min(40.0, 0.2 * h))  # tucked in the bottom right corner
+    seasons.draw(p, corner, x + w - ch * seasons.ratio(corner) - 6, y + h - ch - 6, ch, 0.9)
+    p.restore()
 
 
 def _stripe(p, shape, x: float, y: float, h: float, accent: str) -> None:
