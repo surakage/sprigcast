@@ -198,12 +198,14 @@ def packets(container, stream, stopped, give_up_s: float = NOTHING_YET_GIVE_UP_S
             time.sleep(NOTHING_YET_NAP_S)
 
 
-def phone_screens() -> list[str]:
-    """Plugged-in iPhones and iPads whose screens can be shown, by name."""
+def phone_screens(quiet: bool = False) -> list[str]:
+    """Plugged-in iPhones and iPads whose screens can be shown, by name. quiet: a leaf's own look, not logged (the
+    count is logged when it changes, list_devices)."""
     cameras = list_devices(fresh=True)[0]
     phones = [name for _i, name in cameras if is_phone_screen(name)]
-    # Each look said (Maple, 0.6 build 3: repeated "none" left no trace of what the pop-up saw).
-    log.info("Mac devices: phone screen look: %s (of %d video devices)", ", ".join(phones) or "none", len(cameras))
+    if not quiet:  # each pop-up look said (Maple, 0.6 build 3: repeated "none" left no trace of what it saw)
+        log.info("Mac devices: phone screen look: %s (of %d video devices)", ", ".join(phones) or "none",
+                 len(cameras))
     return phones
 
 
