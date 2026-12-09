@@ -662,8 +662,17 @@ class Preview(QWidget):
         if box.width() >= 64 and box.height() >= 26:
             text = tr("Sample")
             chip = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 14, 18)
-            if box.top() >= chip.height() + 4:  # just above its box, never over its words
+            # Outside its box, never over its words (Dew's sweep 6: a card at the canvas top got it on its time):
+            # above, else below, else beside it; inside its corner only when no side has room
+            room_w, room_h = self.width(), self.height()
+            if box.top() >= chip.height() + 4:
                 chip.moveBottomLeft(QPointF(box.left(), box.top() - 3))
+            elif box.bottom() + chip.height() + 4 <= room_h:
+                chip.moveTopLeft(QPointF(box.left(), box.bottom() + 3))
+            elif box.right() + chip.width() + 4 <= room_w:
+                chip.moveTopLeft(QPointF(box.right() + 3, box.top()))
+            elif box.left() >= chip.width() + 4:
+                chip.moveTopRight(QPointF(box.left() - 3, box.top()))
             else:
                 chip.moveBottomRight(QPointF(box.right() - 4, box.bottom() - 4))
             p.setPen(Qt.PenStyle.NoPen)
