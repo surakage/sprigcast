@@ -1708,12 +1708,18 @@ class ChatPanel(QWidget):
         label = QLabel(tr("Chat from"))
         label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600")
         layout.addWidget(label)
+        from sprigcast.app import platform_logos
+
         self.name_fields: dict[str, QLineEdit] = {}
-        for platform, (title, colour) in PLATFORMS.items():
+        for platform, (title, _colour) in PLATFORMS.items():
             row = QHBoxLayout()
             row.setSpacing(8)
-            tag = QLabel(f"<span style='color:{colour}'>●</span> {title}")
-            tag.setFixedWidth(78)
+            tag = QLabel()  # (Dew's sweep 43) the place's own logo, not a coloured dot
+            tag.setPixmap(platform_logos.mark(platform, 20, max(2.0, self.devicePixelRatioF())))
+            tag.setToolTip(title)
+            tag.setAccessibleName(title)
+            tag.setFixedWidth(28)
+            tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
             row.addWidget(tag)
             field = QLineEdit()
             field.setStyleSheet(FIELD_STYLE)

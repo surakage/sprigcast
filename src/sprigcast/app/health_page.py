@@ -17,7 +17,8 @@ LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD}
 # The page's look in one style sheet, picked by object names and a "level" property: three style sheets per tile
 # and two per place were the Last streams page's 253 ms on the PC while live (2026-11-18).
 PAGE_STYLE = (
-    f"#healthTile {{ background: {theme.RAISED}; border-radius: 16px; }}"
+    # (Dew's sweep 42) tiles with the same visible edge as Garden Check's own
+    f"#healthTile {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; }}"
     f"#healthBig {{ color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 700; background: transparent; }}"
     + "".join(f'#healthBig[level="{lv}"] {{ color: {colour}; }}' for lv, colour in LEVEL_COLOURS.items())
     + f"#healthSmall, #healthNote {{ color: {theme.MUTED}; background: transparent; }}"
@@ -37,6 +38,33 @@ def _page_style() -> str:
 
         _STYLE = PAGE_STYLE + combo_style()
     return _STYLE
+
+
+def when(started: str) -> str:
+    """'2026-12-07 17:18' -> 'Dec 7, 5:18 PM' (Dew's sweep 42: the stored stamp read like a log line)."""
+    from datetime import datetime
+
+    try:
+        at = datetime.strptime(started.strip()[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return started
+    hour = at.hour % 12 or 12
+    return f"{at:%b} {at.day}, {hour}:{at:%M} {'AM' if at.hour < 12 else 'PM'}"
+
+
+def place_parts(name: str) -> tuple[str, str]:
+    """'Kick (horizontal)' -> ('kick', 'Horizontal'): the place's logo stands in for its name (brand rule).
+    A name that doesn't start with a known place stays as it is, with no logo."""
+    from sprigcast.app import platform_logos
+
+    first, _, rest = name.partition(" ")
+    service = first.lower()
+    if not platform_logos.has_logo(service):
+        return "", name
+    rest = rest.strip()
+    if rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1]
+    return service, (rest[:1].upper() + rest[1:]) if rest else ""
 
 
 def _tile(value: str, label: str, level: str = "") -> QWidget:
@@ -77,7 +105,7 @@ class HealthPage(QWidget):
             box.addWidget(empty)
             return
         self.pick = QComboBox()
-        self.pick.addItems([f"{r.started}  ·  {duration(r.seconds)}" for r in records])
+        self.pick.addItems([f"{when(r.started)}  ·  {duration(r.seconds)}" for r in records])
         box.addWidget(self.pick)
         # Hidden or shown only once it's in the page: shown with no parent yet, it opened as a window of its own
         # (made, styled, then taken in again), 90-133 ms of Last streams on the PC while live (2026-11-18).
@@ -153,8 +181,19 @@ class HealthPage(QWidget):
             if p.steps_down:
                 bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps")
             row = QHBoxLayout()
-            name = QLabel(p.name)
+            service, words = place_parts(p.name)
+            if service:
+                from sprigcast.app import platform_logos
+
+                logo = QLabel()
+                logo.setPixmap(platform_logos.mark(service, 18, max(2.0, self.devicePixelRatioF())))
+                logo.setToolTip(p.name)
+                logo.setAccessibleName(p.name)
+                row.addWidget(logo)
+                row.addSpacing(6)
+            name = QLabel(words)
             name.setObjectName("healthPlace")
+            name.setVisible(bool(words))
             note = QLabel("  ·  ".join(bits))
             note.setObjectName("healthNote")
             note.setWordWrap(True)

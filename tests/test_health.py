@@ -93,7 +93,7 @@ def test_health_page_shows_tiles_per_place_lines_and_an_empty_state(app):
     assert page.pick.count() == 2 and "Rough" in page.verdict.text()
     texts = [page.tiles.itemAt(i).widget().findChildren(type(page.verdict))[0].text() for i in range(page.tiles.count())]
     assert texts == ["20 min", "900", "6", "620 MB", "4"]
-    line = page.places.itemAt(0).widget().findChildren(type(page.verdict))[1].text()
+    line = page.places.itemAt(0).widget().findChild(type(page.verdict), "healthNote").text()
     assert "6 reconnect tries" in line and "dipped to 1400 of 6000 kbps" in line  # kept before come-backs were
     page.pick.setCurrentIndex(1)
     assert "Smooth" in page.verdict.text()
@@ -389,7 +389,7 @@ def test_a_streams_report_keeps_every_place_that_was_live_and_counts_real_reconn
         tiles[small.text()] = (big.text(), page.tiles.itemAt(i).widget().toolTip())
     assert tiles["Reconnects"][0] == "3" and "38 tries" in tiles["Reconnects"][1]
     assert tiles["Dropped frames"][0] == "1326"
-    lines = [page.places.itemAt(i).widget().findChildren(type(page.verdict))[1].text() for i in range(3)]
+    lines = [page.places.itemAt(i).widget().findChild(type(page.verdict), "healthNote").text() for i in range(3)]
     assert "3 reconnects (38 tries)" in lines[0]
     assert "stopped after 11 min" in lines[1]
 

@@ -1859,7 +1859,7 @@ class MainWindow(QMainWindow):
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
         """ "Projector" (user, 2026-11-20: one professional word, not "Pop out"): show it big on another screen,
         or in its own window."""
-        sub = menu.addMenu(icons.icon("monitor", theme.MUTED), tr("Projector"))
+        sub = menu.addMenu(tr("Projector"))  # (Dew's sweep 41) no lone icon: the menu has none elsewhere
         sub.menuAction().setToolTip(tr("Show it on its own: full screen on a monitor, or in a window"))
         return sub
 

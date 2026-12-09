@@ -290,10 +290,21 @@ class CustomDocksDialog(CardDialog):
         self.list.currentRowChanged.connect(self._show)
         panels, panels_box = section(tt("Panels"), 10)
         panels_box.addWidget(self.list)
+        # (Dew's sweep 46) an empty list says what to do, and the Panel side waits until one is picked
+        self.empty = QLabel(tr("No panels yet. Add one to keep a web page, like your activity feed, beside Live."))
+        self.empty.setWordWrap(True)
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setStyleSheet(f"color: {theme.MUTED}; padding: 12px;")
+        panels_box.addWidget(self.empty, 1)
         body.addWidget(panels, 1)
         details, details_box = section(tt("Panel"), 10)
         form = _form()
         details_box.addLayout(form)
+        self.form = form
+        self.pick_note = QLabel(tr("Pick a panel on the left, or add one."))
+        self.pick_note.setWordWrap(True)
+        self.pick_note.setStyleSheet(f"color: {theme.MUTED};")
+        details_box.addWidget(self.pick_note)
         details_box.addStretch(1)
         self.preset = combo()
         for preset in PRESETS:
@@ -348,6 +359,11 @@ class CustomDocksDialog(CardDialog):
         dock = self._current()
         for widget in (self.preset, self.channel, self.name, self.url, self.remove):
             widget.setEnabled(dock is not None)
+        for i in range(self.form.rowCount()):
+            self.form.setRowVisible(i, dock is not None)
+        self.pick_note.setVisible(dock is None)
+        self.list.setVisible(bool(self.docks))
+        self.empty.setVisible(not self.docks)
         if dock is None:
             return
         self._loading = True

@@ -662,14 +662,14 @@ class InsideDelegate(QStyledItemDelegate):
         for action, slot in zip(ACTIONS, action_rects(top)):
             box = QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16)
             # (user 2026-12-06 "give it more of a v1 update") each tool on its own V1 tile, coloured by its job as
-            # everywhere else: lock amber, settings orange, remove rose; an open lock a quiet slate tile
+            # everywhere else: lock amber, settings orange, remove red; an open lock a quiet slate tile
             tile = None
             if action == "lock" and (locked or tools):
                 tile = ("lock", "amber") if locked else ("unlock", "slate")  # shut amber, open slate
             elif action == "settings" and tools:
                 tile = ("sprig", "green") if index.data(ROLE_OPENS) else ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
-                tile = ("trash", "rose")
+                tile = ("trash", "red")  # (Dew's sweep 55) red like every Remove; pink is Live's
             if tile is not None:
                 _paint_tile(p, QRectF(slot.center().x() - TOOL_TILE / 2, slot.center().y() - TOOL_TILE / 2,
                                       TOOL_TILE, TOOL_TILE), *tile)
