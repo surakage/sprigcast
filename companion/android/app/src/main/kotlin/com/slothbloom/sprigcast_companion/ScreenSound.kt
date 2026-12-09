@@ -71,39 +71,78 @@ object ScreenSound {
         channels = 0
     }
 
+    /**
+     * The capture and WebRTC run on two clocks that drift a little apart, so the ring would slowly run dry (a short
+     * gap, heard as a click or "static" every few seconds) or slowly fill up. Instead the ring is kept near [target]:
+     * it starts once that much is waiting, and each 10 ms block repeats or skips one sample frame when the fill wanders
+     * off, which no one can hear. If it still runs dry, the sound fades out instead of cutting, and waits to refill.
+     */
     private class Callback(val projection: MediaProjection) : JavaAudioDeviceModule.AudioBufferCallback {
         private var blocks = 0
         private var peak = 0
         private var empty = 0
+        private var stretched = 0
+        private var primed = false
+        private var last = ShortArray(2)
 
         override fun onBuffer(
             buffer: ByteBuffer, audioFormat: Int, channelCount: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long,
         ): Long {
             if (audioFormat != AudioFormat.ENCODING_PCM_16BIT) return captureTimeNs
-            if (sampleRate != rate || channelCount != channels) open(projection, sampleRate, channelCount)
+            if (sampleRate != rate || channelCount != channels) {
+                open(projection, sampleRate, channelCount)
+                primed = false
+            }
             val shorts = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             shorts.position(0)
-            val count = bytesRead / 2
+            val ch = maxOf(1, channelCount)
+            if (last.size != ch) last = ShortArray(ch)
+            val frames = bytesRead / 2 / ch
+            val target = sampleRate * ch / 25 // 40 ms
             synchronized(lock) {
-                for (i in 0 until count) {
-                    val sample: Short = if (filled > 0) {
-                        val s = ring[readAt]
-                        readAt = (readAt + 1) % ring.size
-                        filled--
-                        s
-                    } else {
-                        empty++
-                        0.toShort()
+                if (!primed && filled >= target) primed = true
+                // one frame of drift each block: repeat one when low, skip one when high
+                var repeatAt = -1
+                if (primed && filled < target / 2) { repeatAt = frames / 2; stretched++ }
+                if (primed && filled > target * 2 && filled >= (frames + 1) * ch) {
+                    readAt = (readAt + ch) % ring.size
+                    filled -= ch
+                    stretched++
+                }
+                for (f in 0 until frames) {
+                    val fresh = primed && f != repeatAt && filled >= ch
+                    if (primed && !fresh && f != repeatAt) {
+                        // ran dry: fade out the rest of the block from the last sound, then wait to refill
+                        primed = false
+                        empty += (frames - f) * ch
                     }
-                    shorts.putShort(i * 2, sample)
-                    peak = maxOf(peak, kotlin.math.abs(sample.toInt()))
+                    for (c in 0 until ch) {
+                        val sample: Short = when {
+                            fresh -> {
+                                val s = ring[readAt]
+                                readAt = (readAt + 1) % ring.size
+                                filled--
+                                s
+                            }
+                            f == repeatAt && primed -> last[c]
+                            else -> (last[c] * 7 / 8).toShort()
+                        }
+                        last[c] = sample
+                        shorts.putShort((f * ch + c) * 2, sample)
+                        peak = maxOf(peak, kotlin.math.abs(sample.toInt()))
+                    }
                 }
             }
-            // once every ~5 s (500 blocks of 10 ms): how loud the phone's sound was and how often it ran dry
+            // once every ~5 s (500 blocks of 10 ms): how loud, how often it ran dry, how often it was nudged
             if (++blocks % 500 == 0) {
-                Log.i(TAG, "sent ${blocks} blocks, ${sampleRate} Hz x${channelCount}, peak ${peak}, empty samples ${empty}")
+                Log.i(
+                    TAG,
+                    "sent ${blocks} blocks, ${sampleRate} Hz x${channelCount}, peak ${peak}, " +
+                        "empty samples ${empty}, nudged ${stretched}",
+                )
                 peak = 0
                 empty = 0
+                stretched = 0
             }
             return captureTimeNs
         }
@@ -162,8 +201,8 @@ object ScreenSound {
                         writeAt = (writeAt + 1) % ring.size
                         if (filled < ring.size) filled++ else readAt = (readAt + 1) % ring.size
                     }
-                    // keep the delay short: past 100 ms of backlog, drop the oldest
-                    val most = sampleRate * channelCount / 10
+                    // safety net only (the reader keeps it near 40 ms): past 250 ms of backlog, drop the oldest
+                    val most = sampleRate * channelCount / 4
                     while (filled > most) {
                         readAt = (readAt + 1) % ring.size
                         filled--
