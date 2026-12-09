@@ -58,7 +58,8 @@ class CameraSender extends ChangeNotifier {
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
-    } catch (_) {
+    } catch (e) {
+      debugPrint('CameraSender: ${screen ? 'screen share' : 'camera'} did not start: $e');
       _running = false;
       await _background(false);
       await _set(
@@ -98,6 +99,10 @@ class CameraSender extends ChangeNotifier {
         'audio': false,
       });
     }
+    // Android 14+: a mediaProjection foreground service may only start AFTER the "Start now" yes, or Android kills
+    // the app (S25, Android 16, 2026-12-09). So ask first; getDisplayMedia then uses that yes. Asked every time:
+    // Android hands out each yes for one share only.
+    if (!await Helper.requestCapturePermission()) throw StateError('screen capture refused');
     if (!await _background(true)) throw StateError('no foreground service');
     final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
     if (mic) await _addPhoneSound(display);
@@ -127,7 +132,8 @@ class CameraSender extends ChangeNotifier {
         await track.stop();
         await audio.dispose();
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('CameraSender: phone sound did not start: $e');
       phoneSound = false;
     }
   }
@@ -220,6 +226,7 @@ class CameraSender extends ChangeNotifier {
   }
 
   void _retry(String text) {
+    debugPrint('CameraSender: retrying: $text');
     _set(Sending.retrying, text);
     _again?.cancel();
     if (_running) _again = Timer(const Duration(seconds: 3), start);
