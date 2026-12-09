@@ -150,8 +150,11 @@ def make_monitor(mixer, device: str | None = None):
 
     from sprigcast.audio import monitor
 
-    # The engine plays sound with WASAPI only: a Mac or Linux plays monitoring in Python (audio/monitor.py).
-    if getattr(mixer, "native", False) and monitor.BACKEND == "wasapi" and not os.environ.get("SPRIGCAST_NO_NATIVE_MONITOR"):
+    # The engine plays sound itself on all three: WASAPI, a Mac's Core Audio (AudioQueue) and Linux's PulseAudio
+    # (PipeWire's pulse server too). Python's monitor fed its device from Python and stuttered when the computer
+    # got busy (Mac 0.6 test build 5). SPRIGCAST_NO_NATIVE_MONITOR=1 keeps Python's.
+    if getattr(mixer, "native", False) and monitor.BACKEND in ("wasapi", "coreaudio", "pulse") and not os.environ.get(
+            "SPRIGCAST_NO_NATIVE_MONITOR"):
         return EngineMonitor(mixer, device)
     return Monitor(device)
 
@@ -190,7 +193,7 @@ class EngineMonitor:
             if self._playback is not None or self._python is not None:
                 return self._playback is not None
             try:
-                self._playback = self._mixer._engine.play(what, self.device or "")
+                self._playback = self._mixer._engine.play(what, self._engine_device())
                 return True
             except Exception as exc:  # noqa: BLE001 (Python plays it)
                 log.warning("monitor: the engine can't play it (%s); Python plays it", exc)
@@ -199,6 +202,18 @@ class EngineMonitor:
                 self._python = Monitor(self.device)
                 self._python.start()
                 return False
+
+    def _engine_device(self) -> str:
+        """The device as the engine finds it: Windows and a Mac by the name shown, Linux by its sink's name."""
+        if not self.device:
+            return ""
+        from sprigcast.audio import monitor
+
+        if monitor.BACKEND == "pulse":
+            from sprigcast.sources import pulse
+
+            return pulse.find_sink(self.device) or self.device
+        return self.device
 
     def detach(self) -> None:
         with self._lock:
