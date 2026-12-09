@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import ReplayKit
 import StoreKit
 import UIKit
 
@@ -17,6 +18,9 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastStorefront") {
       StorefrontChannel.register(messenger: registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastShare") {
+      ShareChannel.register(messenger: registrar.messenger())
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLogs") {
       LogsChannel.register(messenger: registrar.messenger())
@@ -39,6 +43,62 @@ enum StorefrontChannel {
         let code = await Storefront.current?.countryCode
         await MainActor.run { result(code) }
       }
+    }
+  }
+}
+
+/// The direct screen stream (ScreenShare/Direct): the extension sends H.264 + AAC straight to SprigCast's engine,
+/// with no WebRTC and no app in between. Channel "sprigcast/share":
+///   setDirectLink {url, key, fingerprint, audio?} -> saves the leaf for the extension (call only after SprigCast's
+///                 GET /phone/<code>/caps listed "mpegts-h264")
+///   clearDirectLink -> back to the old way (frames handed to the app for WebRTC)
+///   showPicker     -> opens iOS's Start Broadcast sheet with SprigCast picked
+enum ShareChannel {
+  static let group = "group.com.slothbloom.sprigcastCompanion"
+  static let key = "directScreenLink"  // must match DirectLink.defaultsKey in the extension
+  private static var picker: RPSystemBroadcastPickerView?
+
+  static func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "sprigcast/share", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      let defaults = UserDefaults(suiteName: group)
+      switch call.method {
+      case "setDirectLink":
+        guard let args = call.arguments as? [String: Any], args["url"] is String, args["key"] is String,
+          args["fingerprint"] is String
+        else {
+          result(FlutterError(code: "bad", message: "url, key and fingerprint are needed", details: nil))
+          return
+        }
+        defaults?.set(args, forKey: key)
+        PhoneLog.write("direct screen stream on for \((args["url"] as? String).flatMap { URL(string: $0)?.host } ?? "?")")
+        result(nil)
+      case "clearDirectLink":
+        defaults?.removeObject(forKey: key)
+        result(nil)
+      case "showPicker":
+        showPicker()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// iOS has no call to start a broadcast; tapping the system picker's own button is the supported way.
+  private static func showPicker() {
+    let view = picker ?? RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+    view.preferredExtension = "com.slothbloom.sprigcastCompanion.ScreenShare"
+    view.showsMicrophoneButton = false
+    view.alpha = 0.01
+    if view.superview == nil,
+      let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+    {
+      window.addSubview(view)
+    }
+    picker = view
+    for case let button as UIButton in view.subviews {
+      button.sendActions(for: .touchUpInside)
     }
   }
 }

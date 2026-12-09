@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		06B899703085FC30586980D5 /* VideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -14,10 +15,14 @@
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		8BF2A0A96A8D0C715C9864E8 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E2B2759DA4339DB289163E7 /* SampleHandler.swift */; };
+		93057BD6026E0AE88B716680 /* AudioEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7343658ADE621143073410 /* AudioEncoder.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		AFD291294B62C6E42C2CA648 /* TSMuxer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A69710752A526E76B49EF26 /* TSMuxer.swift */; };
+		B7F7DD53C94C6BFB72896031 /* DirectStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B9A42045DDD81388685BF7C /* DirectStream.swift */; };
 		DECA53A12B18DB2745096E1C /* ScreenShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D724CF811F9BF9D1C9084CF6 /* ScreenShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E1B095CB4F430083718D241E /* StreamUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2F80705882D5B9A8BFE7E50 /* StreamUploader.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -65,13 +70,17 @@
 		13F2FE16E9B91F954CB65282 /* ScreenShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ScreenShare.entitlements; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
+		1C7343658ADE621143073410 /* AudioEncoder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioEncoder.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		379C4D12267AB4D91FEC9FE0 /* Runner.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		3A69710752A526E76B49EF26 /* TSMuxer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TSMuxer.swift; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		4B9A42045DDD81388685BF7C /* DirectStream.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DirectStream.swift; sourceTree = "<group>"; };
 		5E2B2759DA4339DB289163E7 /* SampleHandler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VideoEncoder.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
@@ -83,6 +92,7 @@
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BD70FD34780535E4E1601503 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D2F80705882D5B9A8BFE7E50 /* StreamUploader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamUploader.swift; sourceTree = "<group>"; };
 		D724CF811F9BF9D1C9084CF6 /* ScreenShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ScreenShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -111,6 +121,7 @@
 				5E2B2759DA4339DB289163E7 /* SampleHandler.swift */,
 				BD70FD34780535E4E1601503 /* Info.plist */,
 				13F2FE16E9B91F954CB65282 /* ScreenShare.entitlements */,
+				D5DC8087E69D4095E3ABBA10 /* Direct */,
 			);
 			name = ScreenShare;
 			path = ScreenShare;
@@ -172,6 +183,19 @@
 				379C4D12267AB4D91FEC9FE0 /* Runner.entitlements */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		D5DC8087E69D4095E3ABBA10 /* Direct */ = {
+			isa = PBXGroup;
+			children = (
+				3A69710752A526E76B49EF26 /* TSMuxer.swift */,
+				7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */,
+				1C7343658ADE621143073410 /* AudioEncoder.swift */,
+				D2F80705882D5B9A8BFE7E50 /* StreamUploader.swift */,
+				4B9A42045DDD81388685BF7C /* DirectStream.swift */,
+			);
+			name = Direct;
+			path = Direct;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -347,6 +371,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				8BF2A0A96A8D0C715C9864E8 /* SampleHandler.swift in Sources */,
+				AFD291294B62C6E42C2CA648 /* TSMuxer.swift in Sources */,
+				06B899703085FC30586980D5 /* VideoEncoder.swift in Sources */,
+				93057BD6026E0AE88B716680 /* AudioEncoder.swift in Sources */,
+				E1B095CB4F430083718D241E /* StreamUploader.swift in Sources */,
+				B7F7DD53C94C6BFB72896031 /* DirectStream.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

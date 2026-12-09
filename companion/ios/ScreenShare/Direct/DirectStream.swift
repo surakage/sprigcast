@@ -1,0 +1,151 @@
+// SprigCast Companion: the direct stream, screen (and its sound) straight from this extension to SprigCast.
+//
+// Used when the app saved a direct link (it does so only after SprigCast's /caps said "mpegts-h264"); otherwise
+// the extension hands frames to the app as before (WebRTC). Here the app isn't in the path at all, so the
+// share keeps going whatever the app does, and the phone's sound comes along.
+import CoreMedia
+import Foundation
+
+/// The leaf this phone shares to, saved by the app in the App Group (channel sprigcast/share).
+struct DirectLink {
+  static let defaultsKey = "directScreenLink"
+  let url: URL  // https://<PC>:<port>/phone/<code>
+  let key: String
+  let fingerprint: String  // sha256 of SprigCast's certificate, lowercase hex
+  let audio: Bool
+
+  static func load(group: String) -> DirectLink? {
+    guard let saved = UserDefaults(suiteName: group)?.dictionary(forKey: defaultsKey),
+      let text = saved["url"] as? String, let url = URL(string: text), url.host != nil,
+      let key = saved["key"] as? String, !key.isEmpty,
+      let print = saved["fingerprint"] as? String, !print.isEmpty
+    else { return nil }
+    return DirectLink(url: url, key: key, fingerprint: print, audio: (saved["audio"] as? Bool) ?? true)
+  }
+}
+
+final class DirectStream {
+  var onEnd: ((String) -> Void)?
+
+  private let video = VideoEncoder()
+  private let audio: AudioEncoder?
+  private let upload: StreamUploader
+  private let lock = NSLock()  // guards muxer + zero (video and sound call in from different threads)
+  private var muxer: TSMuxer
+  private var zero: Double?
+  private var dropping = false
+  private var lastVideo: Double = 0  // uptime of the last picture handed to the encoder
+  private var lastTime: Double = 0  // its stream time
+  private var idle: DispatchSourceTimer?
+  private let work = DispatchQueue(label: "sprigcast.screenshare.direct", qos: .userInitiated)
+  private var busyEncoding = false
+  // counts for the log
+  private var sentFrames = 0, skipped = 0, soundFrames = 0, bytes = 0
+  private var summaryAt = ProcessInfo.processInfo.systemUptime
+
+  init(link: DirectLink) {
+    upload = StreamUploader(link: link)
+    audio = link.audio ? AudioEncoder() : nil
+    muxer = TSMuxer(hasAudio: link.audio)
+    video.onFrame = { [weak self] data, time, key in self?.packVideo(data, time: time, keyframe: key) }
+    audio?.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
+    upload.onEnd = { [weak self] why in self?.finish(why) }
+  }
+
+  func start() {
+    ShareLog.write("direct stream: starting (H.264 + \(audio == nil ? "no sound" : "AAC sound") in MPEG-TS)")
+    upload.start()
+    let timer = DispatchSource.makeTimerSource(queue: work)
+    timer.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
+    timer.setEventHandler { [weak self] in self?.resendIfStill() }
+    timer.resume()
+    idle = timer
+  }
+
+  func stop() {
+    idle?.cancel()
+    idle = nil
+    upload.stop()
+    work.sync { video.close() }
+  }
+
+  /// A screen frame from ReplayKit (already rate-capped and turn-settled by the caller).
+  func screen(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
+    if busyEncoding || upload.busy {
+      skipped += 1
+      if upload.busy { dropping = true }
+      return
+    }
+    busyEncoding = true
+    work.async { [weak self] in
+      guard let self else { return }
+      defer { self.busyEncoding = false }
+      if self.dropping {
+        // frames were skipped: start again from a keyframe so SprigCast never shows a broken picture
+        self.video.keyframeNext()
+        self.dropping = false
+      }
+      _ = self.video.encode(pixels, orientation: orientation, time: time)
+      self.lastVideo = ProcessInfo.processInfo.systemUptime
+      self.lastTime = time
+    }
+  }
+
+  func sound(_ sample: CMSampleBuffer) {
+    work.async { [weak self] in self?.audio?.encode(sample) }
+  }
+
+  private func resendIfStill() {
+    let now = ProcessInfo.processInfo.systemUptime
+    guard lastVideo > 0, now - lastVideo >= 0.5, !upload.busy else { return }
+    // a still screen: the same picture again keeps SprigCast's clock moving
+    lastTime += now - lastVideo
+    lastVideo = now
+    _ = video.repeatLast(time: lastTime)
+  }
+
+  private func ticks(_ time: Double) -> UInt64? {
+    if zero == nil { zero = time - 1 }  // start at 1 s so the clock (100 ms behind) never goes below 0
+    guard let zero, time >= zero else { return nil }
+    return UInt64((time - zero) * 90_000)
+  }
+
+  private func packVideo(_ data: Data, time: Double, keyframe: Bool) {
+    lock.lock()
+    guard let pts = ticks(time) else { return lock.unlock() }
+    let packets = muxer.video(data, pts: pts, keyframe: keyframe)
+    lock.unlock()
+    upload.send(packets)
+    sentFrames += 1
+    bytes += packets.count
+    summarize()
+  }
+
+  private func packAudio(_ data: Data, time: Double) {
+    lock.lock()
+    guard let pts = ticks(time) else { return lock.unlock() }
+    let packets = muxer.audio(data, pts: pts, sampleRate: AudioEncoder.sampleRate, channels: AudioEncoder.channels)
+    lock.unlock()
+    upload.send(packets)
+    soundFrames += 1
+    bytes += packets.count
+  }
+
+  private func summarize() {
+    let now = ProcessInfo.processInfo.systemUptime
+    guard now - summaryAt >= 10 else { return }
+    let span = now - summaryAt
+    ShareLog.write(
+      String(
+        format: "direct stream: %.1f fps, %d frames skipped (Wi-Fi or encoder behind), %.0f kbps, %d sound frames",
+        Double(sentFrames) / span, skipped, Double(bytes * 8) / span / 1000, soundFrames))
+    sentFrames = 0; skipped = 0; soundFrames = 0; bytes = 0
+    summaryAt = now
+  }
+
+  private func finish(_ why: String) {
+    idle?.cancel()
+    idle = nil
+    onEnd?(why)
+  }
+}

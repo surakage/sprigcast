@@ -1,0 +1,133 @@
+// SprigCast Companion: sends the direct stream to the paired SprigCast as one long HTTPS POST.
+//
+// POST /phone/<code>/stream with the phone's key, body chunked and never ending while live. TLS trusts only the
+// certificate the app pinned when it paired (same rule as the app: home network only). If Wi-Fi can't keep
+// up, [busy] turns true and the caller skips frames instead of piling them up here: the newest picture wins.
+import CryptoKit
+import Foundation
+import Network
+
+final class StreamUploader {
+  /// Called once when the stream ends by itself, with words for the user.
+  var onEnd: ((String) -> Void)?
+
+  private let link: DirectLink
+  private let queue = DispatchQueue(label: "sprigcast.screenshare.upload")
+  private var connection: NWConnection?
+  private var inFlight = 0  // bytes handed to the network not yet sent
+  private var ended = false
+  private let limit = 750_000  // about 1 s of video at 6 Mbps
+
+  init(link: DirectLink) { self.link = link }
+
+  /// True while the network is behind: skip frames.
+  var busy: Bool { queue.sync { inFlight > limit } }
+
+  func start() {
+    guard let host = link.url.host, let port = link.url.port.flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) })
+    else { return end("The link to SprigCast is broken. Connect the leaf again.") }
+    let tls = NWProtocolTLS.Options()
+    let pinned = link.fingerprint.lowercased()
+    sec_protocol_options_set_verify_block(
+      tls.securityProtocolOptions,
+      { _, trust, complete in
+        let chain = sec_trust_copy_ref(trust).takeRetainedValue()
+        var match = false
+        if let leaf = SecTrustGetCertificateAtIndex(chain, 0) {
+          let der = SecCertificateCopyData(leaf) as Data
+          match = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined() == pinned
+        }
+        complete(match)
+      }, queue)
+    let tcp = NWProtocolTCP.Options()
+    tcp.noDelay = true
+    let parameters = NWParameters(tls: tls, tcp: tcp)
+    parameters.serviceClass = .interactiveVideo
+    let c = NWConnection(host: NWEndpoint.Host(host), port: port, using: parameters)
+    connection = c
+    c.stateUpdateHandler = { [weak self] state in
+      guard let self else { return }
+      switch state {
+      case .ready:
+        ShareLog.write("direct stream: connected to \(host):\(port)")
+        self.sendHead()
+        self.listen()
+      case .failed(let error):
+        ShareLog.write("direct stream: connection failed: \(error)")
+        self.end("SprigCast didn't answer. Is it open, on the same Wi-Fi?")
+      case .waiting(let error):
+        ShareLog.write("direct stream: waiting: \(error)")
+      default:
+        break
+      }
+    }
+    c.start(queue: queue)
+  }
+
+  func stop() {
+    queue.async {
+      self.ended = true
+      // the last chunk ends the body cleanly
+      self.connection?.send(content: Data("0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+      self.connection?.cancel()
+      self.connection = nil
+    }
+  }
+
+  /// One piece of the stream (whole TS packets).
+  func send(_ data: Data) {
+    guard !data.isEmpty else { return }
+    queue.async {
+      guard let c = self.connection, !self.ended else { return }
+      var chunk = Data(String(data.count, radix: 16).utf8)
+      chunk.append(contentsOf: [13, 10])
+      chunk.append(data)
+      chunk.append(contentsOf: [13, 10])
+      self.inFlight += chunk.count
+      c.send(content: chunk, completion: .contentProcessed { [weak self] error in
+        guard let self else { return }
+        self.inFlight -= chunk.count
+        if let error {
+          ShareLog.write("direct stream: send failed: \(error)")
+          self.end("SprigCast stopped receiving your screen.")
+        }
+      })
+    }
+  }
+
+  private func sendHead() {
+    let path = link.url.path.hasSuffix("/") ? "\(link.url.path)stream" : "\(link.url.path)/stream"
+    let head =
+      "POST \(path) HTTP/1.1\r\nHost: \(link.url.host ?? ""):\(link.url.port ?? 0)\r\nX-Key: \(link.key)\r\n"
+      + "X-Stream: screen\r\nContent-Type: video/mp2t\r\nTransfer-Encoding: chunked\r\n\r\n"
+    connection?.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
+  }
+
+  /// SprigCast only answers when it turns the stream away (or at the end): read why.
+  private func listen() {
+    connection?.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, done, error in
+      guard let self else { return }
+      if let data, let text = String(data: data, encoding: .utf8), text.hasPrefix("HTTP/") {
+        let code = text.split(separator: " ").dropFirst().first.map(String.init) ?? "?"
+        ShareLog.write("direct stream: SprigCast answered \(code)")
+        switch code {
+        case "401": return self.end("SprigCast forgot this phone. Connect the leaf again.")
+        case "404": return self.end("That leaf isn't in SprigCast any more. Pick it again.")
+        default: return self.end("SprigCast stopped receiving your screen (\(code)).")
+        }
+      }
+      if done || error != nil {
+        return self.end("SprigCast stopped receiving your screen.")
+      }
+      self.listen()
+    }
+  }
+
+  private func end(_ why: String) {
+    guard !ended else { return }
+    ended = true
+    connection?.cancel()
+    connection = nil
+    onEnd?(why)
+  }
+}

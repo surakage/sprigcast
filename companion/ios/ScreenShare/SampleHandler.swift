@@ -72,9 +72,17 @@ final class SampleHandler: RPBroadcastSampleHandler {
   // counts for the log, summed every 10 s (sent/resent only on [queue]; seen/skipped on ReplayKit's thread)
   private var seen = 0, skipped = 0, sent = 0, resent = 0, size = ""
   private var summaryAt: TimeInterval = 0
+  private var direct: DirectStream?  // straight to SprigCast's engine (Direct/), when the app saved a direct link
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
     ShareLog.write("started")
+    if let link = DirectLink.load(group: appGroup) {
+      let stream = DirectStream(link: link)
+      stream.onEnd = { [weak self] why in self?.finish(why) }
+      direct = stream
+      stream.start()
+      return
+    }
     guard connect() else {
       ShareLog.write("couldn't reach the app's socket (Screen tab not sharing?)")
       finish("Open SprigCast's Screen tab and tap Share My Screen first.")
@@ -89,6 +97,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
   override func broadcastFinished() {
     ShareLog.write("finished by the user")
+    direct?.stop()
+    direct = nil
     idle?.cancel()
     idle = nil
     queue.sync { closeSocket() }
@@ -132,7 +142,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
-    guard sampleBufferType == .video, socket >= 0 else { return }
+    if let direct, sampleBufferType == .audioApp {
+      direct.sound(sampleBuffer)
+      return
+    }
+    guard sampleBufferType == .video, socket >= 0 || direct != nil else { return }
     let now = ProcessInfo.processInfo.systemUptime
     seen += 1
     guard now - last >= minGap, !busy, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
@@ -152,6 +166,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
       return
     }
     last = now
+    if let direct {
+      let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+      direct.screen(pixels, orientation: CGImagePropertyOrientation(rawValue: orientation) ?? .up, time: time)
+      return
+    }
     busy = true
     queue.async { [weak self] in
       guard let self else { return }

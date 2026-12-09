@@ -1,0 +1,170 @@
+// SprigCast Companion: the phone's hardware H.264 encoder for the direct stream.
+//
+// Each screen frame is turned upright and scaled (long side up to 1920) on the graphics chip, then encoded by
+// VideoToolbox: Main/High profile with no frame reordering (no B-frames), real time, a keyframe every 2 s.
+// When the picture changes shape (the phone turned) the encoder is rebuilt; its first frame is a keyframe
+// carrying the new SPS/PPS, which SprigCast's engine refits to.
+import CoreImage
+import VideoToolbox
+
+final class VideoEncoder {
+  /// Annex B access unit (AUD first, SPS/PPS before keyframes) with its time in seconds.
+  var onFrame: ((Data, Double, Bool) -> Void)?
+
+  private let longSide: CGFloat
+  private let bitrate: Int
+  private let context = CIContext(options: [.cacheIntermediates: false])
+  private var session: VTCompressionSession?
+  private var size: CGSize = .zero
+  private var forceKey = false
+  private(set) var last: CVPixelBuffer?  // the newest upright picture, re-sent while the screen is still
+
+  init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000) {
+    self.longSide = longSide
+    self.bitrate = bitrate
+  }
+
+  deinit { close() }
+
+  func close() {
+    if let session {
+      VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+      VTCompressionSessionInvalidate(session)
+    }
+    session = nil
+    last = nil
+  }
+
+  /// Ask for a keyframe on the next frame (after frames were dropped, so SprigCast can pick up cleanly).
+  func keyframeNext() { forceKey = true }
+
+  /// A new screen frame: turn it upright, scale it, encode it.
+  func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
+    var image = CIImage(cvPixelBuffer: pixels).oriented(orientation)
+    let full = image.extent.size
+    let scale = min(1, longSide / max(full.width, full.height))
+    // even sizes for the encoder
+    let want = CGSize(
+      width: CGFloat(Int(full.width * scale) & ~1), height: CGFloat(Int(full.height * scale) & ~1))
+    image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+    image = image.transformed(
+      by: CGAffineTransform(scaleX: want.width / full.width, y: want.height / full.height))
+    if want != size || session == nil {
+      guard open(want) else { return false }
+    }
+    guard let session, let pool = VTCompressionSessionGetPixelBufferPool(session) else { return false }
+    var out: CVPixelBuffer?
+    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+    guard let out else { return false }
+    context.render(image, to: out)
+    last = out
+    return submit(out, time: time)
+  }
+
+  /// Send the last picture again (still screen), with a new time.
+  func repeatLast(time: Double) -> Bool {
+    guard let last else { return false }
+    return submit(last, time: time)
+  }
+
+  private func submit(_ buffer: CVPixelBuffer, time: Double) -> Bool {
+    guard let session else { return false }
+    var props: CFDictionary? = nil
+    if forceKey {
+      props = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary
+      forceKey = false
+    }
+    let pts = CMTime(seconds: time, preferredTimescale: 90_000)
+    let status = VTCompressionSessionEncodeFrame(
+      session, imageBuffer: buffer, presentationTimeStamp: pts, duration: .invalid,
+      frameProperties: props, infoFlagsOut: nil
+    ) { [weak self] status, _, sample in
+      guard status == noErr, let sample, let self else { return }
+      self.deliver(sample)
+    }
+    return status == noErr
+  }
+
+  private func open(_ want: CGSize) -> Bool {
+    if let session {
+      VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+      VTCompressionSessionInvalidate(session)
+    }
+    session = nil
+    var made: VTCompressionSession?
+    let attributes: [CFString: Any] = [
+      kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+      kCVPixelBufferWidthKey: Int(want.width),
+      kCVPixelBufferHeightKey: Int(want.height),
+      kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+    ]
+    let status = VTCompressionSessionCreate(
+      allocator: nil, width: Int32(want.width), height: Int32(want.height), codecType: kCMVideoCodecType_H264,
+      encoderSpecification: nil, imageBufferAttributes: attributes as CFDictionary, compressedDataAllocator: nil,
+      outputCallback: nil, refcon: nil, compressionSessionOut: &made)
+    guard status == noErr, let made else {
+      ShareLog.write("the video encoder didn't start (\(status)) at \(Int(want.width))x\(Int(want.height))")
+      return false
+    }
+    func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(made, key: key, value: value) }
+    set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
+    set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
+    set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
+    set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 2 as CFNumber)
+    set(kVTCompressionPropertyKey_MaxKeyFrameInterval, 60 as CFNumber)
+    set(kVTCompressionPropertyKey_ExpectedFrameRate, 30 as CFNumber)
+    set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
+    // never more than 1.5x the average in any second, so a busy screen can't flood the Wi-Fi
+    set(kVTCompressionPropertyKey_DataRateLimits, [bitrate * 3 / 2 / 8, 1] as CFArray)
+    VTCompressionSessionPrepareToEncodeFrames(made)
+    session = made
+    size = want
+    forceKey = true
+    ShareLog.write("video encoder: H.264 \(Int(want.width))x\(Int(want.height)), \(bitrate / 1000) kbps")
+    return true
+  }
+
+  // MARK: AVCC -> Annex B
+
+  private static let startCode: [UInt8] = [0, 0, 0, 1]
+
+  private func deliver(_ sample: CMSampleBuffer) {
+    guard let block = CMSampleBufferGetDataBuffer(sample) else { return }
+    let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+    let keyframe = !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
+    var out = Data(Self.startCode + [0x09, 0xF0])  // access unit delimiter
+    if keyframe, let format = CMSampleBufferGetFormatDescription(sample) {
+      var count = 0
+      CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+        format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil,
+        parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
+      for i in 0..<count {
+        var pointer: UnsafePointer<UInt8>?
+        var length = 0
+        if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+          format, parameterSetIndex: i, parameterSetPointerOut: &pointer, parameterSetSizeOut: &length,
+          parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr, let pointer
+        {
+          out.append(contentsOf: Self.startCode)
+          out.append(pointer, count: length)
+        }
+      }
+    }
+    let total = CMBlockBufferGetDataLength(block)
+    var avcc = Data(count: total)
+    let copied = avcc.withUnsafeMutableBytes { raw in
+      CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: total, destination: raw.baseAddress!)
+    }
+    guard copied == kCMBlockBufferNoErr else { return }
+    var at = 0
+    while at + 4 <= total {
+      let n = Int(avcc[at]) << 24 | Int(avcc[at + 1]) << 16 | Int(avcc[at + 2]) << 8 | Int(avcc[at + 3])
+      at += 4
+      guard n > 0, at + n <= total else { break }
+      out.append(contentsOf: Self.startCode)
+      out.append(avcc[at..<(at + n)])
+      at += n
+    }
+    onFrame?(out, CMSampleBufferGetPresentationTimeStamp(sample).seconds, keyframe)
+  }
+}
