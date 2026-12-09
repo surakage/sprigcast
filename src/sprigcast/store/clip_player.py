@@ -52,12 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 13, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 14, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "The clip's title sits on the clip itself: Lower Strip, Corner Tag or Joined Caption."}
+          "new": "Simulate a clip or a raider's clip from the Preview. The clip's title sits on the clip itself: Lower Strip, Corner Tag or Joined Caption."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -344,8 +344,14 @@ class ClipPlayerSource(MediaSource):
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """The clip's frame and the game's cover in their corner, round a stand-in clip (the pop-up's Preview)."""
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """(Dew's sweep 54) the Preview's Simulate: a clip of yours with its title, or a raider's clip."""
+        return [("twitch:clip", "Clip Plays", "twitch"), ("twitch:raid", "Raider's Clip", "twitch")]
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """The clip's frame and the game's cover in their corner, round a stand-in clip (the pop-up's Preview).
+        simulation "twitch:raid": a raider's clip, its RAID chip and no box art; "twitch:clip": another of yours."""
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QColor, QLinearGradient
 
@@ -356,8 +362,14 @@ class ClipPlayerSource(MediaSource):
         shade.setColorAt(0, QColor("#1d3b2e"))
         shade.setColorAt(1, QColor("#0d1613"))
         p.fillRect(QRectF(MARGIN + 4, MARGIN + 4, VIDEO_W - 8, VIDEO_H - 8), shade)
-        frame = paint_frame(frame_settings({**cls.defaults, **settings}), sample_art("pumpkit"), detail,
-                            ("Moplet's perfect no-hit run on the final boss", "Clipped by Kettlekit", False))
+        if simulation == "twitch:raid":
+            cover, title = "", ("Barely made it out of the swamp", "Raid from Moplet · Clipped by Moplet", True)
+        elif simulation == "twitch:clip":
+            cover, title = sample_art("pumpkit"), ("That Was So Close", "Clipped by Hootlet", False)
+        else:
+            cover, title = sample_art("pumpkit"), ("Moplet's perfect no-hit run on the final boss",
+                                                   "Clipped by Kettlekit", False)
+        frame = paint_frame(frame_settings({**cls.defaults, **settings}), cover, detail, title)
         p.drawImage(QRectF(0, 0, FRAME_W, FRAME_H), frame)
         p.end()
         return image

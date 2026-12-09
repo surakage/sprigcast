@@ -1455,6 +1455,18 @@ class SettingsDialog(CardDialog):
             for b in boxes:
                 if b.width() != widest:
                     b.setFixedWidth(widest)
+        for group in getattr(self, "_small_groups", []):
+            pairs = [(b, m) for b, m in group if shiboken6.isValid(b)]
+            if len(pairs) < 2:
+                continue
+            widest = max(max(b.width(), b.sizeHint().width()) for b, _ in pairs)
+            marks = [m for _, m in pairs if m is not None and shiboken6.isValid(m)]
+            spot = max((m.sizeHint().width() for m in marks), default=0)
+            for b, _ in pairs:
+                if b.width() != widest:
+                    b.setFixedWidth(widest)
+            for m in marks:
+                m.setFixedWidth(spot)
 
     def _steady_step(self) -> None:
         """(Lichen, 0.6 test build 2: Live Captions' pop-up still changed size and moved with each tab) right after
@@ -1681,7 +1693,7 @@ class SettingsDialog(CardDialog):
                         for k in places:
                             self.rows[k] = grid
                     continue
-                if self._plain_number(key, defaults):
+                if self._plain_number(key, defaults) or self._unit_float(key, defaults, units):
                     small.append((key, self._field(key, defaults[key], settings.get(key, defaults[key]))))
                     continue
                 self._small_line(box, small, units)
@@ -1830,9 +1842,21 @@ class SettingsDialog(CardDialog):
         return (isinstance(value, int) and not isinstance(value, bool) and key not in self.ranges
                 and key not in self.choices and key not in self.secrets)
 
+    def _unit_float(self, key: str, defaults: dict[str, Any], units: dict) -> bool:
+        """(Dew's sweep 54) a decimal with a unit and nothing else (Clip Player's Speed ×) lines up with the small
+        boxes beside it; a time (seconds, minutes) keeps its own H:M:S boxes."""
+        value = defaults.get(key)
+        return (isinstance(value, float) and bool(units.get(key)) and key not in ("seconds", "minutes")
+                and key not in self.ranges and key not in self.choices and key not in self.secrets)
+
     def _small_line(self, box: QVBoxLayout, small: list, units: dict) -> None:
         """Up to three small boxes side by side, each name over its box and its unit (min) beside it, outside."""
-        across = 2 if any(units.get(k) for k, _ in small) else 3  # a unit beside each box: two fit the pop-up
+        any_unit = any(units.get(k) for k, _ in small)
+        across = 2 if any_unit else 3  # a unit beside each box: two fit the pop-up
+        group: list = []  # (Dew's sweep 54) every box of these lines one width, every unit spot one width: columns line up
+        if small:
+            self._small_groups = getattr(self, "_small_groups", [])
+            self._small_groups.append(group)
         while small:
             part, small[:] = small[:across], small[across:]
             row = QWidget()
@@ -1848,10 +1872,12 @@ class SettingsDialog(CardDialog):
                 boxed.setSpacing(6)
                 boxed.addWidget(widget)
                 unit = units.get(key, "")
-                if unit:
-                    mark = QLabel(tr(unit))
+                mark = None
+                if any_unit:  # a box with no unit keeps an empty spot, so the next box starts where the others do
+                    mark = QLabel(tr(unit) if unit else "")
                     mark.setStyleSheet(NAME_CSS)
                     boxed.addWidget(mark)
+                group.append((widget, mark))
                 boxed.addStretch(1)
                 cell.addLayout(boxed)
                 line.addLayout(cell)
