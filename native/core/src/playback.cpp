@@ -16,6 +16,7 @@
 // waits, against 120 ms plus a 50 ms card buffer plus the mix's 21 ms blocks for the monitor mix. The card is given
 // DIRECT_AHEAD_S at a time.
 #include "base.h"
+#include "asio_host.h"
 #include "sound_devices.h"
 
 #include <algorithm>
@@ -401,7 +402,37 @@ struct sc_playback {
         return going;
     }
 
+    // Two outputs of an audio interface through its own ASIO driver (asio_host.h): the driver's thread asks for each
+    // buffer (a few ms) and gets what's waiting; with the instrument read from the same driver, its sound of that
+    // very buffer is already here (asio_host.cpp hands inputs out first).
+    void asio_play(const sc::asio::Where &where) {
+        const std::wstring name = where.driver + L" Out " + std::to_wstring(where.first + 1) + L"+" +
+                                  std::to_wstring(where.first + 2);
+        while (!stop) {
+            std::string error;
+            const int id = sc::asio::add_output(
+                where, [this](float *frames, size_t count, int rate) {
+                    pull(rate);
+                    fill(frames, count, 2, rate);
+                }, &error);
+            if (id < 0) {
+                set_state(SC_CAPTURE_LOST, error + ", retrying", name);
+                wait(RETRY);
+                continue;
+            }
+            set_state(SC_CAPTURE_CAPTURING, "", name);
+            while (!stop && sc::asio::running(id)) wait(std::chrono::milliseconds(200));
+            sc::asio::remove(id);
+            if (!stop) set_state(SC_CAPTURE_LOST, "the ASIO driver stopped, retrying", name);
+        }
+    }
+
     void play() {
+        sc::asio::Where where;
+        if (sc::asio::parse(device, where)) {
+            asio_play(where);
+            return;
+        }
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         {
             ComPtr<IMMDeviceEnumerator> devices;

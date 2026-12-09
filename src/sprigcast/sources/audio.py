@@ -166,7 +166,11 @@ def list_audio_devices(loopback: bool, rescan: bool = True, max_age: float | Non
             elif not is_loop and info["maxInputChannels"] > 0 and (not loopback or is_mixer_app_device(name)):
                 devices.setdefault(name, AudioDevice(name, False))
         found = list(devices.values())
-        return sorted(found, key=lambda d: not d.mixer_app) if loopback else found
+    if loopback:
+        return sorted(found, key=lambda d: not d.mixer_app)
+    from sprigcast.audio import asio
+
+    return found + [AudioDevice(label, False) for label in asio.inputs()]  # audio interfaces' own drivers
 
 
 RESCAN_EVERY_S = 10.0  # background rescans no closer than this
@@ -213,7 +217,9 @@ def list_playback_devices(rescan: bool = False) -> list[str]:
             name = str(info["name"])
             if not info.get("isLoopbackDevice") and info["maxOutputChannels"] > 0 and name not in names:
                 names.append(name)
-        return names
+    from sprigcast.audio import asio
+
+    return names + asio.outputs()  # audio interfaces' own drivers (ASIO), to hear the monitor on
 
 
 def mac_outputs() -> list[str]:
@@ -344,6 +350,10 @@ class _WasapiSource(Source):
         device = str(self.settings.get("device", DEFAULT))
         if device == DEFAULT:
             return ("", self.loopback)
+        from sprigcast.audio import asio
+
+        if not self.loopback and asio.is_label(device):
+            return (asio.engine_device(device), False)  # an audio interface's own driver (ASIO, Windows)
         if sys.platform.startswith("linux"):
             from sprigcast.sources import pulse
 

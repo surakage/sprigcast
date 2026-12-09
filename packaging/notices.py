@@ -50,6 +50,11 @@ EXTRA = [
      "VST3-SDK-LICENSE.txt, next to the helper in SprigCast's engine folder. Source: "
      "https://github.com/steinbergmedia/vst3sdk . VST is a registered trademark of Steinberg Media Technologies "
      "GmbH."),
+    ("ASIO SDK (Steinberg), GPLv3 (inside sprigcore.dll, Windows)", "GPL 3.0",
+     "SprigCast's engine talks to audio interfaces' own ASIO drivers with the headers of Steinberg's official ASIO "
+     "SDK 2.3.4 (Copyright (c) 2025, Steinberg Media Technologies GmbH), used under the SDK's GNU General Public "
+     "License version 3 option. Its license is ASIO-SDK-LICENSE.txt, in SprigCast's engine folder. Source: "
+     "https://www.steinberg.net/asiosdk . ASIO is a trademark of Steinberg Media Technologies GmbH."),
     ("whisper.cpp and ggml (inside SprigCastCaptions)", "MIT",
      "Live captions' helper, which turns speech into words on your own PC, is built with whisper.cpp and ggml "
      "(Copyright (c) 2023-2026 The ggml authors). Its license is WHISPER-CPP-LICENSE.txt, in the captions folder of "

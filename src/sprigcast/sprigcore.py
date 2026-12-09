@@ -1802,6 +1802,8 @@ def _media_sigs() -> dict:
         "sc_playback_close": (None, [vp]),
         "sc_playback_open_direct": (c_int, [ctypes.c_wchar_p, ctypes.POINTER(vp)]),
         "sc_capture_direct": (c_int, [vp, vp, ctypes.c_float]),
+        "sc_asio_drivers": (c_int, [ctypes.c_wchar_p, c_int]),
+        "sc_asio_channels": (c_int, [ctypes.c_wchar_p, ctypes.c_wchar_p, c_int]),
         "sc_visual_open": (c_int, [vp, c_int, c_int, ctypes.POINTER(vp)]),
         "sc_visual_listen": (c_int, [vp, c_int]),
         "sc_visual_set_look": (c_int, [vp, ctypes.POINTER(VisualLook)]),
@@ -2664,6 +2666,41 @@ def open_direct_playback(device: str = "") -> SoundPlayback:
     out = ctypes.c_void_p()
     _check(lib.sc_playback_open_direct(device or "", ctypes.byref(out)))
     return SoundPlayback(lib, out, None)
+
+
+def _wide_text(call) -> str:
+    """A call that writes text into a buffer and returns the length it needed (or a negative error)."""
+    size = 1024
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        need = call(buf, size)
+        if need < 0:
+            _check(need)
+        if need < size:
+            return buf.value
+        size = need + 1
+
+
+def asio_drivers() -> list[str]:
+    """Installed ASIO drivers by name (Windows; none elsewhere or without the engine). Nothing is loaded."""
+    lib = _media_lib()
+    if lib is None:
+        return []
+    return [line for line in _wide_text(lib.sc_asio_drivers).split("\n") if line]
+
+
+def asio_channels(driver: str) -> tuple[list[str], list[str]]:
+    """An ASIO driver's (input names, output names). It's opened for a moment when nothing uses it, so another
+    app holding the interface makes this raise NativeError."""
+    lib = _media_lib()
+    if lib is None:
+        raise NativeError(-5, "the native engine isn't available")
+    ins: list[str] = []
+    outs: list[str] = []
+    for line in _wide_text(lambda buf, size: lib.sc_asio_channels(driver, buf, size)).split("\n"):
+        kind, _, name = line.partition("\t")
+        (ins if kind == "in" else outs if kind == "out" else []).append(name)
+    return ins, outs
 
 
 class SoundVisual:

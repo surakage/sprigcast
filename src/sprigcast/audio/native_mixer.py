@@ -212,7 +212,10 @@ class EngineMonitor:
         """The device as the engine finds it: Windows and a Mac by the name shown, Linux by its sink's name."""
         if not self.device:
             return ""
-        from sprigcast.audio import monitor
+        from sprigcast.audio import asio, monitor
+
+        if asio.is_label(self.device):
+            return asio.engine_device(self.device)  # two outputs of an audio interface's own driver (ASIO)
 
         if monitor.BACKEND == "pulse":
             from sprigcast.sources import pulse

@@ -35,6 +35,7 @@
 #include <thread>
 #include <vector>
 
+#include "asio_host.h"
 #include "sound_devices.h"
 
 #ifdef _WIN32
@@ -985,7 +986,36 @@ struct sc_capture {
         for (auto &[pid, lane] : lanes) lane.close();
     }
 
+    // An audio interface's inputs through its own ASIO driver (asio_host.h): "asio", the driver, the first input
+    // and how many. The driver's thread hands each buffer (a few ms) straight to push(); this thread only watches.
+    void asio_capture(const sc::asio::Where &where) {
+        const std::wstring name = where.driver + L" In " + std::to_wstring(where.first + 1) +
+                                  (where.count == 2 ? L"+" + std::to_wstring(where.first + 2) : L"");
+        drift_name = narrow(name);
+        while (!stop) {
+            std::string error;
+            const int id = sc::asio::add_input(
+                where, [this](const float *frames, size_t count, int channels, int rate) {
+                    push(frames, count, channels, rate);
+                }, &error);
+            if (id < 0) {
+                set_state(SC_CAPTURE_LOST, error + ", retrying", name);
+                wait(RETRY);
+                continue;
+            }
+            set_state(SC_CAPTURE_CAPTURING, "", name);
+            while (!stop && sc::asio::running(id)) wait(std::chrono::milliseconds(200));
+            sc::asio::remove(id);
+            if (!stop) set_state(SC_CAPTURE_LOST, "the ASIO driver stopped, retrying", name);
+        }
+    }
+
     void capture() {
+        sc::asio::Where where;
+        if (!loopback && sc::asio::parse(device, where)) {
+            asio_capture(where);
+            return;
+        }
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (apps) {
             apps_loop();
@@ -1315,6 +1345,34 @@ SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int co
         capture->apps_wanted.assign(pids, pids + count);
         capture->apps_changed = true;
         return SC_OK;
+    });
+}
+
+// ASIO (asio_host.h): writes text into out (cut at size, always ended), returns the length it needed.
+static int copy_text(const std::wstring &text, wchar_t *out, int size) {
+    if (out && size > 0) {
+        const size_t n = std::min(text.size(), static_cast<size_t>(size - 1));
+        std::wmemcpy(out, text.c_str(), n);
+        out[n] = 0;
+    }
+    return static_cast<int>(text.size());
+}
+
+SC_API int sc_asio_drivers(wchar_t *out, int size) {
+    return sc::guarded("sc_asio_drivers", [&]() -> int {
+        std::wstring text;
+        for (const std::wstring &name : sc::asio::drivers()) text += name + L"\n";
+        return copy_text(text, out, size);
+    });
+}
+
+SC_API int sc_asio_channels(const wchar_t *driver, wchar_t *out, int size) {
+    return sc::guarded("sc_asio_channels", [&]() -> int {
+        if (!driver) return sc::fail(SC_ERR_ARGUMENT, "sc_asio_channels: no driver");
+        std::string error;
+        const std::wstring text = sc::asio::channels(driver, &error);
+        if (text.empty()) return sc::fail(SC_ERR_DEVICE, error.empty() ? "no channels" : error);
+        return copy_text(text, out, size);
     });
 }
 
