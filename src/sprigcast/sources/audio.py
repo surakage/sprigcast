@@ -31,6 +31,9 @@ CHANNELS = 2
 MAX_BUFFER = SAMPLE_RATE // 5  # keep at most 200 ms queued, so latency never builds up
 MIC_QUIET_GIVE_UP_S = 30.0  # a Mac mic with no sound this long is taken as gone (avfoundation.packets)
 RETRY_SECONDS = 2.0
+# Mac and Linux: how long a new source waits for the engine to take its device before Python opens it (the start-up
+# log said "capturing ... through pw-record" just before the engine took over, Lichen 0.6 test build 3)
+ENGINE_FIRST_WAIT = 1.5
 DEFAULT_CHECK_S = 2.0  # how often a "Default" sound asks Windows whether its default device changed
 DEFAULT = "default"  # follow the Windows default device
 
@@ -481,12 +484,30 @@ class _WasapiSource(Source):
             if not (self._stop.is_set() or self._restart.is_set()):
                 self._restart.wait(RETRY_SECONDS)
 
+    def _wait_for_engine(self) -> None:
+        """At start: when the engine will most likely read this device, give it a moment to say so, so Python doesn't
+        open its own reader (pw-record, parec, AVFoundation) only to close it again a moment later. Not taken in
+        time (Python-only filters, a device the engine can't open): Python opens it as before."""
+        import os
+
+        from sprigcast import sprigcore
+
+        if not self.engine_reads_here or os.environ.get("SPRIGCAST_NO_NATIVE_CAPTURE"):
+            return
+        try:
+            likely = sprigcore.native_parts()
+        except Exception:  # noqa: BLE001 (no engine: Python opens it now)
+            likely = False
+        if likely and not self._engine_has_it:
+            self._restart.wait(ENGINE_FIRST_WAIT)
+
     def _run_pulse(self) -> None:
         """Linux: the device through PulseAudio or PipeWire (sources/pulse.py), 48 kHz stereo float from parec
         straight into the buffer the mixer reads. "Default" follows the system's default mic or output."""
         from sprigcast.sources import pulse
 
         said = None
+        self._wait_for_engine()
         while not self._stop.is_set():
             self._restart.clear()
             if self._engine_has_it:  # the engine captures it: nothing open here until it hands it back
@@ -542,6 +563,7 @@ class _WasapiSource(Source):
         from sprigcast.sources import avfoundation
 
         failed_with = None
+        self._wait_for_engine()
         while not self._stop.is_set():
             self._restart.clear()
             if self._engine_has_it:  # the engine captures it: nothing open here until it hands it back
