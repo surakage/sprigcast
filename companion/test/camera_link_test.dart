@@ -42,7 +42,9 @@ void main() {
         final key = r.headers.value('X-Key') ?? '';
         got.add('${r.method} ${r.uri.path}${r.uri.hasQuery ? '?${r.uri.query}' : ''} [$key] $body');
         final what = r.uri.pathSegments.last;
-        if (what == 'pair') {
+        if (r.uri.pathSegments[1] != 'abcdefgh') {
+          r.response.statusCode = 404; // no leaf has this code (SprigCast reset, leaf deleted)
+        } else if (what == 'pair') {
           r.response.statusCode = body == '123456' ? 200 : 403;
           r.response.write(body == '123456' ? '{"key": "phonekey"}' : '{}');
         } else if (key != 'phonekey') {
@@ -77,6 +79,14 @@ void main() {
       link.key = 'old';
       final s = CameraSignal(link);
       await expectLater(s.offer('x'), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'unpaired')));
+      s.close();
+    });
+
+    test('a reset SprigCast (no leaf with this code) is gone, not "try again"', () async {
+      final gone = CameraLink(url: Uri.parse('http://127.0.0.1:${server.port}/phone/oldcode1'), key: 'phonekey');
+      final s = CameraSignal(gone);
+      await expectLater(s.offer('x'), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'gone')));
+      expect(await s.caps(), isNull); // caps 404 still just means an older PC
       s.close();
     });
   });

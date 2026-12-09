@@ -56,7 +56,7 @@ object DirectScreen {
     var consentData: Intent? = null
 
     /** Tells Dart what happened: state live / retrying / ended, with a note for the streamer. */
-    var onEvent: ((String, String, Boolean) -> Unit)? = null
+    var onEvent: ((String, String, Boolean, Boolean) -> Unit)? = null
 
     private class Chunk(val bytes: ByteArray, val video: Boolean, val key: Boolean, val at: Long = System.nanoTime())
 
@@ -88,8 +88,8 @@ object DirectScreen {
     private val main = Handler(Looper.getMainLooper())
     private var quietContext: Context? = null
 
-    private fun tell(state: String, note: String, stopped: Boolean = false) =
-        main.post { onEvent?.invoke(state, note, stopped) }
+    private fun tell(state: String, note: String, stopped: Boolean = false, forget: Boolean = false) =
+        main.post { onEvent?.invoke(state, note, stopped, forget) }
 
     /** Starts sharing; the foreground service must already run. False when there's no "Start now" yes. */
     @Synchronized
@@ -416,6 +416,7 @@ object DirectScreen {
     private fun startSending(url: String, key: String, fingerprint: String?) {
         val thread = Thread({
             var wait = 1L
+            var tries = 0
             while (running && !Thread.currentThread().isInterrupted) {
                 val note = try {
                     send(url, key, fingerprint)
@@ -423,7 +424,7 @@ object DirectScreen {
                 } catch (e: StopSharing) {
                     if (running) {
                         main.post { stop() }
-                        tell("ended", e.message ?: "SprigCast stopped taking the screen.")
+                        tell("ended", e.message ?: "SprigCast stopped taking the screen.", forget = e.forget)
                     }
                     return@Thread
                 } catch (e: InterruptedException) {
@@ -433,6 +434,13 @@ object DirectScreen {
                     "Lost SprigCast. Trying again…"
                 }
                 if (!running) return@Thread
+                if (connectedOnce) { tries = 0; connectedOnce = false }
+                // about a minute of no SprigCast: stop capturing the screen for nothing (was retrying forever)
+                if (++tries > 10) {
+                    main.post { stop() }
+                    tell("ended", "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again.")
+                    return@Thread
+                }
                 tell("retrying", note ?: "Lost SprigCast. Trying again…")
                 try { Thread.sleep(wait * 1000) } catch (_: InterruptedException) { return@Thread }
                 wait = min(wait * 2, 8)
@@ -442,7 +450,15 @@ object DirectScreen {
         sendThread = thread
     }
 
-    private class StopSharing(message: String) : Exception(message)
+    /** Stop for good. [forget]: the link itself is dead (SprigCast reset, leaf deleted, phone forgotten). */
+    private class StopSharing(message: String, val forget: Boolean = false) : Exception(message)
+
+    @Volatile private var connectedOnce = false
+
+    private fun refused(code: Int) {
+        if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.", forget = true)
+        if (code == 404) throw StopSharing("This leaf isn't in SprigCast anymore. Link it again.", forget = true)
+    }
 
     private fun send(url: String, key: String, fingerprint: String?) {
         val target = URL(url.trimEnd('/') + "/stream")
@@ -460,11 +476,16 @@ object DirectScreen {
             connection.outputStream
         } catch (e: IOException) {
             val code = try { connection.responseCode } catch (_: Exception) { 0 }
-            if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.")
+            refused(code)
+            if (e is javax.net.ssl.SSLPeerUnverifiedException || e.cause is java.security.cert.CertificateException) {
+                // a new certificate: SprigCast was reinstalled or reset, so this link can't be trusted any more
+                throw StopSharing("This PC's camera link changed since you connected. Link the leaf again.", forget = true)
+            }
             throw e
         }
         queue.clear()
         connected = true
+        connectedOnce = true
         askKeyframe()
         tell("live", "Live in SprigCast")
         try {
@@ -480,7 +501,7 @@ object DirectScreen {
                 calm(now)
             }
             out.close() // ends the chunked body: SprigCast sees a clean stop
-            if (connection.responseCode == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.")
+            refused(connection.responseCode)
         } finally {
             connected = false
             connection.disconnect()
