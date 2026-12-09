@@ -1,7 +1,7 @@
 name: Companion app
 
 # The SprigCast Companion phone app (companion/, Flutter): analyze, run its tests, and check that it still
-# compiles for Android. Nothing is published here; release builds go through the release workflow later.
+# compiles for Android and iPhone. Nothing is published here; release builds go through the release workflow later.
 on:
   workflow_dispatch:
   pull_request:
@@ -29,3 +29,20 @@ jobs:
       - run: flutter test
       - name: Android compiles
         run: flutter build apk --debug
+
+  ios:
+    # iPhone compile check on a Mac runner. Unsigned: signing and TestFlight come later (Hawthorn).
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter pub get
+      - name: iPhone compiles
+        run: flutter build ios --debug --no-codesign

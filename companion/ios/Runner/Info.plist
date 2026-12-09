@@ -4,6 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code SprigCast shows to connect, and send your camera to SprigCast.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Send your voice to SprigCast with your camera.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to SprigCast on your PC over your home Wi-Fi.</string>
 	<key>NSAppTransportSecurity</key>
