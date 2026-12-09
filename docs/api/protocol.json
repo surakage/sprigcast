@@ -4817,7 +4817,7 @@
     {
       "name": "phone.cameras",
       "group": "phone",
-      "about": "The garden's Phone Camera leaves: where a phone sends its camera (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).",
+      "about": "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
@@ -4825,7 +4825,7 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired}"
         }
       ]
     },

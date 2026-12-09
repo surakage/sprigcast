@@ -174,7 +174,7 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
                                                 settings={"phone": "abc123", "url": ""}))
     api = NativeApi(host)
     out = api.run("phone.cameras", {})
-    assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "url": "",
+    assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
                                 "live": False, "state": "", "paired": False}]}
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
     assert got["key"] and got["url"] == ""  # no page running here: no address yet
@@ -186,6 +186,19 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
         assert not srv.knows("abc123", got["key"])
     with pytest.raises(ApiError):
         api.run("phone.cameraKey", {"source": "Mic"})  # not a Phone Camera leaf
+
+
+def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SourceConfig
+
+    monkeypatch.setattr(phone_camera, "_server", PhoneServer(tmp_path))
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-2", name="Phone Screen", kind="browser",
+                                                settings={"phone": "def456", "phone_kind": "screen", "url": ""}))
+    assert NativeApi(host).run("phone.cameras", {})["cameras"][0]["kind"] == "screen"
 
 
 def test_phone_cameras_with_none():
