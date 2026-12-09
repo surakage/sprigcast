@@ -43,17 +43,18 @@ from sprigcast.community import number as _n
 from sprigcast.community import words as _words
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted, showing
+from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 13, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 14, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
+          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -360,9 +361,9 @@ class FanCrownSource(Source):
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (W, H)
+    own_sprig = (round(H * 600 / 290), H)  # the family card's own shape (600 x 290), drawn H tall
     own_sprig_corner = "top_left"
-    own_sprig_height = 0.14
+    own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
 
     @classmethod
