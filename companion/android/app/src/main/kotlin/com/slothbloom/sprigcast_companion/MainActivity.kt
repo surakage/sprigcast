@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
                             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
                         maxLongSide = call.argument<Int>("maxLongSide") ?: 1920,
                         fps = call.argument<Int>("fps") ?: 30,
+                        hevc = call.argument<Boolean>("hevc") == true,
                     ),
                 )
                 "stop" -> {

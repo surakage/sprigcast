@@ -171,6 +171,8 @@ class CameraSender extends ChangeNotifier {
         'key': signal.link.key,
         'fingerprint': signal.link.fingerprint,
         'audio': true,
+        // lighter on the PC and Wi-Fi when SprigCast plays HEVC; the extension falls back to H.264 by itself
+        if (formats.contains('mpegts-hevc')) 'video': 'hevc',
       });
       await _share.invokeMethod('showPicker');
     } on MissingPluginException {
@@ -217,7 +219,8 @@ class CameraSender extends ChangeNotifier {
   Future<bool> _androidDirect() async {
     androidDirect = false;
     final caps = await signal.caps();
-    if (!((caps?['stream'] as List?) ?? const []).contains('mpegts-h264')) return false;
+    final formats = (caps?['stream'] as List?) ?? const [];
+    if (!formats.contains('mpegts-h264')) return false;
     try {
       _direct.setMethodCallHandler(_onDirect);
       if (await _direct.invokeMethod<bool>('consent', {'sound': mic}) != true) {
@@ -237,6 +240,8 @@ class CameraSender extends ChangeNotifier {
               'sound': mic,
               'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
               'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
+              // HEVC when SprigCast plays it and the phone has a hardware encoder (else H.264, decided on the phone)
+              'hevc': formats.contains('mpegts-hevc'),
             }) ==
             true;
       }

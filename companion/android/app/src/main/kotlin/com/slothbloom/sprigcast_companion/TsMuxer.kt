@@ -5,11 +5,11 @@ import java.io.ByteArrayOutputStream
 /**
  * A small MPEG-TS packer for the direct stream to SprigCast's engine (the same layout as the iPhone's TSMuxer.swift).
  *
- * One program: H.264 video (PID 0x100, carries the clock) and, when there is sound, AAC in ADTS (PID 0x101).
+ * One program: H.264 or HEVC video (PID 0x100, carries the clock) and, when there is sound, AAC in ADTS (PID 0x101).
  * PAT and PMT go before every keyframe, so SprigCast can join or rejoin within one keyframe gap (2 s).
  * Times are in 90 kHz ticks. Nothing here touches the network; it only turns frames into 188-byte packets.
  */
-class TsMuxer(hasAudio: Boolean) {
+class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
     companion object {
         const val PACKET = 188
         private const val PAT_PID = 0
@@ -89,9 +89,10 @@ class TsMuxer(hasAudio: Boolean) {
             out.write(table(PMT_PID, pmtSection()))
         }
         // access unit delimiter first, as the engine's parser likes
-        val au = ByteArray(6 + annexB.size)
-        byteArrayOf(0, 0, 0, 1, 0x09, 0xF0.toByte()).copyInto(au)
-        annexB.copyInto(au, 6)
+        val aud = if (hevc) byteArrayOf(0, 0, 0, 1, 0x46, 0x01, 0x50) else byteArrayOf(0, 0, 0, 1, 0x09, 0xF0.toByte())
+        val au = ByteArray(aud.size + annexB.size)
+        aud.copyInto(au)
+        annexB.copyInto(au, aud.size)
         // the clock runs a little behind the pictures so the decoder always has them in time
         val pcr = if (pts >= 9000) pts - 9000 else 0
         packetize(out, VIDEO_PID, pes(0xE0, au, pts, bounded = false), pcr, keyframe)
@@ -124,7 +125,7 @@ class TsMuxer(hasAudio: Boolean) {
         body.write(byteArrayOf(0x00, 0x01, (0xC1 or (pmtVersion shl 1)).toByte(), 0x00, 0x00))
         body.write(byteArrayOf((0xE0 or (VIDEO_PID shr 8)).toByte(), (VIDEO_PID and 0xFF).toByte())) // PCR PID
         body.write(byteArrayOf(0xF0.toByte(), 0x00)) // no program descriptors
-        body.write(byteArrayOf(0x1B, (0xE0 or (VIDEO_PID shr 8)).toByte(), (VIDEO_PID and 0xFF).toByte(), 0xF0.toByte(), 0x00))
+        body.write(byteArrayOf((if (hevc) 0x24 else 0x1B).toByte(), (0xE0 or (VIDEO_PID shr 8)).toByte(), (VIDEO_PID and 0xFF).toByte(), 0xF0.toByte(), 0x00))
         if (hasAudio) {
             body.write(byteArrayOf(0x0F, (0xE0 or (AUDIO_PID shr 8)).toByte(), (AUDIO_PID and 0xFF).toByte(), 0xF0.toByte(), 0x00))
         }
