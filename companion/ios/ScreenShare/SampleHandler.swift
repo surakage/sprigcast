@@ -67,6 +67,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private var last: TimeInterval = 0
   private var orientation: UInt32?
   private var turnedAt: TimeInterval = -1
+  private var memoryWatch: DispatchSourceMemoryPressure?
   private var lastFrame: Data? // only touched on [queue]
   private var lastSent: TimeInterval = 0 // only touched on [queue]
   private var idle: DispatchSourceTimer?
@@ -98,6 +99,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
         me.report("ended", "Stopped from the SprigCast app.")
         me.finish("Stopped from the SprigCast app.")
       }, Self.stopName, nil, .deliverImmediately)
+    // iOS ends a broadcast that grows past its memory limit without calling broadcastFinished: log the warnings
+    let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    pressure.setEventHandler { [weak pressure] in
+      let level = pressure?.data.contains(.critical) == true ? "critical" : "warning"
+      ShareLog.write(String(format: "memory %@: %.0f MB in use", level, DirectStream.footprintMB()))
+    }
+    pressure.resume()
+    memoryWatch = pressure
     if let link = DirectLink.load(group: appGroup) {
       let stream = DirectStream(link: link)
       stream.onEnd = { [weak self] why in self?.finish(why) }

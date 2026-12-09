@@ -149,10 +149,23 @@ final class DirectStream {
     let level = peak > 0 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "silent"
     ShareLog.write(
       String(
-        format: "direct stream: %.1f fps, %d frames skipped (Wi-Fi or encoder behind), %.0f kbps, %d sound frames, sound peak %@",
-        Double(sentFrames) / span, skipped, Double(bytes * 8) / span / 1000, soundFrames, level))
+        format: "direct stream: %.1f fps, %d frames skipped (Wi-Fi or encoder behind), %.0f kbps, %d sound frames, sound peak %@, memory %.0f MB",
+        Double(sentFrames) / span, skipped, Double(bytes * 8) / span / 1000, soundFrames, level, Self.footprintMB()))
     sentFrames = 0; skipped = 0; soundFrames = 0; bytes = 0
     summaryAt = now
+  }
+
+  /// This extension's memory as iOS counts it against the broadcast limit (about 50 MB; past it iOS ends the
+  /// share without a word).
+  static func footprintMB() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
   }
 
   private func finish(_ why: String) {
