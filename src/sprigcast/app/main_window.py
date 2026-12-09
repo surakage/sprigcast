@@ -601,7 +601,7 @@ def _lighter_hint(collection) -> str:
     return "Try a smaller canvas or 30 fps in Settings → Video"
 
 
-MIC_QUIET_S = 120.0  # Garden check: a mic quiet this long while live or recording is worth a look
+MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app/ready.py QUIET_S, the same)
 
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
@@ -4743,9 +4743,9 @@ class MainWindow(QMainWindow):
                 heard = self.__dict__.setdefault("_heard_at", {})
                 now = time.monotonic()
                 self._last_levels = (now, event.levels)  # Settings → Audio → Devices shows them
-                for source_id, (_peak, rms) in event.levels.items():
-                    if rms > -50:  # above the hiss: something was heard
-                        heard[source_id] = now
+                from sprigcast.app import ready
+
+                ready.note_levels(heard, event.levels, now)  # above the hiss: something was heard
                 if theme.bursting():
                     pass  # a pop-up opening: the meters skip a few beats (moving them was 69 ms of its build)
                 elif self.mode == "live":
@@ -11476,6 +11476,8 @@ class MainWindow(QMainWindow):
 
     def _garden_checks(self, snap) -> list[tuple[str, bool, str]]:
         """Quick yes/no checks, only for things this setup has (no camera: no camera check)."""
+        from sprigcast.app import ready
+
         now = time.monotonic()
         heard = getattr(self, "_heard_at", {})
         checks = []
@@ -11484,12 +11486,20 @@ class MainWindow(QMainWindow):
                  "No sound from your mic in the last two minutes: is it unplugged, or turned down?"),
                 ("audio_output", "Desktop sound", "Desktop sound is coming through",
                  "No desktop sound in the last two minutes (fine if nothing is playing)")):
-            # A capture card's own sound is an audio input too, but not a mic: it said "Mic heard" from the game
-            # while Stream Doctor (which leaves those out) heard nothing from the mic (Dew's app sweep, 12-08).
-            sources = [s for s in self.collection.sources if s.kind == kind
-                       and not (kind == "audio_input" and s.settings.get("capture_of"))]
-            if sources:
+            # Mics: the same answer Stream doctor gives (app/ready.py), so the two never disagree (sweep #25). A
+            # capture card's own sound is an audio input too, but not a mic.
+            if kind == "audio_input":
+                watch = getattr(self, "peak_watch", None)
+                states = ready.mic_states(self.collection.sources, heard, now, watch.loudest() if watch else None)
+                sources = [s for s, _state in states]
+                ok = any(state == ready.HEARD for _s, state in states)
+                quiet = [s.name for s, state in states if state == ready.QUIET] if ok else []
+                if quiet:
+                    ok_tip = f"{ok_tip}; {', '.join(quiet)} heard nothing in the last two minutes"
+            else:
+                sources = [s for s in self.collection.sources if s.kind == kind]
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
+            if sources:
                 if not ok and all(s.settings.get("muted") for s in sources):
                     # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
                     # on a recording going fine).
@@ -11984,6 +11994,7 @@ class MainWindow(QMainWindow):
             render_ms=drawing[1] if drawing else None,
             gpu_pct=doctor.gpu_load(),
             loudest=self.peak_watch.loudest(),
+            heard_at=dict(getattr(self, "_heard_at", {})),
             statuses=dict(self.source_statuses),
             last_streams=doctor.load_last_streams(QSettings()),
             free_gb=doctor.free_space_gb(self._recordings_folder()),
