@@ -1,0 +1,31 @@
+name: Companion app
+
+# The SprigCast Companion phone app (companion/, Flutter): analyze, run its tests, and check that it still
+# compiles for Android. Nothing is published here; release builds go through the release workflow later.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["companion/**", ".github/workflows/companion.yml"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Android compiles
+        run: flutter build apk --debug
