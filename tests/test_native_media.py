@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "native" / "core"
 # the parts of the engine without Direct3D
 MEDIA_SOURCES = ("base.cpp", "ffmpeg.cpp", "media.cpp", "writer.cpp", "mixer.cpp", "capture.cpp", "playback.cpp",
-                 "visual.cpp")
+                 "visual.cpp", "camera_reader_v4l2.cpp")  # the last: Linux's own camera reader (empty elsewhere)
 
 
 @pytest.fixture(scope="session")
