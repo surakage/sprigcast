@@ -94,13 +94,37 @@ class PhoneChatWindow(CardDialog):
         self.on_frame.addWidget(self.address)
         self.on_frame.addWidget(self.code)
         self.on_frame.addWidget(self.code_note)
-        self.joined = QLabel()  # "Galaxy S25 is connected" once a phone used a code
+        self.on_card = self.on_frame.parentWidget()
+
+        # Connected (user 2026-12-09): once a phone used the code the QR card gives way to this one, and the code
+        # ends, so no live code is left on screen. Add Another Phone brings a fresh code back.
+        self.joined_frame = self.section("Connected")
+        self.joined = QLabel()  # "✓ Galaxy S25 Ultra is connected."
         self.joined.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.joined.setWordWrap(True)
+        big = self.joined.font()
+        big.setPixelSize(18)
+        big.setWeight(big.Weight.ExtraBold)
+        self.joined.setFont(big)
         self.joined.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        self.joined.hide()
-        self.on_frame.addWidget(self.joined)
-        self.on_card = self.on_frame.parentWidget()
+        self.joined_note = QLabel(tr("It comes back by itself from now on. You can close this window."))
+        self.joined_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.joined_note.setWordWrap(True)
+        self.joined_note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        self.another = QPushButton(tr("Add Another Phone"))
+        self.another.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
+        self.another.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.another.setAutoDefault(False)
+        self.another.clicked.connect(self._add_another)
+        self.joined_frame.addWidget(self.joined)
+        self.joined_frame.addWidget(self.joined_note)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.another)
+        row.addStretch(1)
+        self.joined_frame.addLayout(row)
+        self.joined_card = self.joined_frame.parentWidget()
+        self.joined_card.hide()
 
         tips = QLabel(tr("No camera? Open the address on the phone and type the code. Remove a phone in "
                          "Settings → Connections."))
@@ -148,6 +172,7 @@ class PhoneChatWindow(CardDialog):
             self.turn_on.hide()
         self.off_card.setVisible(off or host is None)
         self.on_card.setVisible(not off and host is not None)
+        self.joined_card.hide()
         if not off and host is not None:
             self._new_code()
 
@@ -192,11 +217,8 @@ class PhoneChatWindow(CardDialog):
         if pairing is None:
             self._timer.stop()
             return
-        if len(pairing.devices) > self._paired:  # a phone used the code: a fresh one for the next phone
-            self.joined.setText(tr("{name} is connected. The new code is for another phone.",
-                                   name=pairing.devices[-1].name))
-            self.joined.show()
-            self._new_code()
+        if len(pairing.devices) > self._paired:  # a phone used the code: say so, and end the code
+            self._connected(pairing.devices[-1].name)
             return
         locked = pairing.locked_seconds()
         if locked:
@@ -210,6 +232,22 @@ class PhoneChatWindow(CardDialog):
             return
         self.code_note.setText(tr("Code works for {value}:{value2}", value=left // 60,
                                   value2=format(left % 60, "02d")))
+
+    def _connected(self, name: str) -> None:
+        self._timer.stop()
+        self._paired = len(self.pairing.devices)
+        self.pairing.cancel()
+        self.qr.clear()
+        self.joined.setText("\u2713 " + tr("{name} is connected.", name=name))
+        self.on_card.hide()
+        self.joined_card.show()
+        self.adjustSize()
+
+    def _add_another(self) -> None:
+        self.joined_card.hide()
+        self.on_card.show()
+        self._new_code()
+        self.adjustSize()
 
     def _closed(self) -> None:
         self._timer.stop()
