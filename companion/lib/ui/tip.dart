@@ -42,10 +42,21 @@ class _TipButtonState extends State<TipButton> {
     return FutureBuilder<bool>(
       future: allowed,
       builder: (context, snap) => snap.data == true
-          ? IconButton(
-              tooltip: 'Tip',
-              icon: Icon(Icons.favorite_border_rounded, color: Canopy.muted),
-              onPressed: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Tooltip(
+                message: 'Tip',
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
+                  // No job colour on the sheet yet, so a plain pearl disc (never pink: that's On Air).
+                  child: const HeaderDisc(
+                    fill: Canopy.pearl,
+                    icon: Icons.favorite_border_rounded,
+                    iconColor: Canopy.pearlText,
+                  ),
+                ),
+              ),
             )
           : const SizedBox.shrink(),
     );

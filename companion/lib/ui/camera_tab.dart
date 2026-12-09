@@ -241,12 +241,10 @@ class _CameraTabState extends State<CameraTab> {
           ),
         ),
         const SizedBox(height: 10),
-        CanopyButton(
+        CanopyButton.job(
+          sending ? Canopy.remove : Canopy.save,
           big: true,
           label: screen ? (sending ? 'Stop Sharing' : 'Share My Screen') : (sending ? 'Stop Sending' : 'Start Sending'),
-          fill: sending ? Canopy.pearl : Canopy.accent,
-          ink: sending ? Canopy.pearlText : Canopy.accentText,
-          edge: sending ? Canopy.buttonEdge : Canopy.accent,
           onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
         ),
         const SizedBox(height: 8),
@@ -272,8 +270,7 @@ class _CameraTabState extends State<CameraTab> {
   }
 
   /// SprigCast's phone leaves for this tab. Newer PCs mark each leaf "kind": "camera" or "screen" (a Phone Screen
-  /// leaf), so each tab lists only its own kind. Older PCs don't, so the Screen tab leaves out the leaf the Camera
-  /// tab already sends to and lists leaves named for the screen first.
+  /// leaf), so each tab lists only its own kind. Older PCs don't, so names and the other tab's leaf decide.
   bool kinds = false; // the PC marks leaves camera or screen (it has Phone Screen leaves)
   Future<Map<String, dynamic>>? listed;
 
@@ -285,36 +282,39 @@ class _CameraTabState extends State<CameraTab> {
       final want = screen ? 'screen' : 'camera';
       return {...got, 'cameras': all.where((c) => (c['kind'] == 'screen' ? 'screen' : 'camera') == want).toList()};
     }
-    if (!screen) return got;
-    final used = (await const CameraKeeper('camera').load())?.url;
-    final free = all.where((c) {
-      if (used == null) return true;
-      final u = Uri.tryParse('${c['url']}');
-      return u == null || u.host != used.host || u.port != used.port || u.path != used.path;
-    }).toList();
+    // Older PCs: a leaf named for the screen, or the one the Screen tab sends to, is a screen leaf; the rest are
+    // cameras. Each tab lists only its own, so Phone Screen never shows under Camera.
     bool named(Map c) => '${c['name']}'.toLowerCase().contains('screen');
-    free.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
-    return {...got, 'cameras': free};
+    final other = (await CameraKeeper(screen ? 'camera' : 'screen').load())?.url;
+    bool usedByOther(Map c) {
+      if (other == null) return false;
+      final u = Uri.tryParse('${c['url']}');
+      return u != null && u.host == other.host && u.port == other.port && u.path == other.path;
+    }
+
+    final mine = all.where((c) => !usedByOther(c) && (screen ? true : !named(c))).toList();
+    if (screen) mine.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
+    return {...got, 'cameras': mine};
   }
 
   Widget _connect() {
     final m = widget.model;
     final fromList = m.features.contains('phone.cameras') && m.link == Link.connected;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
         Section(
-          title: screen ? 'Pick A Screen Leaf' : 'Pick A Camera Leaf',
+          title: screen ? 'Pick Where Your Screen Goes' : 'Connect a Phone Camera Leaf',
           child: Text(
             !screen
-                ? 'In SprigCast: + Add → Phone Camera. Then pick it below.'
+                ? 'Add a Phone Camera leaf in SprigCast.'
                 : kinds
-                ? 'In SprigCast: + Add → Phone Screen (Wi-Fi). Then pick it below.'
-                : 'In SprigCast: + Add → Phone Camera, named Phone Screen. Then pick it below.',
-            style: TextStyle(color: Canopy.muted, fontSize: 14, height: 1.4),
+                ? 'Add a Phone Screen (Wi-Fi) leaf in SprigCast.'
+                : 'Add a Phone Camera leaf named Phone Screen in SprigCast.',
+            style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (fromList)
           FutureBuilder<Map<String, dynamic>>(
             future: listed ??= _leaves(),
@@ -336,14 +336,15 @@ class _CameraTabState extends State<CameraTab> {
                       for (final c in cameras)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: CanopyButton(
-                            label: '${c['name']}',
+                          child: _LeafRow(
+                            name: '${c['name']}',
+                            screen: c['kind'] == 'screen' || (c['kind'] == null && screen),
                             onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
                           ),
                         ),
                     if (snap.connectionState == ConnectionState.done) ...[
                       const SizedBox(height: 4),
-                      CanopyButton(label: 'Look Again', onTap: () => setState(() => listed = null)),
+                      CanopyButton.job(Canopy.apply, label: 'Look Again', onTap: () => setState(() => listed = null)),
                     ],
                   ],
                 ),
@@ -378,13 +379,7 @@ class _CameraTabState extends State<CameraTab> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  CanopyButton(
-                    label: 'Connect',
-                    fill: Canopy.accent,
-                    ink: Canopy.accentText,
-                    edge: Canopy.accent,
-                    onTap: _pair,
-                  ),
+                  CanopyButton.job(Canopy.save, label: 'Connect', onTap: _pair),
                 ],
               ],
             ),
@@ -398,6 +393,51 @@ class _CameraTabState extends State<CameraTab> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// V1's list row for a leaf: its kind tile (teal, the camera job colour), the name, and a chevron.
+class _LeafRow extends StatelessWidget {
+  const _LeafRow({required this.name, required this.screen, required this.onTap});
+  final String name;
+  final bool screen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Canopy.button,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: Canopy.buttonEdge, width: 1.5),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Row(
+            children: [
+              ToolTile(
+                color: Canopy.camera,
+                icon: screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
+                tip: screen ? 'Phone Screen' : 'Phone Camera',
+                onTap: null,
+                dim: false,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  name,
+                  style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Canopy.text),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

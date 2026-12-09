@@ -48,6 +48,12 @@ class Bloom {
   final bool live; // in a Live folder
 }
 
+class Sound {
+  Sound(this.id, this.name, this.muted);
+  final String id, name;
+  bool muted;
+}
+
 class Health {
   const Health({this.places = const [], this.droppedPercent = 0, this.reconnecting = false});
   final List<Map<String, dynamic>> places;
@@ -65,7 +71,7 @@ class CompanionModel extends ChangeNotifier {
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
-  static const wanted = ['chat', 'output', 'bloom'];
+  static const wanted = ['chat', 'output', 'bloom', 'sound'];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -73,6 +79,7 @@ class CompanionModel extends ChangeNotifier {
   bool recordPaused = false;
   Health health = const Health();
   List<Bloom> blooms = [];
+  List<Sound> sounds = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
   Set<String> features = {};
@@ -90,7 +97,14 @@ class CompanionModel extends ChangeNotifier {
 
   Future<void> _loadAll() async {
     await Future.wait(
-      [_loadInfo(), _loadStream(), _loadRecord(), loadBlooms(), _loadChat()].map((f) => f.catchError((_) {})),
+      [
+        _loadInfo(),
+        _loadStream(),
+        _loadRecord(),
+        loadBlooms(),
+        _loadChat(),
+        loadSounds(),
+      ].map((f) => f.catchError((_) {})),
     );
   }
 
@@ -136,6 +150,17 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> loadSounds() async {
+    final s = await client.ask('sounds.list');
+    sounds = ((s['sounds'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => Sound('${m['id']}', '${m['name']}', m['muted'] == true))
+        .toList();
+    notifyListeners();
+  }
+
+  Sound? sound(String id) => sounds.where((s) => s.id == id).firstOrNull;
+
   Future<void> _loadChat() async {
     final c = await client.ask('chat.recent');
     chat
@@ -161,6 +186,13 @@ class CompanionModel extends ChangeNotifier {
       case 'record.changed' || 'record.paused':
         _loadRecord().catchError((_) {});
         return;
+      case 'sound.changed':
+        final known = sound('${e.data['id']}');
+        if (known == null) {
+          loadSounds().catchError((_) {});
+          return;
+        }
+        if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
         return;

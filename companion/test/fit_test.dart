@@ -46,7 +46,24 @@ const iPhones = <Phone>[
   ),
 ];
 
+// Android: 7.0 and up, from small 320 dp phones to foldables (Z Flip cover screen, Fold open) and a Duo-wide
+// screen, where Chat moves beside the picked tab.
+const androids = <Phone>[
+  (name: 'android-small', size: Size(320, 568), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'android-360', size: Size(360, 800), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'galaxy-s25-ultra', size: Size(412, 892), safe: EdgeInsets.only(top: 32), platform: TargetPlatform.android),
+  (name: 'z-flip-cover', size: Size(360, 400), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'z-fold-open', size: Size(768, 840), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'duo-wide', size: Size(1114, 720), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+];
+
 const tabs = ['Live', 'Chat', 'Camera', 'Screen'];
+const tabIcons = [
+  Icons.sensors_rounded,
+  Icons.chat_bubble_outline_rounded,
+  Icons.videocam_outlined,
+  Icons.smartphone_rounded,
+];
 
 Future<void> loadFonts() async {
   final nunito = FontLoader('Nunito');
@@ -128,11 +145,14 @@ void main() {
     await loadFonts();
   });
 
-  for (final phone in iPhones) {
+  for (final phone in [...iPhones, ...androids]) {
     for (final dark in [true, false]) {
       for (final textScale in [1.0, 1.5]) {
         // the bigger text size only on the smallest and the most common phone, to keep the run short
-        if (textScale > 1 && !(phone.name == 'iphone-se-1st' || phone.name == 'iphone-14')) continue;
+        if (textScale > 1 &&
+            !const ['iphone-se-1st', 'iphone-14', 'android-small', 'z-flip-cover'].contains(phone.name)) {
+          continue;
+        }
         final label = '${phone.name} ${dark ? 'dark' : 'light'} text x$textScale';
         testWidgets('every tab fits: $label', (tester) async {
           debugDefaultTargetPlatformOverride = phone.platform;
@@ -177,8 +197,11 @@ void main() {
           for (var i = 0; i < 5; i++) {
             await tester.pump(const Duration(milliseconds: 50));
           }
+          final wide = phone.size.width >= 600; // Chat has its own pane there, not a tab
           for (final (i, tab) in tabs.indexed) {
-            await tester.tap(find.text(tab).last);
+            if (wide && tab == 'Chat') continue;
+            // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
+            await tester.tap(find.byIcon(tabIcons[i]).last);
             for (var j = 0; j < 4; j++) {
               await tester.pump(const Duration(milliseconds: 50));
             }

@@ -23,7 +23,7 @@ void main() {
     await settle();
     expect(pc.got.first['pair'], '123456');
     expect(pc.got.first['api'], 1);
-    expect(pc.got.first['events'], ['chat', 'output', 'bloom']);
+    expect(pc.got.first['events'], ['chat', 'output', 'bloom', 'sound']);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
 
@@ -82,7 +82,7 @@ void main() {
     client.close();
   });
 
-  test('the model follows chat, blooms, stream and recording', () async {
+  test('the model follows chat, blooms, sounds, stream and recording', () async {
     final pc = FakeSprigCast()
       ..answers['stream.status'] = {
         'on': true,
@@ -115,6 +115,12 @@ void main() {
           {'platform': 'twitch', 'id': '1', 'user': 'MossyMoth', 'userId': 'u1', 'text': 'hi', 'color': '#B48CFF'},
         ],
         'reading': {'twitch': 'live', 'kick': 'connecting'},
+      }
+      ..answers['sounds.list'] = {
+        'sounds': [
+          {'id': 's1', 'name': 'Mic', 'muted': false},
+          {'id': 's2', 'name': 'Game', 'muted': true},
+        ],
       };
     final model = CompanionModel(
       SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
@@ -149,6 +155,11 @@ void main() {
     pc.event('chat.cleared', {'platform': 'twitch', 'userId': ''});
     await settle();
     expect(model.chat, isEmpty);
+
+    expect(model.sounds.map((s) => '${s.name} ${s.muted}'), ['Mic false', 'Game true']);
+    pc.event('sound.changed', {'id': 's1', 'name': 'Mic', 'muted': true});
+    await settle();
+    expect(model.sound('s1')!.muted, isTrue);
 
     pc.answers['stream.status'] = {'on': false};
     pc.event('stream.changed', {'on': false});

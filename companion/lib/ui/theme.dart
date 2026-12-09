@@ -24,6 +24,7 @@ class CanopyColors {
     required this.selectSoft,
     required this.pick,
     required this.pickEdge,
+    required this.pickText,
     required this.button,
     required this.buttonEdge,
     required this.warn,
@@ -31,7 +32,7 @@ class CanopyColors {
   });
   final bool dark;
   final Color bg, chrome, panel, card, section, sectionEdge, edge, text, bright, muted, accent, accentText;
-  final Color selectSoft, pick, pickEdge, button, buttonEdge, warn, bad;
+  final Color selectSoft, pick, pickEdge, pickText, button, buttonEdge, warn, bad;
 }
 
 const nightCanopy = CanopyColors(
@@ -49,8 +50,10 @@ const nightCanopy = CanopyColors(
   accent: Color(0xFF4FD88F),
   accentText: Color(0xFF07130D),
   selectSoft: Color(0xFF3B3B3C),
-  pick: Color(0xFF3B3B3B),
-  pickEdge: Color(0xFF6C6C6C),
+  // "Where you are" (picked tab, Both | Horizontal | Vertical, the bloom on air): the main app's silver, dark words.
+  pick: Color(0xFFE3EBE6),
+  pickEdge: Color(0xFF9AA39E),
+  pickText: Color(0xFF14201A),
   button: Color(0xFF2E3C35),
   buttonEdge: Color(0xFF566860),
   warn: Color(0xFFE6C55A),
@@ -72,10 +75,13 @@ const morningCanopy = CanopyColors(
   accent: Color(0xFF207548),
   accentText: Color(0xFFFFFFFC),
   selectSoft: Color(0xFFD8D6D3),
-  pick: Color(0xFFCECCC8),
-  pickEdge: Color(0xFF7E7970),
-  button: Color(0xFFC0CEC7),
-  buttonEdge: Color(0xFF8EA098),
+  // Light's "where you are": charcoal with off-white words, like the main app.
+  pick: Color(0xFF3C4A44),
+  pickEdge: Color(0xFF26302B),
+  pickText: Color(0xFFFFFFFB),
+  // Light rows and buttons: the main app's soft off-white with a thin warm edge (never sage).
+  button: Color(0xFFF8F5EE),
+  buttonEdge: Color(0xFFC4B48E),
   warn: Color(0xFF7B6419),
   bad: Color(0xFFA21D16),
 );
@@ -101,6 +107,7 @@ class Canopy {
   static Color get selectSoft => c.selectSoft;
   static Color get pick => c.pick;
   static Color get pickEdge => c.pickEdge;
+  static Color get pickText => c.pickText;
   static Color get button => c.button;
   static Color get buttonEdge => c.buttonEdge;
   static Color get warn => c.warn;
@@ -108,6 +115,18 @@ class Canopy {
   static String get logo => c.dark ? 'assets/brand/logo.png' : 'assets/brand/logo-light.png';
 
   // The same in both looks: pink for Live and Recording, the off-white pearl buttons, platform colours.
+  // One colour, one job (the main app's colour sheet, user 2026-12-04): a streamer knows what a button does from
+  // its colour alone. Same in Dark and Light, like the main app. Pink stays for on air only.
+  static const save = Job(Color(0xFF5FDD97), Color(0xFF0C2B1A), Color(0xFF2A9A5C)); // Go and keep: Start, Pair, Done
+  static const remove = Job(Color(0xFFD6424A), Color(0xFFFFFFFF), Color(0xFF9C2229)); // Stop, Forget, take away
+  static const apply = Job(Color(0xFF73BDEA), Color(0xFF0B2236), Color(0xFF3A80B5)); // Use or check it now
+  static const clip = Job(Color(0xFFC2369B), Color(0xFFFFFFFF), Color(0xFF5E0F48)); // Clip: magenta
+  static const chat = Job(Color(0xFF8CBF26), Color(0xFF16230A), Color(0xFF3D5A08)); // Chat: lime (icon_pack lime)
+  static const edit = Color(0xFFD6B10C); // the Edit pencil: yellow
+  static const add = Color(0xFF2FAE6B); // Add: green
+  static const menu = Color(0xFF8A55D6); // menus and More: violet
+  static const camera = Color(0xFF2AA596); // cameras and capture: teal
+
   static const live = Color(0xFFF0477F);
   static const liveEdge = Color(0xFFC2305F);
   static const pearl = Color(0xFFF4F3EE);
@@ -115,15 +134,6 @@ class Canopy {
   static const twitch = Color(0xFF9146FF);
   static const youtube = Color(0xFFFF0033);
   static const kick = Color(0xFF53FC18);
-
-  // One colour per job, from the main app's colour sheet (icon_pack.TILE / theme.HEADER_HUES), the same in both
-  // looks, so a streamer knows a button by its colour: Chat = lime, Clip = magenta, Menus = violet.
-  static const chat = Color(0xFF8CBF26);
-  static const chatEdge = Color(0xFF3D5A08);
-  static const chatInk = Color(0xFF16230A);
-  static const clip = Color(0xFFC2369B);
-  static const clipEdge = Color(0xFF5E0F48);
-  static const menu = Color(0xFF8A55D6);
 
   static ThemeData theme() {
     final base = ThemeData(
@@ -186,16 +196,17 @@ bool snug(BuildContext context) {
 }
 
 class Section extends StatelessWidget {
-  const Section({super.key, required this.title, this.note, required this.child});
+  const Section({super.key, required this.title, this.note, this.actions = const [], required this.child});
   final String title;
   final String? note;
+  final List<Widget> actions; // small tiles in the title row (Edit, Add), like V1's card headers
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final tight = snug(context);
     return Container(
-      padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
         color: Canopy.section,
         borderRadius: BorderRadius.circular(18),
@@ -211,16 +222,20 @@ class Section extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 16 : 18, color: Canopy.bright),
                 ),
               ),
               if (note != null) ...[
                 SizedBox(width: 8),
-                Text(note!, style: TextStyle(fontSize: 13, color: Canopy.muted)),
+                Text(
+                  note!,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Canopy.muted),
+                ),
               ],
+              for (final a in actions) ...[const SizedBox(width: 8), a],
             ],
           ),
-          SizedBox(height: tight ? 6 : 8),
+          SizedBox(height: tight ? 6 : 10),
           child,
         ],
       ),
@@ -229,6 +244,12 @@ class Section extends StatelessWidget {
 }
 
 /// A rounded button with a visible edge. [fill] and [ink] colour it by its job.
+/// A job colour: fill, words, edge.
+class Job {
+  const Job(this.fill, this.ink, this.edge);
+  final Color fill, ink, edge;
+}
+
 class CanopyButton extends StatelessWidget {
   const CanopyButton({
     super.key,
@@ -240,6 +261,12 @@ class CanopyButton extends StatelessWidget {
     this.edge,
     this.big = false,
   });
+
+  /// A button in its job's colour.
+  CanopyButton.job(Job job, {super.key, required this.label, this.sub, required this.onTap, this.big = false})
+    : fill = job.fill,
+      ink = job.ink,
+      edge = job.edge;
   final String label;
   final String? sub;
   final VoidCallback? onTap;
@@ -296,6 +323,67 @@ class CanopyButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// V1's small square job tile: a coloured tile with a white icon (the yellow Edit pencil, the green Add).
+class ToolTile extends StatelessWidget {
+  const ToolTile({
+    super.key,
+    required this.color,
+    required this.icon,
+    required this.tip,
+    required this.onTap,
+    this.dim = true,
+  });
+  final bool dim; // fade when it can't be pressed (off for a tile that only labels a row)
+  final Color color;
+  final IconData icon;
+  final String tip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tip,
+      child: Opacity(
+        opacity: onTap == null && dim ? 0.55 : 1,
+        child: Material(
+          color: color,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(9),
+            side: BorderSide(color: Color.lerp(color, Colors.black, 0.35)!, width: 1.5),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: onTap,
+            child: SizedBox(width: 34, height: 34, child: Icon(icon, size: 19, color: Colors.white)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// V1's round header button: a disc in its job colour (or pearl), with its icon.
+class HeaderDisc extends StatelessWidget {
+  const HeaderDisc({super.key, required this.fill, required this.icon, required this.iconColor, this.size = 40});
+  final Color fill, iconColor;
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: fill,
+        shape: BoxShape.circle,
+        border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+      ),
+      child: Icon(icon, size: size * 0.5, color: iconColor),
     );
   }
 }
@@ -358,7 +446,7 @@ class Chip2 extends StatelessWidget {
           child: Text(
             label,
             maxLines: 1,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.bright : Canopy.muted),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.pickText : Canopy.text),
           ),
         ),
       ),

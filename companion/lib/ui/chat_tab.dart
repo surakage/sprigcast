@@ -183,10 +183,10 @@ class _ChatTabState extends State<ChatTab> {
                   SizedBox(width: 8),
                   // Send is Chat's job colour (lime), not Go green
                   Material(
-                    color: Canopy.chat,
+                    color: Canopy.chat.fill,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: Canopy.chatEdge, width: 1.5),
+                      side: BorderSide(color: Canopy.chat.edge, width: 1.5),
                     ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
@@ -194,7 +194,7 @@ class _ChatTabState extends State<ChatTab> {
                       child: SizedBox(
                         width: 44,
                         height: 44,
-                        child: Icon(Icons.send_rounded, color: Canopy.chatInk, size: 22),
+                        child: Icon(Icons.send_rounded, color: Canopy.chat.ink, size: 22),
                       ),
                     ),
                   ),
