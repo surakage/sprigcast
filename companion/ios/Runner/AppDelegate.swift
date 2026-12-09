@@ -74,10 +74,22 @@ enum ShareChannel {
           return
         }
         defaults?.set(args, forKey: key)
+        // also as a file: the extension reads that first (defaults can reach it late)
+        if let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+          .appendingPathComponent("direct-link.json"),
+          let data = try? JSONSerialization.data(withJSONObject: args)
+        {
+          try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
         PhoneLog.write("direct screen stream on for \((args["url"] as? String).flatMap { URL(string: $0)?.host } ?? "?")")
         result(nil)
       case "clearDirectLink":
         defaults?.removeObject(forKey: key)
+        if let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+          .appendingPathComponent("direct-link.json")
+        {
+          try? FileManager.default.removeItem(at: file)
+        }
         result(nil)
       case "showPicker":
         // A finished share leaves {state: "ended"} behind; cleared here, or the app's first status check (before

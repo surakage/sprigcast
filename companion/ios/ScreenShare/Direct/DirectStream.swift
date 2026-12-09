@@ -10,14 +10,23 @@ import ImageIO
 /// The leaf this phone shares to, saved by the app in the App Group (channel sprigcast/share).
 struct DirectLink {
   static let defaultsKey = "directScreenLink"
+  static let group = "group.com.slothbloom.sprigcastCompanion"
   let url: URL  // https://<PC>:<port>/phone/<code>
   let key: String
   let fingerprint: String  // sha256 of SprigCast's certificate, lowercase hex
   let audio: Bool
   let hevc: Bool  // the app saw "mpegts-hevc" in SprigCast's caps
 
+  static let fileName = "direct-link.json"
+
+  /// The app writes the link to a file in the App Group as well as to its defaults: the defaults reach another
+  /// process late at times, and a share started right after linking used the old key (SprigCast reset it).
   static func load(group: String) -> DirectLink? {
-    guard let saved = UserDefaults(suiteName: group)?.dictionary(forKey: defaultsKey),
+    let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+      .appendingPathComponent(fileName)
+    let fromFile = file.flatMap { try? Data(contentsOf: $0) }
+      .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    guard let saved = fromFile ?? UserDefaults(suiteName: group)?.dictionary(forKey: defaultsKey),
       let text = saved["url"] as? String, let url = URL(string: text), url.host != nil,
       let key = saved["key"] as? String, !key.isEmpty,
       let print = saved["fingerprint"] as? String, !print.isEmpty
@@ -54,6 +63,8 @@ final class DirectStream {
     video.onFrame = { [weak self] data, time, key in self?.packVideo(data, time: time, keyframe: key) }
     audio?.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
     upload.onEnd = { [weak self] why in self?.finish(why) }
+    upload.onReconnect = { [weak self] in self?.video.keyframeNext() }
+    upload.reload = { DirectLink.load(group: DirectLink.group) }
   }
 
   func start() {

@@ -10,8 +10,14 @@ import Network
 final class StreamUploader {
   /// Called once when the stream ends by itself, with words for the user.
   var onEnd: ((String) -> Void)?
+  /// A new connection replaced a failed one: the next frame must be a keyframe (with PAT/PMT).
+  var onReconnect: (() -> Void)?
+  private var startedAt: TimeInterval = 0
+  private var retries = 0
 
-  private let link: DirectLink
+  private var link: DirectLink
+  /// Reads the leaf link again (the app may have just rewritten it) before a retry.
+  var reload: (() -> DirectLink?)?
   private let queue = DispatchQueue(label: "sprigcast.screenshare.upload")
   private var connection: NWConnection?
   private var inFlight = 0  // bytes handed to the network not yet sent
@@ -24,6 +30,7 @@ final class StreamUploader {
   var busy: Bool { queue.sync { inFlight > limit } }
 
   func start() {
+    startedAt = ProcessInfo.processInfo.systemUptime
     guard let host = link.url.host, let port = link.url.port.flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) })
     else { return end("The link to SprigCast is broken. Connect the leaf again.") }
     let tls = NWProtocolTLS.Options()
@@ -46,7 +53,7 @@ final class StreamUploader {
     let c = NWConnection(host: NWEndpoint.Host(host), port: port, using: parameters)
     connection = c
     c.stateUpdateHandler = { [weak self] state in
-      guard let self else { return }
+      guard let self, c === self.connection else { return }  // a replaced connection's news doesn't count
       switch state {
       case .ready:
         ShareLog.write("direct stream: connected to \(host):\(port)")
@@ -85,7 +92,7 @@ final class StreamUploader {
       chunk.append(contentsOf: [13, 10])
       self.inFlight += chunk.count
       c.send(content: chunk, completion: .contentProcessed { [weak self] error in
-        guard let self else { return }
+        guard let self, c === self.connection else { return }
         self.inFlight -= chunk.count
         if let error {
           ShareLog.write("direct stream: send failed: \(error)")
@@ -105,14 +112,15 @@ final class StreamUploader {
 
   /// SprigCast only answers when it turns the stream away (or at the end): read why.
   private func listen() {
-    connection?.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, done, error in
-      guard let self else { return }
+    let c = connection
+    c?.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, done, error in
+      guard let self, c === self.connection else { return }
       if let data, let text = String(data: data, encoding: .utf8), text.hasPrefix("HTTP/") {
         let code = text.split(separator: " ").dropFirst().first.map(String.init) ?? "?"
         ShareLog.write("direct stream: SprigCast answered \(code)")
         switch code {
-        case "401": return self.end("SprigCast forgot this phone. Connect the leaf again.")
-        case "404": return self.end("That leaf isn't in SprigCast any more. Pick it again.")
+        case "401": return self.end("SprigCast forgot this phone. Connect the leaf again.", retry: false)
+        case "404": return self.end("That leaf isn't in SprigCast any more. Pick it again.", retry: false)
         default: return self.end("SprigCast stopped receiving your screen (\(code)).")
         }
       }
@@ -123,11 +131,26 @@ final class StreamUploader {
     }
   }
 
-  private func end(_ why: String) {
+  /// SprigCast sometimes turns a stream away the moment it starts (its leaf still waking up). A connection that
+  /// fails within its first 5 s is tried again, up to 3 times 1 s apart, before the share gives up. Not for a
+  /// forgotten phone (401) or a gone leaf (404). Runs on [queue].
+  private func end(_ why: String, retry: Bool = true) {
     guard !ended else { return }
-    ended = true
     connection?.cancel()
     connection = nil
+    if retry, retries < 3, ProcessInfo.processInfo.systemUptime - startedAt < 5 {
+      retries += 1
+      inFlight = 0
+      ShareLog.write("direct stream: trying again (\(retries) of 3)")
+      queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+        guard let self, !self.ended else { return }
+        if let fresh = self.reload?() { self.link = fresh }
+        self.onReconnect?()
+        self.start()
+      }
+      return
+    }
+    ended = true
     onEnd?(why)
   }
 }
