@@ -87,7 +87,7 @@ LOOKS = {
     "pixel": Look("Night Canopy Pixel", card="pixel", full=True, fade=True, pixel=True),
     "post": Look("Village Post", card="post", name_line=True, full=True, fade=True),
     "tags": Look("Name Tags", card="tag", full=True, fade=True),
-    "ticker": Look("Bottom Ticker", ticker=True),
+    "ticker": Look("Ticker", ticker=True),  # (was Bottom Ticker: it can sit at the top too)
 }
 TILE_ORDER = ("card", "lines", "critter", "tags", "pixel", "post", "ticker", "outline", "minimal")  # the Chat pop-up
 FADE_SHARE = 0.16  # how much of the box's top the oldest lines fade out over
@@ -390,6 +390,7 @@ class ChatBox:
         from sprigcast.sources.text import load_font
 
         get = lambda key: settings.get(key, DEFAULTS[key])  # noqa: E731
+        self.edge = str(settings.get("ticker_edge") or "bottom")  # a Ticker's canvas edge (Collection.fit_tickers)
         self.look_key = str(get("chat_look")) if str(get("chat_look")) in LOOKS else "card"
         L = self.look = LOOKS[self.look_key]
         self.new = L.full or L.ticker  # one of the 2026-12-08 looks (Big Text, Minimal, Clean Outline are the old ones)
@@ -907,7 +908,7 @@ class ChatBox:
         texts.append((wrapped, top + round(4 * u), centre, None))
 
     def _draw_ticker(self, lines: list[Line], now: float | None) -> np.ndarray:
-        """Bottom Ticker: a CHAT tab, then the newest messages one after another, running right to left."""
+        """Ticker: a CHAT tab, then the newest messages one after another, running right to left."""
         from PIL import Image, ImageChops, ImageDraw
 
         u, w, h = self.u, self.width, self.height
@@ -917,7 +918,13 @@ class ChatBox:
         # the rounded bar alone: the look's box color behind it showed square corners (Dew, 0.6 test build 2)
         bar = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         self.radius = min(16 * u, h / 2)
-        mask = self._shape(w, h)
+        # (user 2026-12-08 "a top version and bottom so the box flips to accommodate what side it's on") the bar
+        # sits flat on the canvas edge it's at, its round corners and edge line on the side facing in. Which edge
+        # comes from where it's placed (Collection.fit_tickers keeps ticker_edge), else the bottom.
+        top = self.edge == "top"
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=round(self.radius), fill=255,
+                                               corners=(False, False, True, True) if top else (True, True, False, False))
         label_font = self.small
         label_w = round(label_font.getlength("CHAT") + 32 * u)
         tab = Image.new("L", (w, h), 0)
@@ -925,7 +932,10 @@ class ChatBox:
         bar.alpha_composite(_layer(self.bubble if self.bubble[3] else (18, 26, 22, 240),
                                    ImageChops.subtract(mask, tab)))
         bar.alpha_composite(_layer(LEAF, ImageChops.multiply(mask, tab)))
-        bar.alpha_composite(_layer((79, 216, 143, 85), self._ring(mask, max(1, round(u)))))
+        ring = self._ring(mask, max(1, round(u)))
+        edge = max(1, round(u))  # no line along the canvas edge it sits on: open there, like a tab
+        ImageDraw.Draw(ring).rectangle((0, 0, w, edge - 1) if top else (0, h - edge, w, h), fill=0)
+        bar.alpha_composite(_layer((79, 216, 143, 85), ring))
         ImageDraw.Draw(bar).text((label_w / 2, h / 2), "CHAT", font=label_font, fill=(7, 19, 13, 255), anchor="mm")
         border = max(1, round(u))
         x0, y0 = label_w + round(4 * u), border

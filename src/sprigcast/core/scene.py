@@ -1503,7 +1503,8 @@ class SceneCollection(BaseModel):
         one slim line (user 2026-12-08: "always fill the width of the canvas its added to while keeping the slim
         look"): its picture is drawn as wide as the widest canvas it's on, so there it sits 1:1 (scaling a narrow
         ticker up to the width made it tall). A place keeps its bottom edge when it sits in the lower half of the
-        canvas, else its top. Turned or boxed (bounds) places are left as set. Returns whether anything changed."""
+        canvas, else its top, and the bar's flat side follows (ticker_edge: top or bottom, by where most of its places
+        sit). Turned or boxed (bounds) places are left as set. Returns whether anything changed."""
         changed = False
         for config in self.sources:
             if config.kind != "chat" or config.settings.get("chat_look") != "ticker":
@@ -1518,6 +1519,7 @@ class SceneCollection(BaseModel):
                 config.settings = {**config.settings, "width": wide}
                 changed = True
             tall = max(24, int(config.settings.get("height", 64) or 64))
+            ups = 0  # places in the top half of what shows (user 2026-12-08: a top version that flips its box)
             for (_scene, item), (k, vx, vy, left, top, width, height) in zip(places, regions):
                 cl, ct, cr, cb = item.crop
                 shown_w, shown_h = max(1, wide - cl - cr), max(1, tall - ct - cb)
@@ -1525,11 +1527,17 @@ class SceneCollection(BaseModel):
                 x = (left - vx) / k
                 old_h = shown_h * item.sy
                 middle = ((top - vy) + height / 2) / k
-                y = item.y + old_h - shown_h * scale if item.y + old_h / 2 > middle else item.y
+                low = item.y + old_h / 2 > middle
+                ups += not low
+                y = item.y + old_h - shown_h * scale if low else item.y
                 if (abs(item.scale - scale) > 1e-6 or item.scale_y is not None or abs(item.x - x) > 0.01
                         or abs(item.y - y) > 0.01):
                     item.scale, item.scale_y, item.x, item.y = scale, None, x, y
                     changed = True
+            edge = "top" if ups * 2 > len(places) else "bottom"  # where most of its places sit
+            if config.settings.get("ticker_edge", "bottom") != edge:
+                config.settings = {**config.settings, "ticker_edge": edge}
+                changed = True
         return changed
 
     def _mark_card_box(self, source_id: str, size: tuple[int, int]) -> None:
