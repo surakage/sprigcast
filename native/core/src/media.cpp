@@ -188,11 +188,16 @@ constexpr double MAX_DELAY_S = 1.0;
 constexpr size_t AHEAD_FRAMES = 3;       // pictures decoded ahead of the one on screen (a 1080p picture is 3-5 MB)
 constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playing
 constexpr double SYNC_S = 0.08;          // sound further off the clock than this is skipped or waited for
-// A live input with sound (a phone's stream): played as it comes, no clock. At most this much waits; older goes.
-constexpr double LIVE_SOUND_MAX_S = 0.25;
+// A live input with sound (a phone's stream): played as it comes, no clock. At most this much past its start wait
+// waits; older goes.
+constexpr double LIVE_SOUND_MAX_S = 0.15;
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
+// Each time it runs dry anyway (a busy Mac's 80 ms stall, user 2026-12-09 "if the mac gets busy it blips") that wait
+// grows by this, up to LIVE_SOUND_START_MAX_S; what waits may then be LIVE_SOUND_MAX_S more before the oldest goes.
+constexpr double LIVE_SOUND_GROW_S = 0.04;
+constexpr double LIVE_SOUND_START_MAX_S = 0.2;
 constexpr double LIVE_SOUND_GAP_S = 0.03;      // a phone's sound whose times jump more than this has a hole
 constexpr double LIVE_SOUND_REPORT_S = 10.0;   // how often the phone's sound counts are logged (only when not all 0)
 constexpr size_t LOOP_KEEP_BYTES = 48u * 1024 * 1024;  // a silent loop (a GIF) this small is decoded once
@@ -378,6 +383,7 @@ struct Core : std::enable_shared_from_this<Core> {
     double audio_s = 0;
     // a phone's sound (live): playing once LIVE_SOUND_START_S waits; what was dropped, ran dry or had holes
     bool live_primed = false;
+    double live_start_s = LIVE_SOUND_START_S;  // grows each time it runs dry (kept for the player's life)
     uint64_t live_trimmed = 0, live_dry = 0, live_holes = 0, live_chunks = 0;
     double live_next = -1, live_report_at = 0, live_trimmed_s = 0;
     bool live_reported = false;
@@ -1254,7 +1260,7 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
         ++live_chunks;
         audio_s += span;
         audio.push_back(Chunk{t, std::move(samples), 0});
-        while (audio.size() > 1 && audio_s > LIVE_SOUND_MAX_S) {
+        while (audio.size() > 1 && audio_s > live_start_s + LIVE_SOUND_MAX_S) {
             const double gone = static_cast<double>(audio.front().frames()) / RATE;
             audio_s -= gone;
             live_trimmed_s += gone;
@@ -1273,11 +1279,11 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
         char text[320];
         std::snprintf(text, sizeof text,
                       "media: a phone's sound over %.0f s: %llu pieces, %llu dropped for being late (%.2f s), "
-                      "ran dry %llu times, %llu holes in its times; %.0f ms waiting",
+                      "ran dry %llu times, %llu holes in its times; %.0f ms waiting (plays once %.0f ms waits)",
                       LIVE_SOUND_REPORT_S, static_cast<unsigned long long>(live_chunks),
                       static_cast<unsigned long long>(live_trimmed), live_trimmed_s,
                       static_cast<unsigned long long>(live_dry), static_cast<unsigned long long>(live_holes),
-                      audio_s * 1000.0);
+                      audio_s * 1000.0, live_start_s * 1000.0);
         live_reported = true;
         live_chunks = live_trimmed = live_dry = live_holes = 0;
         live_trimmed_s = 0;
@@ -2523,7 +2529,7 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
         if (c.state != SC_MEDIA_PLAYING || asleep) return SC_OK;
         if (c.live) {  // a phone's sound: as it comes, in order (push_audio keeps it short); none yet is silence
             if (!c.live_primed) {
-                if (c.audio_s < LIVE_SOUND_START_S) return SC_OK;
+                if (c.audio_s < c.live_start_s) return SC_OK;
                 c.live_primed = true;
             }
             size_t filled = 0;
@@ -2544,6 +2550,7 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
             if (filled < want) {  // ran dry: silence until a little waits again, rather than a click per piece
                 ++c.live_dry;
                 c.live_primed = false;
+                c.live_start_s = std::min(LIVE_SOUND_START_MAX_S, c.live_start_s + LIVE_SOUND_GROW_S);
             }
             return SC_OK;
         }

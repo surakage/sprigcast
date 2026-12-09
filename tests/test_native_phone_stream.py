@@ -149,6 +149,7 @@ def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
         line = lines[0]
         assert "ran dry 1 times" in line or "ran dry 2 times" in line, line
         assert "0 holes" not in line, line
+        assert "plays once 100 ms waits" in line, line  # ran dry once: the wait grew by 40 ms (a busy Mac's stall)
     finally:
         player.close()
         for s in (conn, server):
