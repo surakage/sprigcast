@@ -724,7 +724,8 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Chat Bot…",
+        assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Phone Chat…",
+                            "Chat Bot…",
                             "Audio Split…",
                             "Check for Updates…"]
         assert texts(6) == ["Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
