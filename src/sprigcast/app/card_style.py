@@ -436,19 +436,24 @@ class BrandKitCard(CardDialog):
         # colours
         colours = self.section("Colors", 8)
         self.colour_rows: list[tuple[QLineEdit, QLineEdit]] = []
+        # (Dew's sweep 47) one line per colour, its colour then its name; an unnamed one shows "Color 1" (kept
+        # as brand-1, the name cards use for it), not "brand-1" in the box
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
         named = list((kit.get("colors") or {}).items())
         for i in range(style.MOST_BRAND_COLOURS):
             label, value = named[i] if i < len(named) else (f"brand-{i + 1}", "")
-            name = QLineEdit(label)
+            name = QLineEdit("" if label == f"brand-{i + 1}" else label)
             name.setMaxLength(24)
-            name.setPlaceholderText(f"brand-{i + 1}")
+            name.setPlaceholderText(tt(f"Color {i + 1}"))
+            name.setProperty("fallback", f"brand-{i + 1}")
+            name.setFixedHeight(38)  # the colour pill's height: one even line
+            name.setToolTip(tr("Its name in card Styles (empty: brand-{n})", n=i + 1))
             code = QLineEdit(value)
             self.colour_rows.append((name, code))
-            grid.addWidget(name, i // 2 * 2, i % 2)
-            grid.addWidget(self._colour_pill(code), i // 2 * 2 + 1, i % 2)
+            grid.addWidget(self._colour_pill(code), i, 0)
+            grid.addWidget(name, i, 1)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         colours.addLayout(grid)
@@ -538,7 +543,7 @@ class BrandKitCard(CardDialog):
         colours = {}
         for name, code in self.colour_rows:
             if code.text().strip():
-                colours[name.text().strip() or name.placeholderText()] = code.text().strip()
+                colours[name.text().strip() or name.property("fallback")] = code.text().strip()
         out: dict[str, Any] = {"name": self.name.text().strip(), "colors": colours}
         for key, (box, chip) in self.fonts.items():
             out[key] = chip.path or box.currentText().strip()
@@ -560,7 +565,7 @@ class BrandKitCard(CardDialog):
                  if code.text().strip() and name.text().strip().lower() in style.NAMED]
         if taken:  # a name that's already a colour word (gold, red…) is kept as "<name>-brand": say so
             self._say(tr("“{name}” is already a color word, so it's saved as “{name}-brand”.", name=taken[0]))
-        names = [n for n, _c in ((name.text().strip() or name.placeholderText(), code.text().strip())
+        names = [n for n, _c in ((name.text().strip() or name.property("fallback"), code.text().strip())
                                  for name, code in self.colour_rows) if _c]
         if not names:
             self.preview.setText(tr("Add a color to see your card"))
@@ -630,7 +635,7 @@ class BrandKitCard(CardDialog):
         named = list((kit.get("colors") or {}).items())
         for i, (name, code) in enumerate(self.colour_rows):
             label, value = named[i] if i < len(named) else (f"brand-{i + 1}", "")
-            name.setText(label)
+            name.setText("" if label == f"brand-{i + 1}" else label)
             code.setText(value)
         for key, (box, chip) in self.fonts.items():
             value = str(kit.get(key) or "")
