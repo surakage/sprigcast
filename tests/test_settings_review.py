@@ -288,7 +288,7 @@ def test_live_right_click_is_one_canvas_card(window):
     card = window._live_canvas_card("horizontal")
     texts = card.texts()
     assert texts[:3] == ["Preview", "Projector", "Screen 1 Main"] and texts[-2:] == ["Window", "Canvas…"]
-    assert "Safe zones" not in texts  # only tall canvases
+    assert "Safe Zones" not in texts  # only tall canvases
     assert card.preview.isChecked()
     card.preview.setChecked(False)
     assert not preview_on()

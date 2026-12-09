@@ -1702,12 +1702,18 @@ class ChatPanel(QWidget):
         label = QLabel(tr("Chat from"))
         label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600")
         layout.addWidget(label)
+        from sprigcast.app import platform_logos
+
         self.name_fields: dict[str, QLineEdit] = {}
-        for platform, (title, colour) in PLATFORMS.items():
+        for platform, (title, _colour) in PLATFORMS.items():
             row = QHBoxLayout()
             row.setSpacing(8)
-            tag = QLabel(f"<span style='color:{colour}'>●</span> {title}")
-            tag.setFixedWidth(78)
+            tag = QLabel()  # (Dew's sweep 43) the place's own logo, not a coloured dot
+            tag.setPixmap(platform_logos.mark(platform, 20, max(2.0, self.devicePixelRatioF())))
+            tag.setToolTip(title)
+            tag.setAccessibleName(title)
+            tag.setFixedWidth(28)
+            tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
             row.addWidget(tag)
             field = QLineEdit()
             field.setStyleSheet(FIELD_STYLE)
@@ -1811,9 +1817,19 @@ class ChatPanel(QWidget):
         self.words_field.setPlaceholderText(tr("One word a line (spam* catches spammer)"))
         self.words_field.setStyleSheet(FIELD_STYLE.replace("QLineEdit", "QPlainTextEdit"))
         layout.addWidget(self.words_field, 1)
-        self.hide_links_box = QCheckBox(tt("Hide lines with links"))
-        self.hide_links_box.setStyleSheet(f"color: {theme.TEXT}")
-        layout.addWidget(self.hide_links_box)
+        from sprigcast.app.live_stage import Switch
+
+        # (Dew's sweep 39) a switch, as on/off is everywhere else, its words beside it
+        self.hide_links_box = Switch()
+        self.hide_links_box.setCursor(Qt.CursorShape.PointingHandCursor)
+        links_row = QHBoxLayout()
+        links_row.setSpacing(10)
+        links_row.addWidget(self.hide_links_box)
+        links_words = QLabel(tt("Hide lines with links"))
+        links_words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700;")
+        links_row.addWidget(links_words)
+        links_row.addStretch(1)
+        layout.addLayout(links_row)
         layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_words)))
         return page
 

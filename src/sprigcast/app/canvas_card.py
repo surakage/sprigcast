@@ -132,7 +132,7 @@ class CanvasCard(QFrame):
             choices, current, pick = zones
             body.addWidget(_divider())
             body.addSpacing(4)
-            row, _line = _label_row("panel", tr("Safe zones"))
+            row, _line = _label_row("panel", tt("Safe zones"))
             row.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             body.addWidget(row)
             holder = QWidget()
@@ -201,7 +201,7 @@ class CanvasCard(QFrame):
         """What it offers, in order (for tests and the tour)."""
         out = ["Preview", "Projector", *[b.accessibleName() for b in self.screen_buttons], "Window"]
         if self.zone_buttons:
-            out += ["Safe zones", *self.zone_buttons]
+            out += [tt("Safe zones"), *self.zone_buttons]
         if self.fit_button is not None:
             out.append("Fit to view")
         return [*out, "Canvas…"]

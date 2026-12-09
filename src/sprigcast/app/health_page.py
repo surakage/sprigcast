@@ -17,7 +17,8 @@ LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD}
 # The page's look in one style sheet, picked by object names and a "level" property: three style sheets per tile
 # and two per place were the Last streams page's 253 ms on the PC while live (2026-11-18).
 PAGE_STYLE = (
-    f"#healthTile {{ background: {theme.RAISED}; border-radius: 16px; }}"
+    # (Dew's sweep 42) tiles with the same visible edge as Garden Check's own
+    f"#healthTile {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; }}"
     f"#healthBig {{ color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 700; background: transparent; }}"
     + "".join(f'#healthBig[level="{lv}"] {{ color: {colour}; }}' for lv, colour in LEVEL_COLOURS.items())
     + f"#healthSmall, #healthNote {{ color: {theme.MUTED}; background: transparent; }}"
@@ -37,6 +38,33 @@ def _page_style() -> str:
 
         _STYLE = PAGE_STYLE + combo_style()
     return _STYLE
+
+
+def when(started: str) -> str:
+    """'2026-12-07 17:18' -> 'Dec 7, 5:18 PM' (Dew's sweep 42: the stored stamp read like a log line)."""
+    from datetime import datetime
+
+    try:
+        at = datetime.strptime(started.strip()[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return started
+    hour = at.hour % 12 or 12
+    return f"{at:%b} {at.day}, {hour}:{at:%M} {'AM' if at.hour < 12 else 'PM'}"
+
+
+def place_parts(name: str) -> tuple[str, str]:
+    """'Kick (horizontal)' -> ('kick', 'Horizontal'): the place's logo stands in for its name (brand rule).
+    A name that doesn't start with a known place stays as it is, with no logo."""
+    from sprigcast.app import platform_logos
+
+    first, _, rest = name.partition(" ")
+    service = first.lower()
+    if not platform_logos.has_logo(service):
+        return "", name
+    rest = rest.strip()
+    if rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1]
+    return service, (rest[:1].upper() + rest[1:]) if rest else ""
 
 
 def _tile(value: str, label: str, level: str = "") -> QWidget:
@@ -77,7 +105,7 @@ class HealthPage(QWidget):
             box.addWidget(empty)
             return
         self.pick = QComboBox()
-        self.pick.addItems([f"{r.started}  ·  {duration(r.seconds)}" for r in records])
+        self.pick.addItems([f"{when(r.started)}  ·  {duration(r.seconds)}" for r in records])
         box.addWidget(self.pick)
         # Hidden or shown only once it's in the page: shown with no parent yet, it opened as a window of its own
         # (made, styled, then taken in again), 90-133 ms of Last streams on the PC while live (2026-11-18).
@@ -88,17 +116,23 @@ class HealthPage(QWidget):
         box.addWidget(self.verdict)
         self.tiles = QGridLayout()
         self.tiles.setSpacing(10)
+        for column in range(3):
+            self.tiles.setColumnStretch(column, 1)  # equal columns, so the second row's tiles match the first
         box.addLayout(self.tiles)
         self.places = QVBoxLayout()
         self.places.setSpacing(6)
         box.addLayout(self.places)
+        self.more = None
         if open_logs is not None:
-            more = QPushButton(tt("Open the full report"))
+            # (user 2026-12-08) in the empty spot beside Hitches, not on a line of its own under the places
+            more = self.more = QPushButton(tt("Open the full report"), self)
             more.setStyleSheet(theme.LINK_STYLE)
             more.setCursor(Qt.CursorShape.PointingHandCursor)
             more.setToolTip(tr("Every 5 seconds of the stream, in the Logs folder"))
             more.clicked.connect(open_logs)
-            box.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+        # (user's Windows picture 2026-12-08) the Garden Check page is taller than a stream's lines: spare room
+        # went between the drop-down, the verdict and the tiles as big gaps. It goes under everything now.
+        box.addStretch(1)
         self.pick.currentIndexChanged.connect(self.show_record)
         if fill_later:
             # The page shows (its drop-down and the stack's switch to it), then its tiles and lines next tick:
@@ -114,7 +148,9 @@ class HealthPage(QWidget):
         level, line = r.verdict()
         self.verdict.setText(tr("<span style=\"color:{value}\">●</span>&nbsp;&nbsp;{line}", value=LEVEL_COLOURS[level], line=line))
         while self.tiles.count():
-            self.tiles.takeAt(0).widget().deleteLater()
+            widget = self.tiles.takeAt(0).widget()
+            if widget is not self.more:
+                widget.deleteLater()
         came_back = r.comebacks
         tiles = [
             (duration(r.seconds), "Length", ""),
@@ -135,8 +171,11 @@ class HealthPage(QWidget):
                 "Reconnects": f"Times a place came back after dropping ({r.reconnects} tries in all)",
                 "Reconnect tries": "Every try to get back while a place was down",
             }.get(label, ""))
-            # five tiles: three, then two (the last one wider) so the grid has no hole
-            self.tiles.addWidget(tile, i // 3, i % 3, 1, 2 if i == len(tiles) - 1 and i % 3 == 1 else 1)
+            # five tiles: three, then two, every tile the same size (user 2026-12-08: the last one stretched wide
+            # was "way too long, too much space")
+            self.tiles.addWidget(tile, i // 3, i % 3)
+        if self.more is not None:
+            self.tiles.addWidget(self.more, len(tiles) // 3, len(tiles) % 3, Qt.AlignmentFlag.AlignCenter)
         while self.places.count():
             item = self.places.takeAt(0)
             if item.widget() is not None:
@@ -153,8 +192,19 @@ class HealthPage(QWidget):
             if p.steps_down:
                 bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps")
             row = QHBoxLayout()
-            name = QLabel(p.name)
+            service, words = place_parts(p.name)
+            if service:
+                from sprigcast.app import platform_logos
+
+                logo = QLabel()
+                logo.setPixmap(platform_logos.mark(service, 18, max(2.0, self.devicePixelRatioF())))
+                logo.setToolTip(p.name)
+                logo.setAccessibleName(p.name)
+                row.addWidget(logo)
+                row.addSpacing(6)
+            name = QLabel(words)
             name.setObjectName("healthPlace")
+            name.setVisible(bool(words))
             note = QLabel("  ·  ".join(bits))
             note.setObjectName("healthNote")
             note.setWordWrap(True)

@@ -346,14 +346,14 @@ def test_the_vertical_tabs_extra_buttons_fit_a_1024_wide_screen(app, tmp_path, m
         w.canvas_tabs.setCurrentIndex(1)
         for _ in range(10):
             app.processEvents()
-        assert w.link_button.isVisible() and w.safe_zone_button.text() == "Safe zones"
+        assert w.link_button.isVisible() and w.safe_zone_button.text() == "Safe Zones"
         assert w.mode_bar.sizeHint().width() <= w.width(), (w.mode_bar.sizeHint().width(), w._header_level)
         assert w.canvas_tabs.width() >= w.canvas_tabs.sizeHint().width()
         assert w.build_stage.tools_bar.needs() <= w.build_stage.tools_bar.width()
         w.resize(1900, 860)
         for _ in range(10):
             app.processEvents()
-        assert w.safe_zone_button.text().startswith("Safe zones: ") and "·" in w.gardens.chip.text()
+        assert w.safe_zone_button.text().startswith("Safe Zones: ") and "·" in w.gardens.chip.text()
         assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     finally:
         w.close()
