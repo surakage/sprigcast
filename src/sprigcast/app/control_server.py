@@ -641,6 +641,8 @@ class ControlServer(QObject):
         self.connection_path: Path | None = None  # %APPDATA%\SprigCast\connection.json: port and doors, no secrets
         self._owner_logged = 0  # the other copy's pid already logged as owning the files (_other_copy_owns)
         self.on_clients_changed = lambda count: None
+        self.on_chat_wanted: Callable[[bool], None] = lambda on: None  # an app asked for chat, or the last one left
+        self._chat_wanted = False
         self.pairing = Pairing(load_devices(), on_change=self._devices_changed)
         self._devices_raw = str(_own_settings().value(DEVICES, "") or "")  # the saved value this copy last matched
         self._devices_seen = {d.id for d in self.pairing.devices}
@@ -912,6 +914,17 @@ class ControlServer(QObject):
         self._queue(None, lambda: self._answer_web(sock, request))  # outside the socket's signal: see _arrived
 
     def _answer_web(self, sock: QTcpSocket, request) -> None:
+        if web.is_phone_page(request.path):  # the phone chat page (Tools → Phone Chat): this PC and the home network
+            from sprigcast.app.phone_server import is_home
+
+            try:
+                home = is_home(sock.peerAddress().toString())
+                sock.write(web.phone_page(request) if home else web.response(403, {"ok": False, "error": {
+                    "code": "off", "message": "The phone page is only for your home network."}}))
+                sock.disconnectFromHost()
+            except RuntimeError:
+                pass
+            return
         status, body = web.handle(self.native, request, enabled=self.web_door, password=self.password,
                                   keys=self.keys() if self.password else [], pairing=self.pairing)
         log.info("control: web link %s %s -> %d", request.method, request.path, status)
@@ -1016,6 +1029,9 @@ class ControlServer(QObject):
                 self.watch.stop()
         except RuntimeError:  # Qt already freed it (the app is closing): nothing left to tidy
             return
+        check = getattr(self, "_check_chat", None)  # (tests call _gone on a stand-in)
+        if check is not None:
+            check()
         self.on_clients_changed(len(self.sessions))
 
     def _arrived(self, socket: QWebSocket, text: str) -> None:
@@ -1085,6 +1101,8 @@ class ControlServer(QObject):
             if CONTROL_LOG:
                 self._count_asked(socket, session, 1000 * (time.perf_counter() - began))
             self._mark_seen(session)
+            if '"events"' in text:
+                self._check_chat()
             if getattr(session, "may_change", True):
                 self.soon()  # a request may have changed something: tell everyone (and the asker) once it settles
 
@@ -1286,6 +1304,19 @@ class ControlServer(QObject):
             self.local_listeners.remove(listener)
         if not self.sessions and not self.local_listeners:
             self.watch.stop()
+
+    def wants_chat(self) -> bool:
+        """An app asked for chat lines (the "chat" group, or chat.received by name): the phone chat page."""
+        return any(s.wants("chat") or "chat.received" in getattr(s, "event_names", ()) for _, s in self._natives())
+
+    def _check_chat(self) -> None:
+        wanted = self.wants_chat()
+        if wanted != getattr(self, "_chat_wanted", False):
+            self._chat_wanted = wanted
+            try:
+                getattr(self, "on_chat_wanted", lambda on: None)(wanted)
+            except Exception:
+                log.exception("control: couldn't start or stop reading chat for apps")
 
     def wants_meters(self) -> bool:
         return any(s.wants(Sub.INPUT_VOLUME_METERS) for _, s in self._obs()) or \

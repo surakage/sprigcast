@@ -93,15 +93,15 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "service", "sourceId", "sprigId", "step", "text", "title", "was", "from", "at", "event", "raid", "raidLogin",
         "list", "during", "userLogin", "tier", "currency", "amountText", "giftName", "messageId", "redemptionId",
         "status", "choice", "choiceId", "winner", "args", "user_id", "reward_id", "tier", "money", "ref", "picture",
-        "kind")},
+        "kind", "color")},
     **{name: "number" for name in (
-        "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
+        "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
         "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
         "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
-        "test", "gifted", "firstTime", "mine", "vodSafe")},
+        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
         "badges", "rewards", "goals")},
@@ -234,6 +234,15 @@ EVENTS: dict[str, dict[str, Any]] = {
         ("redeem", "A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they "
                    "typed); ref is the redemption's id."),
         ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
+    # Chat lines (group "chat": high volume, only for apps that ask for it by name).
+    "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it "
+                      "(text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: "
+                      "when it came, in seconds since 1970.",
+                      "fields": ["platform", "id", "user", "userId", "text", "color", "badges", "action", "notice",
+                                 "kind", "amountText", "time"]},
+    "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
+    "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
+                     "when userId is empty.", "fields": ["platform", "userId"]},
     # Store plugins' own events (group "plugin").
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
@@ -323,6 +332,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
+    "chat.recent": [("lines", "array", "chat.received's fields for each line, oldest first"),
+                    ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "rewards.list": [("rewards", "array", "{reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, "
                       "cooldownSeconds, maxPerStream, maxPerViewer, skipQueue, color}, SprigCast's own first")],
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe}"),

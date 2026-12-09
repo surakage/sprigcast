@@ -1,0 +1,127 @@
+/* SprigCast's look (app/theme.py) for a phone: Night Canopy in Dark, Morning Canopy in Light (the phone's own
+   setting picks), Nunito, titled cards with a visible edge, shaded buttons with a darker rim and no glow, picks in
+   silver, pink only for LIVE and REC, each platform's own logo in its own colour. */
+@font-face { font-family: Nunito; src: url(/phone/fonts/Nunito-Regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Nunito; src: url(/phone/fonts/Nunito-Bold.ttf) format("truetype"); font-weight: 700; font-display: swap; }
+@font-face { font-family: Nunito; src: url(/phone/fonts/Nunito-ExtraBold.ttf) format("truetype"); font-weight: 800; font-display: swap; }
+@font-face { font-family: Nunito; src: url(/phone/fonts/Nunito-Black.ttf) format("truetype"); font-weight: 900; font-display: swap; }
+
+:root {
+  --bg: #0a0e0c; --panel: #1a241f; --section: #202c26; --section-edge: #465850; --raised: #26322c;
+  --raised-mid: #1e2823; --raised-foot: #101512; --raised-rim: #030403; --edge: #2a3630; --edge-strong: #3a4841;
+  --field: #0b0f0d; --text: #e6ede8; --bright: #f2f7f3; --muted: #a2b0a8;
+  --accent: #4fd88f; --accent-mid: #40d586; --accent-foot: #2cc875; --accent-rim: #27af66; --accent-text: #07130d;
+  --pick: #e3ebe6; --pick-text: #14201a; --soft: #3b3b3b; --bad: #f2665e; --live: #f0477f;
+  --twitch: #9146ff; --youtube: #ff2d48; --kick: #53fc18;
+  --gap: 12px; --radius: 18px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #d9cbab; --panel: #ede6d7; --section: #f3efe5; --section-edge: #c9b687; --raised: #f9f7f3;
+    --raised-mid: #f3efe7; --raised-foot: #e8e0d1; --raised-rim: #bca579; --edge: #dcd0b2; --edge-strong: #c6b280;
+    --field: #fffdf8; --text: #102817; --bright: #0b210f; --muted: #38413c;
+    --accent: #207548; --accent-mid: #1d6b42; --accent-foot: #185a37; --accent-rim: #0e3521; --accent-text: #fffffc;
+    --pick: #3c4a44; --pick-text: #fffffb; --soft: #ceccc8; --bad: #a21d16;
+    --kick: #2f9e08; /* Kick's green, deepened so it reads on a pale card */
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+body { font: 16px/1.4 Nunito, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; font-weight: 400;
+  -webkit-text-size-adjust: 100%; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+/* Buttons as the app draws them: the colour evenly, a little darker just inside the edge, a darker rim */
+.to, .chips button { border: 1px solid var(--raised-rim);
+  background: radial-gradient(circle, var(--raised) 60%, var(--raised-mid) 86%, var(--raised-foot) 100%); }
+.go, .send, .newer { border: 1px solid var(--accent-rim); color: var(--accent-text); font-weight: 800;
+  background: radial-gradient(circle, var(--accent) 60%, var(--accent-mid) 86%, var(--accent-foot) 100%); }
+
+.app { display: flex; flex-direction: column; height: 100dvh; max-width: 720px; margin: 0 auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+
+.top { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
+.top h1 { margin: 0; font-size: 20px; font-weight: 900; color: var(--bright); flex: 1; }
+.logo { width: 26px; height: 26px; }
+.pill { font-size: 13px; font-weight: 800; padding: 5px 12px; border-radius: 999px; white-space: nowrap; }
+.pill.live { background: var(--live); color: #fff; }
+.pill.rec { border: 1.5px solid var(--live); color: var(--live); }
+.pill::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.status { font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px; background: var(--panel);
+  border: 1px solid var(--edge-strong); color: var(--muted); white-space: nowrap; }
+.status.ok { color: var(--accent); border-color: var(--accent); }
+.status.bad { color: var(--bad); border-color: var(--bad); }
+
+/* The chat: one titled section card with a visible edge */
+.tab { position: relative; flex: 1; min-height: 0; margin: 0 12px; background: var(--section); border: 1px solid var(--section-edge);
+  border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+.pair { margin: auto 0; padding: 24px 20px; text-align: center; }
+.pair h2 { margin: 0 0 10px; font-size: 22px; font-weight: 900; color: var(--bright); }
+.pair p { margin: 0 0 18px; color: var(--muted); }
+.pair p b { color: var(--text); font-weight: 800; }
+.pair .small { font-size: 13px; margin: 16px 0 0; }
+.code { display: flex; flex-direction: column; gap: 12px; max-width: 320px; margin: 0 auto; }
+.code label { font-size: 15px; font-weight: 800; color: var(--bright); }
+.code input { height: 52px; text-align: center; font-size: 24px; font-weight: 800; letter-spacing: .2em; border-radius: 14px;
+  background: var(--field); border: 1px solid var(--edge-strong); outline: none; }
+.code input:focus { border-color: var(--accent); }
+.go { height: 48px; border-radius: 14px; }
+
+.chips { display: flex; gap: 8px; padding: 12px 12px 6px; overflow-x: auto; scrollbar-width: none; }
+.chips button { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px;
+  color: var(--text); font-size: 14px; font-weight: 800; }
+.chips button[aria-selected="true"] { background: var(--pick); border-color: var(--pick); color: var(--pick-text); }
+.chips button[aria-selected="true"] .mark { filter: none; }
+@media (max-width: 380px) { .chips { gap: 6px; padding: 10px 10px 6px; } .chips button { padding: 5px 10px; } }
+.lines.only-twitch .line:not([data-platform="twitch"]), .lines.only-youtube .line:not([data-platform="youtube"]),
+.lines.only-kick .line:not([data-platform="kick"]) { display: none; }
+
+.mark { width: 16px; height: 16px; flex: none; }
+.mark.twitch { fill: var(--twitch); } .mark.youtube { fill: var(--youtube); } .mark.kick { fill: var(--kick); }
+.mark.all { fill: var(--accent); }
+
+.lines { list-style: none; margin: 0; padding: 6px 6px 10px; overflow-y: auto; flex: 1; overscroll-behavior: contain; }
+.line { display: flex; gap: 9px; align-items: flex-start; padding: 7px 10px; border-radius: 12px; overflow-wrap: anywhere; }
+.line + .line { margin-top: 2px; }
+.line .mark { margin-top: 3px; }
+.line .body { min-width: 0; }
+.line .who { font-weight: 800; margin-right: 6px; }
+.line .badge { display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 7px; margin-right: 5px; border-radius: 999px;
+  background: var(--soft); color: var(--bright); vertical-align: 1px; }
+.line.notice { background: var(--panel); border: 1px solid var(--edge-strong); }
+.line.notice .kind { display: block; color: var(--accent); font-weight: 800; font-size: 14px; }
+.line.action .text { font-style: italic; }
+.line.gone { opacity: .45; }
+.line.gone .text { text-decoration: line-through; }
+.empty { color: var(--muted); text-align: center; padding: 28px 16px; }
+
+.newer { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; }
+
+.say { position: relative; display: flex; gap: 8px; align-items: center; padding: 10px 12px; }
+.say input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: 14px; background: var(--field);
+  border: 1px solid var(--edge-strong); outline: none; }
+.say input::placeholder { color: var(--muted); }
+.say input:focus { border-color: var(--accent); }
+.to { display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 12px; border-radius: 14px; font-weight: 800; white-space: nowrap; }
+.send { height: 44px; padding: 0 16px; flex: none; border-radius: 14px; }
+.send:disabled { opacity: .55; }
+.menu { position: absolute; left: 12px; bottom: 60px; min-width: 210px; padding: 6px; background: var(--panel);
+  border: 1px solid var(--section-edge); border-radius: 16px; box-shadow: 0 10px 30px #0008; }
+.menu .heading { padding: 6px 12px 4px; font-size: 13px; font-weight: 800; color: var(--muted); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: 0; border-radius: 10px;
+  background: none; text-align: left; font-weight: 800; }
+.menu button.on { background: var(--pick); color: var(--pick-text); }
+.menu button:disabled { color: var(--muted); }
+.menu small { margin-left: auto; font-size: 13px; font-weight: 700; opacity: .8; }
+
+.tabs { display: flex; justify-content: space-around; padding: 6px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--edge); }
+.tabbtn { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 76px; padding: 6px 10px; border: 1px solid transparent;
+  border-radius: 14px; background: none; color: var(--muted); font-size: 12px; font-weight: 800; }
+.tabbtn svg { width: 22px; height: 22px; fill: currentColor; }
+.tabbtn.on { background: var(--pick); border-color: var(--pick); color: var(--pick-text); }
+.mark-slot { display: contents; }
+.menu button .mark.all { visibility: hidden; } /* All: no logo, lined up with the others */

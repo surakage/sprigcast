@@ -101,6 +101,7 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
@@ -1731,6 +1732,16 @@ class NativeApi:
         places = chat_bot.PLACES if platform == "all" else (platform,)
         chat_bot.say(text, places, as_bot=who == "bot")
         return {"sent": list(places)}
+
+    @action("chat.recent", "The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines "
+            "are kept only while an app asks for chat (events [\"chat\"]).", count="?how many, 1 to 50 (default 50)")
+    def chat_recent(self, data):
+        from sprigcast.chat import to_apps
+
+        count = _get(data, "count", int, optional=True, default=to_apps.KEEP)
+        if not 1 <= count <= to_apps.KEEP:
+            raise _bad(f"count must be 1 to {to_apps.KEEP}.")
+        return {"lines": to_apps.recent(count), "reading": dict(to_apps.STATES)}
 
     def _rewards(self, platform: str, then: Callable[[list[Any]], Any]) -> Any:
         """then(the platform's rewards), read fresh when this answer may wait, else the last ones read."""

@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -174,6 +176,45 @@ def handle(api: NativeApi, request: Request, *, enabled: bool, password: str, ke
     if out["ok"]:
         return 200, out
     return ERROR_STATUS.get(out["error"]["code"], 400), out
+
+
+# The phone pages (sprigcast/phone/: plain files, no build step), at /phone on the same port: Tools → Phone Chat's
+# QR code opens http://<this PC>:<port>/phone#pair=123456. Nothing of yours is in them; the page asks for everything
+# over the WebSocket with its own paired key. Served only to this PC and the home network.
+PHONE_DIR = Path(__file__).resolve().parents[1] / "phone"
+PHONE_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+               ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+               ".webmanifest": "application/manifest+json"}
+_PHONE_FILE = re.compile(r"^[a-z0-9][a-z0-9_-]*\.[a-z]+$")
+# The app's own font (Nunito, OFL), so the page looks like SprigCast on a phone that doesn't have it
+FONT_DIR = Path(__file__).resolve().parents[1] / "data" / "fonts"
+_PHONE_FONT = re.compile(r"^fonts/(Nunito-(?:Regular|Bold|ExtraBold|Black)\.ttf)$")
+
+
+def is_phone_page(path: str) -> bool:
+    return path == "/phone" or path.startswith("/phone/")
+
+
+def phone_page(request: Request) -> bytes:
+    """GET /phone (index.html) or /phone/<file>: a whole HTTP answer."""
+    if request.method not in ("GET", "HEAD"):
+        return response(405, {"ok": False, "error": {"code": "bad_request", "message": "Use GET."}})
+    name = request.path[len("/phone"):].strip("/") or "index.html"
+    font = _PHONE_FONT.match(name)
+    path = FONT_DIR / font.group(1) if font else PHONE_DIR / name
+    if not font and (not _PHONE_FILE.match(name) or path.suffix not in PHONE_TYPES) or not path.is_file():
+        return response(404, {"ok": False, "error": {"code": "not_found", "message": "No such page."}})
+    data = path.read_bytes()
+    head = (f"HTTP/1.1 200 OK\r\n"
+            f"Content-Type: {'font/ttf' if font else PHONE_TYPES[path.suffix]}\r\n"
+            f"Content-Length: {len(data)}\r\n"
+            f"Cache-Control: {'max-age=604800' if font else 'no-cache'}\r\n"
+            "Content-Security-Policy: default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"
+            "Referrer-Policy: no-referrer\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Connection: close\r\n\r\n")
+    return head.encode("latin-1") + (b"" if request.method == "HEAD" else data)
 
 
 def response(status: int, body: dict[str, Any]) -> bytes:

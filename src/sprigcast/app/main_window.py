@@ -1078,6 +1078,13 @@ class MainWindow(QMainWindow):
         from sprigcast import chat_bot
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
+        control = getattr(self, "control", None)
+        if control is not None:  # chat lines to apps that ask for them (the phone chat page, Tools → Phone Chat)
+            from sprigcast.chat.to_apps import ChatToApps
+
+            self.chat_to_apps = ChatToApps(self.chat_panel.hub, control.native_broadcast)
+            control.on_chat_wanted = self.chat_to_apps.wanted
+            self.chat_to_apps.wanted(control.wants_chat())
 
     CHAT_BY_HAND = "chat/by_hand"  # Chat asked for with no place that has chat: it stays until closed
 
@@ -4081,6 +4088,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
+        entry(tools_menu, "phone", tt("Phone Chat…")).triggered.connect(lambda: self.open_phone_chat())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -10165,6 +10173,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.rewards_window import open_rewards
 
         open_rewards(self)
+
+    def open_phone_chat(self) -> None:
+        """Tools → Phone Chat: a QR code that opens chat on a phone on the home Wi-Fi (app/phone_chat_window.py)."""
+        from sprigcast.app.phone_chat_window import open_phone_chat
+
+        open_phone_chat(self)
 
     def open_chat_bot(self, page: str = "commands") -> None:
         """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
