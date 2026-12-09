@@ -621,8 +621,8 @@ def test_a_newer_stream_from_the_phone_takes_over():
     try:
         old = relay.begin()
         new = relay.begin()
-        assert relay.send(new, b"a") and not relay.send(old, b"b")
-        assert relay.dropped == 1  # no engine yet: dropped, not kept
+        assert relay.send(new, b"\x47" * 188) and not relay.send(old, b"b")
+        assert relay.dropped == 188  # no engine yet: dropped, not kept
     finally:
         relay.close()
 
@@ -689,3 +689,31 @@ def test_a_streamed_phone_gives_the_engine_its_own_shape(server, monkeypatch):
     relay.last -= phone_server.STREAM_LIVE_S + 1
     assert not server.stream_live("code1") and server.video_size("code1") is None
     assert phone_camera.fitted((2340, 1080)) == (1280, 590)
+
+
+def test_the_engine_gets_whole_ts_packets_only(caplog):
+    """Hawthorn 2026-12-09: static on the iPhone's sound. A piece cut mid-packet split AAC frames: the relay now
+    passes whole 188-byte packets, carries a split one over, drops whole packets for a slow reader and says so."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    relay = phone_server.StreamRelay()
+    try:
+        engine = socket.create_connection(("127.0.0.1", relay.port), timeout=5)
+        for _ in range(50):
+            if relay._client is not None:
+                break
+            time.sleep(0.02)
+        mine = relay.begin()
+        packet = bytes([0x47]) + bytes(range(187))
+        relay.send(mine, packet[:100])  # half a packet: held back
+        relay.send(mine, packet[100:] + packet[:50])
+        got = engine.recv(4096)
+        assert got == packet and relay.dropped == 0
+        engine.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        relay._client.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        big = packet * 20000  # far more than the socket holds: the reader isn't reading
+        relay.send(mine, packet[50:] + big)
+        assert relay.sent % 188 == 0 and relay.dropped % 188 == 0 and relay.dropped > 0
+        assert "dropped" in caplog.text and "the engine didn't take it" in caplog.text
+        engine.close()
+    finally:
+        relay.close()
