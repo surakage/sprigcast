@@ -669,6 +669,13 @@ class LivePanel(QWidget):
         if 0 < n <= len(self.number_order) and self.isVisible():
             self.on_scene(self.number_order[n - 1])
 
+    def drop_thumb(self, scene_id: str) -> None:
+        """No picture for this bloom until it's seen again (it changed since)."""
+        self.thumbs.pop(scene_id, None)
+        tile = self.buttons.get(scene_id)
+        if isinstance(tile, BloomTile):
+            tile.set_thumb(None)
+
     def set_thumb(self, scene_id: str, image: QImage) -> None:
         self.thumbs[scene_id] = image
         tile = self.buttons.get(scene_id)

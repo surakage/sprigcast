@@ -275,6 +275,9 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
     return title_case(label or fallback or kind.replace("_", " ").capitalize())
 
 
+THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
+
+
 def sample_image(kind: str, settings: dict):
     """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
     try:
@@ -3292,8 +3295,46 @@ class MainWindow(QMainWindow):
                 continue
             thumb = image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
+            thumb.setText(THUMB_KEY, self._bloom_key(scene_id))
             self.live_panel.set_thumb(scene_id, thumb)
             self.scene_tree.set_thumb(scene_id, thumb)
+
+    def _bloom_key(self, scene_id: str) -> str:
+        """What a bloom's picture is made of: its places (and its sprigs'), and its leaves' settings. Plugins'
+        settings are left out: they change as they run (a timer, a count), not as the bloom is edited."""
+        import zlib
+
+        col = self.collection
+        scenes = {s.id: s for s in col.scenes}
+        seen, stack, parts = {scene_id}, [scenes[scene_id]] if scene_id in scenes else [], []
+        while stack:
+            scene = stack.pop()
+            parts.append(repr(scene.items))
+            for inner in col.inner_shapes(scene):
+                if inner.id not in seen:
+                    seen.add(inner.id)
+                    stack.append(inner)
+        placed = col.placed_under([scene_id])
+        for source in col.sources:
+            if source.id in placed:
+                cls = source_class(source.kind)
+                plugin = cls is not None and str(getattr(cls, "__module__", "")).startswith("sprigcast.store")
+                parts.append(repr((source.id, source.kind, sorted(source.settings.items(), key=lambda kv: kv[0]))
+                                  if not plugin else (source.id, source.kind)))
+                parts.append(repr(source.filters))
+        return f"{zlib.crc32(chr(30).join(parts).encode('utf-8', 'replace')):08x}"
+
+    def _forget_stale_thumbs(self) -> None:
+        """(Maple, 0.6 test build 4: the Ending bloom's tile stayed orange after its canvas went yellow) a bloom
+        changed since its picture was taken: no picture until it's seen again, rather than a wrong one."""
+        shown = {p.scene.id for p in self.previews.values() if getattr(p, "scene", None) is not None}
+        for scene_id, image in list(self.live_panel.thumbs.items()):
+            if scene_id in shown or image is None or image.isNull():
+                continue  # (the bloom on screen gets a fresh picture in a few seconds anyway)
+            kept = image.text(THUMB_KEY)
+            if kept and kept != self._bloom_key(scene_id):
+                self.live_panel.drop_thumb(scene_id)
+                self.scene_tree.set_thumb(scene_id, QImage())
 
     def _thumbs_dir(self) -> Path:
         """Pictures of the blooms: thumbs/ for the first garden, gardens/thumbs/<garden> for the others."""
@@ -3310,8 +3351,9 @@ class MainWindow(QMainWindow):
         for path in folder.glob("*.png"):
             if path.stem in ids:
                 image = QImage(str(path))
-                if not image.isNull():
-                    self.live_panel.thumbs[path.stem] = image
+                kept = image.text(THUMB_KEY) if not image.isNull() else ""
+                if not image.isNull() and (not kept or kept == self._bloom_key(path.stem)):
+                    self.live_panel.thumbs[path.stem] = image  # (a bloom changed since: no picture, not a wrong one)
 
     def _save_thumbs(self) -> None:
         """Once, on close: a small PNG per bloom (old blooms' pictures are cleared out)."""
@@ -4860,6 +4902,7 @@ class MainWindow(QMainWindow):
             timer.stop()  # this full send carries the drag's end
         self._save_soon()
         self._remember_for_undo()
+        self._stale_thumbs_soon()
         self._send_to_engine()
         self._sync_push_key()
         if getattr(self, "_audio_on_air", None) != self.collection.active_scenes:
@@ -4869,6 +4912,15 @@ class MainWindow(QMainWindow):
         control = getattr(self, "control", None)
         if control is not None:
             control.soon()  # apps connected to the control server hear what changed
+
+    def _stale_thumbs_soon(self) -> None:
+        timer = getattr(self, "_stale_thumbs", None)
+        if timer is None:
+            timer = self._stale_thumbs = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(1500)
+            timer.timeout.connect(self._forget_stale_thumbs)
+        timer.start()
 
     def _settings_changed(self, sources) -> None:
         """Only these sources' settings changed, as a plugin keeps its own state (a stream timer started from a
