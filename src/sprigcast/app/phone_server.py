@@ -170,7 +170,7 @@ def _report_frames(text: str) -> int:
 
 
 def _pictures_arriving(text: str, before: int) -> bool:
-    """The leaf's page says new pictures were decoded since its last report on a connected link: the phone is live,
+    """The leaf's page says pictures were decoded on a link that is still connected: the phone is live,
     from the browser page or the companion app alike (Briar 2026-12-09: the app's screen showed while the pop-up
     still said "Waiting for your phone")."""
     try:
@@ -179,8 +179,7 @@ def _pictures_arriving(text: str, before: int) -> bool:
         return False
     if not isinstance(report, dict) or report.get("connection") != "connected" or report.get("cleared"):
         return False
-    frames = _report_frames(text)
-    return frames > before or (frames > 0 and before > frames)  # more pictures, or a new link counting again
+    return _report_frames(text) > 0  # a still phone screen sends no new pictures, but its link still holds
 
 
 def _report_size(text: str) -> tuple[int, int] | None:
@@ -411,8 +410,9 @@ class PhoneServer:
         """What the QR code says: this PC's page for the phone (empty without a home network)."""
         return f"https://{self.address}:{self.phone_port}/phone/{code}" if self.address and self.phone_port else ""
 
-    def view_url(self, code: str) -> str:
-        return f"http://127.0.0.1:{self.view_port or VIEW_PORT}/view/{code}"
+    def view_url(self, code: str, screen: bool = False) -> str:
+        """The leaf's page. screen: a Phone Screen leaf, whose page keeps the last picture while the link holds."""
+        return f"http://127.0.0.1:{self.view_port or VIEW_PORT}/view/{code}" + ("?screen=1" if screen else "")
 
     def pin(self, code: str) -> str:
         """The leaf's pairing code, for its pop-up."""
@@ -1041,11 +1041,14 @@ canvas { position: fixed; inset: 0; visibility: hidden; }</style></head>
   const wide = (w, h) => w > h * 1.05 ? 1 : h > w * 1.05 ? -1 : 0;
   // No new picture for STALE_MS (the phone's screen went off, its page closed): the leaf goes blank instead of
   // keeping the last picture frozen, and shows again with the next picture (26r, 2026-11-26).
-  const STALE_MS = 2000;
+  // A Phone Screen leaf keeps its last picture while the link holds: a phone sends its screen only when something
+  // on it changes, so a still screen went blank after 2 s (user 2026-12-09, Briar).
+  const STALE_MS = 2000, holdStill = new URLSearchParams(location.search).get("screen") === "1";
   let last = performance.now(), when = -1;
   setInterval(() => {
     if (!v.requestVideoFrameCallback && v.currentTime !== when) { when = v.currentTime; last = performance.now(); seen = true; cleared = false; }
-    const stale = performance.now() - last > STALE_MS;
+    const stale = performance.now() - last > STALE_MS
+      && !(holdStill && typeof pc !== "undefined" && pc && pc.connectionState === "connected");
     v.style.visibility = stale ? "hidden" : "visible";
     if (stale) held.style.visibility = "hidden";
     if (stale !== cleared) { cleared = stale; report(); }  // said in SprigCast's log as it happens
