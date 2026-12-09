@@ -911,6 +911,7 @@ class MainWindow(QMainWindow):
         self._clips_idle_paused = False  # clips paused for being unused: back when a stream or recording starts
         self._clips_timer = QTimer(self)
         self._clips_timer.timeout.connect(self._check_clips_idle)
+        self._clips_timer.timeout.connect(self._give_back_after_switch)  # Linux: freed memory back after a switch
         self._clips_timer.start(10_000)
         self._clips_follow = QTimer(self)
         self._clips_follow.timeout.connect(self._follow_stream_with_clips)
@@ -8727,6 +8728,26 @@ class MainWindow(QMainWindow):
             replay.follow(self._clip_stream_encoders())
         except Exception:  # clips stay where they are
             log.exception("clips: moving between encoders failed")
+
+    GIVE_BACK_AFTER_S = 20.0
+
+    def _give_back_after_switch(self) -> None:
+        """Linux: once the blooms on air have stayed the same for GIVE_BACK_AFTER_S, hand back what the blooms
+        that went off air freed (pacing.give_back_freed: glibc keeps it otherwise, 100-200 MB more each time a
+        bloom full of plugins came back on air). Once per change; on the clips check's 10 s timer."""
+        if not sys.platform.startswith("linux"):
+            return
+        now = time.monotonic()
+        key = tuple(sorted(self.collection.active_scenes.items()))
+        seen = getattr(self, "_on_air_seen", None)
+        if seen is None or seen[0] != key:
+            self._on_air_seen = (key, now, seen is None)  # the first look is SprigCast starting: nothing to give
+            return
+        if not seen[2] and now - seen[1] >= self.GIVE_BACK_AFTER_S:
+            self._on_air_seen = (key, seen[1], True)
+            from sprigcast.core import pacing
+
+            pacing.give_back_freed_later("after a bloom switch")
 
     def _check_clips_idle(self) -> None:
         """Clips kept ready with nothing live or recording pause after a while without a clip saved; they

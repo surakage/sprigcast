@@ -1480,6 +1480,57 @@ def hold_working_set(on: bool, kernel32=None, hold_mb: float = HOLD_MB) -> bool:
         return False
 
 
+_trim_libc: list = []  # Linux: glibc's malloc_trim, once looked up ([None] where there is none)
+
+
+def give_back_freed() -> float:
+    """Linux: hand the system the memory SprigCast already freed but glibc kept (malloc_trim). MB given back, as
+    far as the process's resident size tells; 0 elsewhere or when there's nothing to give.
+
+    glibc keeps freed blocks for reuse and only hands back what sits at the very top of its heaps. A bloom full of
+    plugins coming on air and going off again left Linux holding 100-200 MB more each time, never given back
+    (Hemlock soak 2026-12-08: 376 -> 965 -> 1149 MB over two round trips); with the freed memory handed back it
+    came down to the same 720 MB each time. Windows and macOS hand freed memory back by themselves."""
+    if not sys.platform.startswith("linux"):
+        return 0.0
+    if not _trim_libc:
+        try:
+            import ctypes
+
+            libc = ctypes.CDLL("libc.so.6")
+            libc.malloc_trim.argtypes, libc.malloc_trim.restype = [ctypes.c_size_t], ctypes.c_int
+            _trim_libc.append(libc.malloc_trim)
+        except (OSError, AttributeError):  # musl and other C libraries without it
+            _trim_libc.append(None)
+    trim = _trim_libc[0]
+    if trim is None:
+        return 0.0
+    try:
+        import psutil
+
+        process = psutil.Process()
+        before = process.memory_info().rss
+        trim(0)
+        return max(0, before - process.memory_info().rss) / (1024 * 1024)
+    except Exception:  # noqa: BLE001 (a nicety, never in the way)
+        return 0.0
+
+
+def give_back_freed_later(why: str) -> None:
+    """give_back_freed on a thread of its own (walking glibc's heaps takes a few ms), saying in the log what it
+    gave back when that's 8 MB or more."""
+    if not sys.platform.startswith("linux"):
+        return
+
+    def run() -> None:
+        began = time.perf_counter()
+        mb = give_back_freed()
+        if mb >= 8:
+            log.info("memory: %.0f MB freed %s handed back to Linux (%.0f ms)", mb, why,
+                     (time.perf_counter() - began) * 1000)
+
+    threading.Thread(target=run, name="give-back-memory", daemon=True).start()
+
 def trim_working_set_later(done=None, compact: bool = False) -> None:
     """trim_working_set on a thread of its own: Windows walking the app's pages took 60-66 ms (PC 2026-11-18),
     the window waiting all that time when it ran there. done(trimmed) is called on that thread. compact (at rest
@@ -1499,6 +1550,10 @@ def trim_working_set_later(done=None, compact: bool = False) -> None:
             if given >= 1024 * 1024:
                 log.info("at rest: the heaps gave back %.0f MB they were keeping (%.0f ms)", given / (1024 * 1024),
                          (time.perf_counter() - began) * 1000)
+            if sys.platform.startswith("linux"):
+                mb = give_back_freed()
+                if mb >= 8:
+                    log.info("at rest: %.0f MB freed during the show handed back to Linux", mb)
         trimmed = trim_working_set()
         if done is not None:
             done(trimmed)
