@@ -44,8 +44,8 @@ def test_every_stop_says_where_it_is_and_the_estimate_counts_try_it_stops_longer
     every = tour.stops()
     assert {s.area for s in every} >= {"Live", "Build", "Settings", "Menus"}
     tries = [s for s in every if s.done is not None]
-    assert len(tries) == 3
-    assert tour.minutes(every) == round(((len(every) - 3) * tour.PLAIN_S + 3 * tour.TRY_S) / 60)
+    assert len(tries) == 4  # make a bloom, open its sprig, add a camera, add a screen
+    assert tour.minutes(every) == round(((len(every) - 4) * tour.PLAIN_S + 4 * tour.TRY_S) / 60)
     assert all(s.text and s.title for s in every)
 
 
@@ -114,10 +114,11 @@ def test_the_menus_are_lit_up_in_the_menu_bar(window):
     bar = window.menuBar()
     if bar.isVisible():  # a Mac keeps its menu bar
         assert t.shade.hole is not None and t.shade.hole.top() <= bar.height()
-    else:  # elsewhere the menus are behind the header's menu button (Version 1)
-        button = window.menu_button
-        assert t.shade.hole is not None
-        assert t.shade.hole.contains(button.mapTo(window, button.rect().center()))
+    else:  # elsewhere the menus are behind the header's menu button (Version 1): shown open, the way there
+        assert len(t.opened) == 2  # (user 2026-12-08) the button's list and the Tools menu beside it
+        listed, opened = t.opened
+        assert t.shade.hole is not None and t.shade.hole.contains(opened.geometry().center())
+        assert opened.geometry().right() < listed.geometry().left()  # opens to the left, as the real one
     t.end()
 
 
