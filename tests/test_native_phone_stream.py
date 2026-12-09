@@ -182,3 +182,37 @@ def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
         for s in (conn, server):
             if s is not None:
                 s.close()
+
+
+def _left(player, blocks=60):
+    got = [player.read_audio(480) for _ in range(blocks)]
+    sound = np.concatenate(got)
+    return sound[:, 0] if sound.ndim == 2 else sound[0::2]
+
+
+def test_a_phones_sound_fades_where_it_stops_and_starts_again(devices):
+    """Sound that stops mid-wave (the phone's next piece late) fades out over 5 ms, and fades in when it comes again,
+    instead of a cut to zero and a burst from zero: each a click (Hawthorn 2026-12-09, recorded at a stop)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        stream = _ts(320, 176, 90, 120)
+        half = len(stream) // 2 // 188 * 188  # whole TS packets: the sound stops mid-tone
+        conn.sendall(stream[:half])
+        time.sleep(1.5)
+        left = _left(player)
+        loud = np.flatnonzero(np.abs(left) > 0.2)
+        assert loud.size, "no sound"
+        end = np.flatnonzero(left)[-1]
+        assert float(np.abs(left[end - 4:end + 1]).max()) < 0.02, left[end - 10:end + 1]  # faded, not cut mid-wave
+        conn.sendall(stream[half:])
+        time.sleep(1.5)
+        left = _left(player)
+        start = np.flatnonzero(left)[0]
+        assert float(np.abs(left[start:start + 20]).max()) < 0.05, left[start:start + 20]
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()

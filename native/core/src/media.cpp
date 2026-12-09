@@ -195,6 +195,10 @@ constexpr double SYNC_S = 0.08;          // sound further off the clock than thi
 constexpr double LIVE_SOUND_MAX_S = 0.3;
 constexpr double LIVE_SOUND_EASY_S = 0.04;     // more than this past the start wait: played 1% fast
 constexpr double LIVE_SOUND_FAST = 1.01;
+// Where a phone's sound stops (ran dry) or starts again (after running dry, or after old pieces went), it fades over
+// this many frames (5 ms) instead of a hard cut: a cut mid-wave is the click you hear (Hawthorn 2026-12-09, a stop
+// recorded as a cut to zero, then a burst from zero).
+constexpr size_t LIVE_SOUND_FADE = 240;
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
@@ -389,6 +393,7 @@ struct Core : std::enable_shared_from_this<Core> {
     bool live_primed = false;
     double live_start_s = LIVE_SOUND_START_S;  // grows each time it runs dry (kept for the player's life)
     double live_frac = 0, live_fast_s = 0;
+    size_t live_fade_in = 0;                   // frames still to fade in (after a gap or dropped pieces)
     std::atomic<uint64_t> live_bad{0};         // pieces of its sound that wouldn't decode (the decoder's thread)     // between two samples while played fast; time caught up that way
     uint64_t live_trimmed = 0, live_dry = 0, live_holes = 0, live_chunks = 0;
     double live_next = -1, live_report_at = 0, live_trimmed_s = 0;
@@ -1271,6 +1276,7 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
             audio_s -= gone;
             live_trimmed_s += gone;
             ++live_trimmed;
+            if (live_primed) live_fade_in = LIVE_SOUND_FADE;  // what plays next doesn't follow what played
             audio.pop_front();
         }
         const double now = now_s();
@@ -2541,6 +2547,7 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
             if (!c.live_primed) {
                 if (c.audio_s < c.live_start_s) return SC_OK;
                 c.live_primed = true;
+                c.live_fade_in = LIVE_SOUND_FADE;
             }
             // One frame (stereo) k past what plays next, across pieces; false when it hasn't come.
             auto frame = [&c](size_t k, const float *&p) -> bool {
@@ -2594,7 +2601,18 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                     }
                 }
             }
+            for (size_t i = 0; i < filled && c.live_fade_in > 0; ++i, --c.live_fade_in) {
+                const float g = static_cast<float>(LIVE_SOUND_FADE - c.live_fade_in) / LIVE_SOUND_FADE;
+                out[i * 2] *= g;
+                out[i * 2 + 1] *= g;
+            }
             if (filled < want) {  // ran dry: silence until a little waits again, rather than a click per piece
+                const size_t fade = std::min(filled, LIVE_SOUND_FADE);  // what played last fades out
+                for (size_t i = 0; i < fade; ++i) {
+                    const float g = static_cast<float>(i) / static_cast<float>(fade);
+                    out[(filled - 1 - i) * 2] *= g;
+                    out[(filled - 1 - i) * 2 + 1] *= g;
+                }
                 ++c.live_dry;
                 c.live_primed = false;
                 c.live_frac = 0;
