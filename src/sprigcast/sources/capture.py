@@ -573,11 +573,15 @@ class _CaptureSource(Source):
                         continue
                     if stop.is_set() or self._restart.is_set():
                         return ""
+                    if str(exc) == "canceled":  # the person closed the question, kept pick or not: wait for them
+                        if token:  # the desktop asked although a pick was kept, so it no longer works
+                            wayland_screen.keep_token(self.id, pick, "")
+                        return wayland_screen.CANCELLED  # (it asked again at once: Ubuntu test PC, 0.6 test build 5)
                     if token:  # the kept pick no longer works (the window closed): ask again next time
                         wayland_screen.keep_token(self.id, pick, "")
                         return "the kept screen share didn't come back"
                     if str(exc) != "refused":
-                        return wayland_screen.CANCELLED  # the person closed the question
+                        return wayland_screen.CANCELLED
                     return wayland_screen.REFUSED
                 except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
                     share.close()

@@ -555,3 +555,19 @@ def test_a_kept_pick_survives_one_refusal(wayland, monkeypatch):
     source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
     assert tokens == ["kept", "kept"]
     assert wayland_screen.restore_token("display-1", 0) == "kept"
+
+
+def test_cancel_on_a_kept_pick_waits_for_the_leaf(wayland, monkeypatch):
+    """The desktop asked again although a pick was kept (GNOME's helper had crashed) and the person pressed Cancel:
+    the leaf waits for a double-click instead of asking again at once (Ubuntu test PC, 0.6 test build 5)."""
+    wayland_screen.keep_token("display-1", 0, "kept")
+
+    class Cancel(_Refuse):
+        def open(self, stop=None):
+            raise wayland_screen.Cancelled("canceled")
+
+    monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": Cancel(token))
+    source = _source("display")
+    said = source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
+    assert said == wayland_screen.CANCELLED
+    assert wayland_screen.restore_token("display-1", 0) == ""
