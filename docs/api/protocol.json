@@ -1431,6 +1431,8 @@
     "sound.ducking",
     "phone.log",
     "phone.cameras",
+    "phone.link",
+    "phone.update",
     "events.chat",
     "actions.chat",
     "actions.rewards",
@@ -4885,7 +4887,7 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes)}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null)}"
         },
         {
           "name": "pcId",
@@ -4922,6 +4924,27 @@
           "about": "how many lines were kept"
         }
       ]
+    },
+    {
+      "name": "phone.update",
+      "group": "phone",
+      "about": "The companion app says how its phone is doing, when it changes (at most every 30 s): its battery, shown on the Phone leaf's pop-up.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "battery",
+          "required": false,
+          "about": "{pct: 0-100, charging: true/false}",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "pin.clear",

@@ -156,6 +156,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `places.names` | A place answers to its name ("Twitch (horizontal)") as well as its id; places.list `fullName`; stream.status places `state` and `reconnects` |
 | `source.id_aliases` | A source answers to its id with its kind's older or newer prefix too (`camera-3` and `capture-3` are the same source) |
 | `app_audio.pids` | app_audio settings pids: [process id, ...] catches those processes' trees instead of apps |
+| `phone.link` | phone.cameras says code, fingerprint, pcId and streamCaps; the event group "phone" (asked for by name) brings phone.keyframe and phone.health; the PC answers mDNS as `_sprigcast._tcp` on the home network |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -480,8 +481,9 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `phone.log` | Save the companion app's log lines on this PC, so reports and opt-in log sharing carry them with the PC's logs. One rolling file per paired device (`phone-<name>.log`, about 1 MB plus one older copy) in SprigCast's logs folder; lines are cleaned again with the PC's privacy rules. Answers `saved`. | `lines` (up to 500, each up to 2000 characters), `all` (optional: a whole Send Logs Now batch) |
-| `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired}]. `url` is the phone's page (https on the home network, empty without one). | |
+| `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery}], plus `pcId` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `url` is the phone's page (https on the home network, empty without one). | |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
+| `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}) |
 
 ### chat
 

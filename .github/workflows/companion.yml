@@ -47,7 +47,7 @@ jobs:
       # One APK per phone chip, so each is a fraction of the all-in-one size. arm64 fits nearly every phone from
       # 2017 on; armeabi-v7a is for older 32-bit phones.
       - name: Android release build
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}
       - run: ls -la build/app/outputs/flutter-apk/
       # Test copies for a phone (kept 7 days). Not published anywhere.
       - uses: actions/upload-artifact@v4
@@ -75,4 +75,4 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: iPhone compiles
-        run: flutter build ios --debug --no-codesign
+        run: flutter build ios --debug --no-codesign --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}

@@ -209,7 +209,7 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
 
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
                                 "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
-                                "streamCaps": stream_caps()}], "pcId": srv.pc_id()}
+                                "streamCaps": stream_caps(), "battery": None}], "pcId": srv.pc_id()}
     assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
     assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet
@@ -313,3 +313,29 @@ def test_the_window_sends_chat_to_apps(tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_the_phone_says_how_its_battery_is(tmp_path, monkeypatch):
+    """Phone-link item 14 (user "All" 2026-12-10): the companion app sends its battery; the leaf shows it."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SourceConfig
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
+                                                settings={"phone": "abc123", "url": ""}))
+    api = NativeApi(host)
+    assert api.run("phone.cameras", {})["cameras"][0]["battery"] is None and srv.battery_words("abc123") == ""
+    assert api.run("phone.update", {"code": "abc123", "battery": {"pct": 54.4, "charging": True}}) == {}
+    assert api.run("phone.cameras", {})["cameras"][0]["battery"] == {"pct": 54, "charging": True}
+    assert srv.battery_words("abc123") == "Battery 54%, charging"
+    api.run("phone.update", {"code": "abc123", "battery": {"pct": 9}})
+    assert srv.battery_words("abc123") == "Battery 9%"
+    for bad in ({"code": "nope"}, {"code": "abc123", "battery": {"pct": 140}},
+                {"code": "abc123", "battery": {"pct": True}}):
+        with pytest.raises(ApiError):
+            api.run("phone.update", bad)
+    assert "phone.update" in FEATURES and "phone.link" in FEATURES

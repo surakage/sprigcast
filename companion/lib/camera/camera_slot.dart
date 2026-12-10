@@ -31,7 +31,7 @@ class CameraKeeper {
 
 /// One leaf link and its sender (the camera's or the screen's), kept as long as the PC stays paired.
 class CameraSlot extends ChangeNotifier {
-  CameraSlot({required this.screen, CameraKeeper? keeper})
+  CameraSlot({required this.screen, CameraKeeper? keeper, this.overUsb})
     : keeper = keeper ?? CameraKeeper(screen ? 'screen' : 'camera') {
     this.keeper.load().then((saved) {
       if (_gone) return;
@@ -46,6 +46,9 @@ class CameraSlot extends ChangeNotifier {
 
   final bool screen;
   final CameraKeeper keeper;
+
+  /// The Control API link runs over the USB cable now: the leaf is reached the same way (127.0.0.1, same port).
+  final bool Function()? overUsb;
   CameraLink? link;
   CameraSender? sender;
   bool loading = true;
@@ -58,8 +61,11 @@ class CameraSlot extends ChangeNotifier {
     lostNote = null;
     sender?.dispose();
     link = l;
-    sender = CameraSender(CameraSignal(l), screen: screen, iPhone: defaultTargetPlatform == TargetPlatform.iOS)
-      ..addListener(_changed);
+    sender = CameraSender(
+      CameraSignal(l, usb: overUsb),
+      screen: screen,
+      iPhone: defaultTargetPlatform == TargetPlatform.iOS,
+    )..addListener(_changed);
     notifyListeners();
   }
 

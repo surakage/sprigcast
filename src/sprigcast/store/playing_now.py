@@ -25,11 +25,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 5, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 6, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Same card size every time, so it never looks stretched or squashed."}
+          "new": "Reads your category together with Cover Art and the chat bot: one ask a minute for all three."}
 
 KIND = "playing_now"
 H = cards.H
@@ -39,26 +39,14 @@ READ_EVERY_S = 60.0
 FROM = (("twitch", "Twitch"), ("kick", "Kick"))
 
 
-def _twitch() -> str:
-    from sprigcast.output import twitch_auth
+def _read_name(where: str) -> str:
+    """The category every plugin shares (sprigcast/channel_info.py: one read a minute for them all)."""
+    from sprigcast import channel_info
 
-    rows = twitch_auth.helix_get(lambda uid: f"/channels?broadcaster_id={uid}").get("data") or []
-    return str((rows[0] if rows else {}).get("game_name") or "")
-
-
-def _kick() -> str:
-    from sprigcast.output import stream_details as sd
-
-    def call(token: str) -> str:
-        rows = sd._call("GET", f"{sd.KICK_API}/channels", token, who="Kick").get("data") or []
-        row = rows[0] if rows and isinstance(rows[0], dict) else {}
-        category = row.get("category") if isinstance(row.get("category"), dict) else {}
-        return str(category.get("name") or "")
-
-    return sd._with_token("kick", call)
+    return channel_info.category(where).name
 
 
-READERS = {"twitch": _twitch, "kick": _kick}
+READERS = {"twitch": lambda: _read_name("twitch"), "kick": lambda: _read_name("kick")}
 
 
 class Category:
@@ -80,7 +68,7 @@ class Category:
 
     def _read(self, where: str) -> None:
         try:
-            name = READERS.get(where, _twitch)()
+            name = READERS.get(where, READERS["twitch"])()
         except Exception as exc:  # noqa: BLE001 (signed out, offline: the card hides, tried again later)
             log.info("playing now: couldn't read the category: %s", type(exc).__name__)
             name = ""
