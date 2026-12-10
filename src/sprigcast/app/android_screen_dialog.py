@@ -16,8 +16,9 @@ from sprigcast.sources import android_screen
 from sprigcast.core.lang import tr, tt
 
 BITRATES = ((4000, "4 Mbps"), (8000, "8 Mbps"), (12000, "12 Mbps"), (16000, "16 Mbps"))
-HOW_TO = ("Turn on USB debugging once: in Settings, open About phone and tap Build number 7 times. Then in "
-          "Developer options, turn on USB debugging. Plug in the phone and tap Allow.")
+HOW_TO = ("Android phones only. Turn on USB debugging once: in Settings, open About phone and tap Build number 7 "
+          "times. Then in Developer options, turn on USB debugging. Plug in the phone and tap Allow. An iPhone shares "
+          "its screen over Wi-Fi instead: add Phone Screen (Wi-Fi) and share from the SprigCast Companion app.")
 HOW_TO_MAC = ("iPhone or iPad: plug it in, unlock it and tap Trust. Android: turn on USB debugging once (Settings, "
               "About phone, tap Build number 7 times, then Developer options), plug it in and tap Allow.")
 
@@ -281,7 +282,10 @@ class AndroidScreenDialog(CardDialog):
             if time.monotonic() - self._opened < MAC_LOOK_FOR_S and self._lister is android_screen.list_phones:
                 QTimer.singleShot(int(MAC_LOOK_EVERY_S * 1000), self, self._look_again_quietly)
         else:
-            self.status.setText(tr("No phone found. Plug it in with USB debugging on, then Look again."))
+            # (Hawthorn, build 8: an iPhone plugged into a Windows PC found nothing and read as broken) off a Mac this
+            # leaf reads Android phones only; an iPhone goes over Wi-Fi
+            self.status.setText(tr("No Android phone found. Plug it in with USB debugging on, then Look again. "
+                                   "For an iPhone, add Phone Screen (Wi-Fi) instead."))
 
     def _look_again_quietly(self) -> None:
         if self.phone.count() == 0 and self._found is None and not self._poll.isActive():
