@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
@@ -18,6 +19,7 @@ import 'fit_test.dart' show loadFonts;
 void main() {
   final shots = Platform.environment['SHOTS'];
   setUpAll(loadFonts);
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   test('the status line names what reads and what does not', () {
     expect(chatHealth({}).isEmpty, isTrue);
@@ -74,7 +76,7 @@ void main() {
       }
       expect(find.bySemanticsLabel('Chat Connected · Twitch, Kick · YouTube: lost the connection'), findsOneWidget);
 
-      await tester.drag(find.byType(ListView), const Offset(0, 300));
+      await tester.drag(find.byKey(const ValueKey('feed')), const Offset(0, 300));
       await tester.pump();
       await tester.runAsync(() async {
         pc.event('chat.received', line(40));
