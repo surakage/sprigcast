@@ -171,8 +171,8 @@ void main() {
   final shots = Platform.environment['SHOTS'];
 
   setUpAll(() async {
-    // What's New already seen, so it doesn't cover the tabs (whats_new_test.dart checks the sheet itself)
-    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id});
+    // What's New and the first-run cards already seen, so it doesn't cover the tabs (whats_new_test.dart checks the sheet itself)
+    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id, 'firstRunSeen': 'yes'});
     await loadFonts();
   });
 
