@@ -130,6 +130,9 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
         thread.quitSafely()
     }
 
+    /** Privacy Pause: the stream gets a plain dark picture (Night Canopy) instead of the camera. */
+    @Volatile var paused = false
+
     override fun onFrameAvailable(st: SurfaceTexture) {
         if (released) return
         try {
@@ -143,7 +146,14 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
             Matrix.rotateM(previewMvp, 0, previewTurn.toFloat(), 0f, 0f, 1f)
             if (mirror) Matrix.scaleM(previewMvp, 0, -1f, 1f, 1f)
             if (encoder != EGL14.EGL_NO_SURFACE) {
-                draw(encoder, encoderWidth, encoderHeight, mvp)
+                if (paused) {
+                    EGL14.eglMakeCurrent(display, encoder, encoder, context)
+                    GLES20.glViewport(0, 0, encoderWidth, encoderHeight)
+                    GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // #0A0E0C
+                    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                } else {
+                    draw(encoder, encoderWidth, encoderHeight, mvp)
+                }
                 // the same clock as the sound (System.nanoTime), not the camera's own (which may count sleep)
                 EGLExt.eglPresentationTimeANDROID(display, encoder, System.nanoTime())
                 EGL14.eglSwapBuffers(display, encoder)

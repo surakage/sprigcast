@@ -340,6 +340,29 @@ _WINDOWS_ONLY = frozenset({
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 
+def shader_cache_folder() -> Path | None:
+    """Where the engine keeps compiled looks between runs (native/core/src/shader_cache.h, next-level item 12): the
+    app's "Shader cache" folder, or None with SPRIGCAST_NO_SHADER_CACHE=1."""
+    if os.environ.get("SPRIGCAST_NO_SHADER_CACHE", "") not in ("", "0"):
+        return None
+    try:
+        from PySide6.QtCore import QStandardPaths
+
+        base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation))
+    except Exception:  # noqa: BLE001
+        base = Path.home() / ".sprigcast"
+    return base / "Shader cache"
+
+
+def _tell_shader_cache() -> None:
+    """Sets SPRIGCAST_SHADER_CACHE for the engine before it loads (one set by hand wins)."""
+    if os.environ.get("SPRIGCAST_SHADER_CACHE"):
+        return
+    folder = shader_cache_folder()
+    if folder is not None and str(folder) not in ("", "Shader cache"):
+        os.environ["SPRIGCAST_SHADER_CACHE"] = str(folder)
+
+
 @functools.cache
 def _lib():
     """The loaded DLL with its functions typed, or None (not built, or an older interface). macOS and Linux: the
@@ -352,6 +375,7 @@ def _lib():
     if not path.is_file():
         log.info("native engine: %s isn't there; using the Python engine", path)
         return None
+    _tell_shader_cache()
     try:
         lib = ctypes.CDLL(str(path))
     except OSError as e:
