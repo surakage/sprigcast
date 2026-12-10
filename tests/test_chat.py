@@ -18,6 +18,15 @@ PRIVMSG = (
 )
 
 
+@pytest.fixture(autouse=True)
+def no_plugin_chat_entries(monkeypatch):
+    """A store plugin imported by an earlier test in the same run (Pin on stream, store/pinned.py) adds its own
+    line to the chat menu; these checks are about the panel's own lines."""
+    from sprigcast import plugin_hooks
+
+    monkeypatch.setattr(plugin_hooks, "_CHAT_MENUS", [])
+
+
 @pytest.fixture
 def app():
     app = QApplication.instance() or QApplication([])

@@ -120,7 +120,16 @@ def reports(app, monkeypatch):
     monkeypatch.setattr(problem_report, "report_thread", lambda i: thread, raising=False)
     monkeypatch.setattr(problem_report, "reply", lambda i, t: sent.append((i, t)), raising=False)
     monkeypatch.setattr(problem_report, "auto_summary", lambda window=None: [])
-    return sent
+    # The card fetches on the shared worker pool (4 threads). An earlier test in the same CI batch can leave those
+    # busy, and then the list never came within the wait: these fetches get a pool of their own.
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sprigcast.core import workers
+
+    own = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-feedback")
+    monkeypatch.setattr(workers, "_pool", own)
+    yield sent
+    own.shutdown(wait=False)
 
 
 def test_my_reports_lists_opens_and_replies(app, reports):

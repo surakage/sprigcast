@@ -315,3 +315,35 @@ def test_a_plugin_needing_a_sign_in_is_grayed_out_and_signs_you_in(tmp_path, app
     monkeypatch.setattr(plugin_store, "needs_sign_in", lambda p: "")  # signed in now
     row.refresh()
     assert row.button.text() == "Add" and not row.property("dim") and row.note.isHidden()
+
+
+def test_the_store_is_a_grid_with_search_categories_and_a_page_per_plugin(tmp_path, app):
+    """(user 2026-12-09) cards in 3 or 4 columns, like a digital store: search, categories, featured, details."""
+    from sprigcast.app.plugin_store_page import PluginStorePage, featured
+
+    page = PluginStorePage(tmp_path / "plugins", PluginReport())
+    page.resize(1000, 800)
+    page.show()
+    app.processEvents()
+    assert page.columns == 4 and page.grid.itemAtPosition(0, 3) is not None
+    page.resize(800, 800)
+    app.processEvents()
+    assert page.columns == 3 and page.grid.itemAtPosition(0, 3) is None
+    page.search.setText("slide")
+    assert page.rows["slide_show"].isVisibleTo(page) and not page.rows["alerts"].isVisibleTo(page)
+    page.search.setText("")
+    page.shelves._clicked("effects")
+    assert page.rows["barrel_roll"].isVisibleTo(page) and not page.rows["slide_show"].isVisibleTo(page)
+    page.shelves._clicked("added")
+    assert not any(r.isVisibleTo(page) for r in page.rows.values()) and page.empty.isVisibleTo(page)
+    page.shelves._clicked("all")
+    page.show_details(_slide_show())
+    assert page.details.isVisibleTo(page) and not page.browse.isVisibleTo(page)
+    page.details.button.click()  # Add on its page adds it, and the card says so too
+    assert plugin_store.installed_version(tmp_path / "plugins", "slide_show") is not None
+    assert page.rows["slide_show"].button.text() == "Remove" and page.details.button.text() == "Remove"
+    page.show_browse()
+    plugin_store.remove(tmp_path / "plugins", "slide_show")
+    plugins = plugin_store.catalog()
+    assert featured(plugins, {"slide_show": 0})[0].id == "slide_show"  # an update waiting goes first
+    assert featured(plugins, {})[1] == "Featured"

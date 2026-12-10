@@ -64,7 +64,7 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
                                    (SCREENSHOT, "Take a screenshot")]),
     ]
     # (A vertical twin is already named "... (vertical)": not "(vertical) (vertical)", Dew row 159.)
-    blooms = [(SCENE_PREFIX + scene.id, scene.name if scene.name.endswith(f"({canvas.id})")
+    blooms = [(SCENE_PREFIX + scene.id, scene.name if scene.name.lower().endswith(f"({canvas.id})")
                else f"{scene.name} ({canvas.id})")
               for canvas in collection.canvases for scene in collection.scenes_for(canvas.id)]
     groups.append(("Show a bloom", blooms))

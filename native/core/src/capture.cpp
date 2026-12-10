@@ -35,6 +35,7 @@
 #include <thread>
 #include <vector>
 
+#include "asio_host.h"
 #include "sound_devices.h"
 
 #ifdef _WIN32
@@ -124,6 +125,8 @@ struct Converter {
 
 }  // namespace
 
+extern "C" void sc_playback_give(sc_playback *playback, const float *frames, size_t count, float gain);  // playback.cpp
+
 struct sc_capture {
     sc_mixer *mixer = nullptr;
     int source = 0;
@@ -144,6 +147,14 @@ struct sc_capture {
     std::vector<float> converted;
     sc::sound::DriftMeter drift;  // evens out a device whose clock runs slow or fast (capture_drift.h)
     std::string drift_name;       // the device, for the log line when that starts
+    std::mutex direct_lock;            // guards direct (a playback being closed waits for the push in hand)
+    sc_playback *direct = nullptr;     // low delay: also handed straight to this playback (sc_capture_direct)
+    float direct_gain = 1.0f;
+    std::atomic<bool> has_direct{false};  // direct is set (read without the lock by the reading thread)
+#ifdef _WIN32
+    std::wstring short_failed_for;        // a device that couldn't open with short periods (not asked again)
+    bool wants_short_period() const { return has_direct.load() && sc::sound::short_period_allowed(); }
+#endif
     double drift_said = 1.0;      // the evening-out last put in the log
     static constexpr double DRIFT_SAY_STEP = 0.005;
 
@@ -186,6 +197,10 @@ struct sc_capture {
         converter.run(frames, count, converted);
         const int n = static_cast<int>(converted.size() / 2);
         if (n) sc_mixer_source_push(mixer, source, converted.data(), n);
+        if (n) {
+            std::lock_guard<std::mutex> hold(direct_lock);
+            if (direct) sc_playback_give(direct, converted.data(), static_cast<size_t>(n), direct_gain);
+        }
         std::lock_guard<std::mutex> hold(lock);
         stats.frames += static_cast<uint64_t>(n);
         stats.channels = channels;
@@ -484,9 +499,41 @@ struct sc_capture {
         int channels = 2, rate = RATE;
         bool is_float = true;
         int bits = 32;
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                                buffer, 0, &want, nullptr);
+        // Low-delay monitoring of a mic or instrument: the device's shortest Windows sound period first.
+        bool short_period = false;
+        if (!as_loopback && wants_short_period() && id != short_failed_for) {
+            sc::sound::Opened opened;
+            if (sc::sound::open_short_period(found.Get(), 0, opened)) {
+                client = opened.client;
+                channels = opened.channels;
+                rate = opened.rate;
+                bits = opened.bits;
+                is_float = opened.is_float;
+                short_period = true;
+                char text[300];
+                std::snprintf(text, sizeof text,
+                              "sound capture: %s opened with %.1f ms Windows periods for low-delay monitoring",
+                              narrow(name).c_str(), 1000.0 * opened.period / std::max(1, rate));
+                sc::log_line(SC_LOG_INFO, text);
+            } else {
+                short_failed_for = id;  // asked once per device; the usual way from here
+                sc::log_line(SC_LOG_INFO, "sound capture: " + narrow(name) +
+                                              " can't use short Windows periods; low-delay monitoring uses the usual "
+                                              "10 ms ones");
+                client.Reset();
+                found->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                reinterpret_cast<void **>(client.GetAddressOf()));
+                if (!client) {
+                    set_state(SC_CAPTURE_LOST, "opening " + narrow(name) + " failed", name);
+                    return false;
+                }
+            }
+        }
+        hr = short_period ? S_OK
+                          : client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                               flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                                   AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                               buffer, 0, &want, nullptr);
         if (FAILED(hr)) {  // the driver's own format, converted here
             client.Reset();
             found->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(client.GetAddressOf()));
@@ -585,7 +632,9 @@ struct sc_capture {
                     break;  // straight over to the new default
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            // Low-delay monitoring turned on (open again with short periods) or off (give them back).
+            if (!as_loopback && short_period != (wants_short_period() && id != short_failed_for)) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(short_period ? 1 : 5));
         }
         client->Stop();
         return going;
@@ -937,7 +986,36 @@ struct sc_capture {
         for (auto &[pid, lane] : lanes) lane.close();
     }
 
+    // An audio interface's inputs through its own ASIO driver (asio_host.h): "asio", the driver, the first input
+    // and how many. The driver's thread hands each buffer (a few ms) straight to push(); this thread only watches.
+    void asio_capture(const sc::asio::Where &where) {
+        const std::wstring name = where.driver + L" In " + std::to_wstring(where.first + 1) +
+                                  (where.count == 2 ? L"+" + std::to_wstring(where.first + 2) : L"");
+        drift_name = narrow(name);
+        while (!stop) {
+            std::string error;
+            const int id = sc::asio::add_input(
+                where, [this](const float *frames, size_t count, int channels, int rate) {
+                    push(frames, count, channels, rate);
+                }, &error);
+            if (id < 0) {
+                set_state(SC_CAPTURE_LOST, error + ", retrying", name);
+                wait(RETRY);
+                continue;
+            }
+            set_state(SC_CAPTURE_CAPTURING, "", name);
+            while (!stop && sc::asio::running(id)) wait(std::chrono::milliseconds(200));
+            sc::asio::remove(id);
+            if (!stop) set_state(SC_CAPTURE_LOST, "the ASIO driver stopped, retrying", name);
+        }
+    }
+
     void capture() {
+        sc::asio::Where where;
+        if (!loopback && sc::asio::parse(device, where)) {
+            asio_capture(where);
+            return;
+        }
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (apps) {
             apps_loop();
@@ -1266,6 +1344,45 @@ SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int co
         std::lock_guard<std::mutex> hold(capture->apps_lock);
         capture->apps_wanted.assign(pids, pids + count);
         capture->apps_changed = true;
+        return SC_OK;
+    });
+}
+
+// ASIO (asio_host.h): writes text into out (cut at size, always ended), returns the length it needed.
+static int copy_text(const std::wstring &text, wchar_t *out, int size) {
+    if (out && size > 0) {
+        const size_t n = std::min(text.size(), static_cast<size_t>(size - 1));
+        std::wmemcpy(out, text.c_str(), n);
+        out[n] = 0;
+    }
+    return static_cast<int>(text.size());
+}
+
+SC_API int sc_asio_drivers(wchar_t *out, int size) {
+    return sc::guarded("sc_asio_drivers", [&]() -> int {
+        std::wstring text;
+        for (const std::wstring &name : sc::asio::drivers()) text += name + L"\n";
+        return copy_text(text, out, size);
+    });
+}
+
+SC_API int sc_asio_channels(const wchar_t *driver, wchar_t *out, int size) {
+    return sc::guarded("sc_asio_channels", [&]() -> int {
+        if (!driver) return sc::fail(SC_ERR_ARGUMENT, "sc_asio_channels: no driver");
+        std::string error;
+        const std::wstring text = sc::asio::channels(driver, &error);
+        if (text.empty()) return sc::fail(SC_ERR_DEVICE, error.empty() ? "no channels" : error);
+        return copy_text(text, out, size);
+    });
+}
+
+SC_API int sc_capture_direct(sc_capture *capture, sc_playback *playback, float gain) {
+    return sc::guarded("sc_capture_direct", [&]() -> int {
+        if (!capture) return sc::fail(SC_ERR_ARGUMENT, "sc_capture_direct: no capture");
+        std::lock_guard<std::mutex> hold(capture->direct_lock);
+        capture->direct = playback;
+        capture->direct_gain = gain;
+        capture->has_direct = playback != nullptr;
         return SC_OK;
     });
 }

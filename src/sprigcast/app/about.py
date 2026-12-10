@@ -82,6 +82,8 @@ def about_page() -> QWidget:
     for name_, text, style in (
         ("aboutTagline", "One show, every shape: stream and record horizontal and vertical at once.", pop_look.BODY),
         ("aboutLicense", "Open source under the GPL 3.0 or later.", pop_look.NOTE),
+        *((("aboutAsio", "ASIO is a trademark of Steinberg Media Technologies GmbH.", pop_look.NOTE),)
+          if sys.platform == "win32" else ()),
     ):
         line = QLabel(tr(text))
         line.setObjectName(name_)

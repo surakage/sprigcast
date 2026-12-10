@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 ROLE_ID = Qt.ItemDataRole.UserRole  # a bloom's or sprig's scene id
 ROLE_FOLDER = Qt.ItemDataRole.UserRole + 1  # a folder's id; "" on the Blooms heading, PART_ROOT on Sprigs
@@ -459,10 +459,14 @@ class Library(QFrame):
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""
+        from sprigcast.app.inline_rename import finish_rename
+
+        if key != self.tab:
+            finish_rename(self.tree)  # its row is about to be hidden
         self.tab = key
         for k, button in self.tab_buttons.items():
             button.setChecked(k == key)
-        name = tr("New sprig") if key == PART_ROOT else tr("New bloom")
+        name = tt("New sprig") if key == PART_ROOT else tt("New bloom")
         self.add.setToolTip(name)
         self.add.setAccessibleName(name)
         self.apply_filter()

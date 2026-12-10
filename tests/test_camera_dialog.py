@@ -98,3 +98,36 @@ def test_a_new_capture_card_starts_no_bigger_than_the_canvas_needs(qapp):
                         max_fps=30, canvas_size=(854, 480))
     assert kept.settings()["width"] == 1920  # a size already chosen is left alone
     kept.deleteLater()
+
+
+def test_a_cameras_own_modes_are_read_off_the_window_thread(monkeypatch, qapp):
+    """Custom device mode lists the camera's sizes: FFmpeg asking the driver held the window 0.3-1 s per camera."""
+    import threading
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import camera_dialog
+
+    main = threading.current_thread()
+    asked = []
+
+    def slow(name):
+        asked.append(threading.current_thread() is main)
+        time.sleep(0.2)
+        return FACECAM
+
+    monkeypatch.setattr(camera_dialog, "dshow_modes", slow)
+    cam = CameraDevice(0, "Facecam", "")
+    dialog = camera_dialog.CameraDialog([cam], {"name": "Facecam",
+                                                "video_size": "1920x1080", "framerate": "60"})
+    began = time.perf_counter()
+    dialog.custom.setChecked(True)
+    assert time.perf_counter() - began < 0.15  # the window didn't wait for the list
+    end = time.time() + 3
+    while dialog.device_size.count() < 2 and time.time() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert asked == [False]
+    assert [dialog.device_size.itemData(i) for i in range(dialog.device_size.count())] == [(1920, 1080), (1280, 720)]
+    dialog.deleteLater()
