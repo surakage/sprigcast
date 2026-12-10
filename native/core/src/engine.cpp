@@ -7,8 +7,8 @@
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
 #include "frame_budget.h"
-#include "marquee.h"
 #include "internal.h"
+#include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "media.h"
 #include "visual.h"
 #include "wgc.h"
