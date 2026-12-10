@@ -220,7 +220,12 @@ class CameraSender extends ChangeNotifier {
         _running = false;
         final note = '${status['note'] ?? ''}';
         if (status['forget'] == true) lost = true; // the extension got 401/404: the link is dead
-        await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+        if (status['cancelled'] == true) {
+          // the Start Broadcast sheet was closed without starting: a quiet stop, not a failure
+          await _set(Sending.off, 'Not sending');
+        } else {
+          await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+        }
       }
     } catch (_) {}
   }
