@@ -170,6 +170,40 @@ def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
                 s.close()
 
 
+def test_sound_sent_before_it_first_plays_is_told_apart_from_late_pieces(devices, caplog):
+    """An iPhone's share start (Hawthorn 2026-12-09): 4.16 s came at once before anything played, and the log called
+    it 195 pieces "dropped for being late". Sent before anyone listened, it's dropped (sound stays with the picture)
+    but said as such, with the longest wait between pieces and the least sound waiting, so a log tells a network
+    stall from too small a cushion."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        _listen(player, 0.05)
+        conn.sendall(_ts(320, 176, 60, 120))  # 2 s at once, before anything played
+        lines = []
+
+        def reported():
+            player.read_audio(480)
+            sprigcore.drain_log()
+            lines.extend(r.getMessage() for r in caplog.records if "a phone's sound" in r.getMessage())
+            return bool(lines)
+
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            _listen(player, 10.2)
+            conn.sendall(_ts(320, 176, 60, 30, start=200))
+            assert _wait(reported, 5), "no report of the phone's sound"
+        line = lines[0]
+        assert ", 0 dropped for being late" in line and "sent before it was played dropped" in line, line
+        assert " 0 sent before" not in line, line
+        assert "longest between pieces" in line and "least waiting" in line, line
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
 def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
     """A backlog under the ceiling (a stall, clocks drifting) plays 1% fast instead of dropping 21 ms pieces, each a
     blip you hear (Hawthorn 2026-12-09)."""

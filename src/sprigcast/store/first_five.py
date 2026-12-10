@@ -38,7 +38,7 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted, showing
+from sprigcast.core import avatars, cards, painted, people_card, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -46,17 +46,18 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 15, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 16, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between. Simulate waits its turn in the Queue too, so you can watch it work."}
+          "new": "The card shows each place as the viewer's profile picture, 1st in the middle with a crown."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
 EVENT_READERS.add(KIND)
-H = cards.H
-W = 900
+H = people_card.TALL  # (user 2026-12-09) the glass card with the row of pictures
+BOX = (780, H)
+W = BOX[0]
 PLACES = ("1st", "2nd", "3rd", "4th", "5th")
 SCORES = (5, 4, 3, 2, 1)
 CLAIM_TITLE = "First Five: Claim {place} Place"
@@ -223,6 +224,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
                                           reason=reason))
         return reason
     points = BOARD.claim(event.user_id, event.user, now)
+    avatars.want(event)  # their picture on the card (user 2026-12-09)
     REWARDS[place].settle(event.ref, True)
     REWARDS[place].change(_title(settings, place), paused=True)
     if place + 1 < count:
@@ -275,17 +277,16 @@ EYEBROW = "First Five"  # (user 2026-12-06, plugin looks redesign) the card's to
 
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+    """(user 2026-12-09) the glass card: who just got a place, then the places as a row of viewers' pictures,
+    1st in the middle with a crown, 2nd and 3rd beside it, 4th and 5th beside those; open places show "?"."""
     look = cards.look_of(settings)
-    taken = small.count(" · ") + 1 if small else 0  # (173) how many places are taken, "3 of 5"
-    if family.wanted(look):  # (173) the mockup's card: who just got a place, then the places filling in
-        names = [part.partition(" ")[2] for part in small.split(" · ")] if small else []
-        slots = [(PLACES[i], names[i] if i < len(names) else "Open", i < len(names)) for i in range(count_of(settings))]
-        card = family.Card(640, 220, family.AMBER, EYEBROW,
-                           ((f"{taken} of {count_of(settings)}", ""),) if taken else (), (), big,
-                           foot=("five", slots))
-        return family.paint(card, look, H, detail)
-    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{taken} of {count_of(settings)}" if taken else "")
-    return cards.paint(cards.house(shown, look, 18, 40), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
+    count = count_of(settings)
+    names = [part.partition(" ")[2] for part in small.split(" · ")] if small else []
+    taken = len(names)
+    people = [people_card.Person(names[i], people_card.face(names[i]), PLACES[i], crown=i == 0) if i < taken
+              else people_card.Person("", None, PLACES[i], open=True) for i in range(count)]
+    shown = cards.Words(big, eyebrow=EYEBROW, chip=f"{taken} of {count}" if taken else "")
+    return people_card.paint_podium(BOX[0], shown, people, look, detail, height=BOX[1])
 
 
 @register(KIND)
@@ -312,7 +313,7 @@ class FirstFiveSource(Source):
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (round(H * 640 / 220), H)  # the family card's own shape (640 x 220), drawn H tall
+    own_sprig = BOX  # the glass card with its row of pictures
     own_sprig_corner = "top_left"
     own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
@@ -392,7 +393,7 @@ class FirstFiveSource(Source):
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
         big, small = trial or (card_words() if has else ("First Five is open", "Claim a place with channel points"))
-        key = (big, small, cards.look_of(settings).key, self.detail)
+        key = (big, small, cards.look_of(settings).key, self.detail, avatars.LANDED[0])  # (drawn again as pictures arrive)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)

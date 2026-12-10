@@ -1156,15 +1156,20 @@ class Engine:
                     if isinstance(newer, Shutdown):
                         return False
                     if isinstance(newer, ReplaceCollection):
+                        another = command.another_garden or newer.another_garden
                         command, settings_after = newer, []
+                        command.another_garden = another
                     elif isinstance(newer, UpdateSourceSettings):
                         settings_after.append(newer.settings)
                     elif isinstance(newer, SwitchBlooms):  # a switch after it: the newest collection, switched
                         command = ReplaceCollection(command.collection.model_copy(
-                            update={"active_scenes": dict(newer.active_scenes)}))
+                            update={"active_scenes": dict(newer.active_scenes)}), command.another_garden)
                 went_on_air = self._went_on_air(self._collection, command.collection)
                 eye_opened = self._eye_opened(self._collection, command.collection)
-                self._start_transitions(self._collection, command.collection)
+                if command.another_garden:
+                    self._leave_garden()
+                else:
+                    self._start_transitions(self._collection, command.collection)
                 self._start_state_fades(self._collection, command.collection)
                 self._start_leaf_moves(self._collection, command.collection)
                 self._collection = command.collection
@@ -1274,6 +1279,12 @@ class Engine:
             source = self._sources.get(source_id)
             if source is not None and source.settings.get("reload_on_air") and hasattr(source, "reload"):
                 source.reload()
+
+    def _leave_garden(self) -> None:
+        """A garden switch: a cut. No old bloom fades out or waits on screen: its leaf ids are the new garden's now."""
+        for canvas_id in list(self._transitions):
+            self._finish_transition(canvas_id)
+        self._waking.clear()
 
     def _start_transitions(self, old: SceneCollection, new: SceneCollection) -> None:
         """When a canvas's active scene changes, run the transition from the scene it showed until now."""
@@ -1724,6 +1735,7 @@ class Engine:
                 self._camera_wait.pop(source_id, None)
                 self._slept_at.pop(source_id, None)
                 compositor.forget(source_id)
+        shown = None  # worked out once, when an awake source changes
         for source_id, config in wanted.items():
             settings = self._collection.bloom_settings(config)  # a file or colour per bloom, when set
             existing = self._sources.get(source_id)
@@ -1750,6 +1762,14 @@ class Engine:
                     continue
                 self._sources[source_id] = source
             elif existing.settings != settings:
+                if not existing.asleep and self._may_sleep(existing):
+                    if shown is None:
+                        shown = self._shown_sources()
+                    if source_id not in shown:
+                        # A garden switch hands an id to another garden's leaf (every garden has a browser-1):
+                        # updated awake, a Sleep page off screen opened, started the page helper and was put to
+                        # sleep the next tick (PC, 0.6 build 5: +150 MB for 90 s on every switch). Asleep first.
+                        self._sleep_now(source_id, existing, compositor)
                 self._safely(source_id, existing, "update", existing.update, settings)
         self._sync_filters(compositor, wanted)
         self._sync_detail()
@@ -2098,22 +2118,25 @@ class Engine:
             elif not source.asleep and now - self._last_shown.setdefault(source_id, now) >= (
                     self._camera_wait.get(source_id, CAMERA_SLEEP_AFTER) if source.kind == "camera"
                     else SLEEP_AFTER if source_id in shown else 0.0):
-                source.asleep = True
-                if source.kind == "camera":
-                    self._slept_at[source_id] = now
-                self._safely(source_id, source, "sleep", source.sleep)
-                if not getattr(source, "keeps_picture", False):
-                    if source_id in getattr(compositor, "textures", {}):
-                        self._had_picture.add(source_id)
-                    else:
-                        self._had_picture.discard(source_id)
-                    compositor.forget(source_id)
+                self._sleep_now(source_id, source, compositor, now)
             else:
                 continue
             spent = time.perf_counter() - began
             if spent > slowest[2]:
                 slowest = (source_id, "sleep" if source.asleep else "wake", spent)
         self._slowest_rest = slowest
+
+    def _sleep_now(self, source_id: str, source, compositor, now: float | None = None) -> None:
+        source.asleep = True
+        if source.kind == "camera":
+            self._slept_at[source_id] = time.perf_counter() if now is None else now
+        self._safely(source_id, source, "sleep", source.sleep)
+        if not getattr(source, "keeps_picture", False):
+            if source_id in getattr(compositor, "textures", {}):
+                self._had_picture.add(source_id)
+            else:
+                self._had_picture.discard(source_id)
+            compositor.forget(source_id)
 
     # Lifecycle safety ---------------------------------------------------------------------------------
 
