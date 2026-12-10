@@ -156,6 +156,7 @@ struct Compositor {
     Program program;
     std::unordered_map<uint64_t, ItemShader> shaders;   // sc_shader_set, by id
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
     GLuint shade_sampler = 0;                            // past a picture's edge is see-through (shaders read it)
     Program transition, nv12;                            // NV12_VERTEX with TRANSITION_FRAGMENT / NV12_FRAGMENT
     std::unordered_map<uint64_t, Source> sources;
