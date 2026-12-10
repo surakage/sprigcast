@@ -38,6 +38,7 @@ class MainActivity : FlutterActivity() {
         cameraChannel(flutterEngine)
         deviceChannel(flutterEngine)
         shareServiceChannel(flutterEngine)
+        bubbleChannel(flutterEngine)
         // a tab the notification or the Quick Settings tile asked for: Dart asks "wanted" at start, "open" after
         val open = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/open")
         openChannel = open
@@ -131,6 +132,36 @@ class MainActivity : FlutterActivity() {
         intent.getStringExtra("open")?.let { tab ->
             val d = openChannel
             if (d != null) d.invokeMethod("open", tab) else openWanted = tab
+        }
+    }
+
+    private fun bubbleChannel(flutterEngine: FlutterEngine) {
+        // The chat bubble over games (ChatBubble.kt): shown only while the share is a single app
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/bubble").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "state" -> result.success(ChatBubble.state(applicationContext))
+                "allow" -> {
+                    ChatBubble.askAllow(this)
+                    result.success(null)
+                }
+                "want" -> {
+                    ChatBubble.want(applicationContext, call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "lines" -> {
+                    val raw = call.argument<List<Map<String, Any?>>>("lines") ?: emptyList()
+                    val lines = raw.map { l ->
+                        Triple(
+                            l["user"] as? String ?: "",
+                            l["text"] as? String ?: "",
+                            (l["color"] as? Number)?.toInt(),
+                        )
+                    }
+                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt())
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
         }
     }
 

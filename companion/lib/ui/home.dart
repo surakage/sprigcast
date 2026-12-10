@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'camera_tab.dart';
+import 'chat_bubble.dart';
 import 'chat_tab.dart';
 import 'first_run.dart';
 import 'live_tab.dart';
@@ -43,9 +44,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ('Screen', Icons.smartphone_rounded),
   ];
 
+  /// The chat bubble over games (Android 14+), fed from chat while it's on.
+  late final ChatBubbleFeed bubble;
+
   @override
   void initState() {
     super.initState();
+    bubble = ChatBubbleFeed(widget.model)..start();
     WidgetsBinding.instance.addObserver(this);
     _startTick();
     _welcome();
@@ -99,6 +104,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
+    bubble.dispose();
     super.dispose();
   }
 
@@ -118,7 +124,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     0 => LiveTab(model: m),
     1 => ChatTab(model: m),
     2 => CameraTab(key: const ValueKey('camera'), model: m),
-    _ => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
+    _ => CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble),
   };
 
   /// The tab bar: under the whole screen on a phone, under the left pane when wide.
