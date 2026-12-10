@@ -1,0 +1,630 @@
+// Go Live On Phone setup (Petal companion-ui-4 golsetup/golkey/golboth): the With My PC / Phone Only pick, the places
+// with their keys, and what the stream shows and how sharp it is.
+import 'package:flutter/services.dart' show Clipboard, HapticFeedback;
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../ui/theme.dart';
+import 'phone_live.dart';
+
+/// The last upload check (Mbps), so the setup's dot can say if the picked quality fits. Null: not checked yet.
+double? lastUploadMbps;
+
+/// A row of silver picks in a dark well (the Live tab's With My PC / Phone Only).
+class GoPick extends StatelessWidget {
+  const GoPick({super.key, required this.options, required this.value, required this.onChanged});
+  final List<(String, String)> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Canopy.chrome,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+      ),
+      child: Row(
+        children: [
+          for (final (id, label) in options)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: value == id,
+                child: GestureDetector(
+                  key: Key('pick-$id'),
+                  onTap: () => onChanged(id),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: value == id ? Canopy.pick : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                      border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          color: value == id ? Canopy.pickText : Canopy.bright,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A place's official logo in a rounded square.
+class PlaceLogo extends StatelessWidget {
+  const PlaceLogo(this.place, {super.key, this.size = 30});
+  final String place;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * 0.24),
+    child: Image.asset('assets/brand/$place.png', width: size, height: size),
+  );
+}
+
+/// The setup: Places and Stream cards, then Next (to the Ready Check).
+class GoLiveSetup extends StatelessWidget {
+  const GoLiveSetup({super.key, required this.setup, required this.onNext});
+  final GoSetup setup;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: setup,
+      builder: (context, _) {
+        final tight = snug(context);
+        final gap = tight ? 8.0 : 12.0;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _places(context, tight),
+            SizedBox(height: gap),
+            _stream(context, tight),
+            SizedBox(height: gap + 6),
+            CanopyButton.job(
+              Canopy.save,
+              key: const Key('goNext'),
+              label: 'Next',
+              big: true,
+              onTap: setup.picked.isEmpty ? null : onNext,
+            ),
+            if (setup.picked.isEmpty) ...[
+              SizedBox(height: 8),
+              Text(
+                'Add a key for at least one place.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _card(BuildContext context, bool tight, String title, Widget child) {
+    // small phones (320): the card titles go (Petal), the cards still read on their own
+    return Container(
+      padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        color: Canopy.section,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!tight) ...[
+            Text(
+              title,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.bright),
+            ),
+            SizedBox(height: 10),
+          ],
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _places(BuildContext context, bool tight) {
+    return _card(
+      context,
+      tight,
+      'Places',
+      Column(
+        children: [
+          for (final p in goPlaces)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: tight ? 4 : 6),
+              child: Row(
+                children: [
+                  PlaceLogo(p.id, size: tight ? 28 : 32),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: GestureDetector(
+                      // tap the name to change or remove a saved key
+                      onTap: setup.keys.containsKey(p.id) ? () => showKeySheet(context, setup, p.id) : null,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p.name,
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5, color: Canopy.bright),
+                          ),
+                          if (!tight)
+                            Text(
+                              setup.keys.containsKey(p.id) ? 'Key Saved' : 'No Key',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (setup.keys.containsKey(p.id))
+                    Switch(
+                      key: Key('on-${p.id}'),
+                      value: setup.on.contains(p.id),
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        setup.setOn(p.id, v);
+                      },
+                    )
+                  else
+                    _AddKey(key: Key('add-${p.id}'), onTap: () => showKeySheet(context, setup, p.id)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stream(BuildContext context, bool tight) {
+    final q = goQuality(setup.quality);
+    final count = setup.picked.length;
+    final need = needsMbps(q.kbps, count);
+    final up = lastUploadMbps;
+    final dot = up == null
+        ? Canopy.muted
+        : up >= need
+        ? Canopy.save.edge
+        : up >= need * 0.75
+        ? Canopy.warn
+        : Canopy.bad;
+    final kbpsText = '${(q.kbps ~/ 1000)},${(q.kbps % 1000).toString().padLeft(3, '0')} kbps';
+    final sources = [
+      ('camera', 'Camera', Icons.videocam_outlined),
+      ('screen', 'Screen', Icons.smartphone_rounded),
+      if (GoSetup.bothAllowed) ('both', 'Both', Icons.picture_in_picture_alt_rounded),
+    ];
+    return _card(
+      context,
+      tight,
+      'Stream',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (final (i, (id, label, icon)) in sources.indexed) ...[
+                if (i > 0) SizedBox(width: 8),
+                Expanded(
+                  child: _Tile(
+                    key: Key('source-$id'),
+                    on: setup.source == id,
+                    onTap: () => setup.setSource(id),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(icon, size: 18, color: setup.source == id ? Canopy.pickText : Canopy.bright),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(label, maxLines: 1, style: _tileWords(setup.source == id)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (setup.source == 'both') ...[
+            SizedBox(height: 6),
+            Text(
+              'Your screen with your face in a round bubble you can drag.',
+              style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+          ],
+          SizedBox(height: 8),
+          Row(
+            children: [
+              for (final (i, g) in goQualities.indexed) ...[
+                if (i > 0) SizedBox(width: 8),
+                Expanded(
+                  child: _Tile(
+                    key: Key('quality-${g.id}'),
+                    on: setup.quality == g.id,
+                    onTap: () => setup.setQuality(g.id),
+                    child: Column(
+                      children: [
+                        Text(g.label, maxLines: 1, style: _tileWords(setup.quality == g.id)),
+                        Text(
+                          '${g.fps} fps',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: (setup.quality == g.id ? Canopy.pickText : Canopy.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          SizedBox(height: 10),
+          Row(
+            children: [
+              Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+              ),
+              SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  '$kbpsText · Needs $need Mbps Upload',
+                  style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  static TextStyle _tileWords(bool on) =>
+      TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: on ? Canopy.pickText : Canopy.bright);
+}
+
+/// A pick tile: silver when picked, the plain button colour otherwise.
+class _Tile extends StatelessWidget {
+  const _Tile({super.key, required this.on, required this.onTap, required this.child});
+  final bool on;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    child: GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Container(
+        padding: EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+        decoration: BoxDecoration(
+          color: on ? Canopy.pick : Canopy.button,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// The small green Add Key button.
+class _AddKey extends StatelessWidget {
+  const _AddKey({super.key, required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Canopy.save.fill,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+      side: BorderSide(color: Canopy.save.edge, width: 1.5),
+    ),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.add_rounded, size: 17, color: Canopy.save.ink),
+            SizedBox(width: 4),
+            Text(
+              'Add Key',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.save.ink),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The Add Key sheet: the stream key (hidden until the eye is tapped), Paste, Scan QR, and the server.
+Future<void> showKeySheet(BuildContext context, GoSetup setup, String place) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Canopy.panel,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    builder: (context) => KeySheet(setup: setup, place: place),
+  );
+}
+
+class KeySheet extends StatefulWidget {
+  const KeySheet({super.key, required this.setup, required this.place});
+  final GoSetup setup;
+  final String place;
+
+  @override
+  State<KeySheet> createState() => _KeySheetState();
+}
+
+class _KeySheetState extends State<KeySheet> {
+  late final key = TextEditingController(text: widget.setup.keys[widget.place] ?? '');
+  late final server = TextEditingController(text: widget.setup.servers[widget.place] ?? '');
+  bool show = false, ownServer = false;
+
+  GoPlace get p => goPlace(widget.place);
+
+  @override
+  void initState() {
+    super.initState();
+    ownServer = widget.setup.servers.containsKey(widget.place);
+  }
+
+  @override
+  void dispose() {
+    key.dispose();
+    server.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final c = await Clipboard.getData('text/plain');
+    final t = c?.text?.trim();
+    if (t != null && t.isNotEmpty) setState(() => key.text = t);
+  }
+
+  Future<void> _scan() async {
+    final got = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScanKey()));
+    if (got != null && got.trim().isNotEmpty) setState(() => key.text = got.trim());
+  }
+
+  InputDecoration _box({Widget? suffix, String? hint}) => InputDecoration(
+    filled: true,
+    fillColor: Canopy.chrome,
+    hintText: hint,
+    hintStyle: TextStyle(color: Canopy.muted),
+    suffixIcon: suffix,
+    contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: Canopy.accent, width: 1.5),
+    ),
+  );
+
+  Widget _label(String text) => Padding(
+    padding: EdgeInsets.only(bottom: 6),
+    child: Text(
+      text,
+      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = widget.setup.keys.containsKey(widget.place);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(color: Canopy.sectionEdge, borderRadius: BorderRadius.circular(9)),
+              ),
+            ),
+            SizedBox(height: 14),
+            Row(
+              children: [
+                PlaceLogo(p.id, size: 28),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${p.name} Key',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.bright),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: 14),
+            _label('Stream Key'),
+            TextField(
+              key: const Key('keyField'),
+              controller: key,
+              obscureText: !show,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, letterSpacing: show ? 0 : 2),
+              decoration: _box(
+                hint: 'Paste or type your key',
+                suffix: IconButton(
+                  tooltip: show ? 'Hide The Key' : 'Show The Key',
+                  icon: Icon(show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Canopy.text),
+                  onPressed: () => setState(() => show = !show),
+                ),
+              ),
+            ),
+            SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: CanopyButton(label: 'Paste', onTap: _paste),
+                ),
+                SizedBox(width: 9),
+                Expanded(
+                  child: CanopyButton(label: 'Scan QR', onTap: _scan),
+                ),
+              ],
+            ),
+            SizedBox(height: 14),
+            _label('Server'),
+            GestureDetector(
+              key: const Key('serverPick'),
+              onTap: () => setState(() => ownServer = !ownServer),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Canopy.chrome,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        ownServer ? 'My Own Server' : 'Default',
+                        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Icon(Icons.expand_more_rounded, color: Canopy.text),
+                  ],
+                ),
+              ),
+            ),
+            if (ownServer) ...[
+              SizedBox(height: 8),
+              TextField(
+                controller: server,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+                decoration: _box(hint: p.server),
+              ),
+            ],
+            SizedBox(height: 8),
+            Text(
+              'Your key stays on this phone, locked in its secure storage.',
+              style: TextStyle(color: Canopy.muted, fontSize: 13),
+            ),
+            if (saved)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () {
+                    widget.setup.saveKey(widget.place, '', null);
+                    Navigator.pop(context);
+                  },
+                  child: Text(
+                    'Remove This Key',
+                    style: TextStyle(color: Canopy.remove.fill, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(
+                      'Cancel',
+                      style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800, fontSize: 16),
+                    ),
+                  ),
+                ),
+                SizedBox(width: 9),
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: key,
+                    builder: (context, _) => CanopyButton.job(
+                      Canopy.save,
+                      key: const Key('saveKey'),
+                      label: 'Save',
+                      onTap: key.text.trim().isEmpty
+                          ? null
+                          : () {
+                              widget.setup.saveKey(widget.place, key.text, ownServer ? server.text : null);
+                              Navigator.pop(context);
+                            },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Scan a stream key shown as a QR code (some places show one on their dashboard).
+class _ScanKey extends StatefulWidget {
+  const _ScanKey();
+
+  @override
+  State<_ScanKey> createState() => _ScanKeyState();
+}
+
+class _ScanKeyState extends State<_ScanKey> {
+  bool done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Scan The Key')),
+      body: MobileScanner(
+        onDetect: (capture) {
+          final v = capture.barcodes.firstOrNull?.rawValue;
+          if (done || v == null || v.isEmpty) return;
+          done = true;
+          Navigator.pop(context, v);
+        },
+      ),
+    );
+  }
+}

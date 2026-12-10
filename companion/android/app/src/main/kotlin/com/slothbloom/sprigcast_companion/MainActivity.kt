@@ -3,6 +3,7 @@ package com.slothbloom.sprigcast_companion
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.media.projection.MediaProjectionManager
@@ -293,6 +294,19 @@ class MainActivity : FlutterActivity() {
                 "pause" -> {
                     PhoneLive.pause(call.argument<Boolean>("on") == true)
                     result.success(null)
+                }
+                "status" -> {
+                    // the Ready Check: battery, charging, battery heat and Battery Saver
+                    val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                    val plugged = (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+                    val power = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    result.success(mapOf(
+                        "battery" to bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY),
+                        "charging" to plugged,
+                        "heat" to (i?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0,
+                        "saver" to power.isPowerSaveMode,
+                    ))
                 }
                 else -> result.notImplemented()
             }
