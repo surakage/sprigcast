@@ -218,6 +218,9 @@ class ClickRow(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        from sprigcast.app import a11y
+
+        a11y.clickable(self, "", self.click)  # named by its tool tip, or by the caller
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -529,6 +532,7 @@ class SoundCard(QWidget):
         if self._more is not None:
             return self._more
         row = ClickRow()
+        row.setAccessibleName(tr("Show More Sounds"))
         row.setCursor(Qt.CursorShape.PointingHandCursor)
         row.clicked.connect(self.toggle_more)
         line = QHBoxLayout(row)

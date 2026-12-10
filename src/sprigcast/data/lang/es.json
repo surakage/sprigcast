@@ -2273,6 +2273,7 @@
  "That's gone.": "Ya no existe.",
  "That's more than this PC or upload suits: watch for dropped frames.": "Es más de lo que aguantan este PC o la subida: vigila los fotogramas perdidos.",
  "That's the tour. Press Go live when you're ready. Help → Take the tour with Pip shows it again.": "Ese es el tour. Pulsa Iniciar directo cuando quieras. Ayuda → Hacer el tour con Pip lo muestra otra vez.",
+ "That's the tour. Press Go live when you're ready. Help → Take the tour with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them.": "Ese es el tour. Pulsa Iniciar directo cuando quieras. Ayuda → Hacer el tour con Pip lo muestra otra vez. ¿Sin ratón? Tab pasa de un botón o fila a otro, y Intro o Espacio lo pulsa.",
  "The Done text is never cut off, and hotkeys and apps work on the countdown that's on air.": "El texto final nunca se corta, y los atajos y las apps funcionan en la cuenta atrás que está en antena.",
  "One Time in hours, minutes and seconds (5 minutes is 00:05:00); Until is gone.": "Un solo Tiempo en horas, minutos y segundos (5 minutos es 00:05:00); Hasta ya no está.",
  "The Live count: the total, each platform's number, and whether you're live.": "El recuento de Live: el total, el número de cada plataforma y si estás en directo.",
@@ -4644,5 +4645,8 @@
  "In the app, open the {tab} tab and tap “{leaf}”.": "En la app, abre la pestaña {tab} y toca “{leaf}”.",
  "Get the free SprigCast Companion app, then link it once: it finds this PC on your Wi-Fi, no code to type here.": "Consigue la app gratuita SprigCast Companion y vincúlala una vez: encuentra este PC en tu Wi-Fi, sin códigos que escribir aquí.",
  "No app? Use your phone's browser": "¿Sin la app? Usa el navegador del teléfono",
- "Unlink every phone from this leaf: they need linking again to send": "Desvincula todos los teléfonos de esta hoja: tendrán que vincularse de nuevo para enviar"
+ "Unlink every phone from this leaf: they need linking again to send": "Desvincula todos los teléfonos de esta hoja: tendrán que vincularse de nuevo para enviar",
+ "Add Pictures": "Añadir imágenes",
+ "Show More Sounds": "Mostrar más sonidos",
+ "Search Blooms and Sprigs": "Buscar blooms y sprigs"
 }

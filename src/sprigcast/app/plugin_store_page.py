@@ -187,6 +187,9 @@ class StoreRow(QFrame):
         self.setObjectName("storeRow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tr("See everything about {name}", name=tt(plugin.name)))
+        from sprigcast.app import a11y
+
+        a11y.clickable(self, tt(plugin.name), lambda: self.page.show_details(self.plugin))
         col = QVBoxLayout(self)
         col.setContentsMargins(12, 12, 12, 14)
         col.setSpacing(8)

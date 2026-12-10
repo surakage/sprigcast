@@ -2258,6 +2258,7 @@
  "That's gone.": "Ça n'existe plus.",
  "That's more than this PC or upload suits: watch for dropped frames.": "C'est plus que ce que supportent ce PC ou l'envoi : surveillez les images perdues.",
  "That's the tour. Press Go live when you're ready. Help → Take the tour with Pip shows it again.": "C'est la fin de la visite. Appuyez sur Passer en direct quand vous êtes prêt. Aide → Faire la visite avec Pip la relance.",
+ "That's the tour. Press Go live when you're ready. Help → Take the tour with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them.": "C'est la fin de la visite. Appuyez sur Passer en direct quand vous êtes prêt. Aide → Faire la visite avec Pip la relance. Pas de souris ? Tab passe d'un bouton ou d'une ligne à l'autre, et Entrée ou Espace l'active.",
  "The Done text is never cut off, and hotkeys and apps work on the countdown that's on air.": "Le texte final n'est jamais coupé, et raccourcis et applis agissent sur le compte à rebours à l'antenne.",
  "One Time in hours, minutes and seconds (5 minutes is 00:05:00); Until is gone.": "Une seule Durée en heures, minutes et secondes (5 minutes, c'est 00:05:00) ; Jusqu'à a disparu.",
  "The Live count: the total, each platform's number, and whether you're live.": "Le compte Live : le total, le nombre de chaque plateforme, et si vous êtes en direct.",
@@ -4630,5 +4631,8 @@
  "In the app, open the {tab} tab and tap “{leaf}”.": "Dans l'app, ouvre l'onglet {tab} et touche « {leaf} ».",
  "Get the free SprigCast Companion app, then link it once: it finds this PC on your Wi-Fi, no code to type here.": "Installe l'app gratuite SprigCast Companion, puis associe-la une fois : elle trouve ce PC sur ton Wi-Fi, aucun code à taper ici.",
  "No app? Use your phone's browser": "Pas d'app ? Utilise le navigateur du téléphone",
- "Unlink every phone from this leaf: they need linking again to send": "Dissocie tous les téléphones de cette feuille : il faudra les associer à nouveau pour envoyer"
+ "Unlink every phone from this leaf: they need linking again to send": "Dissocie tous les téléphones de cette feuille : il faudra les associer à nouveau pour envoyer",
+ "Add Pictures": "Ajouter des images",
+ "Show More Sounds": "Afficher plus de sons",
+ "Search Blooms and Sprigs": "Rechercher des blooms et sprigs"
 }
