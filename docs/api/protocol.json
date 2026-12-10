@@ -984,6 +984,19 @@
       }
     },
     {
+      "name": "phone.usb",
+      "group": "phone",
+      "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look.",
+      "fields": [
+        "usb",
+        "model"
+      ],
+      "fieldTypes": {
+        "usb": "boolean",
+        "model": "string"
+      }
+    },
+    {
       "name": "place.changed",
       "group": "output",
       "about": "One place started, dropped, is trying again, came back or stopped.",
@@ -1432,6 +1445,7 @@
     "phone.log",
     "phone.cameras",
     "phone.link",
+    "phone.usb",
     "phone.update",
     "events.chat",
     "actions.chat",
@@ -4893,6 +4907,11 @@
           "name": "pcId",
           "type": "string",
           "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
+        },
+        {
+          "name": "usb",
+          "type": "boolean",
+          "about": "an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first"
         }
       ]
     },
