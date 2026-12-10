@@ -159,6 +159,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "wifi" -> result.success(PhoneWatch.wifi(applicationContext))
+                "lastExit" -> result.success(LastExit.read(applicationContext))
                 else -> result.notImplemented()
             }
         }

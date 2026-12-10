@@ -8,10 +8,13 @@ import 'dart:async';
 import 'dart:math' show max;
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
+import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
@@ -52,6 +55,40 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       const WhatsNewSeen().seen();
       showWhatsNew(context);
     });
+    _lastExit();
+  }
+
+  /// The app closed on its own last time (Android 11+: crash, freeze or low memory): say so once, in the log too, and
+  /// offer to send the log to the PC so the fix can be found.
+  Future<void> _lastExit() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final exit = await const MethodChannel('sprigcast/device').invokeMethod<Map>('lastExit').catchError((_) => null);
+    if (exit == null || !mounted) return;
+    final kind = '${exit['kind']}';
+    await Future.delayed(const Duration(seconds: 3)); // connected by then, so Send Log knows if the PC takes logs
+    if (!mounted) return;
+    PhoneLog.add('last time the app closed by itself: $kind ${PhoneLog.clean('${exit['detail'] ?? ''}')}');
+    final words = switch (kind) {
+      'freeze' => 'The app stopped answering last time and Android closed it.',
+      'memory' => 'Android closed the app last time to free memory.',
+      _ => 'The app closed unexpectedly last time.',
+    };
+    final model = widget.model;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(words),
+        action: model.features.contains('phone.log')
+            ? SnackBarAction(
+                label: 'Send Log',
+                onPressed: () async {
+                  final said = await model.logs.sendNow();
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+                },
+              )
+            : null,
+      ),
+    );
   }
 
   // The timer pill only needs a repaint once a second, only while live or recording, and only while the app is in
