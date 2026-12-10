@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'api/client.dart';
 import 'api/model.dart';
 import 'api/pairing.dart';
+import 'golive/live_screens.dart';
+import 'golive/phone_live.dart';
 import 'log.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
@@ -203,6 +205,9 @@ class _RootState extends State<Root> {
       return PairScreen(
         problem: problem,
         onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
+        onGoLive: GoSetup.supported
+            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoLivePage()))
+            : null,
         onPair: (host, port, code) => setState(() {
           problem = null;
           _start(host, port, code: code);
