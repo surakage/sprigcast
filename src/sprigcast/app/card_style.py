@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, ask_text, combo, section, section_title
+from sprigcast.app.card import CardDialog, ask_text, combo, section, section_title, snug_combo
 from sprigcast.core import style
 from sprigcast.core.lang import tr, tt
 
@@ -200,12 +200,12 @@ class StyleExtras:
         row.setSpacing(8)
         self.picker = combo()
         self.picker.setAccessibleName(tr("Looks"))
-        self.picker.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.picker.activated.connect(lambda _i: self._use(self.picker.currentData()))
-        row.addWidget(self.picker, 1)
+        row.addWidget(self.picker)
         self.more = menu_button(tr("More for looks"))
         self.more.clicked.connect(self._menu)
         row.addWidget(self.more)
+        row.addStretch(1)  # (user 2026-12-09 "also the looks") the list as wide as its longest look, no wider
         box.addLayout(row)
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -247,6 +247,7 @@ class StyleExtras:
             self.picker.insertItem(0, tr("Your Own"), None)  # what's set matches no look
             index = 0
         self.picker.setCurrentIndex(index)
+        snug_combo(self.picker, 160)
         self.picker.blockSignals(False)
 
     def settings(self) -> dict[str, Any]:
