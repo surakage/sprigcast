@@ -1,7 +1,10 @@
 """Tools → Plugin store: the plugin store, and the plugins you added yourself.
 
-Each store plugin is a soft card: its name, what it adds, one line about it and one pill (Add,
-Remove or Update). Adding loads it at once, so it shows up under + → Plugins without a restart.
+(user 2026-12-09 "make the plugin store look more like a digital store", "card 3 or 4 columns") a search, category
+picks, a featured banner, then a grid of cards: a picture (the plugin's own tile on its colour), its name, what it
+adds, one line about it and one pill (Add, Remove, Sign In or Update). A click on a card opens its page: everything
+about it, what's new and the same pills. Adding loads it at once, so it shows up under + → Plugins without a
+restart. Nothing made up: no prices, ratings or download counts.
 """
 
 from __future__ import annotations
@@ -9,12 +12,15 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+import datetime
+
+from PySide6.QtCore import QObject, QSettings, QSize, Qt, Signal
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
+                               QWidget)
 
 from sprigcast import plugin_store
 from sprigcast.app import message as msgbox
-from sprigcast.app import pop_look, theme
+from sprigcast.app import card, pop_look, theme
 from sprigcast.app.card import SECTION_STYLE, CardWindow, section_title
 from sprigcast.plugins import PluginReport
 from sprigcast.core.lang import tr, tt
@@ -22,6 +28,71 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 HOLD_ON_AIR = "plugins/hold_on_air"
+
+# The store's shelves: (value, label) as the category picks show them; "added" is what you've added already
+CATEGORIES = (("all", "All"), ("overlays", "Overlays"), ("community", "Chat && Community"), ("clips", "Clips"),
+              ("effects", "Effects"), ("added", "Added"))
+COMMUNITY = {"alerts", "chat_walkers", "critter_catch", "emote_wall", "fan_crown", "first_five", "roll_call",
+             "punishments", "pinned", "word_count", "video_requests", "text_to_speech", "live_count"}
+CLIPS = {"instant_replay", "clip_player", "snap"}
+# (a few the store shows first in its banner, one a day; an update waiting always goes first)
+FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_captions", "video_requests",
+            "text_to_speech", "first_five")
+# Effects have no leaf tile of their own: each its own picture from the pack
+EFFECT_TILES = {"barrel_roll": ("refresh", "violet"), "freeze": ("pause", "blue"), "hang": ("undo", "teal"),
+                "hide_it": ("hide", "slate"), "move": ("out", "orange"), "prism": ("palette", "magenta"),
+                "tilt": ("redo", "amber")}
+KIND_OF_ID = {"slide_show": "slideshow"}  # a plugin whose leaf kind isn't its id
+
+
+def category(plugin) -> str:
+    if plugin.adds == "Effect":
+        return "effects"
+    return "community" if plugin.id in COMMUNITY else "clips" if plugin.id in CLIPS else "overlays"
+
+
+def tile_of(plugin) -> tuple[str, str]:
+    """(the pack's icon, its tile colour) for a store plugin, read without loading it."""
+    if plugin.id in EFFECT_TILES:
+        return EFFECT_TILES[plugin.id]
+    from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
+
+    return KIND_TILES.get(KIND_OF_ID.get(plugin.id, plugin.id), PLUGIN_TILE)
+
+
+def featured(plugins: list, versions: dict | None, today: datetime.date | None = None):
+    """The banner's plugin: one with an update waiting, else today's pick from FEATURED (None: an empty store)."""
+    ids = {p.id: p for p in plugins}
+    for plugin in plugins:
+        have = (versions or {}).get(plugin.id)
+        if have is not None and have < plugin.version:
+            return plugin, "Update Ready"
+    picks = [ids[i] for i in FEATURED if i in ids] or list(plugins)
+    if not picks:
+        return None, ""
+    day = (today or datetime.date.today()).toordinal()
+    return picks[day % len(picks)], "Featured"
+
+
+def picture(plugin, height: int, big: int) -> QLabel:
+    """A card's picture: the plugin's own tile, big, on a wash of its colour (drawn once, no files read)."""
+    from sprigcast.app import icon_pack, icons
+
+    name, kind = tile_of(plugin)
+    light, mid, dark = icon_pack.TILE.get(kind, icon_pack.TILE["green"])
+    label = QLabel()
+    label.setObjectName("storePicture")
+    label.setFixedHeight(height)
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    def rgba(hex_colour: str, alpha: float) -> str:  # (Qt reads #rrggbbaa as #aarrggbb: spelled out instead)
+        r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+        return f"rgba({r}, {g}, {b}, {alpha})"
+
+    label.setStyleSheet(
+        f"#storePicture {{ border-radius: 14px; border: 1px solid {rgba(mid, 0.6)};"
+        f" background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {rgba(light, 0.30)}, stop:1 {rgba(dark, 0.45)}); }}")
+    label.setPixmap(icons.tile_icon(name, kind, big).pixmap(QSize(big, big)))
+    return label
 
 
 def hold_on_air() -> bool:
@@ -65,6 +136,18 @@ PAGE_STYLE = (
     f'#storeRow[dim="true"] #storeName, #storeRow[dim="true"] #storeHint, #storeRow[dim="true"] #storeWorks'
     f' {{ color: {theme.MUTED}; }}'
     f'#storeNote[tone="sign"] {{ color: {theme.WARN}; }}'
+    + f"#storeRow:hover {{ border-color: {theme.ACCENT}; }}"
+    f"#storeBadge {{ color: {theme.SELECT_TEXT}; background: {theme.SELECT_BG}; border: 1px solid {theme.SELECT_EDGE};"
+    f" border-radius: 9px; padding: 1px 8px; font-size: 12px; font-weight: 800; }}"
+    f"#storeBanner {{ border-radius: 20px; border: 1px solid {theme.EDGE_STRONG};"
+    f" background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {theme.PANEL}, stop:1 {theme.CARD}); }}"
+    f"#storeEyebrow {{ color: {theme.ACCENT}; font-size: 12px; font-weight: 800; letter-spacing: 1px; }}"
+    f"#storeBig {{ color: {theme.TEXT_BRIGHT}; font-size: 24px; font-weight: 800; }}"
+    f"#storeSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; }}"
+    f"#storeBody {{ color: {theme.TEXT}; font-size: {pop_look.BODY_PX}px; font-weight: 600; }}"
+    + card.FIELD_STYLE.replace("QLineEdit", "QLineEdit#storeSearch")
+    + theme.button_style(15, "6px 16px", selector="QPushButton#storeBack",
+                         extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800;")
     + theme.button_style(17, "8px 20px", selector="QPushButton#storePill",
                          extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800; min-height: 20px;")
     + theme.SAVE_COLORS.replace("QPushButton", 'QPushButton#storePill[primary="true"]')
@@ -94,58 +177,78 @@ def _pill(text: str, primary: bool = False) -> QPushButton:
 
 
 class StoreRow(QFrame):
-    """One plugin in the store."""
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        # A description on two lines (longer ones, other languages) gets its full height, not one line's.
-        tall = self.hint.heightForWidth(max(1, self.hint.width()))
-        if tall > 0 and tall != self.hint.minimumHeight():
-            self.hint.setMinimumHeight(tall)
+    """One plugin in the store: a card in the grid (a click on it, not its pills, opens its page)."""
 
     def __init__(self, page: PluginStorePage, plugin: plugin_store.StorePlugin, version=None, read: bool = True):
-        """version: the installed version already read (read=False), so the row asks the disk nothing."""
+        """version: the installed version already read (read=False), so the card asks the disk nothing."""
         super().__init__()
         self.page, self.plugin = page, plugin
+        self.category = category(plugin)
         self.setObjectName("storeRow")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(20, 16, 16, 16)
-        row.setSpacing(16)
-        text = QVBoxLayout()
-        text.setSpacing(4)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("See everything about {name}", name=tt(plugin.name)))
+        col = QVBoxLayout(self)
+        col.setContentsMargins(12, 12, 12, 14)
+        col.setSpacing(8)
+        self.picture = picture(plugin, 112, 64)
+        col.addWidget(self.picture)
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(8)
         self.name = QLabel(tt(plugin.name))  # a name: Title Case (V1 pass)
         self.name.setObjectName("storeName")
-        top.addWidget(self.name)
+        self.name.setWordWrap(True)
+        top.addWidget(self.name, 1)
+        self.badge = QLabel(tt("Added"))
+        self.badge.setObjectName("storeBadge")
+        self.badge.hide()
+        top.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignTop)
+        col.addLayout(top)
         if plugin.adds:
-            tag = QLabel(tr(plugin.adds))
+            tag = QLabel(tt("Overlay") if plugin.adds == "Source" else tt(plugin.adds))
             tag.setObjectName("storeTag")
-            top.addWidget(tag)
-        top.addStretch(1)
-        text.addLayout(top)
+            line = QHBoxLayout()
+            line.addWidget(tag)
+            line.addStretch(1)
+            col.addLayout(line)
         self.hint = _hint(tr(plugin.about))
-        text.addWidget(self.hint)
-        self.works = None
-        if plugin.works_with:  # what it works with or needs, before it's added (user 2026-12-04)
-            # (Dew's sweep 28) a plugin that needs nothing says so plainly, not "Works with: Works on its own"
-            alone = plugin.works_with.strip().lower().startswith("works ")
-            self.works = QLabel(tr(plugin.works_with) if alone else tr("Works with: {what}", what=tr(plugin.works_with)))
-            self.works.setObjectName("storeWorks")
-            self.works.setWordWrap(True)
-            text.addWidget(self.works)
+        col.addWidget(self.hint)
+        self.works = None  # (what it works with: on its page)
         self.note = QLabel()
         self.note.setObjectName("storeNote")
+        self.note.setWordWrap(True)
         self.note.hide()
-        text.addWidget(self.note)
-        row.addLayout(text, 1)
+        col.addWidget(self.note)
+        col.addStretch(1)
+        pills = QHBoxLayout()
+        pills.setSpacing(8)
         self.update_button = _pill(tr("Update"), primary=True)
-        self.update_button.clicked.connect(lambda: page.update(plugin))
+        self.update_button.setMinimumWidth(0)
+        self.update_button.clicked.connect(lambda: page.update_plugin(plugin))
         self.button = _pill(tr("Add"))
+        self.button.setMinimumWidth(0)
         self.button.clicked.connect(self._clicked)
-        row.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
+        pills.addWidget(self.button, 1)
+        pills.addWidget(self.update_button, 1)
+        col.addLayout(pills)
         self.refresh(*(() if read else (version,)))
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.page.show_details(self.plugin)
+
+    def matches(self, words: str, shelf: str) -> bool:
+        """Shown for this search and category pick."""
+        if shelf == "added":
+            if self.badge.isHidden():
+                return False
+        elif shelf != "all" and shelf != self.category:
+            return False
+        if not words:
+            return True
+        text = " ".join((tt(self.plugin.name), tr(self.plugin.about), tr(self.plugin.works_with),
+                         self.plugin.adds)).lower()
+        return all(word in text for word in words.lower().split())
 
     @property
     def installed(self) -> int | None:
@@ -165,6 +268,7 @@ class StoreRow(QFrame):
             self.note.show()
         elif self.note.property("tone") == "sign":
             self.note.hide()
+        self.badge.setVisible(version is not None)
         _restyle(self.button, "primary", version is None)  # Add stands out
         _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
@@ -175,11 +279,17 @@ class StoreRow(QFrame):
             self.note.setText(tr("Couldn't load: {error}", error=error))
             _restyle(self.note, "tone", "bad")
             self.note.show()
+        details = getattr(self.page, "details", None)
+        if details is not None and details.plugin is not None and details.plugin.id == self.plugin.id:
+            details.sync(self)
 
     def say(self, text: str) -> None:
         self.note.setText(tr(text))
         _restyle(self.note, "tone", "ok")
         self.note.setVisible(bool(text))
+        details = self.page.details
+        if details is not None and details.plugin is not None and details.plugin.id == self.plugin.id:
+            details.sync(self)
 
     def _clicked(self) -> None:
         if getattr(self, "needs", ""):
@@ -189,6 +299,136 @@ class StoreRow(QFrame):
             self.page.install(self.plugin)
         else:
             self.page.remove(self.plugin)
+
+
+class StoreDetails(QFrame):
+    """One plugin's page: Back, its picture, name, what it adds, everything about it, what it works with, what's
+    new, and the same pills as its card (pressing them presses the card's, so both always agree)."""
+
+    def __init__(self, page: "PluginStorePage"):
+        super().__init__()
+        self.page, self.plugin = page, None
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(18)
+        back = QPushButton(tt("‹ All Plugins"))
+        back.setObjectName("storeBack")
+        back.setCursor(Qt.CursorShape.PointingHandCursor)
+        back.clicked.connect(page.show_browse)
+        line = QHBoxLayout()
+        line.addWidget(back)
+        line.addStretch(1)
+        col.addLayout(line)
+        head, self.head = _card(None)
+        self.top = QHBoxLayout()
+        self.top.setSpacing(24)
+        self.head.addLayout(self.top)
+        self.pic_slot = QVBoxLayout()
+        self.top.addLayout(self.pic_slot)
+        text = QVBoxLayout()
+        text.setSpacing(8)
+        self.name = QLabel()
+        self.name.setObjectName("storeBig")
+        self.name.setWordWrap(True)
+        text.addWidget(self.name)
+        tags = QHBoxLayout()
+        tags.setSpacing(8)
+        self.tag = QLabel()
+        self.tag.setObjectName("storeTag")
+        self.badge = QLabel(tt("Added"))
+        self.badge.setObjectName("storeBadge")
+        self.version = QLabel()
+        self.version.setObjectName("storeHint")
+        for w in (self.tag, self.badge, self.version):
+            tags.addWidget(w)
+        tags.addStretch(1)
+        text.addLayout(tags)
+        self.about = QLabel()
+        self.about.setObjectName("storeBody")
+        self.about.setWordWrap(True)
+        text.addWidget(self.about)
+        self.note = QLabel()
+        self.note.setObjectName("storeNote")
+        self.note.setWordWrap(True)
+        text.addWidget(self.note)
+        pills = QHBoxLayout()
+        pills.setSpacing(10)
+        self.button = _pill(tr("Add"))
+        self.button.clicked.connect(lambda: self.page.rows[self.plugin.id].button.click())
+        self.update_button = _pill(tr("Update"), primary=True)
+        self.update_button.clicked.connect(lambda: self.page.rows[self.plugin.id].update_button.click())
+        pills.addWidget(self.button)
+        pills.addWidget(self.update_button)
+        pills.addStretch(1)
+        text.addSpacing(4)
+        text.addLayout(pills)
+        text.addStretch(1)
+        self.top.addLayout(text, 1)
+        col.addWidget(head)
+        more, box = _card(None)
+        self.works_title = QLabel(tt("Works With"))
+        self.works_title.setObjectName("storeSection")
+        box.addWidget(self.works_title)
+        self.works = QLabel()
+        self.works.setObjectName("storeBody")
+        self.works.setWordWrap(True)
+        box.addWidget(self.works)
+        self.new_title = QLabel()
+        self.new_title.setObjectName("storeSection")
+        box.addSpacing(6)
+        box.addWidget(self.new_title)
+        self.new = QLabel()
+        self.new.setObjectName("storeBody")
+        self.new.setWordWrap(True)
+        box.addWidget(self.new)
+        col.addWidget(more)
+        col.addStretch(1)
+
+    def fill(self, plugin) -> None:
+        self.plugin = plugin
+        while self.pic_slot.count():
+            item = self.pic_slot.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        pic = picture(plugin, 200, 128)
+        pic.setFixedWidth(300)
+        self.pic_slot.addWidget(pic)
+        self.pic_slot.addStretch(1)
+        self.name.setText(tt(plugin.name))
+        self.tag.setText(tt("Overlay") if plugin.adds == "Source" else tt(plugin.adds))
+        self.tag.setVisible(bool(plugin.adds))
+        self.version.setText(tr("Version {n}", n=plugin.version))
+        self.about.setText(tr(plugin.about))
+        works = plugin.works_with.strip()
+        self.works.setText(tr(works) if works else tr("Works on its own."))
+        if plugin.platforms:
+            names = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+            self.works.setText(self.works.text() + "\n" + tr("Needs a sign-in to {places}.", places=" or ".join(
+                names.get(p, p.title()) for p in plugin.platforms)))
+        self.new_title.setText(tr("What's New in Version {n}", n=plugin.version))
+        self.new_title.setVisible(bool(plugin.new))
+        self.new.setText(tr(plugin.new))
+        self.new.setVisible(bool(plugin.new))
+        row = self.page.rows.get(plugin.id)
+        if row is None:  # its card isn't made yet: made now
+            self.page._rows_waiting = [p for p in self.page._rows_waiting if p.id != plugin.id]
+            self.page._add_row(plugin)
+            row = self.page.rows[plugin.id]
+        self.sync(row)
+
+    def sync(self, row: StoreRow) -> None:
+        """The card's state, here too: its pill's words and colour, Update, the Added badge and its note."""
+        self.button.setText(row.button.text())
+        self.button.setEnabled(row.button.isEnabled())
+        self.button.setToolTip(row.button.toolTip())
+        for name in ("primary", "remove"):
+            _restyle(self.button, name, row.button.property(name))
+        self.update_button.setVisible(not row.update_button.isHidden())
+        self.badge.setVisible(not row.badge.isHidden())
+        self.note.setText(row.note.text())
+        _restyle(self.note, "tone", row.note.property("tone"))
+        self.note.setVisible(not row.note.isHidden())
 
 
 def sign_in_needed(plugin) -> str:
@@ -219,17 +459,63 @@ class PluginStorePage(QWidget):
         self.rows: dict[str, StoreRow] = {}
         self.setStyleSheet(PAGE_STYLE)
 
-        # (Dew's V1 check) not "Plugin store" again under the window's own title
-        store, sbox = _card(tr("Extras To Add"))
-        sbox.addWidget(_hint(tr("Nothing here runs until you add it.")))
-        sbox.addSpacing(4)
+        # The top: a search and the category picks (gray pick, as every pick-one switch)
+        from sprigcast.app import icons
+        from sprigcast.app.segmented import Segmented
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.search = QLineEdit()
+        self.search.setObjectName("storeSearch")
+        self.search.setPlaceholderText(tr("Search plugins"))
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.setMinimumWidth(200)
+        self.search.textChanged.connect(lambda _t: self._apply_filter())
+        top.addWidget(self.search, 1)
+        self.shelf = "all"
+        self.shelves = Segmented([(v, t) for v, t in CATEGORIES], "all")
+        self.shelves.setStyleSheet(self.shelves.styleSheet() + theme.pick_checked("QFrame#segmented QPushButton"))
+        self.shelves.setAccessibleName(tr("Category"))
+        self.shelves.picked.connect(self._pick_shelf)
+        top.addWidget(self.shelves)
+
         plugins, versions = known if known is not None else (plugin_store.catalog(), None)
-        self._sbox, self._versions = sbox, versions
+        self._versions = versions
         self._ids = [p.id for p in plugins]  # every store plugin, cards made or not yet
+
+        # The banner: an update waiting, else today's featured plugin
+        self.banner = None
+        pick, eyebrow = featured(plugins, versions if versions is not None
+                                 else {p.id: plugin_store.installed_version(plugins_dir, p.id) for p in plugins})
+        if pick is not None:
+            self.banner = self._banner(pick, eyebrow)
+
+        # The shelf: cards in 3 or 4 columns, as the window's width allows
+        store, sbox = _card(None)
+        self.count = QLabel()
+        self.count.setObjectName("storeSection")
+        head = QHBoxLayout()
+        head.addWidget(self.count)
+        head.addStretch(1)
+        quiet = _hint(tr("Nothing here runs until you add it."))
+        quiet.setWordWrap(False)
+        head.addWidget(quiet)
+        sbox.addLayout(head)
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(16)
+        self.grid.setVerticalSpacing(16)
+        self.columns = 3
+        sbox.addLayout(self.grid)
+        self.empty = _hint(tr("No plugins match. Try another word or category."))
+        self.empty.hide()
+        sbox.addWidget(self.empty)
+        self._sbox = sbox
         # Read off the window's thread (known): the first few cards now, the rest a few a tick (all at once they
         # were 90 ms of the open on the PC while live, 2026-11-18). Read here (tests, older callers): all now.
         now = plugins if known is None else plugins[:self.ROWS_FIRST]
         self._rows_waiting = list(plugins[len(now):])
+        self.details = None
         for plugin in now:
             self._add_row(plugin)
         if not plugins:
@@ -239,6 +525,7 @@ class PluginStorePage(QWidget):
         sbox.addSpacing(4)
         self._hold_row = hold_row
         sbox.addLayout(hold_row)
+        self._count()
         if self._rows_waiting:
             from PySide6.QtCore import QTimer
 
@@ -260,28 +547,126 @@ class PluginStorePage(QWidget):
             line.addStretch(1)
             mbox.addLayout(line)
 
-        layout = QVBoxLayout(self)
+        # Browsing (search, banner, shelf, your own) or one plugin's page
+        self.browse = QWidget()
+        layout = QVBoxLayout(self.browse)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(20)
+        layout.addLayout(top)
+        if self.banner is not None:
+            layout.addWidget(self.banner)
         layout.addWidget(store)
         layout.addWidget(mine)
         layout.addStretch(1)
+        self.details = StoreDetails(self)
+        self.details.hide()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.browse)
+        outer.addWidget(self.details)
         self._refresh_mine()
 
     ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
+    WIDE = 900  # 4 columns from this width, 3 below it
+
+    def _banner(self, plugin, eyebrow: str) -> QFrame:
+        banner = QFrame()
+        banner.setObjectName("storeBanner")
+        row = QHBoxLayout(banner)
+        row.setContentsMargins(20, 18, 24, 18)
+        row.setSpacing(22)
+        pic = picture(plugin, 150, 96)
+        pic.setFixedWidth(240)
+        row.addWidget(pic)
+        text = QVBoxLayout()
+        text.setSpacing(6)
+        text.addStretch(1)
+        top = QLabel(tt(eyebrow).upper())
+        top.setObjectName("storeEyebrow")
+        text.addWidget(top)
+        name = QLabel(tt(plugin.name))
+        name.setObjectName("storeBig")
+        text.addWidget(name)
+        about = QLabel(tr(plugin.new) if eyebrow == "Update Ready" and plugin.new else tr(plugin.about))
+        about.setObjectName("storeBody")
+        about.setWordWrap(True)
+        text.addWidget(about)
+        pills = QHBoxLayout()
+        pills.setSpacing(10)
+        more = _pill(tr("See More"), primary=True)
+        more.clicked.connect(lambda: self.show_details(plugin))
+        pills.addWidget(more)
+        pills.addStretch(1)
+        text.addSpacing(6)
+        text.addLayout(pills)
+        text.addStretch(1)
+        row.addLayout(text, 1)
+        banner.plugin = plugin
+        return banner
+
+    def _pick_shelf(self, shelf) -> None:
+        self.shelf = shelf
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        """Lay the cards that match the search and category in the grid, in the store's order."""
+        words = self.search.text().strip()
+        shown = [self.rows[i] for i in self._ids if i in self.rows and self.rows[i].matches(words, self.shelf)]
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for row in self.rows.values():
+            row.setVisible(row in shown)
+        for n, row in enumerate(shown):
+            self.grid.addWidget(row, n // self.columns, n % self.columns)
+        for c in range(4):
+            self.grid.setColumnStretch(c, 1 if c < self.columns else 0)
+            self.grid.setColumnMinimumWidth(c, 0)
+        if self.banner is not None:
+            self.banner.setVisible(not words and self.shelf == "all")
+        self.empty.setVisible(not shown and not self._rows_waiting)
+        self._count(len(shown))
+
+    def _count(self, shown: int | None = None) -> None:
+        total = len(self._ids)
+        shown = total if shown is None else shown
+        self.count.setText(tr("{n} Plugins", n=total) if shown == total and not self.search.text().strip()
+                           and self.shelf == "all" else tr("{n} of {total} Plugins", n=shown, total=total))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        columns = 4 if self.width() >= self.WIDE else 3
+        if columns != self.columns:
+            self.columns = columns
+            self._apply_filter()
+
+    def show_details(self, plugin) -> None:
+        """One plugin's page, over the shelf (Back returns to it where it was)."""
+        self.details.fill(plugin)
+        self.browse.hide()
+        self.details.show()
+        self._scroll_to_top()
+
+    def show_browse(self) -> None:
+        self.details.hide()
+        self.browse.show()
+
+    def _scroll_to_top(self) -> None:
+        from PySide6.QtWidgets import QScrollArea
+
+        parent = self.parentWidget()
+        while parent is not None and not isinstance(parent, QScrollArea):
+            parent = parent.parentWidget()
+        if parent is not None:
+            parent.verticalScrollBar().setValue(0)
 
     def _add_row(self, plugin) -> None:
         versions = self._versions
         row = (StoreRow(self, plugin) if versions is None
                else StoreRow(self, plugin, versions.get(plugin.id), read=False))
         self.rows[plugin.id] = row
-        hold = getattr(self, "_hold_row", None)
-        if hold is None:
-            self._sbox.addWidget(row)
-        else:  # above the spacing and the Hold switch
-            self._sbox.insertWidget(self._sbox.indexOf(hold) - 1, row)
+        self._apply_filter()
 
     def _more_rows(self) -> None:
         theme.ui_burst()  # Python's lock handed back quickly while they're made (the open's own burst has ended)
@@ -292,11 +677,14 @@ class PluginStorePage(QWidget):
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(self.ROW_GAP_MS, self, self._more_rows)
+        else:
+            self._apply_filter()
 
     def finish(self) -> None:
         """Make every card still waiting."""
         while self._rows_waiting:
             self._add_row(self._rows_waiting.pop(0))
+        self._apply_filter()
 
     def _store_files(self) -> set[str]:
         return {f"{pid}.py" for pid in self._ids}
@@ -333,7 +721,7 @@ class PluginStorePage(QWidget):
                     else "Added.")
         self.changed.emit()
 
-    def update(self, plugin: plugin_store.StorePlugin) -> None:
+    def update_plugin(self, plugin: plugin_store.StorePlugin) -> None:
         """Update now, or once the stream and recording stop (Hold plugin updates while live or recording)."""
         if self.on_air and hold_on_air():
             plugin_store.waiting[plugin.id] = plugin
@@ -381,7 +769,12 @@ class PluginStoreWindow(CardWindow):
                  fill_after_show: bool = False):
         from sprigcast.app.settings_window import window_style
 
-        super().__init__("Plugin store", parent, (820, 680), name="settingsWindow")
+        super().__init__("Plugin store", parent, (1040, 760), name="settingsWindow")
+        from sprigcast.app.card import screen_room
+
+        room = screen_room(self)
+        if room is not None:  # 4 columns where the screen has room, 3 on a small one
+            self.resize(min(self.width(), room.width() - 24), min(self.height(), room.height() - 24))
         self.setStyleSheet(window_style())
         self._args = (plugins_dir, report, open_plugins_folder, collection, on_air)
         self.wants_sign_in = False  # a grayed-out plugin's Sign In was pressed: Settings → Stream opens after

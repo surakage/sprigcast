@@ -58,6 +58,12 @@ def to_db(value: float) -> float:
     return FLOOR_DB if value <= 10 ** (FLOOR_DB / 20) else max(FLOOR_DB, 20 * math.log10(value))
 
 
+def _asleep_silent(source) -> bool:
+    """Put to sleep by the engine (not on screen) and so making no sound: skipped by the mix. A web page kept
+    running can still play while hidden, so pages are always read."""
+    return bool(getattr(source, "asleep", False)) and getattr(source, "kind", "") != "browser"
+
+
 def levels(block: np.ndarray, gain: float = 1.0) -> tuple[float, float]:
     """(peak dBFS, RMS dBFS) of a block, as if multiplied by gain (without making that copy)."""
     if not len(block):
@@ -391,6 +397,10 @@ class Mixer:
         heard = listen.LISTENERS  # plugins hearing a sound (the audio visualizer); usually empty
         voice_db = FLOOR_DB
         for source in sources:
+            if _asleep_silent(source):
+                if measure:  # off screen: nothing to read, mix or measure (40 sleeping plugin leaves cost ~5% CPU)
+                    meters[source.id] = (FLOOR_DB, FLOOR_DB)
+                continue
             block = self._read(source)
             watchers = peek.WATCHERS.get(source.id) if peek.WATCHERS else None
             if watchers:  # the Filters window hears it before its filters

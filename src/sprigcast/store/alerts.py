@@ -47,11 +47,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 12, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 13, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "No alert for accounts on the Ignore List (Tools > Chat Bot)."}
+          "new": "The alert shows the viewer's profile picture on the glass card, round or square."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -413,7 +413,7 @@ def tag_of(event: StreamEvent) -> tuple[str, str]:
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
                  chip: str = ""):
     look = cards.look_of(settings)
-    if family.wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
+    if family.alert_wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
         name, rest = family.split_name(big)
         accent = PLACE_COLOURS.get(chip, family.TWITCH)
         card = family.Card(600, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
@@ -497,8 +497,16 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
                 enter: float = 1.0):
     """The alert's card: the family card in Night Canopy, Village Post and Pixel; the old words card in other looks."""
     look = cards.look_of(settings)
-    if family.wanted(look):
-        return family.paint_alert(alert_card(event, settings, left, enter), look, H, detail)
+    if family.alert_wanted(look):
+        # (user 2026-12-09) the glass card like every other: their picture, name, what they did, and the place
+        from sprigcast.core.people_card import Person, paint_spotlight
+
+        a = alert_card(event, settings, left, enter)
+        line = a.line + (f" · {a.num} {a.unit}" if a.num else "")
+        if a.say:
+            line = f"{line} · “{a.say}”" if line else f"“{a.say}”"
+        shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
+        return paint_spotlight(W, shown, Person(a.name, a.photo or a.art), line, look, detail, height=H)
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))
 

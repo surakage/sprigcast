@@ -1417,9 +1417,12 @@ class MainWindow(QMainWindow):
 
     def _build_sources_dock(self) -> None:
         self.source_list = InsideList()
-        self.source_list.moved.connect(self._on_inside_moved)
+        # After the drop, never inside it: the list is rebuilt, and rebuilt while Qt was still finishing the drop
+        # it can be left holding rows already deleted (the library does the same, line ~937).
+        self.source_list.moved.connect(lambda a, b: QTimer.singleShot(0, lambda: self._on_inside_moved(a, b)))
         self.source_list.action_clicked.connect(self._row_action)
-        self.source_list.sprig_dropped.connect(lambda part_id: self._sprig_dropped("", part_id))
+        self.source_list.sprig_dropped.connect(
+            lambda part_id: QTimer.singleShot(0, lambda: self._sprig_dropped("", part_id)))
         self.source_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
         # Nothing current any more, with no selection change to say so: the inspector kept the last leaf's size
@@ -1846,17 +1849,19 @@ class MainWindow(QMainWindow):
 
     def _rename_row(self, role, value: str, text: str, keep) -> bool:
         """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
-        from PySide6.QtWidgets import QTreeWidgetItemIterator
-
         from sprigcast.app.inline_rename import rename_in_place
         from sprigcast.app.library import name_left
 
         tree = self.scene_tree
         if not tree.isVisible():
             return False
-        it = QTreeWidgetItemIterator(tree)
-        while it.value() is not None:
-            item = it.value()
+        # Rows walked by hand, never with QTreeWidgetItemIterator: each one stays registered with the tree, and the
+        # next drag-reorder moved a row under a leftover one pointing at a deleted row (Qt6Widgets crash, PC
+        # 0.6 build 5, 2026-12-09: rename in place, then drag a bloom).
+        stack = [tree.topLevelItem(i) for i in reversed(range(tree.topLevelItemCount()))]
+        while stack:
+            item = stack.pop()
+            stack.extend(item.child(i) for i in reversed(range(item.childCount())))
             if item.data(0, role) == value and item.data(0, ROLE_ROW) in ("bloom", "sprig", "folder"):
                 parent = item.parent()
                 while parent is not None:  # open the folders it's in, so the row can be seen
@@ -1868,7 +1873,6 @@ class MainWindow(QMainWindow):
                     return False
                 rename_in_place(tree, rect, name_left(tree, item), text, keep)
                 return True
-            it += 1
         return False
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
@@ -3932,6 +3936,9 @@ class MainWindow(QMainWindow):
         canvas_id = self.collection.canvases[index].id
         if canvas_id == self.build_canvas:
             return
+        from sprigcast.app.inline_rename import finish_rename
+
+        finish_rename(self.scene_tree)  # (user 2026-12-09) a rename open on the other canvas's row keeps its name
         self._exit_in_place()
         self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
@@ -4849,15 +4856,19 @@ class MainWindow(QMainWindow):
                 self._on_sound_changed(source.id, {"muted": False})  # (the Sound card catches up by itself)
                 return
 
-    def _send_whole(self) -> None:
+    def _send_whole(self, another_garden: bool = False) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
-        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot())))
+        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
 
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
         painted once per settings and kept; nothing is painted for a leaf that shows something."""
         idle = {sid for sid, status in self.source_statuses.items() if status == "idle"} | \
             set(getattr(self, "source_idle", ()))
+        # Only the ones Build is drawing now: a garden with 37 plugin sprigs off screen painted and kept a sample
+        # for each (Maple, Mac 0.6 build 5: +1 GB and +13% CPU with nothing of it shown; user: plugins not shown
+        # mustn't stress the system).
+        idle &= self._build_drawn_sources()
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}
@@ -4876,6 +4887,26 @@ class MainWindow(QMainWindow):
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
+        return out
+
+    def _build_drawn_sources(self) -> set[str]:
+        """Sources placed in what Build's canvases and sprig editor show right now (sprigs inside included)."""
+        if getattr(self, "mode", "build") != "build":
+            return set()
+        stack = []
+        for preview in [*getattr(self, "previews", {}).values(), getattr(self, "part_preview", None)]:
+            scene = getattr(preview, "scene", None)
+            if scene is not None and preview.isVisible():
+                stack.append(scene)
+        seen = {s.id for s in stack}
+        out: set[str] = set()
+        while stack:
+            scene = stack.pop()
+            out.update(item.source for item in scene.items)
+            for inner in self.collection.inner_shapes(scene):
+                if inner.id not in seen:
+                    seen.add(inner.id)
+                    stack.append(inner)
         return out
 
     def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
@@ -5055,9 +5086,10 @@ class MainWindow(QMainWindow):
         self._undo.append(self._undo_current)
         self._restore_state(self._redo.pop())
 
-    def _restore_state(self, text: str, saved: bool = True) -> None:
+    def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
-        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file)."""
+        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file).
+        another_garden: a garden switch (the engine cuts to it)."""
         restored = SceneCollection.model_validate_json(text)
         for name in type(self.collection).model_fields:
             setattr(self.collection, name, getattr(restored, name))
@@ -5072,7 +5104,7 @@ class MainWindow(QMainWindow):
         self._undo_at = 0.0
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
-        self._send_whole()
+        self._send_whole(another_garden)
         ids = {s.id for s in self.collection.scenes}
         if self.selected_scene_id not in ids:
             self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
