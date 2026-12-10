@@ -46,10 +46,10 @@ class DirectLink(
 
     /** From the start: the encoder and sound threads run before the link connects (pictures wait for it). */
     @Volatile var running = true
+        private set
 
     /** Privacy Pause: the sound goes on as silence, so SprigCast's mixer doesn't see the phone leave. */
     @Volatile var silent = false
-        private set
     @Volatile var useHevc = hevc && hardwareHevc()
         private set
     private val queue = LinkedBlockingDeque<Chunk>()
