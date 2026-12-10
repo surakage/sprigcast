@@ -140,7 +140,7 @@ class CompanionModel extends ChangeNotifier {
   Timer? _batteryLater;
   bool _batteryOn = false;
 
-  /// Battery news for SprigCast (phone.status, Root: shown on the phone leaves), while connected to a PC that takes
+  /// Battery news for SprigCast (phone.update, Root PR 1605: shown on the phone leaves; feature "phone.status"), while connected to a PC that takes
   /// it. Android tells the app when it changes (no polling); sent at most every 30 s, at once when charging changes.
   void _watchBattery(bool on) {
     final want = on && features.contains('phone.status');
@@ -178,7 +178,7 @@ class CompanionModel extends ChangeNotifier {
         if (slot.link?.url.pathSegments.lastOrNull case final String code) code,
     };
     for (final code in codes) {
-      client.ask('phone.status', {'code': code, 'battery': battery}).catchError((_) => <String, dynamic>{});
+      client.ask('phone.update', {'code': code, 'battery': battery}).catchError((_) => <String, dynamic>{});
     }
   }
 
