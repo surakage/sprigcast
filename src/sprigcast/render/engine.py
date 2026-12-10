@@ -70,6 +70,12 @@ SLEEP_AFTER = 5.0  # seconds a source with its eye off (in a bloom still on scre
 # Cameras and capture cards take a second or two to open, so they wait longer before closing; closing
 # them lets the camera's own app (Elgato Camera Hub: 11% CPU, 22% GPU on the user's PC) go idle too.
 CAMERA_SLEEP_AFTER = 30.0
+# A canvas nobody takes a picture of (no preview on screen, no recording, stream, virtual camera or projector: the
+# window minimised while not live, or the vertical canvas while only the horizontal one goes out) isn't drawn by the
+# native engine (canvas_taken); its sources rest too once it has stayed that way this long (next-level item 2,
+# "sleep what nobody sees"). Long enough that a quick minimise and restore wakes nothing. Cameras keep their own
+# wait (CAMERA_SLEEP_AFTER), and stay open while live. Off switch: SPRIGCAST_NO_SLEEP_UNTAKEN=1.
+UNTAKEN_SLEEP_AFTER = 10.0
 # A camera that's needed again soon after it closed waits longer next time: twice as long each time it comes
 # back within CAMERA_BACK_SOON_S, up to CAMERA_SLEEP_MAX. On the PC (2026-11-16) one closed and opened 14 times
 # an hour as blooms switched, each time starting Camera Hub again. Left closed that long, it's back to 30 s.
@@ -309,6 +315,7 @@ class Engine:
         self._told_hidden: dict[str, bool] = {}  # source id -> what set_hidden() last said (see _show_hidden)
         self._visible_fresh = False
         self._visible: set[str] = set()  # sources showing in what's drawn, this tick (see _show_hidden)
+        self._untaken_said: frozenset[str] = frozenset()  # canvases last logged as nobody's (_untaken_canvases)
         # Source record: canvas id -> sources left out of its clean copy ("clean:<canvas id>"), which
         # frame taps on that id get. Replaced whole by the UI (see set_clean).
         self.clean_hidden: dict[str, frozenset[str]] = {}
@@ -2016,13 +2023,14 @@ class Engine:
                     stack.append(inner)
         return shown
 
-    def _visible_sources(self) -> set[str]:
+    def _visible_sources(self, skip: frozenset = frozenset()) -> set[str]:
         """Sources actually showing in what's drawn: like _shown_sources, but items with their eye off (or
-        hidden by a sprig's Live state or by one placement of it) don't count, nor anything inside them."""
+        hidden by a sprig's Live state or by one placement of it) don't count, nor anything inside them.
+        skip: canvases whose blooms are left out (nobody takes their picture: _untaken_canvases)."""
         collection = self._collection
         configs = {s.id: s for s in collection.sources}
         visible: set[str] = set()
-        drawn = self._drawn_scenes(collection)
+        drawn = self._drawn_scenes(collection, skip=skip)
         if self.editing_part:
             drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
         for scene in drawn:
@@ -2087,6 +2095,28 @@ class Engine:
         for source_id in [s for s in told if s not in self._sources]:
             del told[source_id]
 
+    def _untaken_canvases(self) -> frozenset[str]:
+        """Enabled canvases nobody takes a picture of right now (see UNTAKEN_SLEEP_AFTER): no preview or projector
+        showing them (self.previews, "next:<id>" for Build's staged bloom), no frame tap (recordings, streams,
+        Source record's "clean:<id>", Instant replay; a view's tap counts for the canvas it rides on). Empty while
+        previews aren't told (None: everything counts as shown), a picture is being grabbed or a bloom is
+        pointed at, and with the off switch."""
+        previews = self.previews
+        if previews is None or self._grabs or self.peek or os.environ.get("SPRIGCAST_NO_SLEEP_UNTAKEN", "0") not in (
+                "", "0"):
+            return frozenset()
+        with self._taps_lock:
+            tapped = [key for key, callbacks in self._taps.items() if callbacks]
+        taken: set[str] = set()
+        for key in (*previews, *tapped):
+            if key.startswith("view:"):
+                view = self.views.get(key[5:])
+                if view is not None:
+                    taken.add(view[0])
+            else:
+                taken.add(key.split(":", 1)[1] if ":" in key else key)
+        return frozenset(c.id for c in self._collection.canvases if c.enabled and c.id not in taken)
+
     def _rest_sources(self, compositor, now: float) -> None:
         """Put sources nothing has shown for a while to sleep, and wake the ones that are shown again.
 
@@ -2097,12 +2127,24 @@ class Engine:
         shown = self._shown_sources()
         visible = self._visible = self._visible_sources()
         self._visible_fresh = True
+        untaken = self._untaken_canvases()
+        if untaken != self._untaken_said:
+            if untaken:
+                log.info("nothing shows or sends the %s canvas%s; %s sources rest after %.0f s (cameras keep their "
+                         "own wait)", " and ".join(sorted(untaken)), "es" if len(untaken) > 1 else "",
+                         "their" if len(untaken) > 1 else "its", UNTAKEN_SLEEP_AFTER)
+            else:
+                log.info("every canvas is shown or sent again; their sources are awake")
+            self._untaken_said = untaken
+        # Shown only on canvases nobody takes: rest like an eye-off leaf, after UNTAKEN_SLEEP_AFTER.
+        taken_visible = self._visible_sources(skip=untaken) if untaken else visible
+        unseen = visible - taken_visible
         slowest = ("", "", 0.0)  # (source, wake or sleep, seconds): named in the late-frame line
         self._woke = 0
         waking_spent = 0.0
         for source_id, source in self._sources.items():
             began = time.perf_counter()
-            if source_id in visible or not self._may_sleep(source):
+            if (source_id in visible and source_id not in unseen) or not self._may_sleep(source):
                 self._last_shown[source_id] = now
                 if source.asleep:
                     # A bloom's sources woken all in one tick held that frame 17-58 ms, on every canvas (PC soak
@@ -2120,7 +2162,7 @@ class Engine:
                     waking_spent += time.perf_counter() - began
             elif not source.asleep and now - self._last_shown.setdefault(source_id, now) >= (
                     self._camera_wait.get(source_id, CAMERA_SLEEP_AFTER) if source.kind == "camera"
-                    else SLEEP_AFTER if source_id in shown else 0.0):
+                    else UNTAKEN_SLEEP_AFTER if source_id in unseen else SLEEP_AFTER if source_id in shown else 0.0):
                 self._sleep_now(source_id, source, compositor, now)
             else:
                 continue
@@ -2205,14 +2247,15 @@ class Engine:
                      source_id, now - slept, wait)
         self._camera_wait[source_id] = wait
 
-    def _drawn_scenes(self, collection: SceneCollection, held_back: frozenset = frozenset()) -> list:
+    def _drawn_scenes(self, collection: SceneCollection, held_back: frozenset = frozenset(),
+                      skip: frozenset = frozenset()) -> list:
         """Scenes drawn right now. held_back: canvases whose bloom switched to is left out, for its sprigs: the
         canvas still shows the old one (_wait_for_waking) this tick. Its sources wake, but its sprigs are drawn
         from the tick it shows, not on every tick it waits (both blooms' sprigs each held tick: "sprigs 51.9 ms"
         on the PC, 2026-11-18)."""
         drawn = []
         for canvas in collection.canvases:
-            if not canvas.enabled:
+            if not canvas.enabled or canvas.id in skip:
                 continue
             on_air = collection.active_scenes.get(canvas.id)
             for scene_id in (on_air, self.staged.get(canvas.id)):
