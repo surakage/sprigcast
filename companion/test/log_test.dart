@@ -6,6 +6,7 @@ void main() {
     PhoneLog.recent.clear();
     PhoneLog.unsent.clear();
     PhoneLog.sendToPc.value = false;
+    PhoneLog.away.value = false;
   });
 
   test('addresses are cut to their last number', () {
@@ -42,5 +43,36 @@ void main() {
     expect((asked.single['lines'] as List).single, endsWith('hello'));
     expect(PhoneLog.unsent, isEmpty);
     expect(await sender.sendNow(), startsWith('Sent 1'));
+  });
+
+  testWidgets('sends only when something new was logged, and waits while the app is out of sight', (tester) async {
+    final asked = <List>[];
+    final sender = LogSender((action, [data = const {}]) async {
+      asked.add(data['lines'] as List);
+      return {};
+    }, () => {'phone.log'});
+    PhoneLog.sendToPc.value = true;
+    sender.connected(true);
+    await tester.pump(const Duration(minutes: 5));
+    expect(asked, isEmpty, reason: 'nothing logged, nothing sent, no 30 s wakeups');
+    PhoneLog.add('one');
+    PhoneLog.add('two');
+    await tester.pump(const Duration(seconds: 29));
+    expect(asked, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked.single.length, 2, reason: 'one batch 30 s after the first new line');
+    PhoneLog.away.value = true;
+    PhoneLog.add('while away');
+    await tester.pump(const Duration(minutes: 5));
+    expect(asked.length, 1, reason: 'out of sight: wait');
+    PhoneLog.away.value = false;
+    await tester.pump();
+    expect(asked.length, 2, reason: 'back in sight: send at once');
+    expect(asked.last.single, endsWith('while away'));
+    sender.dispose();
+    PhoneLog.add('after');
+    await tester.pump(const Duration(minutes: 1));
+    expect(asked.length, 2);
+    expect(PhoneLog.onNew, isNull);
   });
 }

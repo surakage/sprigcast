@@ -47,7 +47,10 @@ log = logging.getLogger(__name__)
 PHONE_PORT = 4466  # the phone's page (HTTPS, home network); the next free one when taken
 VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
-STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60,  # what a phone may send to /stream (Oak's engine reads it)
+               "kinds": ["screen", "camera"]}  # X-Stream values it takes (camera: Hemlock idea 1, 2026-12-10)
+# A phone that finds no "camera" in kinds (an older SprigCast) keeps sending its camera by WebRTC to the leaf's page.
+STREAM_KINDS = ("screen", "camera")
 # Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 # A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
@@ -274,6 +277,7 @@ class StreamRelay:
         self._client: socket.socket | None = None
         self._lock = threading.Lock()
         self.stream = 0  # the phone stream sending now: a newer one takes over
+        self.kind = ""  # what it says it is (X-Stream): "screen", "camera", or "picture" when it doesn't say
         self.sent = self.dropped = 0
         self._recent: list[tuple[float, int, int, float]] = []  # (when, bytes, dropped, seconds blocked) last 2 s
         self.open = 0  # /stream requests sending now
@@ -904,10 +908,13 @@ def _handler(server: PhoneServer, phone: bool):
                          "(401); the phone pairs again")
                 self._refuse_stream(401)
                 return
+            said = (self.headers.get("X-Stream") or "").strip().lower()
+            what = said if said in STREAM_KINDS else "picture"  # (apps before X-Stream sent their screen)
             mine = relay.begin()
             with server.lock:
                 relay.open += 1
-            log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
+                relay.kind = what
+            log.info("phone camera: a phone is streaming its %s to the engine (port %d)", what, relay.port)
             sent = 0
             began = time.monotonic()
             told, told_at = 0, began

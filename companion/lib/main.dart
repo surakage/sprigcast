@@ -52,7 +52,11 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => PhoneLog.add('app: ${state.name}');
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    PhoneLog.add('app: ${state.name}');
+    // inactive is only a moment (the notification shade, a call banner); hidden/paused is really out of sight
+    if (state != AppLifecycleState.inactive) PhoneLog.away.value = state != AppLifecycleState.resumed;
+  }
 
   @override
   void didChangePlatformBrightness() {
