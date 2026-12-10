@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 53  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 55  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -340,6 +340,29 @@ _WINDOWS_ONLY = frozenset({
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 
+def shader_cache_folder() -> Path | None:
+    """Where the engine keeps compiled looks between runs (native/core/src/shader_cache.h, next-level item 12): the
+    app's "Shader cache" folder, or None with SPRIGCAST_NO_SHADER_CACHE=1."""
+    if os.environ.get("SPRIGCAST_NO_SHADER_CACHE", "") not in ("", "0"):
+        return None
+    try:
+        from PySide6.QtCore import QStandardPaths
+
+        base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation))
+    except Exception:  # noqa: BLE001
+        base = Path.home() / ".sprigcast"
+    return base / "Shader cache"
+
+
+def _tell_shader_cache() -> None:
+    """Sets SPRIGCAST_SHADER_CACHE for the engine before it loads (one set by hand wins)."""
+    if os.environ.get("SPRIGCAST_SHADER_CACHE"):
+        return
+    folder = shader_cache_folder()
+    if folder is not None and str(folder) not in ("", "Shader cache"):
+        os.environ["SPRIGCAST_SHADER_CACHE"] = str(folder)
+
+
 @functools.cache
 def _lib():
     """The loaded DLL with its functions typed, or None (not built, or an older interface). macOS and Linux: the
@@ -352,6 +375,7 @@ def _lib():
     if not path.is_file():
         log.info("native engine: %s isn't there; using the Python engine", path)
         return None
+    _tell_shader_cache()
     try:
         lib = ctypes.CDLL(str(path))
     except OSError as e:
@@ -443,6 +467,7 @@ def _lib():
                                           ctypes.POINTER(c_int), ctypes.POINTER(ctypes.c_double)]),
         "sc_engine_debug_fault": (c_int, [vp, c_int]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
+        "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
         "sc_engine_output_set": (c_int, [vp, c_int, c_int, c_int, c_int, c_int, c_int]),
         "sc_engine_device": (c_int, [vp, out, ctypes.POINTER(c_int)]),
         "sc_engine_output_take_texture": (c_int, [vp, c_int, c_int, out, ctypes.POINTER(ctypes.c_uint64),
@@ -704,6 +729,13 @@ def _draw_lib():
     return lib
 
 
+class SpeedTest(ctypes.Structure):
+    """include/sprigcore.h sc_speed_test (version 55)."""
+
+    _fields_ = [("width", ctypes.c_int), ("height", ctypes.c_int), ("draw_ms", ctypes.c_double),
+                ("blur_ms", ctypes.c_double), ("nv12_ms", ctypes.c_double), ("cpu_rows_ms", ctypes.c_double)]
+
+
 # The compositor's functions the engine's OpenGL side has on macOS and Linux (native/core/src/gl_compositor.cpp,
 # docs/native-engine.md "Mac and Linux", step 2): Device and Canvas work there too. Nothing in the app draws with
 # them yet; the checks in tests/test_native_compositor.py do.
@@ -711,7 +743,7 @@ _GL_DRAWING = ("sc_adapter_count", "sc_device_create", "sc_device_destroy", "sc_
                "sc_canvas_destroy", "sc_canvas_clear", "sc_canvas_draw_bgra", "sc_canvas_read_bgra",
                "sc_source_upload", "sc_source_forget", "sc_source_hold", "sc_source_draws", "sc_look_set",
                "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault", "sc_canvas_render_transition",
-               "sc_canvas_read_nv12")
+               "sc_canvas_read_nv12", "sc_speed_test_run")
 
 
 @functools.cache
@@ -749,6 +781,7 @@ def _gl_lib():
         "sc_canvas_render_transition": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double,
                                                 ctypes.POINTER(TransitionSpec), c_float]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
+        "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
     }
     try:
         for name, (restype, argtypes) in sigs.items():
@@ -763,6 +796,25 @@ def _gl_lib():
 def drawing_available() -> bool:
     """Whether Device and Canvas can be made here: the native engine on Windows, its OpenGL side elsewhere."""
     return _lib() is not None or _gl_lib() is not None
+
+
+def speed_test(width: int = 1920, height: int = 1080) -> dict | None:
+    """How fast this PC draws (next-level engine item 9, sc_speed_test_run), in ms: draw (a typical bloom), blur
+    (the same with a blurred camera), nv12 (the canvas made NV12 and read back), cpu_rows (a 1080p NV12 picture
+    packed on the CPU). Takes a second or so on a device of its own: never on the window's thread, never while
+    live. None when the engine isn't here."""
+    lib = _lib() or _gl_lib()
+    if lib is None or not hasattr(lib, "sc_speed_test_run"):
+        return None
+    got = SpeedTest()
+    code = lib.sc_speed_test_run(int(width), int(height), ctypes.byref(got))
+    drain_log()
+    if code != SC_OK:
+        log.warning("speed test: %s", lib.sc_last_error().decode("utf-8", "replace") if hasattr(lib, "sc_last_error")
+                    else code)
+        return None
+    return {"width": got.width, "height": got.height, "draw_ms": round(got.draw_ms, 2), "blur_ms": round(got.blur_ms, 2),
+            "nv12_ms": round(got.nv12_ms, 2), "cpu_rows_ms": round(got.cpu_rows_ms, 2)}
 
 
 def adapters() -> list[dict]:
@@ -1540,6 +1592,16 @@ class MediaLook(ctypes.Structure):
                 ("bottom", ctypes.c_int32), ("brightest", ctypes.c_int32)]
 
 
+class MediaLive(ctypes.Structure):
+    """include/sprigcore.h sc_media_live: how a camera's or phone's live pictures and sound are coming."""
+
+    _fields_ = [("live", ctypes.c_int), ("sound", ctypes.c_int), ("fps", ctypes.c_double),
+                ("pictures", ctypes.c_uint64), ("shown", ctypes.c_uint64), ("since_picture_ms", ctypes.c_double),
+                ("sound_waiting_ms", ctypes.c_double), ("cushion_ms", ctypes.c_double),
+                ("sound_ran_dry", ctypes.c_uint64), ("sync_measured", ctypes.c_int),
+                ("sound_behind_ms", ctypes.c_double)]
+
+
 class MediaPicture(ctypes.Structure):
     _fields_ = [("format", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int), ("stride", ctypes.c_int),
                 ("matrix", ctypes.c_int), ("full_range", ctypes.c_int), ("bytes", ctypes.c_uint64),
@@ -1757,6 +1819,7 @@ def _media_sigs() -> dict:
         "sc_media_look_get": (c_int, [vp, ctypes.POINTER(MediaLook)]),
         "sc_media_set_shrink": (c_int, [vp, ctypes.c_float]),
         "sc_media_info_get": (c_int, [vp, ctypes.POINTER(MediaInfo)]),
+        "sc_media_live_get": (c_int, [vp, ctypes.POINTER(MediaLive)]),
         "sc_media_video_frame": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(MediaPicture), vp,
                                          ctypes.c_size_t]),
         "sc_media_read_audio": (c_int, [vp, vp, c_int, c_int]),
@@ -2086,6 +2149,22 @@ class MediaPlayer:
         info = MediaInfo()
         _check(self._call(self._lib.sc_media_info_get, ctypes.byref(info)))
         return info
+
+    def live_health(self) -> dict | None:
+        """How a camera's or phone's pictures and sound are coming (sc_media_live_get), for its health line: live,
+        fps, pictures, shown, since_picture_ms, sound, sound_waiting_ms, cushion_ms, sound_ran_dry and
+        sound_behind_ms (None until measured). None when SPRIGCAST_NO_PHONE_HEALTH=1."""
+        if os.environ.get("SPRIGCAST_NO_PHONE_HEALTH") == "1":
+            return None
+        got = MediaLive()
+        _check(self._call(self._lib.sc_media_live_get, ctypes.byref(got)))
+        return {
+            "live": bool(got.live), "fps": round(got.fps, 1), "pictures": int(got.pictures), "shown": int(got.shown),
+            "since_picture_ms": round(got.since_picture_ms, 1), "sound": bool(got.sound),
+            "sound_waiting_ms": round(got.sound_waiting_ms, 1), "cushion_ms": round(got.cushion_ms, 1),
+            "sound_ran_dry": int(got.sound_ran_dry),
+            "sound_behind_ms": round(got.sound_behind_ms, 1) if got.sync_measured else None,
+        }
 
     def video_frame(self):
         """The picture on screen now, if it isn't the one this took last: (array, channel order), with the order as the compositors

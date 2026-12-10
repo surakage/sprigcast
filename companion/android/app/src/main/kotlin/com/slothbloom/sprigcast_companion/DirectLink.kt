@@ -47,12 +47,18 @@ class DirectLink(
     /** From the start: the encoder and sound threads run before the link connects (pictures wait for it). */
     @Volatile var running = true
         private set
+
+    /** Privacy Pause: the sound goes on as silence, so SprigCast's mixer doesn't see the phone leave. */
+    @Volatile var silent = false
     @Volatile var useHevc = hevc && hardwareHevc()
         private set
     private val queue = LinkedBlockingDeque<Chunk>()
     private val muxLock = Object()
     private val mux = TsMuxer(false, useHevc)
     @Volatile private var connected = false
+
+    /** Mute: the sound goes as silence, pictures keep going. */
+    @Volatile var muted = false
     @Volatile private var connectedOnce = false
     @Volatile private var waitKey = true
     @Volatile private var bitrate = 0
@@ -337,22 +343,26 @@ class DirectLink(
             return false
         }
         soundRecord = record
+        val level = SoundLevel(rate * channels * 2 / 10) { tell("level", "%.3f".format(java.util.Locale.ROOT, it), false, false) }
         val thread = Thread({
             val pcm = ByteArray(1024 * channels * 2) // one AAC frame of samples
             val info = MediaCodec.BufferInfo()
             try {
                 while (running && !Thread.currentThread().isInterrupted) {
                     val got = record.read(pcm, 0, pcm.size)
+                    if (got > 0 && silent) java.util.Arrays.fill(pcm, 0, got, 0.toByte())
                     if (got <= 0) {
                         if (soundRecord !== record) break
                         continue
                     }
+                    if (muted) java.util.Arrays.fill(pcm, 0, got, 0.toByte())
                     val us = System.nanoTime() / 1000 - got.toLong() * 1_000_000 / (rate * channels * 2)
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
                         codec.getInputBuffer(inIndex)?.apply { clear(); put(pcm, 0, got) }
                         codec.queueInputBuffer(inIndex, 0, got, us, 0)
                     }
+                    level.look(pcm, got)
                     while (true) {
                         val out = codec.dequeueOutputBuffer(info, 0)
                         if (out < 0) break

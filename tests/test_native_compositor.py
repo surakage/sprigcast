@@ -840,6 +840,19 @@ def test_a_look_too_slow_for_the_card_is_turned_off_and_a_quick_one_stays(device
 
 
 @needs_drawing
+def test_the_speed_test_says_how_fast_this_pc_draws(caplog):
+    """Next-level engine item 9: a typical bloom, the same blurred, an NV12 read back and the CPU's row work, timed
+    on a device of the test's own, in ms, for Optimize. A blur costs the card more than none; nothing reads 0."""
+    caplog.set_level("INFO", logger="sprigcast.native")
+    got = sprigcore.speed_test(640, 360)
+    assert got is not None and (got["width"], got["height"]) == (640, 360)
+    assert all(got[k] >= 0 for k in ("draw_ms", "blur_ms", "nv12_ms", "cpu_rows_ms")), got
+    assert got["nv12_ms"] > 0 and got["cpu_rows_ms"] > 0, got
+    assert any("speed test at 640x360" in r.getMessage() for r in caplog.records)
+    assert sprigcore.speed_test(63, 360) is None  # a size it can't use
+
+
+@needs_drawing
 def test_what_a_full_canvas_camera_hides_isnt_drawn_and_the_picture_is_the_same(device, caplog):
     """Next-level engine item 3: items under an opaque picture that covers the whole canvas (a camera or capture
     card full screen) aren't drawn. The canvas comes out exactly as the same bloom without them; a faded, cut or

@@ -29,6 +29,7 @@ void main() {
       'output',
       'bloom',
       'sound',
+      'alert',
       'phone.keyframe',
       'phone.health',
       'phone.usb',

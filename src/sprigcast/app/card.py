@@ -11,7 +11,7 @@ Drag it by any empty spot. Esc cancels, Enter presses the main button.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
@@ -593,7 +593,46 @@ def combo(min_chars: int = 12) -> QComboBox:
     box.setCursor(Qt.CursorShape.PointingHandCursor)
     box.setMaxVisibleItems(14)
     box.view().setTextElideMode(Qt.TextElideMode.ElideMiddle)  # keeps the app name and the end of the title
+    keep_list_on_screen(box)
     return box
+
+
+class _OnScreen(QObject):
+    """Moves a drop-down's open list back inside the screen's free area (above the taskbar)."""
+
+    def eventFilter(self, popup, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Show:
+            QTimer.singleShot(0, popup, lambda: fit_on_screen(popup))
+        return False
+
+
+_ON_SCREEN = None
+
+
+def fit_on_screen(popup) -> None:
+    """(Dew, build 7 on the PC: the Looks list's bottom slid under the taskbar when Settings sat low) the open list
+    goes up until its bottom is above the taskbar, or shrinks to the free height when it can't."""
+    screen = popup.screen()
+    if screen is None:
+        return
+    free = screen.availableGeometry()
+    geo = popup.geometry()
+    if geo.height() > free.height():
+        geo.setHeight(free.height())
+    if geo.bottom() > free.bottom():
+        geo.moveBottom(free.bottom())
+    if geo.top() < free.top():
+        geo.moveTop(free.top())
+    if geo != popup.geometry():
+        popup.setGeometry(geo)
+
+
+def keep_list_on_screen(box: QComboBox) -> None:
+    """The drop-down's open list always on screen, its bottom above the taskbar."""
+    global _ON_SCREEN
+    if _ON_SCREEN is None:
+        _ON_SCREEN = _OnScreen()
+    box.view().window().installEventFilter(_ON_SCREEN)
 
 
 class ChoiceDialog(CardDialog):
