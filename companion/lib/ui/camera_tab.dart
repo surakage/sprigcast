@@ -225,15 +225,32 @@ class _CameraTabState extends State<CameraTab> {
                           child: Text('Camera preview', style: TextStyle(color: Canopy.muted, fontSize: 16)),
                         ),
                 ),
+                if (s.paused)
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: Canopy.bg.withValues(alpha: 0.86),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'Paused. SprigCast shows a paused picture and hears nothing.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (s.state == Sending.live)
                   Positioned(
                     top: 12,
                     left: 12,
-                    // ON AIR while a live/recorded bloom shows this leaf (Root's tally), else IN SPRIGCAST
+                    // PAUSED while Privacy Pause holds it; else ON AIR while a live/recorded bloom shows this leaf
+                    // (Root's tally), else IN SPRIGCAST
                     child: OnAirPill(
                       label:
-                          '${widget.model.slotOnAir(slot) ? 'ON AIR' : 'IN SPRIGCAST'}${time == null ? '' : ' · $time'}',
-                      filled: true,
+                          '${s.paused ? 'PAUSED' : (widget.model.slotOnAir(slot) ? 'ON AIR' : 'IN SPRIGCAST')}${time == null ? '' : ' · $time'}',
+                      filled: !s.paused,
                     ),
                   ),
               ],
@@ -273,10 +290,28 @@ class _CameraTabState extends State<CameraTab> {
             ),
           ],
         ),
+        ValueListenableBuilder<double?>(
+          valueListenable: s.level,
+          builder: (context, level, _) => level == null || !s.mic || !sending
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: SoundMeter(
+                    label: screen ? 'Phone Sound' : 'Mic',
+                    icon: screen ? Icons.volume_up_rounded : Icons.mic_rounded,
+                    mutedIcon: screen ? Icons.volume_off_rounded : Icons.mic_off_rounded,
+                    level: level,
+                    muted: s.muted,
+                    onTap: s.canMute ? () => s.mute(!s.muted) : null,
+                  ),
+                ),
+        ),
         const SizedBox(height: 10),
         Text(
           screen && s.phoneSound == false && sending && s.mic
               ? "${s.note}\nPhone sound didn't start (it needs Android 10 or later)."
+              : s.paused
+              ? 'Paused. Tap Resume when you are ready.'
               : s.state == Sending.live && s.note == 'Live in SprigCast' && time != null
               ? 'Live in SprigCast for $time'
               : s.note,
@@ -314,6 +349,15 @@ class _CameraTabState extends State<CameraTab> {
             wifiHint!,
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.bright, fontSize: 14.5, fontWeight: FontWeight.w700),
+          ),
+        ],
+        if (sending && s.canPause) ...[
+          const SizedBox(height: 10),
+          // Privacy Pause: one tap hides the phone from SprigCast without ending the share
+          CanopyButton.job(
+            s.paused ? Canopy.save : Canopy.apply,
+            label: s.paused ? 'Resume' : 'Privacy Pause',
+            onTap: () => s.pause(!s.paused),
           ),
         ],
         const SizedBox(height: 10),

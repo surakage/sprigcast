@@ -76,6 +76,14 @@ void main() {
     expect(sender.state, Sending.waiting);
     expect(sender.liveSince, since); // the share timer runs on through a pause
 
+    await sender.pause(true);
+    expect(calls.last.method, 'pause');
+    expect(calls.last.arguments['on'], isTrue);
+    expect(sender.paused, isTrue);
+    await sender.pause(false);
+    expect(calls.last.arguments['on'], isFalse);
+    await sender.pause(true);
+
     await sender.flip();
     expect(calls.last.method, 'flip');
     expect(sender.back, isFalse);
@@ -83,6 +91,7 @@ void main() {
     expect(calls.last.method, 'stop');
     expect(sender.state, Sending.off);
     expect(sender.liveSince, isNull);
+    expect(sender.paused, isFalse, reason: 'a new share never starts paused');
     expect(sender.previewTexture, isNull);
   });
 
@@ -109,5 +118,22 @@ void main() {
     await sender.start();
     expect(calls, isEmpty);
     expect(sender.cameraDirect, isFalse);
+  });
+
+  test('level readings from the direct camera feed the meter and go away at the stop', () async {
+    final sender = CameraSender(
+      FakeSignal({
+        'kinds': ['camera'],
+        'stream': ['mpegts-h264'],
+      }),
+    );
+    await sender.start();
+    expect(sender.level.value, isNull);
+    await event({'state': 'level', 'note': '0.500'});
+    expect(sender.level.value, 0.5);
+    await event({'state': 'level', 'note': '0.000'});
+    expect(sender.level.value, closeTo(0.3, 1e-9)); // falls gently
+    await event({'state': 'ended', 'note': '', 'stopped': true});
+    expect(sender.level.value, isNull);
   });
 }

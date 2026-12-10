@@ -759,6 +759,32 @@ def test_slow_drawing_holds_the_frame_rate_then_the_size():
     assert optimize.recommended_step(p, c) == (720, 30)
 
 
+def test_the_engines_drawing_test_picks_when_no_garden_is_drawing_yet(monkeypatch):
+    """Oak's speed test (sprigcore.speed_test): a typical bloom at 1080p, timed on a device of its own. Used when the
+    open garden gives no drawing time (first start, an empty garden); the garden's own reading wins when there is
+    one. An engine without the test skips the check."""
+    c = _collection()
+    p = _strong()
+    monkeypatch.setattr(optimize, "_speed_test", lambda: None)
+    assert "drawing" not in [ch.key for ch in optimize.CHECKS if ch.when(p)]
+    timed = {"width": 1920, "height": 1080, "draw_ms": 4.0, "blur_ms": 9.0, "nv12_ms": 1.0, "cpu_rows_ms": 0.4}
+    monkeypatch.setattr(optimize, "_speed_test", lambda: lambda w, h: dict(timed))
+    assert "drawing" in [ch.key for ch in optimize.CHECKS if ch.when(p)]
+    assert optimize._check_drawing(p) == "4.0 ms a 1080p frame"
+    assert optimize.recommended_step(p, c) == (1080, 60)  # 5 ms of a 16.7 ms slot
+    p.extra[optimize.SPEED].update(draw_ms=14.0)  # 15 ms with the NV12: most of a 60 fps slot
+    assert optimize.recommended_step(p, c) == (1080, 30)
+    assert "the drawing test took 15 ms a frame" in optimize.measured_limits(p)[2]
+    p.extra[optimize.SPEED].update(draw_ms=40.0, nv12_ms=4.0)  # 44 ms at 1080p, 19.6 at 720p: 720p30 fits
+    assert optimize.recommended_step(p, c) == (720, 30)
+    p.extra[optimize.SPEED].update(draw_ms=80.0, nv12_ms=10.0)  # 40 ms at 720p, 17.8 at 480p
+    assert optimize.recommended_step(p, c) == (480, 30)
+    p.extra[optimize.DRAW_MS] = 6.0  # the garden really draws in 6 ms: that counts
+    assert optimize.recommended_step(p, c) == (1080, 60)
+    monkeypatch.setattr(optimize, "_speed_test", lambda: lambda w, h: None)
+    assert optimize._check_drawing(optimize.PcProfile()) == "Couldn't tell"
+
+
 def test_the_load_check_reads_the_cpu_the_card_and_the_drawing(monkeypatch):
     monkeypatch.setattr(optimize, "cpu_busy", lambda *a, **k: 91.4)
     p = _strong()
