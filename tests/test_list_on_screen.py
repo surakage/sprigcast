@@ -32,19 +32,26 @@ def test_a_drop_downs_list_stays_above_the_taskbar(app, monkeypatch):
         box.addItem(f"Look {i}")
     host.setGeometry(whole.x() + 100, whole.bottom() - 120, 300, 60)
     host.show()
-    box.showPopup()
+    # The list's own window, wherever Qt put it: moved under the taskbar, then shown the way Qt shows it. (Not
+    # showPopup(): in a full test run another window can hold the popup grab and the list never opens.)
+    from PySide6.QtCore import QEvent
+
+    from sprigcast.app import card
+    from sprigcast.app.card import fit_on_screen
+
+    popup = box.view().window()
+    popup.resize(300, 400)
+    popup.move(whole.x() + 100, whole.bottom() - popup.height() + 1)
+    assert popup.geometry().bottom() > free.bottom()
+    assert card._ON_SCREEN is not None, "combo() watches its list"
+    card._ON_SCREEN.eventFilter(popup, QEvent(QEvent.Type.Show))
     end = time.monotonic() + 0.3
     while time.monotonic() < end:
         app.processEvents()
-    popup = box.view().window()
-    assert popup.isVisible()
     assert popup.geometry().bottom() <= free.bottom() and popup.geometry().top() >= free.top()
     # Windows' theme has Qt open a list over the whole screen, taskbar too (UseFullScreenForPopupMenu): there the
     # list landed under it. Put there, it's moved back up.
-    from sprigcast.app.card import fit_on_screen
-
     popup.move(popup.x(), whole.bottom() - popup.height() + 1)
-    assert popup.geometry().bottom() > free.bottom()
     fit_on_screen(popup)
     assert popup.geometry().bottom() <= free.bottom()
     box.hidePopup()
