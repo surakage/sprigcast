@@ -4603,5 +4603,6 @@
  "Looking for the newest stable version…": "Buscando la versión estable más nueva…",
  "Couldn't go back to stable": "No se pudo volver a la estable",
  "No stable version was found.": "No se encontró ninguna versión estable.",
- "Go back to SprigCast {label}": "Volver a SprigCast {label}"
+ "Go back to SprigCast {label}": "Volver a SprigCast {label}",
+ "Stream Doctor": "Doctor del directo"
 }

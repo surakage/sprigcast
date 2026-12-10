@@ -250,6 +250,12 @@ struct Core {
     int64_t cc_pictures = 0;
     int held_max = 0, held_buffer = 0;  // a lower max rate waiting one picture for the bitrate (writer thread)
     bool key_next = false;  // sc_writer_keyframe: the next picture queued starts a keyframe (under `lock`)
+    // sc_writer_switch_encoder: the encoder and options to change to before the next picture (under `lock`)
+    bool switch_wanted = false;
+    std::string switch_codec, switch_options;
+    std::atomic<int> codec_id{0};  // the open video encoder's codec (AVCodecID): a switch keeps to the same one
+    int switches = 0;              // encoder switches done (writer thread)
+    void switch_encoder(const std::string &codec, const std::string &options);
     FramePtr i420;
 
     AVFormatContext *out = nullptr;
@@ -358,6 +364,7 @@ void Core::open() {
 
 // The video encoder: on the card (hw_frames) or taking pictures from memory, NV12 or else I420.
 void Core::open_video(const AVCodec *codec, bool global) {
+    codec_id = static_cast<int>(codec->id);
     for (int attempt = 0; attempt < 2; ++attempt) {  // NV12 first, then I420 for an encoder without it
         venc = ff.avcodec_alloc_context3(codec);
         if (!venc) throw std::bad_alloc();
@@ -669,6 +676,29 @@ void Core::to_memory(const std::string &why, bool failed) {
                                   std::to_string(static_cast<int>(open_ms)) + " ms while the old one finished in " +
                                   std::to_string(static_cast<int>(flush_ms)) + " ms; " + std::to_string(held) +
                                   " frames held the newest picture meanwhile, none lost)");
+}
+
+// sc_writer_switch_encoder, on the writer thread between pictures: the new encoder opens while the old one
+// finishes its last frames into the file (to_memory's way), and starts on a keyframe, so nothing is dropped. One
+// that won't open: the old encoder's name and options open again and the stream goes on as before.
+void Core::switch_encoder(const std::string &codec, const std::string &options) {
+    const std::string was = video_codec, was_options = video_options;
+    video_codec = codec;
+    video_options = options;
+    try {
+        to_memory("switching the video encoder from " + was + " to " + codec, false);
+        ++switches;
+        sc::log_line(SC_LOG_INFO, "writer: " + target + ": switched the video encoder to " + codec + " (" +
+                                      std::to_string(switches) + " switch" + (switches == 1 ? "" : "es") + ")");
+    } catch (const WriteError &) {
+        throw;
+    } catch (const std::exception &e) {
+        sc::log_line(SC_LOG_WARNING, "writer: " + target + ": couldn't switch to " + codec + " (" + e.what() +
+                                         "); going on with " + was);
+        video_codec = was;
+        video_options = was_options;
+        to_memory("going back to " + was, false);
+    }
 }
 
 void Core::encode_sound(Track &t, bool flush) {
@@ -1840,6 +1870,8 @@ void Core::run() {
             std::lock_guard<std::mutex> hold(lock);
             if (state == SC_WRITER_OPENING) state = SC_WRITER_RUNNING;
         }
+        bool switching = false;
+        std::string switch_to, switch_opts;
         for (;;) {
             Picture picture;
             std::vector<std::vector<float>> sound(static_cast<size_t>(tracks));
@@ -1863,8 +1895,18 @@ void Core::run() {
                 }
                 moving = leave.exchange(false) && hw_frames != nullptr;
                 last = finishing && pictures.empty() && !picture.frame;
+                if (switch_wanted && !last) {
+                    switching = true;
+                    switch_to.swap(switch_codec);
+                    switch_opts.swap(switch_options);
+                    switch_wanted = false;
+                }
             }
             if (moving) to_memory("the engine let go of its graphics device (rebuilt)", false);
+            if (switching) {
+                switch_encoder(switch_to, switch_opts);
+                switching = false;
+            }
             for (size_t i = 0; i < audio.size(); ++i) {
                 audio[i].waiting.insert(audio[i].waiting.end(), sound[i].begin(), sound[i].end());
                 encode_sound(audio[i], false);
@@ -2385,6 +2427,25 @@ SC_API int sc_writer_set_bitrate(sc_writer *w, int kbps, int max_kbps, int buffe
         c.want_max = std::max(0, max_kbps);
         c.want_buffer = std::max(0, buffer_kbits);
         c.want_kbps = kbps;  // last: the writer thread reads it first
+        return SC_OK;
+    });
+}
+
+SC_API int sc_writer_switch_encoder(sc_writer *w, const char *codec, const char *options) {
+    return sc::guarded("sc_writer_switch_encoder", [&]() -> int {
+        if (!w || !codec || !*codec) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_switch_encoder: no writer or encoder");
+        const AVCodec *found = ff.avcodec_find_encoder_by_name(codec);
+        if (!found || found->type != AVMEDIA_TYPE_VIDEO)
+            return sc::fail(SC_ERR_ARGUMENT, std::string("no video encoder named ") + codec);
+        const int now = w->core->codec_id.load();
+        if (now != 0 && static_cast<int>(found->id) != now)
+            return sc::fail(SC_ERR_ARGUMENT, std::string(codec) + " makes another kind of video than the encoder "
+                                             "in use (H.264 and HEVC can't change mid-file)");
+        std::lock_guard<std::mutex> hold(w->core->lock);
+        w->core->switch_codec = codec;
+        w->core->switch_options = options ? options : "";
+        w->core->switch_wanted = true;
+        w->core->wake.notify_one();
         return SC_OK;
     });
 }

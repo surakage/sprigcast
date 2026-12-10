@@ -4589,5 +4589,6 @@
  "Looking for the newest stable version…": "Recherche de la version stable la plus récente…",
  "Couldn't go back to stable": "Impossible de revenir à la stable",
  "No stable version was found.": "Aucune version stable trouvée.",
- "Go back to SprigCast {label}": "Revenir à SprigCast {label}"
+ "Go back to SprigCast {label}": "Revenir à SprigCast {label}",
+ "Stream Doctor": "Docteur du stream"
 }

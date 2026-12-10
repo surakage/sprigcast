@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <set>
 #include <unordered_set>
 
@@ -199,12 +200,91 @@ inline float shape_reach(int mode, int width, int height, float progress) {
     return static_cast<float>(best * 1.02);
 }
 
+// Hidden under an opaque picture (next-level engine item 3, draw only what shows): the items below one that covers
+// the whole target with no see-through pixel aren't drawn at all (a game or camera full screen over a background
+// picture and its frames). Only a picture with no alpha of its own (a camera's, a capture card's or a video's YUV,
+// RGB, BGRX) and only filters that change colours count; anything that cuts, keys, fades, moves, blurs at the edge
+// or reshapes it, and the item is drawn over the others as before. SPRIGCAST_NO_HIDDEN_SKIP=1 draws everything.
+// An off switch in the environment: set and not "0".
+inline bool env_says_off(const char *name) {
+#ifdef _MSC_VER  // getenv is a C4996 warning there (an error in our build)
+    char *off = nullptr;
+    size_t n = 0;
+    const bool said = _dupenv_s(&off, &n, name) == 0 && off && *off && *off != '0';
+    std::free(off);
+    return said;
+#else
+    const char *off = std::getenv(name);
+    return off && *off && *off != '0';
+#endif
+}
+
+inline bool hidden_skip_on() {
+    static const bool on = !env_says_off("SPRIGCAST_NO_HIDDEN_SKIP");
+    return on;
+}
+
+inline bool shade_reuse_on() {
+    static const bool on = !env_says_off("SPRIGCAST_NO_SHADE_REUSE");
+    return on;
+}
+
+// A picture format with no see-through pixels (an I420 source, RGB, BGR, BGRX).
+inline bool opaque_format(int format, int planar) {
+    return planar == 1 || format == SC_FMT_RGB || format == SC_FMT_BGR || format == SC_FMT_BGRX;
+}
+
+// Filters that leave every pixel of an opaque picture opaque and in place: colour changes only (sharpen, gamma,
+// contrast, brightness, saturation, hue, tint, a look).
+inline bool keeps_opaque(const sc_effects &fx) {
+    const sc_effects d = default_effects();
+    return fx.scroll[0] == 0.0f && fx.scroll[1] == 0.0f && fx.key_mode == 0 && fx.luma[0] == d.luma[0] &&
+           fx.luma[1] == d.luma[1] && fx.luma[2] == d.luma[2] && fx.opacity >= 1.0f && fx.shape == 0 &&
+           fx.roundness == 0.0f && fx.feather == 0.0f && fx.border == 0.0f && fx.mask == 0 && fx.blur == 0.0f &&
+           fx.pixelate == 0.0f && fx.blackout == 0.0f && fx.spin_turns == 0.0f && fx.halo_count == 0 &&
+           fx.bg_mode == 0 && fx.move_seconds == 0.0f && fx.shader == 0 && fx.tilt[0] == 0.0f &&
+           fx.tilt[1] == 0.0f && fx.tilt[2] == 0.0f && fx.tilt_spin == 0.0f;
+}
+
+// The quad, straight and upright, over all of a width x height target (a pixel's slack for rounding).
+inline bool covers_target(const Corner q[4], int width, int height) {
+    // item_quad's order: top left, top right, bottom left, bottom right
+    const double slack = 0.01;
+    if (std::abs(q[0].y - q[1].y) > 1e-6 || std::abs(q[2].y - q[3].y) > 1e-6 ||
+        std::abs(q[0].x - q[2].x) > 1e-6 || std::abs(q[1].x - q[3].x) > 1e-6)
+        return false;  // turned
+    const double left = std::min(q[0].x, q[1].x), right = std::max(q[0].x, q[1].x);
+    const double top = std::min(q[0].y, q[2].y), bottom = std::max(q[0].y, q[2].y);
+    return left <= slack && top <= slack && right >= width - slack && bottom >= height - slack;
+}
+
+// Next-level item 3: a picture drawn through a shader in engine frame `drawn` still stands in frame `now` when the
+// shader reads no time or random numbers, its source has no new picture since (changed_at, filled by the engine
+// from the frame's changes) and nothing changed for everyone (all_changed_at). Off: SPRIGCAST_NO_SHADE_REUSE=1.
+template <typename Map>
+bool shade_still(const Map &changed_at, uint64_t all_changed_at, uint64_t source, uint64_t drawn, uint64_t now,
+                 bool live) {
+    if (live || !drawn || !now || drawn > now || all_changed_at > drawn || !shade_reuse_on()) return false;
+    auto found = changed_at.find(source);
+    return found == changed_at.end() || found->second <= drawn;
+}
+
+// The engine's frame `frame` changed these sources (or everything): kept for shade_still.
+template <typename Map, typename Set>
+void note_changes(Map &changed_at, uint64_t &all_changed_at, uint64_t frame, const Set &changed, bool all) {
+    if (all || changed_at.size() > 4096) {
+        changed_at.clear();
+        all_changed_at = frame;
+    }
+    for (uint64_t id : changed) changed_at[id] = frame;
+}
+
 // Whether nothing snapshot scene `scene_id` shows (its sprigs too) is in `changed` or moves by itself: its last
 // picture still stands (sc::scene_still, both engines). `seen` holds the sprigs walked already (a sprig shown twice
 // is looked at once); `why` is what made it change. Snap: the compositor's snapshot (scenes, items, effects, by_id).
-template <typename Snap>
-bool still_walk(const Snap &snap, uint64_t scene_id, const std::unordered_set<uint64_t> &changed,
-                std::set<uint64_t> &seen, int depth, uint64_t &why) {
+template <typename Snap, typename Changed>
+bool still_walk_if(const Snap &snap, uint64_t scene_id, const Changed &is_changed, std::set<uint64_t> &seen,
+                   int depth, uint64_t &why) {
     if (depth > 16) return false;  // sprigs inside sprigs this deep: drawn, as always
     if (!seen.insert(scene_id).second) return true;
     auto found = snap.by_id.find(scene_id);
@@ -212,8 +292,8 @@ bool still_walk(const Snap &snap, uint64_t scene_id, const std::unordered_set<ui
     const sc_scene &scene = snap.scenes[found->second];
     for (int i = 0; i < scene.item_count; ++i) {
         const sc_item &it = snap.items[static_cast<size_t>(scene.first_item + i)];
-        if (changed.count(it.source) || (it.part && changed.count(it.part))) {
-            why = changed.count(it.source) ? it.source : it.part;
+        if (is_changed(it.source) || (it.part && is_changed(it.part))) {
+            why = is_changed(it.source) ? it.source : it.part;
             return false;
         }
         if (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size()) {
@@ -225,9 +305,38 @@ bool still_walk(const Snap &snap, uint64_t scene_id, const std::unordered_set<ui
                 return false;
             }
         }
-        if (it.part && !still_walk(snap, it.part, changed, seen, depth + 1, why)) return false;
+        if (it.part && !still_walk_if(snap, it.part, is_changed, seen, depth + 1, why)) return false;
     }
     return true;
+}
+
+template <typename Snap>
+bool still_walk(const Snap &snap, uint64_t scene_id, const std::unordered_set<uint64_t> &changed,
+                std::set<uint64_t> &seen, int depth, uint64_t &why) {
+    return still_walk_if(snap, scene_id, [&changed](uint64_t id) { return changed.count(id) != 0; }, seen, depth,
+                         why);
+}
+
+inline bool part_reuse_on() {
+    static const bool on = !env_says_off("SPRIGCAST_NO_PART_REUSE");
+    return on;
+}
+
+// Next-level items 3 and 5: a sprig's picture drawn in engine frame `drawn` is used again in frame `now` (by the
+// other canvas in the same frame, or later while nothing in it changed or moves by itself) instead of being drawn
+// again for every canvas each frame. Off: SPRIGCAST_NO_PART_REUSE=1.
+template <typename Snap, typename Map>
+bool part_still(const Snap &snap, uint64_t part, const Map &changed_at, uint64_t all_changed_at, uint64_t drawn,
+                uint64_t now) {
+    if (!drawn || !now || drawn > now || !part_reuse_on()) return false;
+    if (drawn == now) return true;
+    if (all_changed_at > drawn) return false;
+    std::set<uint64_t> seen;
+    uint64_t why = 0;
+    return still_walk_if(snap, part, [&](uint64_t id) {
+        auto found = changed_at.find(id);
+        return found != changed_at.end() && found->second > drawn;
+    }, seen, 0, why);
 }
 
 }  // namespace sc

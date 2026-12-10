@@ -591,8 +591,11 @@ class Streamer(LiveClock, Recorder):
         now = time.monotonic()
         if self.autopilot is None or now - self._autopilot_at < 1.0 or now - self._connected_at < GRACE_SECONDS:
             return
+        from sprigcast.output.autopilot import pc_busy, sending_share
+
+        sending = sending_share(self, now, self.mux_seconds, pc_busy(self))  # little sending on a PC at 99%: busy, not the network
         self._autopilot_at = now
-        kbps = self.autopilot.update(now, backlog)
+        kbps = self.autopilot.update(now, backlog, sending)
         if kbps is not None:
             log.info("stream %s: auto-pilot bitrate %d kbps", self.name, kbps)
             self._want_kbps = kbps

@@ -308,3 +308,36 @@ def test_choppy_sound_is_still_said():
         frames += 3600
         said.append(watch.feed(t, frames, 48000))
     assert "reopen" in said  # slow: said, then opened again
+
+
+def test_a_sounds_filters_rest_while_nobody_hears_it_and_ease_back_in(mixer, caplog):
+    """Next-level item 19: muted, its filters aren't run (what they'd make is silenced anyway); heard again, they
+    run from the next block, eased in over it."""
+    caplog.set_level("INFO")
+    s = mixer.add_source(tracks=("stream",))
+    mixer.set_filters(s, [(sprigcore.FILTER_GAIN, 0, (20 * np.log10(2.0),))])  # twice as loud
+    tap = mixer.add_tap([0])
+    play(mixer, {s: 0.2}, 3)
+    assert np.allclose(take_all(mixer, tap, 1)[-1][1][0], 0.4, atol=1e-3)
+    mixer.set_source(s, gain=0.0, tracks=("stream",))
+    play(mixer, {s: 0.2}, 10)
+    assert np.allclose(take_all(mixer, tap, 1)[-1][1][0], 0.0)
+    mixer.set_source(s, gain=1.0, tracks=("stream",))
+    play(mixer, {s: 0.2}, 3)
+    blocks = take_all(mixer, tap, 1)
+    first = blocks[0][1][0]
+    assert first[0, 0] == 0.0 and first[-1, 0] == pytest.approx(0.4, abs=1e-3)  # eased in over the first block
+    assert np.allclose(blocks[-1][1][0], 0.4, atol=1e-3)  # then the filters' sound, as before
+    sprigcore.drain_log()
+    assert any("filters rest" in r.getMessage() for r in caplog.records)
+
+
+def test_a_sounds_filters_rest_through_long_silence_and_its_sound_comes_back_whole(mixer):
+    s = mixer.add_source(tracks=("stream",))
+    mixer.set_filters(s, [(sprigcore.FILTER_GAIN, 0, (20 * np.log10(2.0),))])
+    tap = mixer.add_tap([0])
+    play(mixer, {s: 0.0}, 120)  # over 2 s of silence going in
+    take_all(mixer, tap, 1)
+    play(mixer, {s: 0.2}, 2)
+    blocks = take_all(mixer, tap, 1)
+    assert np.allclose(blocks[0][1][0], 0.4, atol=1e-3)  # no easing after silence: the first sound comes whole
