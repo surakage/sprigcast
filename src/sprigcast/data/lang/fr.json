@@ -4602,5 +4602,15 @@
  "Now: {value}": "Maintenant : {value}",
  "Since opened: {value}": "Depuis l'ouverture : {value}",
  "Nothing heard yet": "Rien d'entendu pour l'instant",
- "Stream Doctor": "Docteur du stream"
+ "Stream Doctor": "Docteur du stream",
+ "Your Phone": "Ton téléphone",
+ "Link a Phone…": "Associer un téléphone…",
+ "Tools → Phone Companion: link the SprigCast Companion app once": "Outils → Phone Companion : associe l'app SprigCast Companion une fois",
+ "Companion App linked": "App Companion associée",
+ "{n} Companion Apps linked": "{n} apps Companion associées",
+ "Your phone is sending to this leaf.": "Ton téléphone envoie vers cette feuille.",
+ "In the app, open the {tab} tab and tap “{leaf}”.": "Dans l'app, ouvre l'onglet {tab} et touche « {leaf} ».",
+ "Get the free SprigCast Companion app, then link it once: it finds this PC on your Wi-Fi, no code to type here.": "Installe l'app gratuite SprigCast Companion, puis associe-la une fois : elle trouve ce PC sur ton Wi-Fi, aucun code à taper ici.",
+ "No app? Use your phone's browser": "Pas d'app ? Utilise le navigateur du téléphone",
+ "Unlink every phone from this leaf: they need linking again to send": "Dissocie tous les téléphones de cette feuille : il faudra les associer à nouveau pour envoyer"
 }

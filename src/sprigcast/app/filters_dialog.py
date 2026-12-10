@@ -1334,7 +1334,7 @@ class CanvasSwitch(QWidget):
                 f"QPushButton {{ background: {theme.RAISED}; color: {theme.TEXT}; border: none; {corners}"
                 f" min-height: 30px; padding: 0 14px; }}"
                 f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-                f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border-color: {theme.SELECT_EDGE}; font-weight: 650; }}")
+                + theme.pick_checked("QPushButton"))  # the brand's silver pick (user 2026-12-10)
             button.clicked.connect(lambda _=False, c=canvas: (self.pick(c), picked(c)))
             lay.addWidget(button, 1)
             self.buttons[canvas] = button
