@@ -7,9 +7,10 @@ top of your bloom. In its settings pick what it replays:
 
 While its bloom is on air it keeps the last Seconds of just that, encoded on the graphics card like
 the clips buffer. Press its hotkey (Tools → Hotkeys → Plugins), right-click it, or trigger it from
-an app or Stream Deck ({"do": "replay.play"}): canopy bands sweep across, REPLAY shows while the
-screen is covered, and the replay plays with a badge and a thin progress line, at normal speed or in
-slow motion. When it ends the bands sweep back and it hides itself. Apps hear replay.started and
+an app or Stream Deck ({"do": "replay.play"}): a glass REPLAY card drops in over your dimmed stream (or
+the Leaf Wipe, a Quick Flash, or nothing: Comes In With), and the replay plays with a glass bar showing
+the speed, its length and how far it has played, at normal speed or in slow motion. The bar and cards
+follow the plugin's Look (Style). When it ends it fades back to your stream. Apps hear replay.started and
 replay.ended.
 
 Light by design: nothing is kept while the replay's bloom is off air or its eye is off, only what you
@@ -37,10 +38,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 5, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 6, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "Lighter on the graphics card: switching blooms keeps the same encoder running."}
+          "new": "A new look: Glass Drop comes in over your stream, and the replay bar follows your Look."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
@@ -54,7 +55,6 @@ AHEAD = 5  # pictures decoded ahead
 TAP_NAME = "replay-{id}"
 AUDIO_KINDS = {"audio_input", "audio_output", "app_audio"}
 SPEEDS = (("1", "Normal"), ("0.75", "Slower"), ("0.5", "Slow motion"), ("0.25", "Very slow"))
-BADGES = (("top_left", "Top left"), ("top_right", "Top right"), ("off", "Off"))
 CORNERS = (("bottom_right", "Bottom right"), ("bottom_left", "Bottom left"), ("top_right", "Top right"),
            ("top_left", "Top left"))
 
@@ -67,6 +67,15 @@ LEAF_DARK = (47, 140, 92)
 LEAF_LIGHT = (165, 211, 106)
 CREAM = (242, 247, 243)  # theme.TEXT_BRIGHT
 MUTED = (139, 154, 146)
+NIGHT = {"deep": DEEP, "canopy": CANOPY, "moss": MOSS, "leaf": LEAF, "light": LEAF_LIGHT, "dark": LEAF_DARK,
+         "text": CREAM, "muted": MUTED}
+
+# (user 2026-12-09 "overhaul instant replay", picked Glass Drop) how a replay comes in and goes out
+INTROS = (("glass", "Glass Drop"), ("leaf", "Leaf Wipe"), ("flash", "Quick Flash"), ("none", "None"))
+BADGES = (("bottom", "Bottom"), ("top_left", "Top left"), ("top_right", "Top right"), ("off", "Off"))
+GLASS_IN_S, GLASS_OUT_S = 0.9, 0.5  # Glass Drop: the card drops in, holds, the replay starts under it
+FLASH_S = 0.36  # Quick Flash: the Look's colour flashes up and down; the picture changes at its peak
+DIM = 0.43  # how dark the stream gets under the Glass Drop card
 
 
 def _smooth(x: float) -> float:
@@ -175,12 +184,17 @@ def _leaf(p, x: float, y: float, length: float, angle: float, colour, vein) -> N
     p.restore()
 
 
-def paint_wipe(p, w: int, h: int, k: float, leaving: bool = False, slow: bool = False) -> None:
+def paint_wipe(p, w: int, h: int, k: float, leaving: bool = False, slow: bool = False,
+               palette: dict | None = None) -> None:
     """The canopy wipe k of the way through (0..1): a leaf-green line, a moss band and the deep canopy
     band sweep across, with leaves on its edge. REPLAY shows while it covers the screen on the way in;
-    leaving: mirrored, right to left, without the title. slow: SLOW MOTION under it."""
+    leaving: mirrored, right to left, without the title. slow: SLOW MOTION under it. palette: the Look's
+    colours (wipe_palette), None for Night Canopy's own."""
     if k <= 0 or k >= 1:
         return
+    c = palette or NIGHT
+    DEEP, CANOPY, MOSS, LEAF, LEAF_LIGHT, LEAF_DARK = (c["deep"], c["canopy"], c["moss"], c["leaf"],  # noqa: N806
+                                                       c["light"], c["dark"])
     p.save()
     if leaving:
         p.translate(w, 0)
@@ -205,7 +219,7 @@ def paint_wipe(p, w: int, h: int, k: float, leaving: bool = False, slow: bool = 
     p.restore()
     alpha = 0.0 if leaving else title_alpha(k)
     if alpha > 0:
-        card = title_card(w, h, slow)
+        card = title_card(w, h, slow, palette)
         from PySide6.QtCore import QRectF
 
         grow = 0.94 + 0.06 * _smooth(alpha)
@@ -229,13 +243,15 @@ def _rewind(p, x: float, y: float, size: float, colour) -> None:
         p.drawPolygon(QPolygonF([QPointF(left + tri, y), QPointF(left + tri, y + size), QPointF(left, y + size / 2)]))
 
 
-def title_card(w: int, h: int, slow: bool = False):
+def title_card(w: int, h: int, slow: bool = False, palette: dict | None = None):
     """REPLAY with rewind chevrons and a leaf underline (SLOW MOTION under it when slowed), shown while the
     wipe covers the screen (cached)."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QFontMetricsF, QImage, QPainter, QPen
 
-    key = ("title", w, h, slow)
+    c = palette or NIGHT
+    LEAF, DEEP, CREAM, MUTED = c["leaf"], c["deep"], c["text"], c["muted"]  # noqa: N806
+    key = ("title", w, h, slow, tuple(sorted(c.items())))
     image = _CACHE.get(key)
     if image is not None:
         return image
@@ -273,56 +289,6 @@ def title_card(w: int, h: int, slow: bool = False):
     return image
 
 
-def badge_image(h: int, speed: float):
-    """The badge in the corner while a replay plays: ◀◀ REPLAY, and the speed when it's slowed down."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QFontMetricsF, QImage, QPainter, QPen
-
-    tall = max(24, round(0.07 * h))
-    font = _font(tall * 0.42, 800, tall * 0.07)
-    small = _font(tall * 0.36, 600)
-    label = "" if speed >= 0.999 else f"{speed:g}×"
-    m, ms = QFontMetricsF(font), QFontMetricsF(small)
-    pad = tall * 0.32
-    icon_box = tall * 0.78
-    width = pad * 0.6 + icon_box + pad * 0.7 + m.horizontalAdvance("REPLAY") + pad
-    if label:
-        width += ms.horizontalAdvance(label) + pad * 1.4
-    width = int(width + 4)
-    image = QImage(width, tall + 4, QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(Qt.GlobalColor.transparent)
-    p = QPainter(image)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-    pill = QRectF(1, 1, width - 2, tall)
-    pen = QPen(_qcolor((43, 54, 49)))  # theme.EDGE_STRONG
-    pen.setWidthF(1.5)
-    p.setPen(pen)
-    p.setBrush(_qcolor(DEEP, 0.86))
-    p.drawRoundedRect(pill, tall / 2, tall / 2)
-    circle = QRectF(pad * 0.6, (tall - icon_box) / 2 + 1, icon_box, icon_box)
-    p.setPen(_no_pen())
-    p.setBrush(_qcolor(LEAF))
-    p.drawEllipse(circle)
-    _rewind(p, circle.x() + icon_box * 0.2, circle.y() + icon_box * 0.28, icon_box * 0.44, _qcolor(DEEP))
-    p.setFont(font)
-    p.setPen(_qcolor(CREAM))
-    x = circle.right() + pad * 0.7
-    base = tall / 2 + 1 + m.capHeight() / 2
-    p.drawText(QPointF(x, base), tr("REPLAY"))
-    if label:
-        x += m.horizontalAdvance("REPLAY") + pad * 0.7
-        chip = QRectF(x, tall * 0.2 + 1, ms.horizontalAdvance(label) + pad * 0.9, tall * 0.6)
-        p.setPen(_no_pen())
-        p.setBrush(_qcolor(MOSS))
-        p.drawRoundedRect(chip, chip.height() / 2, chip.height() / 2)
-        p.setFont(small)
-        p.setPen(_qcolor(LEAF))
-        p.drawText(chip, Qt.AlignmentFlag.AlignCenter, tr(label))
-    p.end()
-    return image
-
-
 def image_array(image) -> np.ndarray:
     """A premultiplied ARGB32 QImage as an H x W x 4 array (B, G, R, A), a copy of its own."""
     w, h = image.width(), image.height()
@@ -331,7 +297,7 @@ def image_array(image) -> np.ndarray:
 
 
 def blend(frame: np.ndarray, over: np.ndarray, x: int, y: int) -> None:
-    """Draw a premultiplied picture onto an opaque frame at x, y (cut to fit). In place, NumPy only:
+    """Draw a premultiplied picture onto a frame (opaque or see-through) at x, y (cut to fit). In place, NumPy only:
     no QPainter on the frames of a playing replay (it holds Python's lock; see core/painted.py)."""
     fh, fw = frame.shape[:2]
     oh, ow = over.shape[:2]
@@ -344,16 +310,6 @@ def blend(frame: np.ndarray, over: np.ndarray, x: int, y: int) -> None:
     region[...] = (part + (region.astype(np.uint16) * keep + 127) // 255).astype(np.uint8)
 
 
-def progress_line(frame: np.ndarray, share: float) -> None:
-    """A thin leaf-green line along the bottom: how much of the replay has played."""
-    h, w = frame.shape[:2]
-    tall = max(3, round(h * 0.006))
-    rows = frame[h - tall:]
-    rows[..., :3] = (rows[..., :3].astype(np.uint16) * 3 // 5).astype(np.uint8)  # a darker track
-    done = max(0, min(w, round(w * share)))
-    rows[:, :done, 0], rows[:, :done, 1], rows[:, :done, 2] = LEAF[2], LEAF[1], LEAF[0]
-
-
 def wrap(frame: np.ndarray):
     """A QImage over a B, G, R, A frame (premultiplied), to paint on in place. Keep the frame alive."""
     from PySide6.QtGui import QImage
@@ -363,7 +319,7 @@ def wrap(frame: np.ndarray):
 
 
 def wipe_frame(base: np.ndarray | None, size: tuple[int, int], k: float, leaving: bool,
-               slow: bool = False) -> np.ndarray:
+               slow: bool = False, palette: dict | None = None) -> np.ndarray:
     """One frame of a wipe: the canopy over base (a copy of it), or over nothing (see-through)."""
     from PySide6.QtGui import QPainter
 
@@ -373,10 +329,284 @@ def wipe_frame(base: np.ndarray | None, size: tuple[int, int], k: float, leaving
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    paint_wipe(p, w, h, k, leaving, slow)
+    paint_wipe(p, w, h, k, leaving, slow, palette)
     p.end()
     del image
     return frame
+
+
+# The Look (user 2026-12-09: the replay follows the plugin Looks, like every other overlay) ----------------
+
+
+def _rgba(text: str) -> tuple[int, int, int, float]:
+    from sprigcast.core import style
+
+    c = style.qcolor(text)
+    return c.red(), c.green(), c.blue(), c.alphaF()
+
+
+def _mix(a, b, t: float) -> tuple[int, int, int]:
+    return tuple(round(x + (y - x) * t) for x, y in zip(a[:3], b[:3]))
+
+
+def look_of(settings: dict[str, Any]):
+    from sprigcast.core import cards
+
+    return cards.look_of(settings)
+
+
+def glass_colours(look) -> dict:
+    """What the glass bar and card are drawn with: the Look's gradient, edge, words and accent."""
+    top, bottom = (look.gradient[0], look.gradient[1]) if look.gradient else (look.card, look.card)
+    return {"top": top, "bottom": bottom, "edge": look.border_color or look.accent, "text": look.text,
+            "accent": look.accent, "small": look.eyebrow or look.accent, "label": look.label or look.text,
+            "square": getattr(look, "corners", "round") == "square", "font": look.font or ""}
+
+
+def wipe_palette(look) -> dict | None:
+    """The Leaf Wipe in the Look's colours; None keeps Night Canopy's own (its leaves were drawn for it)."""
+    g = glass_colours(look)
+    if g["accent"].lower().startswith("#4fd88f") and g["top"].lower().startswith("#2a5a40"):
+        return None
+    deep = _rgba(g["bottom"])[:3]
+    moss = _rgba(g["top"])[:3]
+    if sum(deep) > 600:  # a light Look (Clean): the bands stay dark enough to hide the cut
+        deep, moss = _mix(deep, (20, 24, 22), 0.85), _mix(moss, (40, 48, 44), 0.7)
+    leaf = _rgba(g["accent"])[:3]
+    text = _rgba(g["text"])[:3]
+    if sum(text) < 300:
+        text = CREAM
+    return {"deep": deep, "canopy": _mix(deep, (255, 255, 255), 0.06), "moss": moss, "leaf": leaf,
+            "light": _mix(leaf, (255, 255, 255), 0.35), "dark": _mix(leaf, (0, 0, 0), 0.35), "text": text,
+            "muted": _rgba(g["small"])[:3]}
+
+
+def _glass_path(rect, radius: float, square: bool):
+    from PySide6.QtGui import QPainterPath
+
+    path = QPainterPath()
+    if square:
+        path.addRect(rect)
+    else:
+        path.addRoundedRect(rect, radius, radius)
+    return path
+
+
+def _paint_glass(p, rect, radius: float, colours: dict) -> None:
+    """A glass card: soft shadow, the Look's gradient, a thin edge."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QLinearGradient, QPen
+    from sprigcast.core import style
+
+    path = _glass_path(rect, radius, colours["square"])
+    p.setPen(Qt.PenStyle.NoPen)
+    for dy, a in ((rect.height() * 0.07, 40), (rect.height() * 0.035, 50)):
+        p.setBrush(QColor(0, 0, 0, a))
+        p.drawPath(path.translated(0, dy))
+    fill = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    fill.setColorAt(0.0, style.qcolor(colours["top"]))
+    fill.setColorAt(1.0, style.qcolor(colours["bottom"]))
+    p.setBrush(fill)
+    p.drawPath(path)
+    pen = QPen(style.qcolor(colours["edge"]))
+    pen.setWidthF(max(1.0, rect.height() * 0.018))
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+
+
+def _glass_font(colours: dict, px: float, weight: int, spacing: float = 0.0):
+    font = _font(px, weight, spacing)
+    if colours.get("font"):
+        font.setFamilies([colours["font"], *font.families()])
+    return font
+
+
+def _disc(p, rect, colours: dict) -> None:
+    from sprigcast.core import style
+
+    p.setPen(_no_pen())
+    p.setBrush(style.qcolor(colours["accent"]))
+    p.drawEllipse(rect)
+    chevron = _rgba(colours["bottom"])[:3]
+    if sum(chevron) > 600:  # a light Look: white chevrons read better on its accent
+        chevron = (255, 255, 255)
+    s = rect.height()
+    _rewind(p, rect.x() + s * 0.2, rect.y() + s * 0.28, s * 0.44, _qcolor(chevron))
+
+
+def _time_text(seconds: float) -> str:
+    whole = max(0, round(seconds))
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+BAR_TRACK = (16, 16, 6)  # at 720 tall: the progress track's side margin, bottom margin, height
+
+
+def bar_image(h: int, speed: float, seconds: float, colours: dict):
+    """The glass bar while a replay plays: ◀◀ REPLAY, SLOW MOTION · 0.5× (or INSTANT REPLAY), its length, and
+    an empty progress track that bar_progress fills in. Drawn once per replay (h: the picture's height)."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter
+    from sprigcast.core import style
+
+    u = h / 720
+    bw, bh = round(520 * u), round(84 * u)
+    pad = round(10 * u)  # room for the shadow
+    image = QImage(bw + 2 * pad, bh + 2 * pad, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    r = QRectF(pad, pad, bw, bh)
+    _paint_glass(p, r, 18 * u, colours)
+    _disc(p, QRectF(r.x() + 16 * u, r.y() + 14 * u, 44 * u, 44 * u), colours)
+    p.setPen(style.qcolor(colours["text"]))
+    p.setFont(_glass_font(colours, 26 * u, 900, 4 * u))
+    p.drawText(QPointF(r.x() + 74 * u, r.y() + 40 * u), tr("REPLAY"))
+    p.setPen(style.qcolor(colours["small"]))
+    p.setFont(_glass_font(colours, 13 * u, 800, 2.5 * u))
+    small = tr("SLOW MOTION") + f" · {speed:g}×" if speed < 0.999 else tr("INSTANT REPLAY")
+    p.drawText(QPointF(r.x() + 76 * u, r.y() + 60 * u), small)
+    length = _time_text(seconds / max(0.25, speed))
+    font = _glass_font(colours, 18 * u, 800)
+    p.setFont(font)
+    p.setPen(style.qcolor(colours["label"]))
+    p.drawText(QPointF(r.right() - 18 * u - QFontMetricsF(font).horizontalAdvance(length), r.y() + 42 * u), length)
+    side, bottom, tall = (v * u for v in BAR_TRACK)
+    track = QRectF(r.x() + side, r.bottom() - bottom, r.width() - 2 * side, tall)
+    light = sum(_rgba(colours["text"])[:3]) < 300
+    p.setPen(_no_pen())
+    p.setBrush(QColor(0, 0, 0, 30) if light else QColor(255, 255, 255, 40))
+    p.drawRoundedRect(track, tall / 2, tall / 2)
+    p.end()
+    return image
+
+
+def bar_track(h: int) -> tuple[int, int, int, int]:
+    """Where bar_image's progress track is inside it: x, y, width, height (pixels)."""
+    u = h / 720
+    bw, bh, pad = round(520 * u), round(84 * u), round(10 * u)
+    side, bottom, tall = (v * u for v in BAR_TRACK)
+    return (round(pad + side), round(pad + bh - bottom), round(bw - 2 * side), max(2, round(tall)))
+
+
+def bar_progress(frame: np.ndarray, x: int, y: int, track: tuple[int, int, int, int], share: float,
+                 accent: tuple[int, int, int]) -> None:
+    """Fill the bar's track share of the way in the accent, NumPy only (no QPainter on a playing replay)."""
+    tx, ty, tw, th = track
+    done = max(0, min(tw, round(tw * share)))
+    if done <= 0:
+        return
+    fh, fw = frame.shape[:2]
+    x0, y0 = max(0, x + tx), max(0, y + ty)
+    x1, y1 = min(fw, x + tx + done), min(fh, y + ty + th)
+    if x1 <= x0 or y1 <= y0:
+        return
+    region = frame[y0:y1, x0:x1]
+    region[..., 0], region[..., 1], region[..., 2] = accent[2], accent[1], accent[0]
+    if x1 - x0 > 2 and y1 - y0 > 2:  # round the ends a little: the corner pixels half way
+        for cy in (0, -1):
+            for cx in (0, -1):
+                px = region[cy, cx]
+                px[:3] = (px[:3].astype(np.uint16) // 2).astype(np.uint8)
+
+
+def bar_place(size: tuple[int, int], bar_shape: tuple[int, int], at: str) -> tuple[int, int]:
+    """Where the bar goes: centred along the bottom, or a top corner (the old badge's places)."""
+    w, h = size
+    bh, bw = bar_shape
+    m = round(h * 0.03)
+    if at == "top_left":
+        return m - round(h / 720 * 10), m - round(h / 720 * 10)
+    if at == "top_right":
+        return w - bw - m + round(h / 720 * 10), m - round(h / 720 * 10)
+    return (w - bw) // 2, h - bh - m + round(h / 720 * 10)
+
+
+def glass_title(h: int, slow: bool, colours: dict):
+    """Glass Drop's card: ◀◀ REPLAY big on glass, SLOW MOTION under it when slowed (cached)."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter
+    from sprigcast.core import style
+
+    key = ("glass", h, slow, tuple(sorted((k, str(v)) for k, v in colours.items())))
+    image = _CACHE.get(key)
+    if image is not None:
+        return image
+    u = h / 720
+    cw, ch, pad = round(560 * u), round(170 * u), round(14 * u)
+    image = QImage(cw + 2 * pad, ch + 2 * pad, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    r = QRectF(pad, pad, cw, ch)
+    _paint_glass(p, r, 26 * u, colours)
+    _rewind(p, r.x() + 44 * u, r.y() + (52 if slow else 50) * u, 66 * u, style.qcolor(colours["accent"]))
+    p.setPen(style.qcolor(colours["text"]))
+    p.setFont(_glass_font(colours, 72 * u, 900, 12 * u))
+    p.drawText(QPointF(r.x() + 150 * u, r.y() + (108 if slow else 112) * u), tr("REPLAY"))
+    if slow:
+        p.setPen(style.qcolor(colours["small"]))
+        p.setFont(_glass_font(colours, 17 * u, 800, 6 * u))
+        p.drawText(QPointF(r.x() + 154 * u, r.y() + 140 * u), tr("SLOW MOTION"))
+    p.end()
+    if len(_CACHE) > 24:
+        _CACHE.clear()
+    _CACHE[key] = image
+    return image
+
+
+def faded(picture: np.ndarray, alpha: float) -> np.ndarray:
+    """A premultiplied picture at alpha (0..1) of its strength: a copy."""
+    if alpha >= 0.999:
+        return picture.copy()
+    return (picture.astype(np.uint16) * round(alpha * 256) >> 8).astype(np.uint8)
+
+
+def dimmed(base: np.ndarray | None, size: tuple[int, int], dark: float) -> np.ndarray:
+    """base darkened by dark (0..1); with no base, a see-through black veil over the stream."""
+    w, h = size
+    if base is None:
+        frame = np.zeros((h, w, 4), dtype=np.uint8)
+        frame[..., 3] = round(255 * dark)
+        return frame
+    if dark <= 0.001:
+        return base.copy()
+    frame = (base.astype(np.uint16) * round((1 - dark) * 256) >> 8).astype(np.uint8)
+    frame[..., 3] = base[..., 3]
+    return frame
+
+
+def glass_frame(base: np.ndarray | None, size: tuple[int, int], drop: float, dark: float, card_alpha: float,
+                card: np.ndarray) -> np.ndarray:
+    """One Glass Drop frame: base (or the stream, see-through) dimmed by dark, the card dropped drop of the
+    way (0..1) at card_alpha."""
+    w, h = size
+    frame = dimmed(base, size, dark)
+    if card_alpha > 0.004:
+        top = faded(card, card_alpha)
+        ch, cw = top.shape[:2]
+        y = (h - ch) // 2 - round((1 - drop) * h / 12)
+        blend(frame, top, (w - cw) // 2, y)
+    return frame
+
+
+def flash_frame(base: np.ndarray | None, size: tuple[int, int], strength: float,
+                colour: tuple[int, int, int]) -> np.ndarray:
+    """Quick Flash: the Look's accent over base (or over the stream, see-through) at strength."""
+    w, h = size
+    a = max(0.0, min(1.0, strength)) * 0.6
+    flash = np.empty((h, w, 4), dtype=np.uint8)
+    flash[..., 0], flash[..., 1], flash[..., 2] = (round(c * a) for c in (colour[2], colour[1], colour[0]))
+    flash[..., 3] = round(255 * a)
+    if base is None:
+        return flash
+    frame = base.copy()
+    blend(frame, flash, 0, 0)
+    return frame
+
 
 
 # What to replay ----------------------------------------------------------------------------------------
@@ -792,9 +1022,16 @@ class _Show:
     """One replay on screen: the wipe in, the replay, the wipe out."""
 
     def __init__(self, player: Player, seconds: float, speed: float, size: tuple[int, int],
-                 badge: np.ndarray | None, badge_at: str = "top_left"):
+                 badge: np.ndarray | None, badge_at: str = "bottom", intro: str = "glass",
+                 colours: dict | None = None):
         self.player, self.seconds, self.speed, self.size, self.badge = player, seconds, speed, size, badge
         self.badge_at = badge_at
+        self.intro = intro if intro in INTRO_KEYS else "glass"
+        self.colours = colours or glass_colours(look_of({}))
+        self.palette = None  # the Leaf Wipe's colours (None: Night Canopy's own)
+        self.card: np.ndarray | None = None  # Glass Drop's REPLAY card
+        self.track = bar_track(size[1])
+        self.accent = _rgba(self.colours["accent"])[:3]
         self.phase = "in"
         self.started = time.monotonic()
         self.clock: float | None = None  # when the replay's own time started (the middle of the wipe in)
@@ -805,6 +1042,49 @@ class _Show:
         self.path: Path | None = None  # the saved replay, deleted when the show ends
 
 
+INTRO_KEYS = {key for key, _ in INTROS}
+
+
+def intro_times(intro: str) -> tuple[float, float, float]:
+    """(seconds in, seconds out, the share of the way in when the replay's picture takes over)."""
+    if intro == "leaf":
+        return IN_S, OUT_S, COVER_AT
+    if intro == "flash":
+        return FLASH_S, FLASH_S, 0.5
+    if intro == "none":
+        return 0.0, 0.0, 0.0
+    return GLASS_IN_S, GLASS_OUT_S, GLASS_TAKES
+
+
+GLASS_TAKES = 0.55  # Glass Drop: the share of the way in when the replay starts under the card
+
+
+def intro_frame(show: "_Show", base: np.ndarray | None, k: float) -> np.ndarray:
+    """A frame of the way in, k (0..1) through it; base is the replay's picture once it has taken over."""
+    if show.intro == "leaf":
+        return wipe_frame(base, show.size, k, leaving=False, slow=show.speed < 0.999, palette=show.palette)
+    if show.intro == "flash":
+        return flash_frame(base, show.size, 1 - abs(2 * k - 1), show.accent)
+    drop = _out_cubic(k / 0.4)
+    if k < GLASS_TAKES:
+        dark = DIM * _smooth(k / 0.4)
+    else:
+        dark = DIM * (1 - _smooth((k - GLASS_TAKES) / (1 - GLASS_TAKES)))
+    alpha = _smooth(k / 0.3) if k < 0.7 else 1 - _smooth((k - 0.7) / 0.3)
+    return glass_frame(base, show.size, drop, dark, alpha, show.card)
+
+
+def outro_frame(show: "_Show", last: np.ndarray | None, k: float) -> np.ndarray:
+    """A frame of the way out, k (0..1) through it, over the last picture shown."""
+    if show.intro == "leaf":
+        return wipe_frame(last if k < COVER_AT else None, show.size, k, leaving=True, palette=show.palette)
+    if show.intro == "flash":
+        return flash_frame(last if k < 0.5 else None, show.size, 1 - abs(2 * k - 1), show.accent)
+    if last is None:
+        return np.zeros((2, 2, 4), dtype=np.uint8)
+    return faded(last, 1 - _smooth(k))  # Glass Drop: the replay fades back into the stream
+
+
 # The source ---------------------------------------------------------------------------------------------
 
 
@@ -812,14 +1092,19 @@ class _Show:
 class InstantReplaySource(Source):
     label = "Instant replay"
     defaults = {"capture": "", "corner": "", "corner_at": "bottom_right", "corner_size": 30, "seconds": 20,
-                "speed": "1", "badge": "top_left", "replay_sound": True, "sound_level": 100, "quality": "light"}
-    choices = {"capture": _capture_choices, "corner": _corner_choices, "corner_at": CORNERS, "speed": SPEEDS, "badge": BADGES,
-               "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)"))}
+                "speed": "1", "intro": "glass", "badge": "bottom", "replay_sound": True, "sound_level": 100,
+                "quality": "light",
+                # (user 2026-12-09) the replay's bar and cards follow the plugin Looks
+                "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
+                "corners": "round", "custom_look": ""}
+    choices = {"capture": _capture_choices, "corner": _corner_choices, "corner_at": CORNERS, "speed": SPEEDS,
+               "intro": INTROS, "badge": BADGES, "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)"))}
+    labels = {"intro": "Comes In With", "badge": "Replay Bar"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Replay", ("capture", "seconds", "speed", "quality")),
         ("Corner", ("corner", "corner_at", "corner_size")),
-        ("Badge and Sound", ("badge", "replay_sound", "sound_level")),
+        ("Look and Sound", ("intro", "badge", "replay_sound", "sound_level")),
     )
     units = {"seconds": "s"}
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
@@ -848,12 +1133,13 @@ class InstantReplaySource(Source):
             speed = float(s.get("speed") or 1)
         except (TypeError, ValueError):
             speed = 1.0
-        at = str(s.get("badge") or "top_left")
+        at = str(s.get("badge") or "bottom")
         if at != "off":
-            badge = image_array(badge_image(h, speed))
-            margin = round(h * 0.04)
-            blend(frame, badge, margin if at == "top_left" else w - badge.shape[1] - margin, margin)
-        progress_line(frame, 0.4)
+            colours = glass_colours(look_of(s))
+            bar = image_array(bar_image(h, speed, float(s.get("seconds") or 20), colours))
+            x, y = bar_place((w, h), bar.shape[:2], at)
+            blend(frame, bar, x, y)
+            bar_progress(frame, x, y, bar_track(h), 0.4, _rgba(colours["accent"])[:3])
         return frame
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
@@ -1091,9 +1377,16 @@ class InstantReplaySource(Source):
             self.outbox.append(("ended", {"reason": "failed", "error": str(exc)}))
             return
         h = self.out_size[1]
-        at = str(self.settings.get("badge") or "top_left")
-        badge = None if at == "off" else image_array(badge_image(h, speed))
-        show = _Show(player, seconds, speed, self.out_size, badge, at)
+        at = str(self.settings.get("badge") or "bottom")
+        look = look_of(self.settings)
+        colours = glass_colours(look)
+        badge = None if at == "off" else image_array(bar_image(h, speed, seconds, colours))
+        show = _Show(player, seconds, speed, self.out_size, badge, at, str(self.settings.get("intro") or "glass"),
+                     colours)
+        if show.intro == "glass":
+            show.card = image_array(glass_title(h, speed < 0.999, colours))
+        elif show.intro == "leaf":
+            show.palette = wipe_palette(look)
         show.path = path
         self._show = show
         if not self._want:  # went off air while it was being made ready: nothing would draw it
@@ -1131,20 +1424,21 @@ class InstantReplaySource(Source):
 
     def _show_frame(self, show: _Show, now: float) -> np.ndarray | None:
         player = show.player
+        in_s, out_s, takes = intro_times(show.intro)
         if show.phase == "in":
-            k = (now - show.started) / IN_S
-            if k >= COVER_AT and show.clock is None:
-                show.clock = now  # the replay starts moving under the leaving bands
+            k = (now - show.started) / in_s if in_s > 0 else 1.0
+            if k >= takes and show.clock is None:
+                show.clock = now  # the replay starts moving as its picture takes over
             if k >= 1:
                 show.phase = "play"
             else:
                 base = None
-                if k >= COVER_AT:
+                if k >= takes:
                     picture = player.take((now - show.clock) * show.speed)
                     if picture is not None:
                         show.first = picture
                     base = show.first
-                return wipe_frame(base, show.size, k, leaving=False, slow=show.speed < 0.999)
+                return intro_frame(show, base, k)
         if show.phase == "play":
             clip_t = (now - (show.clock or now)) * show.speed
             picture = player.take(clip_t)
@@ -1153,14 +1447,19 @@ class InstantReplaySource(Source):
                 return None
             if picture is not None:
                 show.first = None
+                share = clip_t / max(0.01, player.length if player.done else show.seconds)
                 if show.badge is not None:
-                    slide = 1 - _out_cubic((now - show.started - IN_S) / BADGE_IN_S)  # slides in from its edge
-                    margin = round(show.size[1] * 0.04)
-                    bw = show.badge.shape[1]
-                    x = margin if show.badge_at == "top_left" else show.size[0] - bw - margin
-                    x += round(slide * (bw + margin)) * (-1 if show.badge_at == "top_left" else 1)
-                    blend(picture, show.badge, x, margin)
-                progress_line(picture, clip_t / max(0.01, player.length if player.done else show.seconds))
+                    slide = 1 - _out_cubic((now - show.started - in_s) / BADGE_IN_S)  # slides in from its edge
+                    bh, bw = show.badge.shape[:2]
+                    x, y = bar_place(show.size, (bh, bw), show.badge_at)
+                    if show.badge_at == "top_left":
+                        x -= round(slide * (bw + x))
+                    elif show.badge_at == "top_right":
+                        x += round(slide * (show.size[0] - x))
+                    else:
+                        y += round(slide * (show.size[1] - y))
+                    blend(picture, show.badge, x, y)
+                    bar_progress(picture, x, y, show.track, share, show.accent)
                 show.last = picture
             if ended:
                 show.phase = "out"
@@ -1168,11 +1467,11 @@ class InstantReplaySource(Source):
             elif picture is not None:
                 return picture
         if show.phase == "out":
-            k = (now - show.out_at) / OUT_S
+            k = (now - show.out_at) / out_s if out_s > 0 else 1.0
             if k >= 1:
                 show.phase = "done"
                 return None
-            return wipe_frame(show.last if k < COVER_AT else None, show.size, k, leaving=True)
+            return outro_frame(show, show.last, k)
         return None
 
     def _finish(self, show: _Show) -> None:

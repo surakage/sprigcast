@@ -4551,5 +4551,12 @@
  "{where} Tools also has these. Rewards makes your channel point rewards on Twitch and Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own bot account.": "{where} Outils propose aussi ceci. Récompenses crée vos récompenses de points de chaîne sur Twitch et Kick ; les plugins en choisissent une dans une liste. Bot de chat gère vos commandes, messages programmés et points, avec son propre compte bot.",
  "{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. The Plugin store adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and pictures so every overlay matches.": "{where} Outils : Démarrer, le Docteur du stream, Raccourcis, Seeds et Rechercher des mises à jour. La Boutique de plugins ajoute des overlays comme Alertes et Critter Catch, et le Kit de marque garde vos couleurs, polices et images pour que chaque overlay s'accorde.",
  "Web Pages": "Pages web",
- "Web Pages · {value}×{value2}\nAdd a link in Sources": "Pages web · {value}×{value2}\nAjoutez un lien dans Sources"
+ "Web Pages · {value}×{value2}\nAdd a link in Sources": "Pages web · {value}×{value2}\nAjoutez un lien dans Sources",
+ "INSTANT REPLAY": "RALENTI INSTANTANÉ",
+ "Glass Drop": "Verre qui tombe",
+ "Leaf Wipe": "Balayage de feuilles",
+ "Quick Flash": "Flash rapide",
+ "Comes In With": "Arrive avec",
+ "Replay Bar": "Barre de ralenti",
+ "Look and Sound": "Style et son"
 }
