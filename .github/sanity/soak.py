@@ -374,6 +374,48 @@ def rest_reading(samples: list[dict]) -> dict:
 
 # The run ------------------------------------------------------------------------------------------------------
 
+# When SprigCast stops answering ---------------------------------------------------------------------------------
+
+_SLOW = re.compile(r"everything waited|late frame|took \d|WARNING|ERROR|Traceback")
+
+
+def why_stuck(proc: subprocess.Popen, pid: int, out: Path) -> None:
+    """Show in the job log what SprigCast was doing when it stopped answering (build 7 on Linux, 2026-12-10: only
+    'no answer in 180 s', and the app's own log sat in an artifact). Off Windows, SIGABRT makes faulthandler write
+    every thread's Python stack to crash.log; that and the app's slowest lines are printed, and crash.log is kept
+    beside the results."""
+    import signal
+
+    text = ""
+    try:
+        text = (out / "app-output.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+    folder = Path(os.environ.get("SPRIGCAST_LOG_DIR") or out / "logs")
+    if not folder.is_dir():  # a build that doesn't take SPRIGCAST_LOG_DIR: the folder it names when it starts
+        folder = next((Path(m.group(1)) for m in re.finditer(r"logs in (\S+?)(?: \(|$)", text, re.M)), None)
+    crash = folder / "crash.log" if folder else None
+    start = crash.stat().st_size if crash and crash.is_file() else 0
+    if os.name != "nt" and proc.poll() is None:
+        try:
+            os.kill(pid, signal.SIGABRT)
+            proc.wait(timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    proc.kill()
+    slow = [ln for ln in text.splitlines() if _SLOW.search(ln)]
+    if slow:
+        print(f"--- SprigCast's slowest moments ({len(slow)} lines, the last 30) ---")
+        print("\n".join(ln[:400] for ln in slow[-30:]))
+    if crash and crash.is_file():
+        stacks = crash.read_bytes()[start:].decode("utf-8", errors="replace")
+        (out / "crash.log").write_text(stacks, encoding="utf-8")
+        if stacks.strip():
+            print("--- What each thread was doing (crash.log) ---")
+            print("\n".join(stacks.splitlines()[-150:]))
+    sys.stdout.flush()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--python", required=True)
@@ -410,6 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     if cores and hasattr(psutil.Process(), "cpu_affinity"):  # Windows and Linux: SprigCast and its helpers inherit it
         psutil.Process().cpu_affinity(cores)
     command = args.launch or [args.python, "-m", "sprigcast.app.main"]
+    env.setdefault("SPRIGCAST_LOG_DIR", str(out / "logs"))  # the whole log goes with the results
     log = open(out / "app-output.txt", "wb")  # noqa: SIM115 - open as long as SprigCast runs
     began = time.monotonic()
     proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -427,8 +470,8 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             raise ConnectionError(f"app.info said {said}")
     except (TimeoutError, ConnectionError) as exc:
-        print(f"FAIL: no Control API after {time.monotonic() - began:.0f} s ({exc})")
-        proc.kill()
+        print(f"FAIL: no Control API after {time.monotonic() - began:.0f} s ({exc})", flush=True)
+        why_stuck(proc, proc.pid, out)
         return 1
     start_s = time.monotonic() - began
     print(f"Control API up after {start_s:.1f} s", flush=True)
@@ -449,8 +492,8 @@ def main(argv: list[str] | None = None) -> int:
             for m in (made or {}).get("simulations", []) if ok2 else []:
                 sims.append((s["id"], m["id"]))
     except (TimeoutError, ConnectionError) as exc:
-        print(f"FAIL: SprigCast stopped answering after it started ({exc})")
-        proc.kill()
+        print(f"FAIL: SprigCast stopped answering after it started ({exc})", flush=True)
+        why_stuck(proc, pid, out)
         return 1
     quiet = next((n for n in names if n != garden["bloom"]), garden["bloom"])
     others = [n for n in names if n != garden["bloom"]] or [garden["bloom"]]
