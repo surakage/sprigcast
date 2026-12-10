@@ -151,6 +151,22 @@ class _CameraTabState extends State<CameraTab> {
                             ],
                           ),
                         )
+                      : sending && s.previewTexture != null
+                      ? ClipRect(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: 1000 * s.previewAspect,
+                              height: 1000,
+                              // the direct camera's own preview (the stream itself isn't mirrored; the preview of the
+                              // front camera is, like a mirror)
+                              child: Transform.flip(
+                                flipX: !s.back,
+                                child: Texture(textureId: s.previewTexture!),
+                              ),
+                            ),
+                          ),
+                        )
                       : sending
                       ? RTCVideoView(
                           s.preview,
@@ -240,10 +256,13 @@ class _CameraTabState extends State<CameraTab> {
           const SizedBox(height: 8),
           Text(
             Theme.of(context).platform == TargetPlatform.iOS
-                ? (s.direct
+                // (said "comes in a later build" before every share: only an older SprigCast without the direct
+                // share really goes without sound)
+                ? (s.direct || !sending
                       ? "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. "
                             "Apple Music can't be shared."
-                      : 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.')
+                      : 'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at '
+                            'the top of your iPhone.')
                 : "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
