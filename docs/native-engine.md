@@ -514,6 +514,10 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   (`sc_media_set_look`, `sc_media_look_get`), leaves them off (`sc_media_set_crop`) and holds its pictures back
   while the phone turns (`sc_media_set_hold`); Python decides when from those looks. A player that doesn't
   connect, or faults, hands decoding back to Python. `SPRIGCAST_NO_NATIVE_PHONE=1` decodes in Python.
+- A camera's or phone's health (`sc_media_live_get`, Python `MediaPlayer.live_health()`): whether pictures and
+  sound came in the last 2 s, pictures each second, how many came and how many were shown, a phone's sound
+  waiting and its cushion, times it ran dry, and the lip sync, smoothed. Counted as they come, read when asked;
+  `SPRIGCAST_NO_PHONE_HEALTH=1` gives Python none.
 
 ## Mac and Linux (`libsprigcore.dylib` / `libsprigcore.so`)
 

@@ -413,3 +413,55 @@ def test_a_phones_untagged_hd_pictures_are_read_as_hd_colours(devices, monkeypat
         for s in (conn, server):
             if s is not None:
                 s.close()
+
+
+def test_a_phones_health_numbers_say_how_its_pictures_and_sound_are_coming(devices, monkeypatch):
+    """Phone item 5: the numbers behind a phone's health line (live, pictures each second, sound waiting, cushion,
+    lip sync), counted in the engine; nothing for 2 s is not live. SPRIGCAST_NO_PHONE_HEALTH=1 turns it off."""
+    import threading
+
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    stop = threading.Event()
+    try:
+        assert player.live_health()["pictures"] == 0  # not a camera or phone yet: all zero
+        server, conn = _open(player)
+        before = player.live_health()
+        assert not before["live"] and before["pictures"] == 0, before
+        assert before["since_picture_ms"] == -1 and before["sound_behind_ms"] is None, before
+        pieces = [_ts(320, 176, 10, 120, start=10 * i) for i in range(12)]
+
+        def send():
+            for piece in pieces:  # a third of a second of stream each third of a second
+                if stop.is_set():
+                    return
+                conn.sendall(piece)
+                time.sleep(1 / 3)
+
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        end = time.monotonic() + 3.2
+        while time.monotonic() < end:
+            player.read_audio(960)  # heard, as the mixer asks
+            player.video_frame()  # shown, as the engine asks
+            time.sleep(0.02)
+        now = player.live_health()
+        assert now["live"] and now["sound"], now
+        assert 15 <= now["fps"] <= 45, now
+        assert 0 < now["shown"] <= now["pictures"], now
+        assert 0 <= now["since_picture_ms"] < 2000, now
+        assert now["cushion_ms"] >= 60, now
+        assert now["sound_behind_ms"] is not None and -500 <= now["sound_behind_ms"] <= 1500, now
+        sender.join(5)
+        time.sleep(2.3)  # nothing more came
+        quiet = player.live_health()
+        assert not quiet["live"] and quiet["fps"] == 0 and quiet["since_picture_ms"] >= 2000, quiet
+        assert quiet["pictures"] >= now["pictures"]  # kept from the start
+        monkeypatch.setenv("SPRIGCAST_NO_PHONE_HEALTH", "1")
+        assert player.live_health() is None
+    finally:
+        stop.set()
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
