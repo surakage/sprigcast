@@ -10,6 +10,7 @@ import ssl
 import tempfile
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -1076,6 +1077,96 @@ def test_the_pop_up_says_when_windows_firewall_keeps_phones_out(tmp_path, monkey
         dialog._wall = firewall.Verdict(public=True, allowed=False)
         dialog._show_wall(False)
         assert "Public" in dialog.wall.text() and dialog.wall_fix.text() == "Open network settings"
+        dialog.accept()
+    finally:
+        srv.stop()
+
+
+def _health(**kw):
+    h = {"live": True, "fps": 30.0, "pictures": 100, "shown": 100, "since_picture_ms": 30.0, "sound": True,
+         "sound_waiting_ms": 0.0, "cushion_ms": 80.0, "sound_ran_dry": 0, "sound_behind_ms": 40.0}
+    h.update(kw)
+    return h
+
+
+def test_the_health_line_says_what_was_measured():
+    """Phone link list (user "All" 2026-12-10): "Live · 30 fps · 80 ms · sound on", only from what the engine
+    measured."""
+    from sprigcast.sources import phone_stream
+
+    assert phone_stream.health_words(_health()) == "Live · 30 fps · 80 ms · sound on"
+    assert phone_stream.health_words(_health(sound=False)) == "Live · 30 fps · 80 ms · no sound"
+    assert phone_stream.health_words(_health(sound_behind_ms=150.0)) == "Live · 30 fps · 80 ms · sound 150 ms late"
+    assert phone_stream.health_words(_health(sound_behind_ms=None)) == "Live · 30 fps · 80 ms · sound on"
+    assert phone_stream.health_words(_health(since_picture_ms=3500.0)) == "No picture for 3 s"
+    assert phone_stream.health_words(_health(live=False)) == "Waiting for the phone's first picture"
+    assert phone_stream.health_words(None) == ""
+
+
+def test_test_phone_checks_picture_sound_sync_and_turning(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import phone_camera
+    from sprigcast.sources import phone_stream
+
+    test = phone_stream.PhoneTest()
+    for i in range(16):
+        test.take(_health(sound_ran_dry=0), (1280, 720) if i < 8 else (720, 1280))
+    assert test.lines() == [(True, "Picture: 30 fps, smooth"), (True, "Sound: coming"),
+                            (True, "Sync: sound and picture in step (40 ms)"),
+                            (True, "Turning: the picture turned with the phone")]
+    test = phone_stream.PhoneTest()
+    test.take(_health(fps=12.0, sound=False), (1280, 720))
+    test.take(_health(fps=12.0, sound=False), (1280, 720))
+    lines = test.lines()
+    assert not lines[0][0] and "choppy" in lines[0][1] and lines[1] == (False, "Sound: none came (is the app's sound on?)")
+    assert lines[2][0] is None and "not tried" in lines[2][1]
+    test = phone_stream.PhoneTest()
+    test.take(_health(sound_ran_dry=1, sound_behind_ms=-200.0, since_picture_ms=900.0), None)
+    test.take(_health(sound_ran_dry=4, sound_behind_ms=-200.0), None)
+    lines = test.lines()
+    assert "stopped for 900 ms" in lines[0][1] and lines[1] == (False, "Sound: coming, but ran out 3 times (gaps you may hear)")
+    assert lines[2] == (False, "Sync: sound 200 ms early")
+    assert phone_stream.PhoneTest().lines() == [(False, "Picture: none came from the phone")]
+
+    # The pop-up: the health line, the button, the result
+    app = QApplication.instance() or QApplication([])
+    srv = phone_server.PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    monkeypatch.setattr(srv, "connected", lambda code: True)
+    srv.use(["code1"])
+
+    class Player:
+        def live_health(self):
+            return _health()
+
+    stream = types.SimpleNamespace(player=Player(), size=(1280, 720))
+    monkeypatch.setitem(phone_stream._open, "browser-1", stream)
+
+    class Grab:
+        def __call__(self, source_id, back, raw, limit):
+            pass
+
+        def stop(self):
+            pass
+
+    try:
+        dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
+                                          source_id="browser-1", grab=Grab())
+        dialog.show()
+        assert dialog.status.text() == "Live · 30 fps · 80 ms · sound on" and dialog.test.isVisible()
+        monkeypatch.setattr(phone_camera, "TEST_S", 0.0)
+        dialog._start_test()
+        assert not dialog.test.isVisible()
+        dialog._test_tick()
+        assert dialog._test is None and "Picture: 30 fps, smooth" in dialog.result.text()
+        assert dialog.test.isVisible()
+        import os
+        shots = os.environ.get("SPRIGCAST_SHOTS")
+        if shots:
+            app.processEvents()
+            dialog.grab().save(os.path.join(shots, "phone-test-result.png"))
         dialog.accept()
     finally:
         srv.stop()
