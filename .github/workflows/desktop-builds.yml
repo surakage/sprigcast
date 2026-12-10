@@ -262,8 +262,11 @@ jobs:
           if [ -n "$tag" ] && gh release download "$tag" --repo "${{ github.repository }}" --pattern "$NAME.json" --output "$RUNNER_TEMP/$NAME-before.json" 2>/dev/null; then
             echo "Comparing with $tag"; baseline=(--baseline "$RUNNER_TEMP/$NAME-before.json")
           fi
+          # Every core of the runner (--cores ""): it has no graphics card, so the CPU draws every picture too, and
+          # kept to two cores that drawing filled them (build 8: 198% busy, the window got no turn). A real two-core PC
+          # draws on its graphics card; this test is for climbing, not for a light PC's speed.
           status=0
-          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 "${baseline[@]}" --launch "$LAUNCHER" || status=$?
+          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 --cores "" "${baseline[@]}" --launch "$LAUNCHER" || status=$?
           [ -f "$out/results.json" ] && cp "$out/results.json" "packaging/out/$NAME.json"
           if [ "$status" != 0 ] && [[ "$TESTER_TAG" != v* ]]; then
             echo "::warning::The soak test failed on ${{ matrix.runner }}; this test build's download still goes out"
