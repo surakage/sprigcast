@@ -90,6 +90,8 @@ object DirectScreen {
     private var width = 0
     private var height = 0
     private var rotation = -1
+    @Volatile private var holdUntilNs = 0L
+    private const val TURN_HOLD_MS = 450L
     private var baseUs = 0L
     private val main = Handler(Looper.getMainLooper())
 
@@ -117,6 +119,7 @@ object DirectScreen {
         consentData = null // each yes is good for one share
         projection = p
         running = true
+        holdUntilNs = 0L
         baseUs = System.nanoTime() / 1000
         ChatBubble.sharing(context, true)
         p.registerCallback(object : MediaProjection.Callback() {
@@ -150,7 +153,13 @@ object DirectScreen {
             override fun onDisplayAdded(id: Int) {}
             override fun onDisplayRemoved(id: Int) {}
             override fun onDisplayChanged(id: Int) {
-                if (running && currentRotation(context) != rotation) openVideo(context, maxLongSide, fps)
+                if (running && currentRotation(context) != rotation) {
+                    // The turn animation draws the screen sideways inside the old shape: send nothing until it
+                    // settles, then a fresh keyframe at the new size (the PC keeps showing the last picture)
+                    holdUntilNs = System.nanoTime() + TURN_HOLD_MS * 1_000_000
+                    openVideo(context, maxLongSide, fps)
+                    main.postDelayed({ if (running) askKeyframe() }, TURN_HOLD_MS)
+                }
             }
         }
         dm.registerDisplayListener(displayListener, main)
@@ -419,6 +428,10 @@ object DirectScreen {
     private fun ticks(us: Long): Long = max(0L, us - baseUs) * 9 / 100 + 90_000 // 90 kHz, one second in hand
 
     private fun sendVideo(unit: ByteArray, us: Long, key: Boolean) {
+        if (System.nanoTime() < holdUntilNs) {
+            waitKey = true // after the turn settles, start again on a keyframe
+            return
+        }
         if (!connected || (waitKey && !key)) return
         if (key) waitKey = false
         val bytes = synchronized(muxLock) { mux.video(unit, ticks(us), key) }
