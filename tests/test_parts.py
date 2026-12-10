@@ -711,3 +711,35 @@ def test_a_sprigs_add_to_menu_names_it_and_lists_every_bloom(app, tmp_path, monk
         assert others
     finally:
         w.close()
+
+
+def test_split_a_sprigs_other_layout_into_its_own_sprig():
+    """(user 2026-12-09) "Split Vertical Into Its Own Sprig": the vertical layout becomes "X (Vertical)", the
+    vertical blooms place it; the horizontal side keeps the main sprig."""
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=64, height=36), Canvas(id="vertical", width=36, height=64)],
+        sources=[SourceConfig(id="red", kind="color", name="Red", settings={"color": "#ff0000ff", "width": 8, "height": 8}),
+                 SourceConfig(id="cam", kind="scene", name="Starting Soon", settings={"scene": "p"}),
+                 SourceConfig(id="cam2", kind="scene", name="Starting Soon", settings={"scene": "p"})],
+        scenes=[Scene(id="h1", name="Gaming", canvas="horizontal", items=[SceneItem(source="cam")]),
+                Scene(id="v1", name="Gaming (Vertical)", canvas="vertical", items=[SceneItem(source="cam2", scale=0.5)]),
+                Scene(id="v2", name="Chatting (Vertical)", canvas="vertical", items=[SceneItem(source="cam")]),
+                Scene(id="p", name="Starting Soon", canvas="horizontal", kind="part", folder=None,
+                      items=[SceneItem(source="red")])],
+        active_scenes={"horizontal": "h1", "vertical": "v1"},
+    )
+    part = col.scene("p")
+    shape = col.add_shape(part, "vertical", "p-v")
+    spot = col.scene("v1").items[0].model_copy()
+    assert col.split_shape(part) is None  # the main layout isn't split off
+    assert col.split_shape(shape) is shape
+    assert shape.shape_of is None and shape.name == "Starting Soon (Vertical)"
+    assert col.parts() == [shape, part] or col.parts() == [part, shape]
+    assert col.shapes(part) == [part] and col.shapes(shape) == [shape]
+    assert col.source("cam2").settings["scene"] == "p-v" and col.source("cam2").name == "Starting Soon (Vertical)"
+    assert col.source("cam").settings["scene"] == "p"  # the horizontal bloom keeps the main sprig
+    own = col.source(col.scene("v2").items[0].source)  # "cam" was shown on both sides: vertical got its own copy
+    assert own.id != "cam" and own.settings["scene"] == "p-v"
+    assert col.scene("v1").items[0] == spot  # same spot and size
+    assert col.split_shape(shape) is None
+    SceneCollection.model_validate(col.model_dump())  # saves and loads

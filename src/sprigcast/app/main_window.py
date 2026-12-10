@@ -2144,6 +2144,13 @@ class MainWindow(QMainWindow):
                 on_top.triggered.connect(lambda on, pid=part.id: self._set_overlay(pid if on else None))
                 self._fill_move_menu(menu.addMenu(tt("Move to folder")), part)
                 menu.addSeparator()
+                # (user 2026-12-09) a sprig's layout for the other canvas can become a sprig of its own
+                for shape in self.collection.shapes(part)[1:]:
+                    split = menu.addAction(tt("Split {value} Into Its Own Sprig", value=shape.canvas.title()))
+                    split.setToolTip(tr("Makes “{name} ({side})” its own {PART}; the {side} {SHOWS} use it",
+                                        name=part.name, side=shape.canvas.title(), PART=PART, SHOWS=SHOWS))
+                    split.triggered.connect(lambda _=False, sid=shape.id: self._split_shape(sid))
+                    menu.addSeparator()
             self._projector_menu(menu, "bloom", scene.id)
             menu.addSeparator()
             menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)
@@ -6813,6 +6820,14 @@ class MainWindow(QMainWindow):
     def _set_overlay(self, part_id: str | None) -> None:
         """This sprig is the Overlay, drawn on top of every bloom (None: there is none)."""
         self.collection.overlay = part_id
+        self._changed()
+        self._refresh_scenes()
+
+    def _split_shape(self, shape_id: str) -> None:
+        """A sprig's layout for the other canvas becomes a sprig of its own (core: SceneCollection.split_shape)."""
+        shape = next((s for s in self.collection.scenes if s.id == shape_id), None)
+        if shape is None or self.collection.split_shape(shape) is None:
+            return
         self._changed()
         self._refresh_scenes()
 
