@@ -688,6 +688,59 @@ def test_screenshots_leave_out_what_is_only_for_show_however_deep(compositor):
     compositor.parts = {}
 
 
+def test_delete_key_asks_before_removing_a_bloom_sprig_or_leaf(app, tmp_path, monkeypatch):
+    """(user 2026-12-09) Delete opens the same Remove pop-up as right-click Remove."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QMessageBox
+
+    from sprigcast.app import message as msgbox
+    from sprigcast.app.main import load_collection
+    from sprigcast.app.main_window import MainWindow
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PartsDelete")
+    QSettings().clear()
+    asked = []
+    answer = [QMessageBox.StandardButton.No]
+    monkeypatch.setattr(msgbox, "question", lambda *a, **k: (asked.append(a[1:]), answer[0])[1])
+    col = load_collection(tmp_path / "scenes.json")
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w.show()
+        blooms = len(col.scenes)
+        w._delete_key_in_list()  # nothing picked in the list: nothing asked
+        w.scene_tree.setCurrentItem(next(it for it in _rows(w.scene_tree) if it.data(0, _role()) == "bloom"))
+        w._delete_key_in_list()
+        assert asked and len(col.scenes) == blooms  # asked, said No: still there
+        scene = w._scene()
+        if scene is not None and scene.items:
+            w.source_list.setCurrentRow(0)
+            before = len(scene.items)
+            w.item_actions["remove"].trigger()
+            assert len(asked) == 2 and len(scene.items) == before
+            answer[0] = QMessageBox.StandardButton.Yes
+            w.item_actions["remove"].trigger()
+            assert len(scene.items) == before - 1
+    finally:
+        w.close()
+
+
+def _role():
+    from sprigcast.app.library import ROLE_ROW
+
+    return ROLE_ROW
+
+
+def _rows(tree):
+    stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while stack:
+        item = stack.pop(0)
+        yield item
+        stack.extend(item.child(i) for i in range(item.childCount()))
+
+
 def test_a_sprigs_add_to_menu_names_it_and_lists_every_bloom(app, tmp_path, monkeypatch):
     """(user 2026-12-09) right-clicking Starting Soon offered only "Add to “Be Right Back”" (the bloom on air), which
     read as if it were about Be Right Back: now "Add “Starting Soon” To ›" with every bloom under its canvas."""

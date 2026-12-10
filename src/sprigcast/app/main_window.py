@@ -947,6 +947,12 @@ class MainWindow(QMainWindow):
         self.scene_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.scene_tree.dot_clicked.connect(self._pick_folder_colour)
         self.scene_tree.customContextMenuRequested.connect(self._scene_context_menu)
+        # (user 2026-12-09) Delete on a picked bloom or sprig opens the same Remove pop-up as right-click Remove
+        from PySide6.QtGui import QShortcut
+
+        remove_key = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.scene_tree)
+        remove_key.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        remove_key.activated.connect(self._delete_key_in_list)
         self.scene_tree.itemExpanded.connect(lambda item: self._folder_expanded(item, True))
         self.scene_tree.itemCollapsed.connect(lambda item: self._folder_expanded(item, False))
         add_menu = V1Menu("", self)
@@ -7191,6 +7197,15 @@ class MainWindow(QMainWindow):
             self._changed()
             self._refresh_all()
 
+    def _delete_key_in_list(self) -> None:
+        """The Delete key in the Blooms / Sprigs list: a picked bloom or sprig asks to be removed (a folder, a
+        heading or a sound row is left alone; a rename box open in the list keeps its own Delete)."""
+        item = self.scene_tree.currentItem()
+        if item is None or item.data(0, ROLE_ROW) not in ("bloom", "sprig") or self.scene_tree.state() == \
+                self.scene_tree.State.EditingState:
+            return
+        self._remove_scene()
+
     def _remove_scene(self) -> None:
         scene = self._scene()
         if scene is None:
@@ -8189,7 +8204,7 @@ class MainWindow(QMainWindow):
             ("duplicate", "Duplicate", "Ctrl+D", self._duplicate_leaves),
             ("copy_filters", "Copy filters", "Ctrl+Alt+C", self._copy_leaf_filters),
             ("paste_filters", "Paste filters", "Ctrl+Alt+V", self._paste_leaf_filters),
-            ("remove", "Remove", "Delete", self._remove_item),
+            ("remove", "Remove", "Delete", lambda: self._remove_item(ask=True)),
         )
         for key, text, shortcut, slot in table:
             action = QAction(tt(text), self)
@@ -8324,10 +8339,17 @@ class MainWindow(QMainWindow):
         self._refresh_previews()
         self.statusBar().showMessage((tr("Pasted {pasted} leaves.", pasted=pasted) if pasted > 1 else tr("Pasted.")), 3000)
 
-    def _remove_item(self) -> None:
+    def _remove_item(self, ask: bool = False) -> None:
+        """ask: the Remove pop-up first, as a bloom or sprig gets (user 2026-12-09: the Delete key and right-click
+        Remove both ask)."""
         scene, index = self._scene(), self._item_index()
         if scene is None or index is None:
             return
+        if ask:
+            name = self.collection.source(scene.items[index].source).name
+            if msgbox.question(self, tt("Remove Leaf"), tr("Remove {value}?", value=repr(name))) \
+                    != QMessageBox.StandardButton.Yes:
+                return
         removed = scene.items.pop(index)
         self.collection.remove_source_if_unused(removed.source)
         self._changed()
