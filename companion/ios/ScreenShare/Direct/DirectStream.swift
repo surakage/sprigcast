@@ -17,6 +17,9 @@ struct DirectLink {
   let fingerprint: String  // sha256 of SprigCast's certificate, lowercase hex
   let audio: Bool
   let hevc: Bool  // the app saw "mpegts-hevc" in SprigCast's caps
+  /// SprigCast reads the rotation track (Oak's "SPRG" PID): send pictures at the phone's own size with a
+  /// rotation note instead of turning them here, so a turn never rebuilds the encoder.
+  var rotation = false
 
   static let fileName = "direct-link.json"
 
@@ -33,7 +36,7 @@ struct DirectLink {
       let print = saved["fingerprint"] as? String, !print.isEmpty
     else { return nil }
     return DirectLink(url: url, key: key, fingerprint: print, audio: (saved["audio"] as? Bool) ?? true,
-      hevc: (saved["video"] as? String) == "hevc")
+      hevc: (saved["video"] as? String) == "hevc", rotation: (saved["rotation"] as? Bool) ?? false)
   }
 
   /// SprigCast no longer knows this link (reset, phone forgotten, leaf deleted): remove both saved copies.
@@ -74,6 +77,11 @@ final class DirectStream {
   private var memoryShrunk = false
   private var checkedAt: Double = 0
   private var lastFrameTime: Double = 0
+  // rotation notes (link.rotation): each picture's quarter turns by its time, until packed (under [lock])
+  private let rotates: Bool
+  private var turns: [Double: UInt8] = [:]
+  private var sentTurns: UInt8?
+  private var turnSequence: UInt32 = 0
   // SprigCast's own word on how far behind it is (phone.health behindMs, via the app): bitrate scale 0.4...1
   private var healthScale = 1.0
   private var calmReports = 0
@@ -87,10 +95,13 @@ final class DirectStream {
     baseLongSide = longSide
     baseBitrate = bitrate
     memoryWatched = kind == "screen"
+    rotates = link.rotation
     video = VideoEncoder(longSide: longSide, bitrate: bitrate, hevc: link.hevc)
     upload = StreamUploader(link: link, kind: kind)
     audio = link.audio ? AudioEncoder() : nil
-    muxer = TSMuxer(hasAudio: link.audio)
+    var muxer = TSMuxer(hasAudio: link.audio)
+    muxer.rotationTrack = link.rotation
+    self.muxer = muxer
     video.onFrame = { [weak self] data, time, key in self?.packVideo(data, time: time, keyframe: key) }
     audio?.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
     upload.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
@@ -157,7 +168,16 @@ final class DirectStream {
         self.video.keyframeNext()
         self.dropping = false
       }
-      _ = self.video.encode(pixels, orientation: orientation, time: time)
+      if self.rotates {
+        // the picture goes as the phone made it; the note says how to turn it upright
+        self.lock.lock()
+        self.turns[time] = Self.quarterTurns(orientation)
+        if self.turns.count > 30 { self.turns.removeAll() }  // never grows (frames the encoder dropped)
+        self.lock.unlock()
+        _ = self.video.encode(pixels, orientation: .up, time: time)
+      } else {
+        _ = self.video.encode(pixels, orientation: orientation, time: time)
+      }
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
     }
@@ -168,6 +188,17 @@ final class DirectStream {
   }
 
   private static let stillGap: TimeInterval = 1.0
+
+  /// ReplayKit's tag (which way the phone is turned) as quarter turns clockwise that make the picture upright:
+  /// .left needs one (see VideoEncoder.upright).
+  static func quarterTurns(_ tag: CGImagePropertyOrientation) -> UInt8 {
+    switch tag {
+    case .left, .leftMirrored: return 1
+    case .down, .downMirrored: return 2
+    case .right, .rightMirrored: return 3
+    default: return 0
+    }
+  }
 
   /// SprigCast asked for a keyframe (phone.keyframe: its player lost the picture or just opened).
   func keyframeNow() {
@@ -265,7 +296,19 @@ final class DirectStream {
     lock.lock()
     guard let pts = ticks(time) else { return lock.unlock() }
     muxer.hevc = video.hevc
-    let packets = muxer.video(data, pts: pts, keyframe: keyframe)
+    var note: (quarterTurns: UInt8, sequence: UInt32)?
+    if rotates {
+      let q = turns.removeValue(forKey: time) ?? sentTurns ?? 0
+      if keyframe || q != sentTurns {
+        if q != sentTurns {
+          turnSequence &+= 1
+          ShareLog.write("rotation note: \(q) quarter turn(s) (sequence \(turnSequence))")
+        }
+        sentTurns = q
+        note = (q, turnSequence)
+      }
+    }
+    let packets = muxer.video(data, pts: pts, keyframe: keyframe, rotation: note)
     lock.unlock()
     upload.send(packets)
     sentFrames += 1

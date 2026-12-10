@@ -11,6 +11,8 @@ struct TSMuxer {
   private static let pmtPID: UInt16 = 0x1000
   static let videoPID: UInt16 = 0x100
   static let audioPID: UInt16 = 0x101
+  /// SprigCast's own picture-rotation track (Oak's spec): private PES, stream type 0x06, registration "SPRG".
+  static let rotationPID: UInt16 = 0x102
 
   /// Whether the PMT lists a sound track. Set before the first frame; changing it later bumps the PMT version.
   var hasAudio: Bool {
@@ -20,23 +22,44 @@ struct TSMuxer {
   var hevc = false {
     didSet { if hevc != oldValue { pmtVersion = (pmtVersion + 1) & 0x1F } }
   }
+  /// Lists the rotation track in the PMT. Changing it bumps the PMT version like hasAudio.
+  var rotationTrack = false {
+    didSet { if rotationTrack != oldValue { pmtVersion = (pmtVersion + 1) & 0x1F } }
+  }
   private var counters: [UInt16: UInt8] = [:]
   private var pmtVersion: UInt8 = 0
 
   init(hasAudio: Bool) { self.hasAudio = hasAudio }
 
   /// One video access unit (Annex B, already starting with an access unit delimiter and, on keyframes, SPS/PPS).
-  mutating func video(_ annexB: Data, pts: UInt64, keyframe: Bool) -> Data {
+  /// [rotation]: the rotation note to send with this picture (after the tables, before the picture), if any.
+  mutating func video(
+    _ annexB: Data, pts: UInt64, keyframe: Bool, rotation: (quarterTurns: UInt8, sequence: UInt32)? = nil
+  ) -> Data {
     var out = Data()
     if keyframe {
       out.append(table(pid: Self.patPID, section: patSection()))
       out.append(table(pid: Self.pmtPID, section: pmtSection()))
+    }
+    if let rotation {
+      out.append(self.rotation(quarterTurns: rotation.quarterTurns, mirrored: false, sequence: rotation.sequence, pts: pts))
     }
     let pes = Self.pes(streamID: 0xE0, payload: annexB, pts: pts, bounded: false)
     // the clock runs a little behind the pictures so the decoder always has them in time
     let pcr = pts >= 9000 ? pts - 9000 : 0
     out.append(packetize(pid: Self.videoPID, pes: pes, pcr: pcr, randomAccess: keyframe))
     return out
+  }
+
+  /// The rotation note for the picture at [pts]: quarter turns clockwise that make it upright (0-3), mirrored,
+  /// and a counter. 8 bytes: version 1, rotation, mirrored, reserved, sequence (u32 big-endian).
+  mutating func rotation(quarterTurns: UInt8, mirrored: Bool, sequence: UInt32, pts: UInt64) -> Data {
+    let payload = Data([
+      1, quarterTurns & 3, mirrored ? 1 : 0, 0,
+      UInt8(sequence >> 24), UInt8((sequence >> 16) & 0xFF), UInt8((sequence >> 8) & 0xFF), UInt8(sequence & 0xFF),
+    ])
+    let pes = Self.pes(streamID: 0xBD, payload: payload, pts: pts, bounded: true)  // private_stream_1
+    return packetize(pid: Self.rotationPID, pes: pes, pcr: nil, randomAccess: false)
   }
 
   /// One AAC frame (raw, without ADTS); the ADTS header is added here.
@@ -69,6 +92,11 @@ struct TSMuxer {
     body.append(contentsOf: [hevc ? 0x24 : 0x1B, 0xE0 | UInt8(Self.videoPID >> 8), UInt8(Self.videoPID & 0xFF), 0xF0, 0x00])
     if hasAudio {
       body.append(contentsOf: [0x0F, 0xE0 | UInt8(Self.audioPID >> 8), UInt8(Self.audioPID & 0xFF), 0xF0, 0x00])
+    }
+    if rotationTrack {
+      // stream type 0x06 (private PES) with a registration descriptor: tag 0x05, length 4, "SPRG"
+      body.append(contentsOf: [0x06, 0xE0 | UInt8(Self.rotationPID >> 8), UInt8(Self.rotationPID & 0xFF), 0xF0, 0x06])
+      body.append(contentsOf: [0x05, 0x04, 0x53, 0x50, 0x52, 0x47])
     }
     return Self.section(tableID: 0x02, body: body)
   }

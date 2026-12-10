@@ -8,6 +8,10 @@ import Foundation
 enum ShareLog { static func write(_ text: String) { print("log:", text) } }
 
 var muxer = TSMuxer(hasAudio: true)
+// ROTATION=1 ./run.sh adds the "SPRG" rotation track (a note on every keyframe) to check players skip it
+let useRotation = ProcessInfo.processInfo.environment["ROTATION"] == "1"
+muxer.rotationTrack = useRotation
+var noteSequence: UInt32 = 0
 var out = Data()
 let lock = NSLock()
 var zero: Double? = nil
@@ -20,7 +24,9 @@ func ticks(_ t: Double) -> UInt64 {
 let useHEVC = ProcessInfo.processInfo.environment["HEVC"] == "1"
 let video = VideoEncoder(longSide: 1280, bitrate: 3_000_000, hevc: useHEVC)
 video.onFrame = { data, time, key in
-  lock.lock(); muxer.hevc = video.hevc; out.append(muxer.video(data, pts: ticks(time), keyframe: key)); lock.unlock()
+  lock.lock(); muxer.hevc = video.hevc
+  let note: (quarterTurns: UInt8, sequence: UInt32)? = useRotation && key ? (1, { noteSequence += 1; return noteSequence }()) : nil
+  out.append(muxer.video(data, pts: ticks(time), keyframe: key, rotation: note)); lock.unlock()
 }
 let audio = AudioEncoder()
 audio.onFrame = { data, time in
