@@ -1360,6 +1360,26 @@ class Engine:
                                              ctypes.byref(fresh), ctypes.byref(drawn)))
         return (out.raw, drawn.value) if fresh.value else None
 
+    def take_into(self, index: int, buffer, width: int, height: int) -> tuple[int, int, int] | None:
+        """Like take(), but fills ``buffer`` in place (any writable buffer of at least width x height x 4 bytes:
+        a bytearray, a memoryview, a numpy array) instead of making new memory each time. Returns (width,
+        height, picture number) when a newer picture came in, else None and the buffer is left untouched.
+        Never waits. Reuse the buffer (render/picture_ring.py) so previews stop costing fresh pages."""
+        size = int(width) * int(height) * 4
+        view = memoryview(buffer).cast("B")
+        if view.readonly or view.nbytes < size:
+            raise ValueError(f"take_into needs a writable buffer of at least {size} bytes")
+        seq = self._seen.setdefault(index, ctypes.c_uint64(0))
+        fresh, drawn = ctypes.c_int(0), ctypes.c_double(0.0)
+        out = (ctypes.c_char * size).from_buffer(view)
+        try:
+            _check(_need().sc_engine_canvas_take(self.handle, index, out, width, height, ctypes.byref(seq),
+                                                 ctypes.byref(fresh), ctypes.byref(drawn)))
+        finally:
+            del out
+            view.release()
+        return (int(width), int(height), int(seq.value)) if fresh.value else None
+
     def set_output(self, index: int, slot: int, width: int, height: int, scale: str = "bilinear",
                    share: bool = False) -> None:
         """Have the engine make NV12 frames of canvas ``index`` at width x height (even) for an encoder, in
