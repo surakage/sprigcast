@@ -57,6 +57,10 @@ Every shader lives in its own `native/core/src/shader_*.h` and is compiled when 
 (`native/core/tools/shader_bake.cpp` writes `baked_shaders.h`), so nothing is compiled while SprigCast runs: one
 compiled at run time held a frame 3.4 s on the CI runner. A shader whose source no longer matches what was baked
 is compiled at run time, off the frame thread where it can be (`warm_shaders`).
+A look's own shader (the Prism plugin, `sc_shader_set` / `sc_engine_shader_set`) is compiled once and kept in the
+app's `Shader cache` folder (`shader_cache.h`; sprigcore.py sets `SPRIGCAST_SHADER_CACHE`): later starts read it
+back instead of compiling it again. Each file holds the text and compiler it was made from; at most 256 files.
+`SPRIGCAST_NO_SHADER_CACHE=1` compiles every time. (OpenGL drivers keep their own shader caches.)
 
 The checks draw with Windows' software renderer (WARP), so they give the same answer on every PC and in CI
 (`.github/workflows/core.yml`). The installer build puts the DLL in `sprigcast\engine\`.

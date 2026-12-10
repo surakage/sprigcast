@@ -5,6 +5,7 @@
 #include "segmenter.h"
 #include "compose_math.h"
 #include "shader_compositor.h"
+#include "shader_cache.h"
 
 #include <algorithm>
 #include <chrono>
@@ -807,8 +808,23 @@ int sc::compile_shader(const char *hlsl, size_t size, ComPtr<ID3DBlob> &out) {
         }
     }
     ComPtr<ID3DBlob> code, errors;
+    // Compiled at an earlier start (shader_cache.h): read back, not compiled again. The key holds what it was
+    // compiled as and by, so a new compiler or other settings compile it afresh.
+    const std::string key = "ps_4_0 L1 " + std::to_string(D3D_COMPILER_VERSION) + "\n" + text;
+    std::vector<uint8_t> kept;
+    if (sc::shader_cache::load(key, kept) && SUCCEEDED(D3DCreateBlob(kept.size(), code.GetAddressOf()))) {
+        std::memcpy(code->GetBufferPointer(), kept.data(), kept.size());
+        std::lock_guard<std::mutex> lock(cache_lock);
+        if (cache.size() >= 64) cache.clear();
+        cache[text] = code;
+        out = code;
+        return SC_OK;
+    }
+    code.Reset();
     const HRESULT hr = D3DCompile(text.data(), text.size(), "shader", nullptr, nullptr, "sc_main", "ps_4_0",
                                   D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, code.GetAddressOf(), errors.GetAddressOf());
+    if (SUCCEEDED(hr) && code)
+        sc::shader_cache::save(key, static_cast<const uint8_t *>(code->GetBufferPointer()), code->GetBufferSize());
     if (FAILED(hr) || !code) {
         std::string said = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()),
                                                 errors->GetBufferSize()) : std::string("no message");
