@@ -103,6 +103,9 @@ FEATURES = (
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
+    "phone.link",          # phone.cameras: code, fingerprint, pcId, streamCaps; event group "phone" by name:
+                           # phone.keyframe, phone.health; mDNS _sprigcast._tcp (phone-link-protocol.md)
+    "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
@@ -458,6 +461,12 @@ def unregister_actions(module: str) -> list[str]:
     for name in gone:
         del _PLUGIN_ACTIONS[name]
     return gone
+
+
+def _battery(session) -> dict | None:
+    """phone.cameras' battery: what the app last said (phone.update), or None."""
+    battery = getattr(session, "battery", None) if session is not None else None
+    return {"pct": battery[0], "charging": battery[1]} if battery else None
 
 
 class NativeApi:
@@ -1758,7 +1767,8 @@ class NativeApi:
             out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
                         "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
                         "live": srv.connected(code), "state": session.state if session is not None else "",
-                        "paired": srv.paired(code), "streamCaps": STREAM_CAPS})
+                        "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
+                        "battery": _battery(session)})
         return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
@@ -1776,6 +1786,25 @@ class NativeApi:
             key = srv.new_key(code)
         log.info("control: an app took a phone camera key")
         return {"url": srv.phone_url(code), "key": key, "fingerprint": srv.fingerprint(), "pcId": srv.pc_id()}
+
+    @action("phone.update", "The companion app says how its phone is doing, when it changes (at most every 30 s): "
+            "its battery, shown on the Phone leaf's pop-up.", code="the leaf's code (phone.cameras)",
+            battery="?{pct: 0-100, charging: true/false}")
+    def phone_update(self, data):
+        from sprigcast.app import phone_camera
+
+        code = _get(data, "code", str)
+        if not any(s.settings.get("phone") == code for s in self._phone_cameras()):
+            raise _bad("No Phone leaf has that code.", field="code")
+        battery = _get(data, "battery", dict, optional=True, default=None)
+        kept = None
+        if battery is not None:
+            pct, charging = battery.get("pct"), battery.get("charging", False)
+            if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
+                raise _bad("battery.pct is a number from 0 to 100.", field="battery")
+            kept = (int(round(pct)), bool(charging))
+        phone_camera.server().note_status(code, kept)
+        return {}
 
     def _caller_name(self) -> str:
         """The asking app's paired name (Settings → Connections), else what it called itself; "" for a web link."""

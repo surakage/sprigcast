@@ -34,6 +34,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "name": {"type": "string"},
     "lines": {"type": "array", "items": "string"},
     "all": {"type": "boolean"},
+    "code": {"type": "string"},
+    "battery": {"type": "object"},
     "kind": {"type": "string"},
     "state": {"type": ["string", "null"]},
     "expression": {"type": "string"},
@@ -347,7 +349,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "phone.cameras": [("cameras", "array", "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a "
                                          "home network), code (the leaf's code: phone.keyframe and phone.health name it), "
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
-                                         "sending now), state, paired, streamCaps (what /stream takes, as /caps)}"),
+                                         "sending now), state, paired, streamCaps (what /stream takes, as /caps), battery "
+                                         "({pct, charging} as phone.update last said, or null)}"),
                       ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),

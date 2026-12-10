@@ -438,7 +438,9 @@ class PhoneDialog(CardDialog):
         on = srv.connected(self.code)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
-        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone")))
+        battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
+        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone"))
+                            + (f" · {battery}" if battery else ""))
         pin = srv.pin(self.code)  # a new one after too many wrong tries
         self.pin.setText(_pin_text(pin))
         for box, digit in zip(self.digits, pin.ljust(6)):

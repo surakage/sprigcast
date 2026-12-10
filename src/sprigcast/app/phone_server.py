@@ -74,6 +74,7 @@ TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this ofte
 # Control API socket they already hold (event group "phone"), instead of asking.
 KEYFRAME_EVERY_S = 1.0  # phone.keyframe: at most this often per leaf (sent when the engine opens a phone's stream)
 HEALTH_EVERY_S = 1.0  # phone.health: while a stream is open and behind (and once more when it has caught up)
+LOW_BATTERY = 15  # percent: said once in the log (not charging), so a report shows why a phone stopped
 KEYS_KEPT = 8  # phones paired with one leaf
 
 
@@ -127,6 +128,7 @@ class Session:
         self.video_at = 0.0
         self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
         self.unheard_said = False  # "no leaf page is asking" logged for this run of unanswered offers
+        self.battery: tuple[int, bool] | None = None  # (percent, charging), as the app said (phone.update)
 
 
 def _plain_ssl_context() -> type:
@@ -715,6 +717,28 @@ class PhoneServer:
         return cert, key
 
     # Requests (server threads) ------------------------------------------------------------------------
+
+    def note_status(self, code: str, battery: tuple[int, bool] | None) -> None:
+        """What the companion app says about its phone (phone.update): its battery for now."""
+        with self.lock:
+            session = self.sessions.setdefault(code, Session())
+            low_before = session.battery is not None and session.battery[0] <= LOW_BATTERY and not session.battery[1]
+            session.battery = battery
+            low = battery is not None and battery[0] <= LOW_BATTERY and not battery[1]
+        if low and not low_before:
+            log.info("phone camera: the phone's battery is low (%d%%, not charging)", battery[0])
+
+    def battery_words(self, code: str) -> str:
+        """"Battery 54%", "Battery 54%, charging" or "" (the app hasn't said), for the leaf's pop-up."""
+        with self.lock:
+            session = self.sessions.get(code)
+            battery = session.battery if session is not None else None
+        if battery is None:
+            return ""
+        from sprigcast.core.lang import tr
+
+        pct, charging = battery
+        return tr("Battery {pct}%, charging", pct=pct) if charging else tr("Battery {pct}%", pct=pct)
 
     def stream_port(self, code: str) -> int | None:
         """The 127.0.0.1 port the engine reads this leaf's phone stream from, or None while none was sent."""
