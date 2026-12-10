@@ -106,7 +106,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
         "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
-        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs")},
+        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onAir", "onBreak", "paused", "playing", "restart", "running", "removed",
         "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb")},
@@ -286,8 +286,10 @@ EVENTS: dict[str, dict[str, Any]] = {
     "phone.tally": {"group": "phone", "about": "A Phone leaf went on or off air (showing in a bloom on air while "
                     "live or recording): the phone shows its On Air dot.", "fields": ["code", "onAir"]},
     "phone.health": {"group": "phone", "about": "How far behind this PC is taking a phone's stream, about once a "
-                     "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
-                     "fields": ["code", "behindMs"]},
+                     "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). "
+                     "soundBehindMs: how much later its sound arrives than its picture of the same moment (null: "
+                     "not known); also sent while that is 200 ms or more either way.",
+                     "fields": ["code", "behindMs", "soundBehindMs"]},
     "phone.usb": {"group": "phone", "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb "
                   "reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app "
                   "can move over to the cable without waiting for its next look.", "fields": ["usb", "model"]},
