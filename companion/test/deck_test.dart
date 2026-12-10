@@ -1,0 +1,225 @@
+// Deck: a starter deck from the PC's blooms and sounds, keys with live state, a tap presses, "+" adds a button in
+// that slot, a long press opens the key's settings. Sideways (915 x 412) and the smallest phone sideways (568 x 320).
+//
+// To also save pictures:  SHOTS=/some/folder flutter test test/deck_test.dart
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/deck/deck.dart';
+import 'package:sprigcast_companion/ui/deck_tab.dart';
+import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/whats_new.dart';
+import 'package:sprigcast_companion/ui/theme.dart';
+
+import 'fake_sprigcast.dart';
+import 'fit_test.dart' show loadFonts;
+
+void main() {
+  final shots = Platform.environment['SHOTS'];
+  setUpAll(loadFonts);
+
+  test('the starter deck: Main with the stream keys and blooms, Sounds with the mutes', () {
+    final blooms = [
+      for (var i = 0; i < 12; i++) Bloom('b$i', 'Bloom $i', {'horizontal'}, {}, false),
+    ];
+    final deck = starterDeck(blooms, [Sound('s1', 'Mic', false), Sound('s2', 'Music', true)]);
+    expect(deck.map((p) => p.name), ['Main', 'Sounds']);
+    expect(deck.first.slots.first!.kind, KeyKind.live);
+    expect(deck.first.slots.last!.kind, KeyKind.mark); // Go Live, Record, Clip, 11 blooms, Mark = 15
+    expect(deck.last.slots.whereType<DeckKey>().map((k) => k.title), ['Mic', 'Music']);
+    expect(newPageName(deck), 'Page 3');
+    final back = DeckPage.fromJson(deck.first.toJson())!;
+    expect(back.slots.map((k) => k?.title), deck.first.slots.map((k) => k?.title));
+    expect(back.name, 'Main');
+  });
+
+  Future<(CompanionModel, FakeSprigCast)> connect(WidgetTester tester) async {
+    final pc = FakeSprigCast()
+      ..answers['stream.status'] = {
+        'on': true,
+        'seconds': 5051,
+        'places': [
+          {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+        ],
+      }
+      ..answers['record.status'] = {'on': true, 'seconds': 728}
+      ..answers['blooms.list'] = {
+        'blooms': [
+          {
+            'id': 'b1',
+            'name': 'Gaming',
+            'shapes': {'horizontal': 'b1'},
+            'onAir': ['horizontal'],
+          },
+          {
+            'id': 'b2',
+            'name': 'Just Chatting',
+            'shapes': {'horizontal': 'b2'},
+            'onAir': [],
+          },
+          {
+            'id': 'b3',
+            'name': 'Be Right Back',
+            'shapes': {'horizontal': 'b3'},
+            'onAir': [],
+          },
+        ],
+      }
+      ..answers['sounds.list'] = {
+        'sounds': [
+          {'id': 's1', 'name': 'Mic', 'muted': true},
+          {'id': 's2', 'name': 'Music', 'muted': false},
+        ],
+      }
+      ..answers['hotkey.list'] = {
+        'hotkeys': [
+          {'id': 'break.start', 'about': 'Start Break'},
+        ],
+      };
+    final model = CompanionModel(
+      SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+    );
+    await tester.runAsync(() async => model.client.connect());
+    for (var i = 0; i < 20 && model.blooms.isEmpty; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    return (model, pc);
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> shot(WidgetTester tester, String name) async {
+    if (shots == null) return;
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 2);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File('$shots/$name.png').writeAsBytes(png!.buffer.asUint8List());
+    });
+  }
+
+  for (final (name, size) in [('915', const Size(915, 412)), ('568', const Size(568, 320))]) {
+    for (final dark in [true, false]) {
+      testWidgets('deck on $name, ${dark ? 'Dark' : 'Light'}', (tester) async {
+        FlutterSecureStorage.setMockInitialValues({});
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        Canopy.use(dark);
+        final (model, pc) = await connect(tester);
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: Scaffold(body: DeckTab(model: model, turn: false)),
+            ),
+          ),
+        );
+        await settle(tester);
+        expect(find.text('Go Live'), findsOneWidget);
+        expect(find.text('On Air'), findsOneWidget); // Gaming
+        expect(find.text('1:24:11'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'deck-${dark ? 'dark' : 'light'}-$name');
+
+        // a tap presses
+        await tester.tap(find.text('Just Chatting'));
+        await settle(tester);
+        expect(pc.got.any((m) => m['do'] == 'bloom.show' && (m['data'] as Map)['bloom'] == 'b2'), isTrue);
+
+        // "+" picks a button for that slot
+        await tester.tap(find.bySemanticsLabel('Add a button here').first);
+        await settle(tester);
+        expect(find.text('Add a Button'), findsOneWidget);
+        await shot(tester, 'deck-add-${dark ? 'dark' : 'light'}-$name');
+        await tester.enterText(find.byType(TextField), 'break');
+        await settle(tester);
+        await tester.tap(find.text('Start Break'));
+        await settle(tester);
+        expect(find.text('Start Break'), findsOneWidget);
+
+        // a long press opens its settings
+        await tester.longPress(find.text('Start Break'));
+        await settle(tester);
+        expect(find.text('Hold to Confirm'), findsOneWidget);
+        await shot(tester, 'deck-settings-${dark ? 'dark' : 'light'}-$name');
+        await tester.ensureVisible(find.text('Remove'));
+        await tester.pump();
+        await tester.tap(find.text('Remove'));
+        await settle(tester);
+        expect(find.text('Start Break'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        model.client.close();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 40));
+      });
+    }
+  }
+
+  for (final dark in [true, false]) {
+    testWidgets('the whole app on the Deck, sideways, ${dark ? 'Dark' : 'Light'}', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({'firstRunSeen': 'yes', 'whatsNewSeen': whatsNew.first.id});
+      tester.view.physicalSize = const Size(915, 412) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Canopy.use(dark);
+      final (model, _) = await connect(tester);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: Canopy.theme(),
+            builder: fitTextToScreen,
+            home: Home(model: model, onForget: () {}, startTab: 4),
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.text('Go Live'), findsOneWidget);
+      expect(find.text('Deck'), findsNWidgets(2)); // the title and the rail
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'deck-app-${dark ? 'dark' : 'light'}-915');
+      expect(find.text('Main'), findsOneWidget);
+
+      // swipe to Sounds, then past the last page to New Page, and make one
+      await tester.fling(find.byType(PageView), const Offset(-600, 0), 1500);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await settle(tester);
+      expect(find.text('Sounds'), findsOneWidget);
+      expect(find.text('Muted'), findsOneWidget); // Mic
+      await shot(tester, 'deck-sounds-${dark ? 'dark' : 'light'}-915');
+      await tester.fling(find.byType(PageView), const Offset(-600, 0), 1500);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await settle(tester);
+      expect(find.text('New Page'), findsWidgets);
+      await tester.tap(find.byIcon(Icons.add_rounded).last);
+      await settle(tester);
+      expect(find.text('Page 3'), findsOneWidget);
+      await shot(tester, 'deck-newpage-${dark ? 'dark' : 'light'}-915');
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+  }
+}

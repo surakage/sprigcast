@@ -105,6 +105,7 @@ FEATURES = (
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
     "phone.link",          # phone.cameras: code, fingerprint, pcId, streamCaps; event group "phone" by name:
                            # phone.keyframe, phone.health; mDNS _sprigcast._tcp (phone-link-protocol.md)
+    "phone.usb",           # phone.cameras usb: a phone plugged in by cable reaches the page and API on 127.0.0.1
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
     "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
@@ -1774,7 +1775,10 @@ class NativeApi:
                         "live": srv.connected(code), "state": session.state if session is not None else "",
                         "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
                         "battery": _battery(session), "onAir": code in on_air})
-        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
+        from sprigcast.app import phone_usb
+
+        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
+                "usb": phone_usb.usb()}  # a phone reaches this PC by cable (adb reverse): try 127.0.0.1 first
 
     @action("phone.thumb", "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf "
             "cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
