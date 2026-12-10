@@ -1,0 +1,109 @@
+name: Long soak
+
+# The long soak (user, 2026-12-10, Hemlock): the 25-minute soak in every build catches a quick climb; a slow leak
+# needs longer. Before a public beta goes to everyone, the Linux download from its release runs Hemlock's
+# .github/sanity/soak.py for 2 hours (plugins, recording and bloom switches, as in the short soak).
+#
+# It runs by itself after a public version (v* tag) is published as a staged pre-release (windows-installer.yml),
+# well before staged-release.yml promotes it 3 days later. If SprigCast or a helper keeps climbing or crashes, the
+# staged version is put on hold (the same hold line staged-release.yml uses), so it never goes to everyone until
+# someone looks and runs staged-release "resume". Its numbers go with the release as soak-linux-long.json; each run
+# is compared with the last release that has one.
+# It can also be run by hand on any release (a test build too); then it never holds anything.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to soak, for example v0.6.0 or test-0.6-7"
+        required: true
+      minutes:
+        description: "How long it runs (minutes)"
+        required: false
+        default: "120"
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      minutes:
+        type: string
+        required: false
+        default: "120"
+
+permissions:
+  contents: write  # adds soak-linux-long.json to the release; puts a staged version on hold
+
+env:
+  HOLD_LINE: "> **On hold:** this version waits for fixes before it goes to everyone."  # as in staged-release.yml
+
+jobs:
+  soak:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 200
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      MINUTES: ${{ inputs.minutes || '120' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}  # the soak script as it was when that build was made
+      - name: What Qt and OpenGL need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 \
+            libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2 libfontconfig1 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-util1 \
+            libpulse0 libva2 libva-drm2 libdrm2
+      - name: The Linux download from the release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/app"
+          gh release download "$TAG" --repo "$REPO" --pattern 'SprigCast-*-linux-*.tar.gz' --dir "$RUNNER_TEMP/dl"
+          tar -C "$RUNNER_TEMP/app" -xzf "$RUNNER_TEMP"/dl/SprigCast-*-linux-*.tar.gz
+          launcher="$RUNNER_TEMP/app/SprigCast/SprigCast"
+          python="$RUNNER_TEMP/app/SprigCast/python/bin/python3.12"
+          [ -x "$launcher" ] && [ -x "$python" ]
+          echo "PY=$python" >> "$GITHUB_ENV"
+          echo "LAUNCHER=$launcher" >> "$GITHUB_ENV"
+          "$python" -c "import sprigcast, psutil; print('soaking', sprigcast.build_label())"
+      - name: Long soak (the app and its helpers must not keep climbing)
+        id: soak
+        timeout-minutes: 180
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
+        run: |
+          out="$RUNNER_TEMP/soak"; mkdir -p "$out"
+          baseline=()
+          before=$(gh api "repos/$REPO/releases?per_page=30" --jq ".[] | select(.tag_name != \"$TAG\") | select(any(.assets[]; .name == \"soak-linux-long.json\")) | .tag_name" 2>/dev/null | head -1 || true)
+          if [ -n "$before" ] && gh release download "$before" --repo "$REPO" --pattern soak-linux-long.json --output "$RUNNER_TEMP/before.json" 2>/dev/null; then
+            echo "Comparing with $before"; baseline=(--baseline "$RUNNER_TEMP/before.json")
+          fi
+          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes "$MINUTES" "${baseline[@]}" --launch "$LAUNCHER"
+      - name: Keep the long soak's numbers and chart
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-linux-long
+          path: ${{ runner.temp }}/soak
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Add the numbers to the release
+        if: ${{ !cancelled() && hashFiles(format('{0}/soak/results.json', runner.temp)) != '' }}
+        run: |
+          cp "$RUNNER_TEMP/soak/results.json" "$RUNNER_TEMP/soak-linux-long.json"
+          gh release upload "$TAG" "$RUNNER_TEMP/soak-linux-long.json" --clobber --repo "$REPO"
+      - name: Hold a staged public version that failed
+        if: ${{ failure() && startsWith(inputs.tag, 'v') && github.event_name != 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          rel=$(gh api "repos/$REPO/releases/tags/$TAG")
+          if [ "$(jq -r .prerelease <<<"$rel")" != "true" ]; then echo "::error::$TAG failed the long soak but already went to everyone"; exit 1; fi
+          body=$(jq -r '.body // ""' <<<"$rel")
+          if ! grep -qF "$HOLD_LINE" <<<"$body"; then
+            printf '%s\n\n%s' "$HOLD_LINE" "$body" > body.md
+            gh api -X PATCH "repos/$REPO/releases/$(jq -r .id <<<"$rel")" -F body=@body.md --jq '"Held " + .tag_name'
+          fi
+          echo "::error::$TAG failed the long soak and is on hold: it won't go to everyone until staged-release 'resume'"

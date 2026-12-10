@@ -544,3 +544,12 @@ jobs:
           name: package-managers
           path: package-managers
           retention-days: 90
+
+  # A public version: 2 hours of soak on its Linux download before staged-release.yml sends it to everyone
+  # (long-soak.yml). A failure puts the staged version on hold.
+  long-soak:
+    needs: others-to-release
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.others-to-release.result == 'success' }}
+    uses: ./.github/workflows/long-soak.yml
+    with:
+      tag: ${{ github.ref_name }}
