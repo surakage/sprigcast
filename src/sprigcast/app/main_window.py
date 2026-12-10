@@ -9277,7 +9277,8 @@ class MainWindow(QMainWindow):
         session, self.recording = self.recording, None
         if session is None:
             return
-        self._end_screen_recording()  # Record My Screen: the garden goes back as it was at once
+        if getattr(self, "_screen_session", None) is not None:
+            self._end_screen_recording()  # Record My Screen: the garden goes back as it was at once
         plugin_hooks.output_changed("record", None)
         self._say(tr("Finishing files…"))
         finishing: list = []
