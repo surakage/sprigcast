@@ -93,6 +93,7 @@ object DirectCamera {
         preview = textures.createSurfaceProducer()
         val direct = DirectLink(TAG, "camera", hevc, { s, n, st, f -> tell(s, n, st, f) }, { main.post { stop() } })
         link = direct
+        direct.muted = muted
         direct.useTurnNotes(turnNotes)
         openVideo(app)
         overUsb = android.net.Uri.parse(url).host == "127.0.0.1"
@@ -119,6 +120,7 @@ object DirectCamera {
     fun stop() {
         if (!running && link == null) return
         running = false
+        muted = false
         context?.let { PhoneWatch.sharing(it, false) }
         displayListener?.let { l -> displays?.unregisterDisplayListener(l) }
         displayListener = null
@@ -154,6 +156,13 @@ object DirectCamera {
     }
 
     fun keyframe() = link?.keyframe()
+
+    /** Mute the mic: silence goes instead, the camera keeps going. */
+    fun mute(on: Boolean) {
+        muted = on
+        link?.muted = on
+    }
+    @Volatile private var muted = false
 
     fun leftWifi() {
         if (!running || overUsb) return

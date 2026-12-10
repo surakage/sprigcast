@@ -53,6 +53,9 @@ class DirectLink(
     private val muxLock = Object()
     private val mux = TsMuxer(false, useHevc)
     @Volatile private var connected = false
+
+    /** Mute: the sound goes as silence, pictures keep going. */
+    @Volatile var muted = false
     @Volatile private var connectedOnce = false
     @Volatile private var waitKey = true
     @Volatile private var bitrate = 0
@@ -348,6 +351,7 @@ class DirectLink(
                         if (soundRecord !== record) break
                         continue
                     }
+                    if (muted) java.util.Arrays.fill(pcm, 0, got, 0.toByte())
                     val us = System.nanoTime() / 1000 - got.toLong() * 1_000_000 / (rate * channels * 2)
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {

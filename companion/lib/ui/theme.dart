@@ -540,16 +540,29 @@ double meterFill(double peak) {
 /// The Mic / Phone Sound card with its level bar (Petal's companion-ui-2 "share"): green to 70% of the bar
 /// (-18 dB), yellow to 88% (-7 dB), red above.
 class SoundMeter extends StatelessWidget {
-  const SoundMeter({super.key, required this.label, required this.icon, required this.level});
+  const SoundMeter({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.level,
+    this.muted = false,
+    this.mutedIcon,
+    this.onTap,
+  });
 
   final String label;
   final IconData icon;
   final double level;
 
+  /// Muted: red crossed icon, "Muted", an empty bar. A tap ([onTap]) mutes or unmutes.
+  final bool muted;
+  final IconData? mutedIcon;
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
-    final fill = meterFill(level);
-    return Container(
+    final fill = muted ? 0.0 : meterFill(level);
+    final card = Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
         color: Canopy.card,
@@ -562,7 +575,7 @@ class SoundMeter extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: Canopy.add),
+              Icon(muted ? (mutedIcon ?? icon) : icon, size: 20, color: muted ? Canopy.remove.fill : Canopy.add),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -573,7 +586,7 @@ class SoundMeter extends StatelessWidget {
                 ),
               ),
               Text(
-                'On',
+                muted ? 'Muted' : 'On',
                 style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
               ),
             ],
@@ -589,6 +602,13 @@ class SoundMeter extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (onTap == null) return card;
+    return Semantics(
+      button: true,
+      toggled: muted,
+      label: muted ? 'Unmute $label' : 'Mute $label',
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: card),
     );
   }
 }

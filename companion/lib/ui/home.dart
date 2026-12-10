@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' show max;
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
@@ -48,6 +49,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _startTick();
     _welcome();
+    _openChannel.setMethodCallHandler((call) async {
+      if (call.method == 'open') _open('${call.arguments}');
+    });
+    _openChannel.invokeMethod<String>('wanted').then((t) => _open(t ?? '')).catchError((_) {});
+  }
+
+  /// Android: the share's notification or the "SprigCast Share" Quick Settings tile opens the Screen tab.
+  static const _openChannel = MethodChannel('sprigcast/open');
+
+  void _open(String which) {
+    if (which == 'screen' && mounted) setState(() => tab = 3);
   }
 
   /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:
