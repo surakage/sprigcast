@@ -1,6 +1,7 @@
 // The Camera and Screen tabs' senders live here, not in the tabs: a tab is rebuilt when the phone turns (one pane
 // becomes two) or when another tab is picked, and a share must only stop on Stop, Forget or when the app closes.
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -33,6 +34,9 @@ class CameraKeeper {
 class CameraSlot extends ChangeNotifier {
   CameraSlot({required this.screen, CameraKeeper? keeper})
     : keeper = keeper ?? CameraKeeper(screen ? 'screen' : 'camera') {
+    if (screen) {
+      const FlutterSecureStorage().read(key: 'screen.hidePopups').then((v) => hidePopups = v == 'on', onError: (_) {});
+    }
     this.keeper.load().then((saved) {
       if (_gone) return;
       loading = false;
@@ -51,6 +55,33 @@ class CameraSlot extends ChangeNotifier {
   bool loading = true;
   bool _gone = false;
 
+  /// Android Screen tab: Do Not Disturb (alarms only) while the screen goes to SprigCast, so no message pop-up shows
+  /// on stream. Needs the streamer's yes in Android's Do Not Disturb access; their own setting comes back on Stop.
+  bool hidePopups = false;
+  bool _popupsHidden = false;
+  static const _device = MethodChannel('sprigcast/device');
+
+  Future<void> setHidePopups(bool on) async {
+    hidePopups = on;
+    notifyListeners();
+    try {
+      await const FlutterSecureStorage().write(key: 'screen.hidePopups', value: on ? 'on' : 'off');
+    } catch (_) {}
+    if (on && await _device.invokeMethod<bool>('popupsAllowed').catchError((_) => false) != true) {
+      await _device.invokeMethod('askPopups').catchError((_) => null);
+    }
+    _popups();
+  }
+
+  /// Hidden while a share is on its way or live; back the moment it stops.
+  void _popups() {
+    final s = sender;
+    final want = screen && hidePopups && s != null && s.state != Sending.off && s.state != Sending.failed;
+    if (want == _popupsHidden || defaultTargetPlatform != TargetPlatform.android) return;
+    _popupsHidden = want;
+    _device.invokeMethod('popups', {'hide': want}).catchError((_) => null);
+  }
+
   /// Why the last link was dropped, shown on the link screen until a new link is made.
   String? lostNote;
 
@@ -67,6 +98,7 @@ class CameraSlot extends ChangeNotifier {
     final s = sender;
     if (s == null) return;
     s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
+    _popups();
     if (s.lost && s.state == Sending.failed) {
       // the link is dead (SprigCast reset, leaf deleted): drop it so the tab asks to link again, keeping the reason
       final why = s.note;
@@ -117,6 +149,7 @@ class CameraSlot extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    if (_popupsHidden) _device.invokeMethod('popups', {'hide': false}).catchError((_) => null);
     sender?.dispose();
     WakelockPlus.disable();
     super.dispose();
