@@ -41,10 +41,12 @@ def _say(hub, text, user="leaf", platform="twitch", id="m1", user_id="u1"):
                                  badges=("vip",), amount="100 bits", kind="Cheer"))
 
 
-def test_nothing_is_read_or_kept_until_an_app_asks(wired):
+def test_nothing_is_read_or_sent_until_an_app_asks_but_lines_read_are_kept(wired):
+    """A phone opened mid-stream starts with the chat so far (user 2026-12-09: "the chat does not show on phone"):
+    lines the Chat panel read are kept for chat.recent, but no app is sent anything and nothing more is read."""
     hub, apps, sent = wired
     _say(hub, "hi")
-    assert not sent and not to_apps.LINES and not hub.reasons
+    assert not sent and not hub.reasons and [k["text"] for k in to_apps.LINES] == ["hi"]
     apps.wanted(True)
     assert hub.reasons == {"apps"}
     _say(hub, "hi")
@@ -52,7 +54,9 @@ def test_nothing_is_read_or_kept_until_an_app_asks(wired):
                                        "text": "hi", "color": "", "badges": ["vip"], "action": False,
                                        "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5})]
     apps.wanted(False)
-    assert not hub.reasons and not to_apps.LINES  # the last app left: reading stops and the lines go
+    assert not hub.reasons and len(to_apps.LINES) == 2  # the last app left: reading stops, the lines stay
+    _say(hub, "later")
+    assert len(sent) == 1  # nobody to send to
 
 
 def test_deletes_and_clears_follow_the_kept_lines(wired):
