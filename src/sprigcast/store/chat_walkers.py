@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 16, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 17, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Simulate > Chatters Walk In shows each walker saying hello in the Preview."}
+          "new": "A connected Twitch extension shows a green Connected chip; its code box hides."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -1180,6 +1180,7 @@ def extension_card_status() -> tuple[bool, str]:
 
 
 ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
+ChatWalkersSource.card_link_fields = {"Twitch Extension": ("extension_code",)}  # the code: only until paired
 
 _EXTENSION_KINDS = frozenset(extension_link.KINDS)
 
