@@ -15,6 +15,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -55,6 +56,26 @@ constexpr size_t TAP_QUEUE = 64;                          // blocks an output ke
 constexpr int MONITOR = SC_MIXER_MONITOR;                 // a tap entry: the monitor mix
 constexpr int SOURCE_TAP = SC_MIXER_SOURCE_TAP;           // a tap entry: one sound after its volume
 constexpr int RAW_TAP = SC_MIXER_SOURCE_RAW_TAP;          // a tap entry: one sound before its filters
+// Next-level item 19: a sound's filters rest while nobody can hear it (muted, its blooms off air and faded out, push
+// to talk closed: what they'd make is silenced after them anyway), and after this many blocks of exact silence
+// going in (about 2 s: their tails are done, and silence in gives silence out). Off: SPRIGCAST_NO_FILTER_REST=1.
+constexpr int SILENT_REST_BLOCKS = 94;
+
+bool filter_rest_on() {
+    static const bool on = [] {
+#ifdef _MSC_VER  // getenv is a C4996 warning there (an error in our build)
+        char *off = nullptr;
+        size_t n = 0;
+        const bool said = _dupenv_s(&off, &n, "SPRIGCAST_NO_FILTER_REST") == 0 && off && *off && *off != '0';
+        std::free(off);
+        return !said;
+#else
+        const char *off = std::getenv("SPRIGCAST_NO_FILTER_REST");
+        return !(off && *off && *off != '0');
+#endif
+    }();
+    return on;
+}
 
 using Block = std::vector<float>;  // BLOCK * 2 interleaved floats
 
@@ -338,6 +359,9 @@ struct Source {
     Block block = Block(BLOCK * 2);  // this tick's, after shaping, the fade and ducking (volume not applied)
     std::vector<Filter> filters;     // its built-in filters, in order (before mono, balance and delay)
     bool peeked = false;             // a tap wants it before its filters (the Filters window)
+    int zero_blocks = 0;             // blocks in a row of exact silence going into its filters
+    bool resting = false;            // its filters skipped this block (filter_rest_on)
+    bool rested_unheard = false;     // ... because nobody could hear it: eased back in when they run again
     Block raw = Block(BLOCK * 2);    // this tick's before its filters, when peeked
 };
 
@@ -396,6 +420,7 @@ struct sc_mixer {
     std::chrono::steady_clock::time_point said_at{};
     std::thread thread;
     std::vector<float> scratch = std::vector<float>(BLOCK * 2);
+    bool rest_said = false;  // the log said filters rest (once)
 
     void problem(const std::string &what) {  // logged once, again only if it changes or a minute passed
         const auto now = std::chrono::steady_clock::now();
@@ -453,8 +478,9 @@ struct sc_mixer {
         }
     }
 
-    // One sound's next block into s.block: pushed samples or the player's, then mono, balance and delay.
-    void read(Source &s) {
+    // One sound's next block into s.block: pushed samples or the player's, then mono, balance and delay. unheard:
+    // nothing of this block reaches any mix, tap after its volume or level (filter_rest_on).
+    void read(Source &s, bool unheard) {
         float *b = s.block.data();
         std::fill(s.block.begin(), s.block.end(), 0.0f);
         if (s.media) {
@@ -480,13 +506,32 @@ struct sc_mixer {
             }
         }
         if (s.peeked) std::copy(s.block.begin(), s.block.end(), s.raw.begin());
+        const bool zero = std::all_of(s.block.begin(), s.block.end(), [](float v) { return v == 0.0f; });
+        s.zero_blocks = zero ? std::min(s.zero_blocks + 1, 1 << 20) : 0;
+        const bool rest = !s.filters.empty() && filter_rest_on() && (unheard || s.zero_blocks > SILENT_REST_BLOCKS);
+        if (rest && !rest_said) {
+            rest_said = true;
+            sc::log_line(SC_LOG_INFO, "sound: a sound's filters rest while nobody can hear it or it is silent "
+                                      "(SPRIGCAST_NO_FILTER_REST=1 runs them always)");
+        }
+        const bool ease_in = !rest && s.resting && s.rested_unheard;
+        s.resting = rest;
+        s.rested_unheard = rest && unheard;
         for (Filter &f : s.filters) {
+            if (rest) break;
             double other = 0.0;
             if (f.settings.kind == SC_FILTER_DUCKING) {
                 auto found = sources.find(f.settings.follow);
                 if (found != sources.end()) other = found->second.level;
             }
             f.process(b, other);
+        }
+        if (ease_in) {  // heard again: what the filters held from before (a delay line, a chain's few ms) eases in
+            for (int i = 0; i < BLOCK; ++i) {
+                const float g = static_cast<float>(i) / static_cast<float>(BLOCK - 1);
+                b[2 * i] *= g;
+                b[2 * i + 1] *= g;
+            }
         }
         const sc_mixer_source_settings &o = s.settings;
         if (o.mono) {
@@ -617,7 +662,12 @@ struct sc_mixer {
         }
         if (!push_down && push_hold > 0) --push_hold;  // a let-go waits out its delay block by block
         for (auto &[id, s] : sources) {
-            read(s);
+            // Nobody hears this block of it: muted, faded out with its blooms off air, or push to talk closed (each
+            // silences the block after the filters, so they'd change nothing).
+            const bool unheard = s.settings.gain <= 0.0f || (s.settings.bloom_out && s.gate == 0.0f) ||
+                                 (id == push_source && push_mode != SC_PUSH_OFF && push_target() == 0.0f &&
+                                  s.talk == 0.0f);
+            read(s, unheard);
             fade(s);
             push_gate(id, s);
             const float gain = std::max(0.0f, s.settings.gain);

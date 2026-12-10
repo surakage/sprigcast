@@ -130,6 +130,7 @@ class Sound:
     apps: str | None = None  # where it comes from: its apps, device or file; None when there's nothing to change
     desktop: bool = False  # a page whose sound plays on desktop audio: SprigCast can't mix or measure it
     device: str | None = None  # a mic's or desktop sound's device ("default" or its name); None for other sounds
+    music: bool = False  # (creator list M1) Music Mode: stereo, no speech filters, never leads ducking
     low_delay: bool | None = None  # (creator list M3) heard straight from its capture while monitored; None: a sound
     #                                that can't (only mics and instruments can)
 
@@ -883,7 +884,7 @@ class SoundCard(QWidget):
         sound = self.sounds.get(sound_id)
         if sound is not None:
             for key, value in changes.items():
-                attr = {"volume_db": "volume_db", "muted": "muted", "monitor": "monitor", "mono": "mono", "monitor_low_delay": "low_delay",
+                attr = {"volume_db": "volume_db", "muted": "muted", "monitor": "monitor", "mono": "mono", "monitor_low_delay": "low_delay", "music_mode": "music",
                         "balance": "balance", "delay_ms": "delay_ms", "duck_voice": "voice",
                         "group": "group", "pinned": "pinned", "tracks": "tracks"}.get(key)
                 if attr:

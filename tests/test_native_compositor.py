@@ -644,6 +644,54 @@ def test_a_streamers_shader_file_is_drawn_by_the_engine_with_its_settings(device
     device.forget("a")
 
 
+@needs_engine
+def test_a_still_items_look_is_kept_and_drawn_again_when_its_picture_or_settings_change(tmp_path):
+    """Next-level engine item 3: a look that reads no time on an item whose picture didn't change is kept from the
+    frame before while something else on the canvas moves; a new picture, or new settings, draws it again."""
+    from tests.test_shader_files import SWAP
+
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left"),
+                                                       SceneItem(source="b", x=16, align="top_left")])
+
+    def hand(eng, mode):
+        fx = VideoEffects(shader=str(path), shader_values=(("strength", (1.0,)), ("mode", (mode,))))
+        built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (32, 16))], {"a": fx})
+        assert not built.struct.effects[0].shader_live
+        native_snapshot.hand_over(eng, built, native_snapshot.Resources())
+
+    def solid(rgb):
+        pic = np.zeros((16, 16, 4), np.uint8)
+        pic[...] = (*rgb, 255)
+        return pic
+
+    def a_shows(eng, want, seconds=3.0):
+        deadline = time.monotonic() + seconds
+        while True:
+            eng.upload("b", solid((int(time.monotonic() * 1000) % 200, 0, 0)))  # something moves on the canvas
+            got = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(16, 32, 4)[8, 8, [2, 1, 0]].astype(int)
+            if np.abs(got - np.array(want)).max() <= 2:
+                return True
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{got} not {want}")
+            time.sleep(0.02)
+
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", solid((200, 40, 10)), keep=True)
+        hand(eng, 0)
+        eng.set_canvas(0, 32, 16)
+        eng.show(0, "h")
+        assert a_shows(eng, (10, 40, 200))  # swapped by the look
+        for _ in range(10):  # frames with only "b" changing: "a"'s look is kept, and still right
+            assert a_shows(eng, (10, 40, 200))
+        eng.upload("a", solid((30, 90, 220)), keep=True)  # a new picture: drawn through the look again
+        assert a_shows(eng, (220, 90, 30))
+        hand(eng, 1)  # new settings: drawn again (mode 1 leaves it as it is)
+        assert a_shows(eng, (30, 90, 220))
+        assert not eng.stats()["faulted"]
+
+
 @needs_drawing
 @pytest.mark.skipif(sys.platform == "win32", reason="the switch is the OpenGL engine's")
 def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path):
@@ -757,3 +805,36 @@ def test_the_speed_test_says_how_fast_this_pc_draws(caplog):
     assert got["nv12_ms"] > 0 and got["cpu_rows_ms"] > 0, got
     assert any("speed test at 640x360" in r.getMessage() for r in caplog.records)
     assert sprigcore.speed_test(63, 360) is None  # a size it can't use
+
+
+@needs_drawing
+def test_what_a_full_canvas_camera_hides_isnt_drawn_and_the_picture_is_the_same(device, caplog):
+    """Next-level engine item 3: items under an opaque picture that covers the whole canvas (a camera or capture
+    card full screen) aren't drawn. The canvas comes out exactly as the same bloom without them; a faded, cut or
+    keyed cover, or one with see-through pixels, still lets them show."""
+    w, h = nc.W, nc.H
+    cam = nc.i420(nc.picture(w, h, seed=5))
+    uploads = [("bg", nc.picture(w, h, seed=9), "RGBA", None),
+               ("frame", nc.picture(64, 48, seed=1, alpha=True), "RGBA", None),
+               ("cam", cam, "I420/709/tv", None),
+               ("glass", nc.picture(w, h, seed=6, alpha=True), "RGBA", None),
+               ("chat", nc.picture(48, 32, seed=2, alpha=True), "RGBA", None)]
+    bg = SceneItem(source="bg", align="top_left")
+    frame = SceneItem(source="frame", x=10, y=10, align="top_left")
+    full = SceneItem(source="cam", align="top_left")
+    chat = SceneItem(source="chat", x=40, y=20, align="top_left")
+    caplog.set_level("INFO", logger="sprigcast.native")
+    got = nc.draw_native(device, nc.Case("hidden_all", uploads, [nc.bloom([bg, frame, full, chat])]))
+    want = nc.draw_native(device, nc.Case("hidden_none", uploads, [nc.bloom([full, chat])]))
+    assert np.array_equal(got, want)
+    sprigcore.drain_log()
+    assert any("covers the whole canvas" in r.getMessage() for r in caplog.records)
+    # what still lets the items under it show: it fades, it is cut, it is keyed, or its picture has see-through
+    for name, item, fx in (
+            ("faded", full, {"cam": VideoEffects(opacity=0.6)}),
+            ("cut", SceneItem(source="cam", align="top_left", crop=(0, 0, 40, 0)), {}),
+            ("keyed", full, {"cam": VideoEffects(key_mode=1)}),
+            ("glass", SceneItem(source="glass", align="top_left"), {})):
+        with_under = nc.draw_native(device, nc.Case(f"shows_{name}", uploads, [nc.bloom([bg, frame, item, chat])], fx))
+        alone = nc.draw_native(device, nc.Case(f"alone_{name}", uploads, [nc.bloom([item, chat])], fx))
+        assert nc.compare(with_under, alone)["mean"] > 0.5, name  # the background shows through
