@@ -29,6 +29,7 @@ const whatsNew = [
     'A tip before sharing on slow or weak Wi-Fi.',
     'If your PC gets a new address, the app finds it again by itself.',
     'The app checks it is talking to your own PC from the first connect.',
+    'A timer shows how long you have been sharing, and Share Again restarts a share that stopped.',
     'The build number now shows in the menu.',
   ]),
 ];
