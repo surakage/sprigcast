@@ -620,8 +620,8 @@ class CameraSender extends ChangeNotifier {
   /// Resume is instant (a text or a bank app on screen, stepping away from the camera).
   bool paused = false;
 
-  /// The iPhone's screen share runs in Apple's broadcast extension, which can't pause yet.
-  bool get canPause => !(iPhone && screen);
+  /// The iPhone's screen pauses only on the direct share (Hawthorn: the broadcast extension's WebRTC fallback can't).
+  bool get canPause => !(iPhone && screen && !direct);
 
   Future<void> pause(bool on) async {
     if (!canPause || on == paused || state == Sending.off || state == Sending.failed) return;
@@ -629,7 +629,9 @@ class CameraSender extends ChangeNotifier {
     notifyListeners();
     PhoneLog.add('${screen ? 'screen' : 'camera'}: ${on ? 'privacy pause' : 'resumed'}');
     try {
-      if (androidDirect) {
+      if (iPhone && screen) {
+        await _share.invokeMethod('pause', {'on': on}); // App Group flag; showPicker clears it for each new share
+      } else if (androidDirect) {
         await _direct.invokeMethod('pause', {'on': on});
       } else if (cameraDirect) {
         await _camera.invokeMethod('pause', {'on': on});
