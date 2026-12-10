@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/model.dart';
 import '../log.dart';
 import '../main.dart' show look;
+import '../whats_new.dart';
 import 'theme.dart';
 
 /// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes.
@@ -136,6 +137,21 @@ class _MenuSheetState extends State<MenuSheet> {
                 ),
               ),
               gap,
+              Section(
+                title: 'About',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      buildLabel,
+                      style: TextStyle(color: Canopy.text, fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                    SizedBox(height: 10),
+                    CanopyButton.job(Canopy.apply, label: "What's New", onTap: () => showWhatsNew(context)),
+                  ],
+                ),
+              ),
+              gap,
               CanopyButton.job(Canopy.remove, label: 'Forget This PC', onTap: () => Navigator.pop(context, true)),
             ],
           ),
@@ -225,3 +241,77 @@ class CanopyToggle extends StatelessWidget {
     );
   }
 }
+
+/// The newest notes in a brand card sheet.
+Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (context) => SafeArea(
+    top: false,
+    child: Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: 560),
+      margin: EdgeInsets.fromLTRB(8, 0, 8, 8),
+      decoration: BoxDecoration(
+        color: Canopy.chrome,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+      ),
+      // the notes scroll; Got It always stays in sight, even on the 4-inch iPhone SE
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    "What's New",
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+                  ),
+                  SizedBox(height: 4),
+                  Text(buildLabel, style: TextStyle(color: Canopy.muted, fontSize: 13.5)),
+                  for (final note in whatsNew.take(3)) ...[
+                    SizedBox(height: 12),
+                    Section(
+                      title: note.title,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final line in note.lines)
+                            Padding(
+                              padding: EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: EdgeInsets.only(top: 2, right: 8),
+                                    child: Icon(Icons.eco_rounded, size: 16, color: Canopy.save.fill),
+                                  ),
+                                  Expanded(
+                                    child: Text(line, style: TextStyle(color: Canopy.text, fontSize: 15)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: CanopyButton.job(Canopy.save, label: 'Got It', onTap: () => Navigator.pop(context)),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
