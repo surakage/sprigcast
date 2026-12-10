@@ -380,6 +380,7 @@ class FitScroll(QScrollArea):
 
 
 class CardDialog(QDialog):
+    GIVES_BACK = False  # a big one (Rewards) gives its memory back when it closes (pacing.popup_closed)
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt(title))
@@ -418,6 +419,13 @@ class CardDialog(QDialog):
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         self.body.addWidget(heading)
 
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if self.GIVES_BACK and self.isWindow() and not event.spontaneous():  # closed: hand its memory back (U3)
+            from sprigcast.core import pacing
+
+            pacing.popup_closed(type(self).__name__)
     def add_close(self, icon: str | None = None, icon_colour: str | None = None) -> QPushButton:
         """The mockups' top line: the heading (with its own little icon after it, if given), then the red × at
         the far right, which closes as Cancel does. Returns the ×."""
@@ -660,6 +668,7 @@ class CardWindow(QDialog):
     """
 
     MARGINS = (20, 14, 20, 26)  # room for the shadow
+    GIVES_BACK = True  # big windows give their memory back when they close (pacing.popup_closed)
 
     def __init__(self, title: str, parent: QWidget | None = None, size: tuple[int, int] | None = None,
                  name: str = "windowCard"):
@@ -681,6 +690,13 @@ class CardWindow(QDialog):
             left, top, right, bottom = self.MARGINS
             self.resize(size[0] + left + right, size[1] + top + bottom)
 
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if self.GIVES_BACK and self.isWindow() and not event.spontaneous():  # closed: hand its memory back (U3)
+            from sprigcast.core import pacing
+
+            pacing.popup_closed(type(self).__name__)
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self.card)  # drawn once per size, not blurred on every paint
 

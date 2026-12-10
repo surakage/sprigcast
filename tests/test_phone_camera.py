@@ -183,7 +183,7 @@ def test_a_new_leaf_is_a_page_of_its_own(monkeypatch, tmp_path):
     from sprigcast.core.scene import SourceConfig
 
     a, b = phone_camera.new_settings(), phone_camera.new_settings(vertical=True)
-    assert a["phone"] != b["phone"] and a["keep_running"] and a["audio_to_mixer"]
+    assert a["phone"] != b["phone"] and not a["keep_running"] and a["audio_to_mixer"]  # sleeps off screen
     assert (a["width"], a["height"]) == (1280, 720) and (b["width"], b["height"]) == (720, 1280)
     from sprigcast.audio.mixer import is_voice
 
@@ -416,12 +416,22 @@ def test_a_turned_phone_reshapes_without_waiting_for_the_source_report():
     from sprigcast.app.main_window import MainWindow
 
     calls = []
-    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _changed=lambda: calls.append("changed"))
+    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _send_to_engine=lambda: calls.append("engine"),
+                          _changed_later=lambda: calls.append("saved later"))
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]  # the new shape reaches the engine first (Hawthorn, 0.6 build 5)
     win._turn_phone_cameras = lambda: False
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]
+
+
+def test_a_new_stream_size_wakes_the_window_at_once(tmp_path):
+    """The refit runs on the first frame of the new size, not on the next quarter-second look."""
+    woke = []
+    server = phone_server.PhoneServer(tmp_path)
+    server.on_new_size = lambda: woke.append(1)
+    server.note_stream_size("nobody", (1920, 888))
+    assert woke == [1]
 
 
 def test_the_view_goes_blank_when_the_phone_stops_sending():
@@ -812,3 +822,46 @@ def test_a_streamed_phone_turns_the_leaf_at_once(server, monkeypatch):
                                                      phone_camera.FOLLOW: True})
     assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
         [((592, 1280), (1280, 592))]
+
+
+@pytest.mark.parametrize(("path", "status"), [("code1", 401), ("nobody", 404)])
+def test_a_refused_stream_reads_its_answer_not_a_reset(server, path, status):
+    """Hawthorn 0.6 build 5: the iPhone's first stream got a reset 8 ms after connecting, never the 401/404, because
+    the answer was sent and the connection closed with the phone's video still unread."""
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    raw = socket.create_connection(("127.0.0.1", server.phone_port), timeout=5)
+    conn = context.wrap_socket(raw, server_hostname="127.0.0.1")
+    conn.sendall(f"POST /phone/{path}/stream HTTP/1.1\r\nHost: x\r\nX-Key: old\r\n"
+                 "Transfer-Encoding: chunked\r\n\r\n".encode())
+    piece = b"\x47" + bytes(187)
+    for _ in range(200):  # ~37 KB of video already on its way, as a phone sends before reading anything
+        conn.sendall(b"%x\r\n%s\r\n" % (len(piece), piece))
+    reply = b""
+    while b"\r\n" not in reply:
+        more = conn.recv(4096)
+        assert more, "closed with no answer"
+        reply += more
+    assert reply.startswith(f"HTTP/1.0 {status}".encode()) or reply.startswith(f"HTTP/1.1 {status}".encode())
+    conn.close()
+
+
+def test_a_phone_turned_away_on_signalling_is_logged_once_a_minute(server, caplog):
+    """Hawthorn, Mac 0.6 build 5: after a reset the phone looped against a gone leaf with nothing in the log."""
+    import logging
+    import urllib.error
+
+    base = f"https://127.0.0.1:{server.phone_port}/phone"
+    with caplog.at_level(logging.INFO, logger=phone_server.log.name):
+        for _ in range(3):
+            with pytest.raises(urllib.error.HTTPError) as gone:
+                _get(base + "/gonecode/answer?id=1", key="k")
+            assert gone.value.code == 404
+            with pytest.raises(urllib.error.HTTPError) as unpaired:
+                _get(base + "/code1/offer", b"sdp", key="wrong")
+            assert unpaired.value.code == 401
+    lines = [r.getMessage() for r in caplog.records if "turned away" in r.getMessage()]
+    assert len(lines) == 2  # one each, not one per request
+    assert any("(code gone…) was turned away (404)" in line for line in lines)
+    assert any("offer (code code…) was turned away (401)" in line for line in lines)
+    assert not any("gonecode" in line for line in lines)  # only the code's start

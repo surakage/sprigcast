@@ -84,3 +84,34 @@ def test_f2_renames_the_picked_bloom_sprig_or_leaf(tmp_path, monkeypatch):
     leaf.finish(None)  # Esc: the old name stays
     assert w.source_list._renaming is None
     w.close()
+
+
+def test_a_rename_left_open_when_the_canvas_switches_keeps_its_name(tmp_path, monkeypatch):
+    """(user 2026-12-09) Rename on Horizontal, then Vertical: the box was left floating over the empty list."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.main_window import ROLE_ID, ROLE_ROW
+
+    col, w = _window(tmp_path, monkeypatch, "RenameSwitch")
+    for c in col.canvases:
+        c.enabled = True
+    w._sync_canvas_choice()
+    w.show()
+    w._set_mode("build")
+    app = QApplication.instance()
+    _settle(app)
+    tree = w.scene_tree
+    top = tree.topLevelItem(0)
+    bloom = next(top.child(i) for i in range(top.childCount()) if top.child(i).data(0, ROLE_ROW) == "bloom")
+    scene = col.scene(bloom.data(0, ROLE_ID))
+    tree.setFocus()
+    tree.setCurrentItem(bloom)
+    _settle(app)
+    w.item_actions["rename"].trigger()
+    _settle(app)
+    assert tree._renaming is not None
+    tree._renaming.setText("Switched Away")
+    w.canvas_tabs.setCurrentIndex(next(i for i, c in enumerate(col.canvases) if c.id != scene.canvas))
+    _settle(app)
+    assert tree._renaming is None and scene.name == "Switched Away"
+    w.close()

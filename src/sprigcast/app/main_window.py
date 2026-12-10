@@ -606,6 +606,7 @@ MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app
 
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
+    _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
     _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
     muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
@@ -645,6 +646,7 @@ class MainWindow(QMainWindow):
         self._start_sizes: dict[str, str] = {}  # new source id -> its layout's id, until it's sized (_place_new_sources)
         self.source_statuses: dict[str, str] = {}
         self.recording: SharedRecording | None = None
+        self._hand_popup_memory_back()
         self.replay: SharedReplay | None = None
         self.streaming: StreamSession | None = None
         self._stream_status_at = 0.0
@@ -1416,9 +1418,12 @@ class MainWindow(QMainWindow):
 
     def _build_sources_dock(self) -> None:
         self.source_list = InsideList()
-        self.source_list.moved.connect(self._on_inside_moved)
+        # After the drop, never inside it: the list is rebuilt, and rebuilt while Qt was still finishing the drop
+        # it can be left holding rows already deleted (the library does the same, line ~937).
+        self.source_list.moved.connect(lambda a, b: QTimer.singleShot(0, lambda: self._on_inside_moved(a, b)))
         self.source_list.action_clicked.connect(self._row_action)
-        self.source_list.sprig_dropped.connect(lambda part_id: self._sprig_dropped("", part_id))
+        self.source_list.sprig_dropped.connect(
+            lambda part_id: QTimer.singleShot(0, lambda: self._sprig_dropped("", part_id)))
         self.source_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
         # Nothing current any more, with no selection change to say so: the inspector kept the last leaf's size
@@ -1804,6 +1809,7 @@ class MainWindow(QMainWindow):
             self._say(tr("Couldn't take a screenshot: nothing is drawing."))
             return
         self._say(tr("Screenshot saved to {path}", path=path))
+        self._saved_note(tr("Screenshot saved"), file=path)
         self._tidy_saves()
 
     def _rename_bloom(self, scene_id: str) -> None:
@@ -1844,17 +1850,19 @@ class MainWindow(QMainWindow):
 
     def _rename_row(self, role, value: str, text: str, keep) -> bool:
         """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
-        from PySide6.QtWidgets import QTreeWidgetItemIterator
-
         from sprigcast.app.inline_rename import rename_in_place
         from sprigcast.app.library import name_left
 
         tree = self.scene_tree
         if not tree.isVisible():
             return False
-        it = QTreeWidgetItemIterator(tree)
-        while it.value() is not None:
-            item = it.value()
+        # Rows walked by hand, never with QTreeWidgetItemIterator: each one stays registered with the tree, and the
+        # next drag-reorder moved a row under a leftover one pointing at a deleted row (Qt6Widgets crash, PC
+        # 0.6 build 5, 2026-12-09: rename in place, then drag a bloom).
+        stack = [tree.topLevelItem(i) for i in reversed(range(tree.topLevelItemCount()))]
+        while stack:
+            item = stack.pop()
+            stack.extend(item.child(i) for i in reversed(range(item.childCount())))
             if item.data(0, role) == value and item.data(0, ROLE_ROW) in ("bloom", "sprig", "folder"):
                 parent = item.parent()
                 while parent is not None:  # open the folders it's in, so the row can be seen
@@ -1866,7 +1874,6 @@ class MainWindow(QMainWindow):
                     return False
                 rename_in_place(tree, rect, name_left(tree, item), text, keep)
                 return True
-            it += 1
         return False
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
@@ -3930,6 +3937,9 @@ class MainWindow(QMainWindow):
         canvas_id = self.collection.canvases[index].id
         if canvas_id == self.build_canvas:
             return
+        from sprigcast.app.inline_rename import finish_rename
+
+        finish_rename(self.scene_tree)  # (user 2026-12-09) a rename open on the other canvas's row keeps its name
         self._exit_in_place()
         self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
@@ -4838,16 +4848,28 @@ class MainWindow(QMainWindow):
             log.info("sound: %s is muted but hears talking", name)
             self.muted_talk_heard.emit(name)
             self._warn_note(tr("You're muted. {name} hears you talking but is muted.", name=name), 8000)
+            self.live_stage.card.show_muted(name, lambda n=name: self._unmute_named(n))
 
-    def _send_whole(self) -> None:
+    def _unmute_named(self, name: str) -> None:
+        """Unmute on the "You're Muted" note: the muted sound of that name, as its own mute button would."""
+        for source in self.collection.sources:
+            if (getattr(source, "name", None) or source.id) == name and (source.settings or {}).get("muted"):
+                self._on_sound_changed(source.id, {"muted": False})  # (the Sound card catches up by itself)
+                return
+
+    def _send_whole(self, another_garden: bool = False) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
-        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot())))
+        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
 
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
         painted once per settings and kept; nothing is painted for a leaf that shows something."""
         idle = {sid for sid, status in self.source_statuses.items() if status == "idle"} | \
             set(getattr(self, "source_idle", ()))
+        # Only the ones Build is drawing now: a garden with 37 plugin sprigs off screen painted and kept a sample
+        # for each (Maple, Mac 0.6 build 5: +1 GB and +13% CPU with nothing of it shown; user: plugins not shown
+        # mustn't stress the system).
+        idle &= self._build_drawn_sources()
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}
@@ -4866,6 +4888,26 @@ class MainWindow(QMainWindow):
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
+        return out
+
+    def _build_drawn_sources(self) -> set[str]:
+        """Sources placed in what Build's canvases and sprig editor show right now (sprigs inside included)."""
+        if getattr(self, "mode", "build") != "build":
+            return set()
+        stack = []
+        for preview in [*getattr(self, "previews", {}).values(), getattr(self, "part_preview", None)]:
+            scene = getattr(preview, "scene", None)
+            if scene is not None and preview.isVisible():
+                stack.append(scene)
+        seen = {s.id for s in stack}
+        out: set[str] = set()
+        while stack:
+            scene = stack.pop()
+            out.update(item.source for item in scene.items)
+            for inner in self.collection.inner_shapes(scene):
+                if inner.id not in seen:
+                    seen.add(inner.id)
+                    stack.append(inner)
         return out
 
     def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
@@ -4923,6 +4965,7 @@ class MainWindow(QMainWindow):
         """Hand a copy of the collection to the engine after every edit, and save it unless mid-drag."""
         if save:
             self._sync_phones()
+            self._tidy_guests()
         if not save:  # mid-drag: at most one copy per frame, the newest (copying on every mouse move lagged)
             timer = getattr(self, "_drag_send", None)
             if timer is None:
@@ -5043,9 +5086,10 @@ class MainWindow(QMainWindow):
         self._undo.append(self._undo_current)
         self._restore_state(self._redo.pop())
 
-    def _restore_state(self, text: str, saved: bool = True) -> None:
+    def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
-        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file)."""
+        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file).
+        another_garden: a garden switch (the engine cuts to it)."""
         restored = SceneCollection.model_validate_json(text)
         for name in type(self.collection).model_fields:
             setattr(self.collection, name, getattr(restored, name))
@@ -5060,7 +5104,7 @@ class MainWindow(QMainWindow):
         self._undo_at = 0.0
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
-        self._send_whole()
+        self._send_whole(another_garden)
         ids = {s.id for s in self.collection.scenes}
         if self.selected_scene_id not in ids:
             self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
@@ -5120,6 +5164,12 @@ class MainWindow(QMainWindow):
             if timer is not None:
                 timer.stop()
         else:
+            if getattr(self, "_guest_session", None) is not None:  # the guest leaf isn't kept past its link
+                from sprigcast.app import guest
+
+                self._guest_session = None
+                if guest.remove_leaves(self.collection):
+                    self.collection.save(self.scenes_path)  # the guest's page closing tells the guest "left"
             self._save_pending()
             self._save_thumbs()
             self.gardens.close()
@@ -5506,6 +5556,50 @@ class MainWindow(QMainWindow):
         what = PART if config.kind == PART_KIND else KIND_NAMES.get(self._look_kind(config), config.kind)
         row.setToolTip(tr("{name}  ({what}){detail}", name=config.name, what=what, detail=detail))
 
+    def _tidy_guests(self) -> None:
+        """Guest link (P4): its leaf is there only while a link is in use; one left over (a garden saved mid-call,
+        SprigCast closed) goes. Loaded only when the garden has one."""
+        if getattr(self, "_guest_session", None) is not None:
+            return
+        if not any(c.kind == "browser" and c.settings.get("guest") for c in self.collection.sources):
+            return
+        from sprigcast.app import guest
+
+        if guest.tidy(self.collection):
+            QTimer.singleShot(0, self, self._changed)
+            QTimer.singleShot(0, self, lambda: self._refresh_sources(keep_row=0))
+
+    def start_guest_link(self):
+        """Guest link (P4): a new link with its leaf in the current bloom. Returns the guest.Session (its guest_url
+        is what the streamer sends) or raises guest.GuestError with words to show. One link at a time."""
+        from sprigcast.app import guest
+
+        scene = self._scene()
+        if scene is None:
+            raise guest.GuestError(tr("Select a scene first."))
+        if getattr(self, "_guest_session", None) is not None:
+            return self._guest_session
+        if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
+            scene = self._open_bloom_sprig(scene)
+        self._guest_session = guest.start(self.collection, scene)
+        self._changed()
+        self._refresh_sources(keep_row=0)
+        self._refresh_audio()
+        return self._guest_session
+
+    def end_guest_link(self) -> None:
+        """Ends the link (the guest is told) and removes its leaf."""
+        session = getattr(self, "_guest_session", None)
+        if session is None:
+            return
+        from sprigcast.app import guest
+
+        self._guest_session = None
+        guest.end(self.collection, session)
+        self._changed()
+        self._refresh_sources(keep_row=0)
+        self._refresh_audio()
+
     def _sync_phones(self) -> None:
         """Phone Camera leaves: their page server runs while there is one (app/phone_camera.py). Loaded only once
         the garden has one."""
@@ -5517,6 +5611,12 @@ class MainWindow(QMainWindow):
         if phone_camera.sync(self.collection):
             QTimer.singleShot(0, self, self._changed)  # a leaf's address moved to the port it got
         has_phone = any(c.kind == "browser" and c.settings.get("phone") for c in self.collection.sources)
+        server = getattr(phone_camera, "_server", None)
+        if server is not None and getattr(server, "on_new_size", 1) is None:
+            if not getattr(self, "_phone_turn_wired", False):
+                self._phone_turn_wired = True
+                self._phone_turn_wake.connect(self._phone_turn_tick, Qt.ConnectionType.QueuedConnection)
+            server.on_new_size = self._phone_turn_wake.emit  # queued to this thread: refit on the first new frame
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -5531,7 +5631,13 @@ class MainWindow(QMainWindow):
 
     def _phone_turn_tick(self) -> None:
         if self._turn_phone_cameras():
-            self._changed()
+            # The new shape goes to the engine at once; saving, undo and the rest follow a moment later (a whole
+            # _changed() first held the refit back behind serialising the garden).
+            self._send_to_engine()
+            self._changed_later()
+
+    def _changed_later(self, ms: int = 300) -> None:
+        QTimer.singleShot(ms, self, self._changed)
 
     @staticmethod
     def _look_kind(config) -> str:
@@ -8615,7 +8721,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_one, self.engine, source_id, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), file=shot["path"])
             self._tidy_saves()
         return shot
 
@@ -8632,7 +8738,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_scene, self.engine, scene, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), file=shot["path"])
             self._tidy_saves()
         return shot
 
@@ -8674,7 +8780,7 @@ class MainWindow(QMainWindow):
         def then(future):
             shot = future.result()
             if shot is not None and save:
-                self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), file=shot["path"])
                 self._tidy_saves()
             return shot
 
@@ -8694,7 +8800,7 @@ class MainWindow(QMainWindow):
             shots = future.result()
             saved = next((shot for shot in shots if shot is not None and shot.get("path")), None)
             if saved is not None:
-                self._saved_note(tr("Screenshot saved"), Path(saved["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), file=saved["path"])
                 self._tidy_saves()
             return shots
 
@@ -8704,7 +8810,9 @@ class MainWindow(QMainWindow):
         try:
             self._say((tr("Screenshot saved to {folder}", folder=folder) if shots else tr("Couldn't take a screenshot: nothing is drawing.")))
             if shots:
-                self._saved_note(tr("Screenshot saved"), self._shot_folder(shots, folder))
+                first = shots[0].get("path")  # (user 2026-12-09) Show in Explorer picks it
+                self._saved_note(tr("Screenshot saved") if len(shots) == 1 else tr("{count} screenshots saved", count=len(shots)),
+                                 self._shot_folder(shots, folder), file=first or None)
             self._tidy_saves()
             if shots:  # plugins such as Snap show it off
                 plugin_hooks.screenshot_taken(self.api, [{**s, "image": images.get(s["shape"])} for s in shots])
@@ -8712,7 +8820,7 @@ class MainWindow(QMainWindow):
             plugin_hooks.screenshot_done(afters, shots)  # Snap lets the screen go if nothing prints
 
     def _saved_note(self, title: str, folder=None, **more) -> None:
-        """A clear "saved" note over the window for a few seconds (a click opens the folder)."""
+        """A clear "saved" note over the window for a few seconds: file= a file just saved (Show in Explorer, Open)."""
         note = getattr(self, "saved_note", None)
         if note is None:
             from sprigcast.app.empty import SavedNote
@@ -8880,6 +8988,7 @@ class MainWindow(QMainWindow):
         log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
                  recording_start_words(self.recording, settings))
         self._chapters_marked = 0
+        self._start_mic_files()
         self.live_side.set_recording(True)
         self._refresh_recording_status()
         if space:
@@ -8887,6 +8996,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr(space), 20000)
         self._remind_pending_video("recording")
         return {"started": True, "warnings": warnings}
+
+    def _start_mic_files(self) -> None:
+        """P2: each mic as its own WAV beside the recording, when Settings asks for it."""
+        self._mic_files = None
+        if not self.collection.recording.mic_files or self.recording is None:
+            return
+        from sprigcast.output.sound_record import MicFiles
+
+        try:
+            first = Path(self.recording.paths[0])
+            self._mic_files = MicFiles.start(self.collection.sources, first.parent, first.stem)
+        except Exception:  # noqa: BLE001 (the recording itself goes on)
+            log.exception("mic files didn't start")
 
     def _start_sound_recording(self, remote: bool = False) -> dict:
         """Sound only (P1): the stream's sound to WAV, FLAC or MP3, no picture and no video encoder."""
@@ -8909,6 +9031,7 @@ class MainWindow(QMainWindow):
         log.info("recording started (%s): sound only, %s", "from an app" if remote else self._from(),
                  settings.sound_only.upper())
         self._chapters_marked = 0
+        self._start_mic_files()
         self.live_side.set_recording(True)
         self._refresh_recording_status()
         return {"started": True, "warnings": []}
@@ -9096,7 +9219,7 @@ class MainWindow(QMainWindow):
         names = ", ".join(p.name for p in paths)
         log.info("clips: clip saved (%s)", names)
         self.statusBar().showMessage(tr("Saved clip: {names}", names=names), 8000)
-        self._saved_note(tr("Clip saved"), paths[0].parent if paths else None)
+        self._saved_note(tr("Clip saved"), file=paths[0] if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
         self.control.replay_saved(paths)
@@ -9110,7 +9233,7 @@ class MainWindow(QMainWindow):
                     storage.size_text(free) if free is not None else "?")
         self._stop_recording(low_disk=True)
         self._saved_note(tr("Recording stopped: the drive is almost full"), self._recordings_folder(),
-                         detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000)
+                         detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000, icon="disk")
 
     def _stop_recording(self, low_disk: bool = False, wait: bool = False) -> None:
         """Stop recording. The encoders get no more frames at once; waiting for what they still hold to be
@@ -9124,6 +9247,9 @@ class MainWindow(QMainWindow):
         self._say(tr("Finishing files…"))
         finishing: list = []
         session.stop(None if wait else finishing)
+        mics, self._mic_files = getattr(self, "_mic_files", None), None
+        if mics is not None:
+            mics.stop(None if wait else finishing)
         self.live_side.set_recording(False)
         self._side_status("rec", None)
         if not finishing:
@@ -9199,6 +9325,9 @@ class MainWindow(QMainWindow):
         else:
             self._say(tr("Saved {names}", names=names))
             self.live_panel.set_recording("")
+            if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
+                self._saved_note(tr("Recording saved"), file=session.paths[0],
+                                 detail=names if len(session.paths) > 1 else "")
             mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs:
                 self.repot(mkvs, delete)
@@ -9295,6 +9424,9 @@ class MainWindow(QMainWindow):
         if pause == session.paused:
             return None
         (session.pause if pause else session.resume)()
+        mics = getattr(self, "_mic_files", None)
+        if mics is not None:
+            mics.pause(pause)
         log.info("recording %s at %.0f s", "paused" if pause else "resumed", session.elapsed)
         self._say((tr("Recording paused") if pause else tr("Recording again")))
         self.live_side.set_recording(True, paused=pause)
@@ -10674,6 +10806,12 @@ class MainWindow(QMainWindow):
         # _sync_camera (run next by _after_settings, and at start) lets the camera go when it's off
 
     REST_AFTER_MS = 10_000
+
+    def _hand_popup_memory_back(self) -> None:
+        """Big pop-ups give their memory back when they close, never while something is going out (U3)."""
+        from sprigcast.core import pacing
+
+        pacing.set_popup_busy(self._busy_with_outputs)
 
     def _rest_soon(self) -> None:
         """A recording, the stream or clips just stopped: once nothing is left running, give memory back.

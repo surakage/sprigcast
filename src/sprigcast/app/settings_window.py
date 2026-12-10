@@ -1129,6 +1129,9 @@ class SettingsWindow(QDialog):
         self._closed = True
         super().done(result)
         self._drop_loose()
+        from sprigcast.core import pacing
+
+        pacing.popup_closed("Settings")  # its memory goes back to the system a moment later (U3)
 
     def _drop_loose(self) -> None:
         """Widgets this window made but never put inside itself (the other mode's theme tiles, the Recording page

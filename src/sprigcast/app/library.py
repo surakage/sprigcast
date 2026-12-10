@@ -459,6 +459,10 @@ class Library(QFrame):
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""
+        from sprigcast.app.inline_rename import finish_rename
+
+        if key != self.tab:
+            finish_rename(self.tree)  # its row is about to be hidden
         self.tab = key
         for k, button in self.tab_buttons.items():
             button.setChecked(k == key)

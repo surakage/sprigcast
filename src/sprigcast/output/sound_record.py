@@ -232,3 +232,111 @@ class SoundRecording:
             later.append(self.recorder)
         else:
             self.recorder.stop()
+
+
+GAP_FILL_S = 0.1  # a mic file this far behind the clock gets silence, so it stays in step with the recording
+
+
+class MicFile(SoundRecorder):
+    """One mic's own WAV beside a recording (P2). A sound the mixer stops handing over (muted, or a device that
+    paused) is filled with silence by the clock, so every mic file lines up with the recording for editing."""
+
+    def __init__(self, path: Path, source_id: str):
+        super().__init__(path, "wav", source_id)
+        self.source_id = source_id
+        self._clock_start: float | None = None
+        self._paused_at: float | None = None
+        self._paused_s = 0.0
+        self._queued = 0
+
+    def _due(self, now: float) -> int:
+        if self._clock_start is None:
+            return 0
+        return int((now - self._clock_start - self._paused_s) * RATE)
+
+    def _fill(self, now: float, coming: int = 0) -> None:
+        gap = self._due(now) - self._queued - coming
+        if gap > GAP_FILL_S * RATE:
+            self._put(np.zeros((gap, 2), np.float32))
+
+    def _put(self, block) -> None:
+        try:
+            self._queue.put_nowait(block)
+            self._queued += len(block)
+        except queue.Full:
+            self.lost += 1
+
+    def begin(self, now: float | None = None) -> None:
+        self._clock_start = time.monotonic() if now is None else now
+        self.start()
+
+    def push_audio(self, block, now: float | None = None) -> None:
+        if self._paused or self._stop.is_set() or self.error is not None:
+            return
+        data = np.asarray(block[0] if isinstance(block, tuple) else block, np.float32).reshape(-1, 2)
+        self._fill(time.monotonic() if now is None else now, len(data))
+        self._put(data)
+
+    def pause(self, paused: bool, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        if paused and not self._paused:
+            self._fill(now)
+            self._paused_at = now
+        elif not paused and self._paused and self._paused_at is not None:
+            self._paused_s += now - self._paused_at
+            self._paused_at = None
+        self._paused = paused
+
+    def stop(self, timeout: float = 15.0, now: float | None = None) -> None:
+        if not self._paused and not self._stop.is_set():
+            self._fill(time.monotonic() if now is None else now)
+        super().stop(timeout)
+
+
+class MicFiles:
+    """Each mic's own WAV beside a recording: `<recording name> - <mic name>.wav`. Listens through audio/listen.py
+    (after the mic's filters and volume), only while recording."""
+
+    def __init__(self, files: list[MicFile]):
+        self.files = files
+
+    @classmethod
+    def start(cls, sources, folder: Path, base: str) -> MicFiles:
+        from sprigcast.audio import listen
+        from sprigcast.output import naming
+
+        files = []
+        for source in sources:
+            if source.kind != "audio_input" or (source.settings or {}).get("capture_of"):
+                continue  # a capture card's sound is the game, not a mic
+            safe = "".join(c for c in str(source.name) if c not in '<>:"/\\|?*').strip() or source.id
+            mic = MicFile(naming.unique(folder, f"{base} - {safe}", "wav"), source.id)
+            mic.begin()
+            listen.add(source.id, mic.push_audio)
+            files.append(mic)
+        if files:
+            log.info("mic files: %s", ", ".join(f.path.name for f in files))
+        return cls(files)
+
+    def pause(self, paused: bool) -> None:
+        for mic in self.files:
+            mic.pause(paused)
+
+    def stop(self, later: list | None = None) -> None:
+        from sprigcast.audio import listen
+
+        for mic in self.files:
+            listen.remove(mic.source_id, mic.push_audio)
+            mic.pause(True)  # filled to this moment, so it ends with the recording
+            if later is not None:
+                later.append(mic)
+            else:
+                mic.stop()
+
+    @property
+    def paths(self) -> list[Path]:
+        return [mic.path for mic in self.files]
+
+    @property
+    def errors(self) -> list[str]:
+        return [mic.error for mic in self.files if mic.error]
