@@ -29,6 +29,7 @@
 		E9ACE70AAB0C888129A7F013 /* StreamUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2F80705882D5B9A8BFE7E50 /* StreamUploader.swift */; };
 		99520158BB5AD739DC52C9CA /* DirectStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B9A42045DDD81388685BF7C /* DirectStream.swift */; };
 		12D5CEABD9FFEB301E9DDCFD /* DirectCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83ACFA5EC37DDE53E7032BCB /* DirectCamera.swift */; };
+		EB207B5F0C5A173A0A88E566 /* FindChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C000ADF63A675AD638F35AF /* FindChannel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -101,6 +102,7 @@
 		D2F80705882D5B9A8BFE7E50 /* StreamUploader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamUploader.swift; sourceTree = "<group>"; };
 		D724CF811F9BF9D1C9084CF6 /* ScreenShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ScreenShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		83ACFA5EC37DDE53E7032BCB /* DirectCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectCamera.swift; sourceTree = "<group>"; };
+		2C000ADF63A675AD638F35AF /* FindChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindChannel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -187,6 +189,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				83ACFA5EC37DDE53E7032BCB /* DirectCamera.swift */,
+				2C000ADF63A675AD638F35AF /* FindChannel.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				379C4D12267AB4D91FEC9FE0 /* Runner.entitlements */,
 			);
@@ -408,6 +411,7 @@
 				E9ACE70AAB0C888129A7F013 /* StreamUploader.swift in Sources */,
 				99520158BB5AD739DC52C9CA /* DirectStream.swift in Sources */,
 				12D5CEABD9FFEB301E9DDCFD /* DirectCamera.swift in Sources */,
+				EB207B5F0C5A173A0A88E566 /* FindChannel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -12,6 +12,10 @@
 	<string>Send your voice to SprigCast with your camera.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to SprigCast on your PC over your home Wi-Fi.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_sprigcast._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
