@@ -15,6 +15,7 @@ import '../api/model.dart';
 import 'camera_tab.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
+import '../whats_new.dart';
 import 'menu_sheet.dart';
 import 'theme.dart';
 import 'tip.dart';
@@ -45,6 +46,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startTick();
+    // after an update: the new notes once
+    const WhatsNewSeen().unseen().then((show) {
+      if (!show || !mounted) return;
+      const WhatsNewSeen().seen();
+      showWhatsNew(context);
+    });
   }
 
   // The timer pill only needs a repaint once a second, only while live or recording, and only while the app is in
