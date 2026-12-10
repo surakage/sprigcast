@@ -77,6 +77,9 @@ TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this ofte
 # Control API socket they already hold (event group "phone"), instead of asking.
 KEYFRAME_EVERY_S = 1.0  # phone.keyframe: at most this often per leaf (sent when the engine opens a phone's stream)
 HEALTH_EVERY_S = 1.0  # phone.health: while a stream is open and behind (and once more when it has caught up)
+SKIP_FOR_S = 3.0  # after the engine missed some of the picture: its packets wait this long at most for a keyframe
+SOUND_GAP_SAY_MS = 200  # phone.health also goes out while sound and picture arrive this far apart
+PAUSED_AFTER_S = 1.5  # a phone camera stream (cameras always send) quiet this long while open: paused on the phone
 LOW_BATTERY = 15  # percent: said once in the log (not charging), so a report shows why a phone stopped
 KEYS_KEPT = 8  # phones paired with one leaf
 
@@ -264,6 +267,61 @@ class _Server(ThreadingHTTPServer):
         log.exception("phone camera: a request to the %s failed", page)
 
 
+def pes_start(packet) -> tuple[int, int, int | None] | None:
+    """A TS packet that starts a PES packet: (pid, stream id, its PTS in 90 kHz or None); else None."""
+    if len(packet) < TS_PACKET or packet[0] != 0x47 or not packet[1] & 0x40:
+        return None
+    pid = ((packet[1] & 0x1F) << 8) | packet[2]
+    at = 4
+    if packet[3] & 0x20:  # an adaptation field first
+        at += 1 + packet[4]
+    if not packet[3] & 0x10 or at + 9 > TS_PACKET or packet[at:at + 3] != b"\x00\x00\x01":
+        return None
+    stream_id = packet[at + 3]
+    pts = None
+    if packet[at + 7] & 0x80 and at + 14 <= TS_PACKET:
+        b = packet[at + 9:at + 14]
+        pts = ((b[0] >> 1) & 7) << 30 | b[1] << 22 | (b[2] >> 1) << 15 | b[3] << 7 | b[4] >> 1
+    return pid, stream_id, pts
+
+
+def pmt_video(packet) -> tuple[int, bool] | None:
+    """A TS packet holding a program map: its video's (PID, HEVC rather than H.264), or None."""
+    if len(packet) < TS_PACKET or packet[0] != 0x47 or not packet[1] & 0x40 or not packet[3] & 0x10:
+        return None
+    at = 4 + (1 + packet[4] if packet[3] & 0x20 else 0)
+    if at >= TS_PACKET:
+        return None
+    at += 1 + packet[at]  # the pointer field
+    if at + 12 > TS_PACKET or packet[at] != 0x02:
+        return None
+    end = min(TS_PACKET - 4, at + 3 + (((packet[at + 1] & 0x0F) << 8) | packet[at + 2]) - 4)  # (less the CRC)
+    at += 12 + (((packet[at + 10] & 0x0F) << 8) | packet[at + 11])
+    while at + 5 <= end:
+        kind = packet[at]
+        pid = ((packet[at + 1] & 0x1F) << 8) | packet[at + 2]
+        if kind in (0x1B, 0x24):  # H.264, HEVC
+            return pid, kind == 0x24
+        at += 5 + (((packet[at + 3] & 0x0F) << 8) | packet[at + 4])
+    return None
+
+
+def starts_keyframe(packet, hevc: bool | None) -> bool:
+    """This video TS packet starts a picture a decoder can begin at: its adaptation field says random access, or
+    its first bytes hold an SPS/IDR (H.264) or a VPS/SPS/IRAP (HEVC; phones put those first in a keyframe). With
+    the codec unknown, only H.264's are looked for (no HEVC header byte reads as one of them)."""
+    if packet[3] & 0x20 and packet[4] and packet[5] & 0x40:
+        return True
+    payload = bytes(packet[4 + (1 + packet[4] if packet[3] & 0x20 else 0):])
+    at = payload.find(b"\x00\x00\x01", 3)  # (past the PES start code)
+    while 0 <= at < len(payload) - 3:
+        nal = payload[at + 3]
+        if (nal >> 1) & 0x3F in (16, 17, 18, 19, 20, 21, 32, 33) if hevc else nal & 0x1F in (5, 7):
+            return True
+        at = payload.find(b"\x00\x00\x01", at + 3)
+    return False
+
+
 class StreamRelay:
     """A phone's screen or camera stream (MPEG-TS) handed to the engine as it comes: a listener on 127.0.0.1 with
     a port of its own that one client (the leaf's engine player) reads. Nothing is decoded or kept in Python: a
@@ -289,6 +347,13 @@ class StreamRelay:
         self._first = b""  # the stream's first bytes, for the log
         self._drop_bytes = self._drop_count = 0
         self._drop_wait = self._drop_logged = 0.0
+        self.video_pid = -1  # the picture's TS packets (the program map, or the first video PES, says which)
+        self.hevc: bool | None = None  # the picture's codec, as the program map says (None: not known)
+        self._map_looks = 0  # pieces looked through for the program map
+        self._skip_until = 0.0  # the engine missed some picture: its packets wait for a keyframe until then
+        self.skipped = 0  # picture packets left out so the decoder starts clean (bytes)
+        self._times: dict[str, tuple[int, float]] = {}  # "video"/"audio": (newest PTS, when it came), sampled
+        self._sampled_at = 0.0
         threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
 
     def _accept(self) -> None:
@@ -314,6 +379,8 @@ class StreamRelay:
             self._carry = b""
             self._synced = False
             self._looked, self._first = 0, b""
+            self.video_pid, self.hevc, self._skip_until, self._times = -1, None, 0.0, {}
+            self._map_looks = 0
             return self.stream
 
     def send(self, stream: int, piece: bytes) -> bool:
@@ -333,8 +400,12 @@ class StreamRelay:
                 self._carry = data[whole:]
             else:
                 self._carry, whole = data, 0  # nothing to hand on until the first packet
-        data = memoryview(data)[:whole]
         start = time.monotonic()
+        looking = self.video_pid < 0 or (self.hevc is None and self._map_looks < 200)  # (a few seconds at most)
+        if whole and (self._skip_until or looking or start - self._sampled_at >= 1.0):
+            self._map_looks += looking
+            data, whole = self._look_through(data, whole, start)
+        data = memoryview(data)[:whole]
         done = 0
         if client is not None:
             try:
@@ -368,7 +439,79 @@ class StreamRelay:
                 self._recent.pop(0)
         if dropped:
             self._said_drop(dropped, now - start, client is None)
+            if client is not None and self.video_pid >= 0 and not self._skip_until:
+                # The decoder lost part of a picture: everything up to the next keyframe would smear. Its picture
+                # packets wait for one (sound goes on), and the phone is asked for one now.
+                self._skip_until = now + SKIP_FOR_S
+                if self.on_open is not None:
+                    try:
+                        self.on_open()
+                    except Exception:  # noqa: BLE001 (asking for a keyframe is a nicety)
+                        log.debug("phone camera: asking for a keyframe failed", exc_info=True)
         return True
+
+    def _look_through(self, data: bytes, whole: int, now: float) -> tuple[bytes, int]:
+        """The whole packets of a piece, looked through: which PID is the picture, the newest picture and sound
+        times (about once a second), and, while skipping to a keyframe, the picture's packets left out until one."""
+        sample = now - self._sampled_at >= 1.0
+        if sample:
+            self._sampled_at = now
+        skipping = bool(self._skip_until)
+        if skipping and now > self._skip_until:
+            self._skip_until, skipping = 0.0, False  # no keyframe came: the picture goes on as it is
+            log.info("phone camera: no keyframe came within %.0f s after a dropout; the picture goes on", SKIP_FOR_S)
+        if not sample and not skipping and self.video_pid >= 0 and (self.hevc is not None or self._map_looks >= 200):
+            return data, whole
+        kept = bytearray() if skipping else None
+        view = memoryview(data)
+        for at in range(0, whole, TS_PACKET):
+            packet = view[at:at + TS_PACKET]
+            start = pes_start(packet) if packet[1] & 0x40 else None
+            if start is None and self.hevc is None and packet[1] & 0x40:
+                found = pmt_video(packet)
+                if found is not None:
+                    self.video_pid, self.hevc = found
+            if start is not None:
+                pid, stream_id, pts = start
+                video = 0xE0 <= stream_id <= 0xEF
+                if video and self.video_pid < 0:
+                    self.video_pid = pid
+                if sample and pts is not None and (video or 0xC0 <= stream_id <= 0xDF or stream_id == 0xBD):
+                    self._times["video" if video else "audio"] = (pts, now)
+            if kept is not None:
+                pid = ((packet[1] & 0x1F) << 8) | packet[2]
+                if skipping and pid == self.video_pid:
+                    if start is not None and starts_keyframe(packet, self.hevc):
+                        skipping = False
+                        self._skip_until = 0.0
+                        log.info("phone camera: the picture starts again at a keyframe after a dropout "
+                                 "(%d KB of damaged picture left out)", self.skipped // 1024)
+                    else:
+                        self.skipped += TS_PACKET
+                        continue
+                kept += packet
+        if kept is None:
+            return data, whole
+        return bytes(kept), len(kept)
+
+    def sound_behind_ms(self) -> int | None:
+        """How much later the phone's sound arrives than its picture of the same moment (ms; negative: earlier),
+        from the newest times sampled; None without both in the last 3 s."""
+        video, audio = self._times.get("video"), self._times.get("audio")
+        now = time.monotonic()
+        if video is None or audio is None or now - video[1] > 3.0 or now - audio[1] > 3.0:
+            return None
+        # Each stream's moment 0 arrived at (when it came - its time): the gap between those two.
+        gap = (audio[1] - audio[0] / 90000.0) - (video[1] - video[0] / 90000.0)
+        if abs(gap) > 60.0:  # times that wrapped or restarted: nothing sensible to say
+            return None
+        return int(round(gap * 1000))
+
+    def paused(self) -> bool:
+        """A camera stream still open but quiet: the phone paused it (its app went to the background, the camera
+        was taken). A screen sends nothing while it doesn't change, so it is never said to be paused."""
+        return self.open > 0 and self.kind == "camera" and self.last > 0 and \
+            time.monotonic() - self.last >= PAUSED_AFTER_S
 
     def _said_drop(self, dropped: int, waited: float, no_reader: bool) -> None:
         """Dropped stream in the log: the first drop at once, then a total at most every STREAM_DROP_LOG_S."""
@@ -639,6 +782,12 @@ class PhoneServer:
             if s is None or not s.video_at or time.monotonic() - s.video_at > SEEN_FOR_S:
                 return None
             return s.video
+
+    def paused(self, code: str) -> bool:
+        """Its phone paused the camera (still connected, sending nothing): said on the leaf's pop-up."""
+        with self.lock:
+            relay = self.relays.get(code)
+        return relay is not None and relay.paused()
 
     def connected(self, code: str) -> bool:
         with self.lock:
@@ -927,9 +1076,11 @@ def _handler(server: PhoneServer, phone: bool):
                     session.seen = now = time.monotonic()
                     if now - told_at >= HEALTH_EVERY_S:  # phone.health: pushed, so the phone needn't ask
                         told_at, behind = now, relay.behind_ms()
-                        if behind or told:
-                            server.tell("phone.health", {"code": code, "behindMs": behind})
-                        told = behind
+                        gap = relay.sound_behind_ms()
+                        apart = gap is not None and abs(gap) >= SOUND_GAP_SAY_MS
+                        if behind or told or apart:
+                            server.tell("phone.health", {"code": code, "behindMs": behind, "soundBehindMs": gap})
+                        told = behind or apart
             except (OSError, ValueError) as exc:
                 log.info("phone camera: the phone's stream ended after %.1f s (%s: %s)", time.monotonic() - began,
                          type(exc).__name__, str(exc)[:120])
@@ -987,7 +1138,9 @@ def _handler(server: PhoneServer, phone: bool):
                     with server.lock:
                         relay = server.relays.get(code)
                     behind = relay.behind_ms() if relay is not None else 0
-                    self._send(200, json.dumps({"behindMs": behind}).encode(), "application/json")
+                    gap = relay.sound_behind_ms() if relay is not None else None
+                    self._send(200, json.dumps({"behindMs": behind, "soundBehindMs": gap}).encode(),
+                               "application/json")
                     return
                 with server.lock:
                     answer = session.answer

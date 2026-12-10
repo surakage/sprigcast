@@ -102,7 +102,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
         "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
-        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs")},
+        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
         "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice")},
@@ -280,8 +280,10 @@ EVENTS: dict[str, dict[str, Any]] = {
     "phone.keyframe": {"group": "phone", "about": "The engine just opened this Phone leaf's stream: the phone sends "
                        "a keyframe now (at most once a second per leaf).", "fields": ["code"]},
     "phone.health": {"group": "phone", "about": "How far behind this PC is taking a phone's stream, about once a "
-                     "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
-                     "fields": ["code", "behindMs"]},
+                     "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). "
+                     "soundBehindMs: how much later its sound arrives than its picture of the same moment (null: "
+                     "not known); also sent while that is 200 ms or more either way.",
+                     "fields": ["code", "behindMs", "soundBehindMs"]},
     "replay.started": {"group": "plugin", "plugin": "Instant replay", "about": "A replay started playing.",
                        "fields": ["source", "sourceId", "seconds", "speed"]},
     "replay.ended": {"group": "plugin", "plugin": "Instant replay", "about": "A replay ended.",

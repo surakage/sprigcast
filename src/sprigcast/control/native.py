@@ -1766,7 +1766,8 @@ class NativeApi:
             kind = "screen" if source.settings.get("phone_kind") == "screen" else "camera"  # a Phone Screen leaf
             out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
                         "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
-                        "live": srv.connected(code), "state": session.state if session is not None else "",
+                        "live": srv.connected(code),
+                        "state": "paused" if srv.paused(code) else session.state if session is not None else "",
                         "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
                         "battery": _battery(session)})
         return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)

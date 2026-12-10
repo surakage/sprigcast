@@ -962,14 +962,16 @@
     {
       "name": "phone.health",
       "group": "phone",
-      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
+      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way.",
       "fields": [
         "code",
-        "behindMs"
+        "behindMs",
+        "soundBehindMs"
       ],
       "fieldTypes": {
         "code": "string",
-        "behindMs": "integer"
+        "behindMs": "integer",
+        "soundBehindMs": "integer"
       }
     },
     {
