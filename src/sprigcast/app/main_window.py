@@ -98,6 +98,7 @@ from sprigcast.app.build_stage import (
     ROLE_OPENS,
     ROLE_SPRIG,
     ROLE_LOCKED,
+    ROLE_SOURCE,
     ROLE_SWATCH,
     ROLE_TAG,
     BuildBar,
@@ -5509,18 +5510,26 @@ class MainWindow(QMainWindow):
 
     def _refresh_sources(self, keep_row: int | None = None) -> None:
         self._updating = True
-        scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
-        self.source_list.clear()
         scene = self._scene()
-        if scene is not None:
-            for item in reversed(scene.items):  # top-most first, like OBS
-                row = QListWidgetItem(self._source_label(item.source))
-                self._inside_roles(row, item.source, scene.canvas)
+        items = list(reversed(scene.items)) if scene is not None else []  # top-most first, like OBS
+        rows = self.source_list
+        same = rows.count() == len(items) and all(
+            rows.item(n).data(ROLE_SOURCE) == item.source for n, item in enumerate(items))
+        if same and items:
+            # The same leaves in the same order: their rows are updated where they are. Rebuilding the list on
+            # every refresh (plugins going on and off air) fought the mouse wheel: it stopped part way down and
+            # jumped between the top and the middle (Dew, build 7, 15 plugin leaves).
+            for n, item in enumerate(items):
+                self._fill_inside_row(rows.item(n), item, scene.canvas)
+        else:
+            scrolled = rows.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
+            rows.clear()
+            for item in items:
+                row = QListWidgetItem()
                 row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsDragEnabled)
-                row.setCheckState(Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked)
-                row.setData(ROLE_LOCKED, bool(item.locked))
-                self.source_list.addItem(row)
-        keep_scroll(self.source_list, scrolled)
+                self._fill_inside_row(row, item, scene.canvas)
+                rows.addItem(row)
+            keep_scroll(rows, scrolled)
         if keep_row is not None and 0 <= keep_row < self.source_list.count():
             self.source_list.setCurrentRow(keep_row)  # scrolls only if that row is out of view
         empty = self.source_list.count() == 0
@@ -5556,6 +5565,21 @@ class MainWindow(QMainWindow):
                     row.setData(0, ROLE_COLOUR, colour)
         finally:
             self._updating = was
+
+    def _fill_inside_row(self, row: QListWidgetItem, item: SceneItem, canvas_id: str) -> None:
+        """One Leaves row: its words, what it draws, its tick and lock. Only what changed is set, so an unchanged
+        row isn't laid out or drawn again."""
+        text = self._source_label(item.source)
+        if row.text() != text:
+            row.setText(text)
+        self._inside_roles(row, item.source, canvas_id)
+        if row.data(ROLE_SOURCE) != item.source:
+            row.setData(ROLE_SOURCE, item.source)
+        check = Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
+        if row.checkState() != check:
+            row.setCheckState(check)
+        if row.data(ROLE_LOCKED) != bool(item.locked):
+            row.setData(ROLE_LOCKED, bool(item.locked))
 
     def _inside_roles(self, row: QListWidgetItem, source_id: str, canvas_id: str) -> None:
         """What the Inside list draws: the plain name, a quiet tag, and a sprig's own contents."""
@@ -5648,9 +5672,12 @@ class MainWindow(QMainWindow):
         """Record My Screen, or Stop Recording My Screen while it runs (the menu and the tray say the same)."""
         on = getattr(self, "_screen_session", None) is not None
         text = tt("Stop Recording My Screen") if on else tt("Record My Screen")
+        from shiboken6 import isValid
+
         for action in (getattr(self, "screen_record_action", None),
                        getattr(getattr(self, "tray", None), "screen_action", None)):
-            if action is not None:
+            # (Dew, build 7) a menu rebuilt since let its action go: "Internal C++ object already deleted"
+            if action is not None and isValid(action):
                 action.setText(text)
 
     def _end_screen_recording(self) -> None:

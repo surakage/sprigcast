@@ -290,6 +290,7 @@ ROLE_LOCKED = Qt.ItemDataRole.UserRole + 26  # True when it can't be moved or pi
 # A sprig row whose gear can't open settings (it holds more than one leaf): its tool is a green sprig tile that opens
 # the sprig, so it never looks like settings (Dew's sweep 1: the gear on Critter Catch's row opened the sprig)
 ROLE_OPENS = Qt.ItemDataRole.UserRole + 27
+ROLE_SOURCE = Qt.ItemDataRole.UserRole + 28  # the source id the row stands for (an in-place refresh matches on it)
 ROW_H, CHILD_H, EYE_W = 44, 24, 30  # (V1 mockup 10: roomy rows, 26 px tiles)
 ACTION_W = 26  # each of the row's icons at the end: lock, settings, remove
 ACTIONS = ("lock", "settings", "remove")
@@ -772,6 +773,16 @@ class InsideList(QListWidget):
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
         return super().event(event) if handled is None else handled
 
+    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        # The row a drag starts from is the row pressed: currentRow() isn't always it (after a move rebuilds the
+        # list, or on the first drag), and a drop measured from the wrong row did nothing (Dew, build 7).
+        self._pressed_row = self.indexAt(event.position().toPoint()).row()
+        super().mousePressEvent(event)
+
+    def _dragged_row(self) -> int:
+        row = getattr(self, "_pressed_row", -1)
+        return row if 0 <= row < self.count() else self.currentRow()
+
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
@@ -810,7 +821,7 @@ class InsideList(QListWidget):
         if event.source() is not self:
             super().dragMoveEvent(event)
             return
-        slot = self._slot_at(event.position().y(), self.currentRow())
+        slot = self._slot_at(event.position().y(), self._dragged_row())
         if slot != getattr(self, "_drop_slot", None):
             self._drop_slot = slot
             self.viewport().update()
@@ -846,7 +857,7 @@ class InsideList(QListWidget):
             event.accept()
             self.sprig_dropped.emit(bytes(event.mimeData().data(SPRIG_MIME)).decode())
             return
-        source = self.currentRow()
+        source = self._dragged_row()
         slot = self._slot_at(event.position().y(), source)
         target = slot - 1 if slot > source else slot  # the slot counts the row being moved
         event.setDropAction(Qt.DropAction.IgnoreAction)
