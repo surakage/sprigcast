@@ -28,6 +28,12 @@ class PhoneLog {
   /// Off until the streamer turns it on in the menu.
   static final sendToPc = ValueNotifier<bool>(false);
 
+  /// True while the app is out of sight (another app or the lock screen is in front); sends wait for its return.
+  static final away = ValueNotifier<bool>(false);
+
+  /// Told when a line joins [unsent], so the sender wakes only when there is something to send.
+  static void Function()? onNew;
+
   static Directory? folder;
   static IOSink? _sink;
   static int _bytes = 0;
@@ -83,6 +89,7 @@ class PhoneLog {
     if (sendToPc.value) {
       unsent.add(line);
       if (unsent.length > keepLines) unsent.removeRange(0, unsent.length - keepLines);
+      onNew?.call();
     }
     final sink = _sink;
     if (sink == null) return;
@@ -151,19 +158,41 @@ class LogSender {
 
   bool get pcTakesLogs => features().contains('phone.log');
 
-  /// While connected: send new lines every 30 s when the streamer turned sending on.
+  /// While connected and sending is on: new lines go to the PC in one batch up to 30 s after the first of them,
+  /// and only while the app is in sight. Nothing runs while nothing new is logged.
   void connected(bool on) {
     _connected = on;
     arm();
   }
 
-  /// Starts or stops the 30 s sends (call after the menu switch changes).
+  /// Starts or stops sending (call after the menu switch changes).
   void arm() {
     _timer?.cancel();
     _timer = null;
-    if (!_connected || !PhoneLog.sendToPc.value || !pcTakesLogs) return;
-    sendNew();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => sendNew());
+    PhoneLog.away.removeListener(_awayChanged);
+    if (PhoneLog.onNew == _soon) PhoneLog.onNew = null;
+    if (!_on) return;
+    PhoneLog.onNew = _soon;
+    PhoneLog.away.addListener(_awayChanged);
+    if (!PhoneLog.away.value) sendNew();
+  }
+
+  bool get _on => _connected && PhoneLog.sendToPc.value && pcTakesLogs;
+
+  /// A line arrived: send within 30 s, unless a send is already waiting or the app is out of sight.
+  void _soon() {
+    if (_timer?.isActive == true || PhoneLog.away.value || !_on) return;
+    _timer = Timer(const Duration(seconds: 30), sendNew);
+  }
+
+  /// Back in sight: send what gathered while away (the iPhone screen share writes its log then); out of sight: wait.
+  void _awayChanged() {
+    if (PhoneLog.away.value) {
+      _timer?.cancel();
+      _timer = null;
+    } else if (_on) {
+      sendNew();
+    }
   }
 
   Future<void> sendNew() async {
@@ -181,6 +210,8 @@ class LogSender {
     } finally {
       _busy = false;
     }
+    // lines that came in during the send, or a failed send, go with the next batch
+    if (PhoneLog.unsent.isNotEmpty && _on) _soon();
   }
 
   /// The menu's Send Logs Now: the last lines once, whether sending is on or not. Answers what to tell the streamer.
@@ -196,5 +227,8 @@ class LogSender {
     }
   }
 
-  void dispose() => _timer?.cancel();
+  void dispose() {
+    _connected = false;
+    arm();
+  }
 }

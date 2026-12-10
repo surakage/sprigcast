@@ -233,8 +233,9 @@ object DirectScreen {
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            // a still screen gives no new pictures: repeat the last one every 250 ms so SprigCast keeps showing it
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L)
+            // a still screen gives no new pictures: repeat the last one every 500 ms so SprigCast keeps showing it
+            // (same as the iPhone; SprigCast holds the last picture for 2 s, so 2 per second is plenty)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
             if (hevc) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
             } else {
