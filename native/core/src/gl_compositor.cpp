@@ -8,6 +8,7 @@
 // glsl_engine writes. Not here yet: the Background filter, which the Python engine on a Mac or Linux doesn't draw
 // either; such an item is drawn as it is.
 #include "compose_math.h"
+#include "memory_cap.h"
 #include "gl_internal.h"
 #include "shader_gl.h"
 
@@ -387,7 +388,7 @@ struct Renderer {
             w = std::min(p.size_w, SHADER_ROOM_MAX);
             h = std::min(p.size_h, SHADER_ROOM_MAX);
         }
-        if (comp.shaded.size() > 256) comp.shaded.clear();
+        if (comp.shaded.size() > (sc::small_memory() ? 16u : 256u)) comp.shaded.clear();  // memory_cap.h
         Shaded &s = comp.shaded[std::make_pair(source, fx.shader)];
         if (s.started < 0) s.started = time;
         s.used = seconds_steady();

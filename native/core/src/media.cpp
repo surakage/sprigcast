@@ -12,6 +12,7 @@
 #include "media.h"
 #include "phone_turn.h"
 #include "simd_rows.h"
+#include "memory_cap.h"
 
 #include "camera_reader.h"
 #include "ffmpeg.h"
@@ -186,6 +187,7 @@ AVPixelFormat pick_format(AVCodecContext *ctx, const AVPixelFormat *offered) {
 // ---- the player -----------------------------------------------------------------------------------------------
 
 constexpr size_t MAX_HELD_FRAMES = 128;   // a held-back camera keeps at most this many (1 s at 120 fps)
+constexpr size_t SMALL_HELD_BYTES = size_t(64) << 20;  // and on a small PC (memory_cap.h) at most this much
 constexpr double MAX_DELAY_S = 1.0;
 constexpr size_t AHEAD_FRAMES = 3;       // pictures decoded ahead of the one on screen (a 1080p picture is 3-5 MB)
 constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playing
@@ -275,6 +277,23 @@ using PicturePtr = std::shared_ptr<const Picture>;
 constexpr size_t SPARE_PICTURES = 16;
 constexpr size_t SPARE_BYTES = size_t(96) << 20;
 constexpr size_t SPARE_AT_LEAST = size_t(256) << 10;  // smaller ones the heap reuses well by itself
+// A small PC (memory_cap.h) keeps half as many spares, and a third of the bytes; the log says so once.
+size_t spare_pictures() { return sc::small_memory() ? SPARE_PICTURES / 2 : SPARE_PICTURES; }
+size_t spare_bytes_cap() {
+    static const bool held = [] {  // not "small": Windows headers #define small as char
+        const bool on = sc::small_memory();
+        if (on) {
+            char text[200];
+            std::snprintf(text, sizeof text,
+                          "media: this PC has %.1f GB of memory, so the engine keeps less in hand (spare pictures, "
+                          "pictures decoded ahead, a held-back camera at most 64 MB)",
+                          static_cast<double>(sc::memory_total()) / (1024.0 * 1024.0 * 1024.0));
+            sc::log_line(SC_LOG_INFO, text);
+        }
+        return on;
+    }();
+    return held ? SPARE_BYTES / 3 : SPARE_BYTES;
+}
 
 struct Spares {
     std::mutex lock;
@@ -304,11 +323,12 @@ std::vector<uint8_t> spare_bytes(size_t n) {
 }
 
 void keep_bytes(std::vector<uint8_t> &&bytes) {
-    if (bytes.capacity() < SPARE_AT_LEAST || bytes.capacity() > SPARE_BYTES) return;
+    const size_t cap = spare_bytes_cap();  // (first: its log line says a small PC's cap once, whatever this is)
+    if (bytes.capacity() < SPARE_AT_LEAST || bytes.capacity() > cap) return;
     std::vector<std::vector<uint8_t>> dropped;  // freed after the lock
     Spares &s = spares();
     std::lock_guard<std::mutex> hold(s.lock);
-    while (!s.kept.empty() && (s.kept.size() >= SPARE_PICTURES || s.bytes + bytes.capacity() > SPARE_BYTES)) {
+    while (!s.kept.empty() && (s.kept.size() >= spare_pictures() || s.bytes + bytes.capacity() > cap)) {
         s.bytes -= s.kept.front().capacity();
         dropped.push_back(std::move(s.kept.front()));
         s.kept.pop_front();
@@ -1347,10 +1367,19 @@ bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t seria
         }
         t = now_s();
         while (frames.size() >= MAX_HELD_FRAMES) frames.pop_front();
+        if (sc::small_memory()) {  // a small PC: at most SMALL_HELD_BYTES held back (the oldest go first)
+            size_t held = picture->data.size();
+            for (const auto &f : frames) held += f.second->data.size();
+            while (!frames.empty() && held > SMALL_HELD_BYTES) {
+                held -= frames.front().second->data.size();
+                frames.pop_front();
+            }
+        }
     } else if (live) {  // a camera never waits for the screen: an older picture nobody took is dropped
         while (frames.size() >= 2) frames.pop_front();
     } else {
-        wake.wait(hold, [&] { return !current(gen, serial) || frames.size() < AHEAD_FRAMES; });
+        const size_t ahead = sc::small_memory() ? AHEAD_FRAMES - 1 : AHEAD_FRAMES;  // a small PC: one less
+        wake.wait(hold, [&] { return !current(gen, serial) || frames.size() < ahead; });
     }
     if (!current(gen, serial)) return false;
     picture_bytes = std::max<uint64_t>(picture_bytes, picture->data.size());
