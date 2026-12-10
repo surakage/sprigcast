@@ -264,6 +264,73 @@ void main() {
         expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
       });
 
+      testWidgets('keys from my PC, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        var answer = 'send';
+        Future<Map<String, dynamic>> ask() async {
+          if (answer == 'declined') throw ApiError('declined', 'The streamer said no.');
+          return {
+            'places': [
+              {'service': 'twitch', 'name': 'Twitch', 'server': 'rtmp://live.twitch.tv/app', 'key': 'live_pc_key'},
+              {'service': 'youtube', 'name': 'YouTube', 'server': '', 'key': 'yt-pc-key'},
+              {'service': 'facebook', 'name': 'Facebook', 'server': '', 'key': 'fb'},
+              {'service': 'kick', 'name': 'Kick', 'server': '', 'key': ''},
+            ],
+          };
+        }
+
+        await show(
+          tester,
+          Scaffold(
+            body: SafeArea(
+              child: ListView(
+                padding: w < 340
+                    ? const EdgeInsets.fromLTRB(10, 10, 10, 16)
+                    : const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                children: [GoLiveSetup(setup: s!, onNext: () {}, askPc: ask)],
+              ),
+            ),
+          ),
+        );
+        expect(find.text('Get Keys From My PC'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golfrompc');
+
+        await tester.tap(find.byKey(const Key('keysFromPc')));
+        await tester.pump();
+        await tester.pump();
+        expect(s.keys['twitch'], 'live_pc_key');
+        expect(s.keys['youtube'], 'yt-pc-key');
+        expect(s.keys.containsKey('kick'), isFalse);
+        expect(s.servers.containsKey('twitch'), isFalse, reason: 'the default server is not kept as own');
+        expect(find.text('2 Keys Saved'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, 'golfrompc-done');
+
+        answer = 'declined';
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+        await tester.tap(find.byKey(const Key('keysFromPc')));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Not Sent'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+      });
+
+      testWidgets('no PC, no button, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        await show(
+          tester,
+          Scaffold(
+            body: ListView(
+              children: [GoLiveSetup(setup: s!, onNext: () {})],
+            ),
+          ),
+        );
+        expect(find.byKey(const Key('keysFromPc')), findsNothing);
+      });
+
       testWidgets('Ready Check, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
