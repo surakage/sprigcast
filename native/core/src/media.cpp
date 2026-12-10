@@ -11,6 +11,7 @@
 #include "base.h"
 #include "media.h"
 #include "phone_turn.h"
+#include "simd_rows.h"
 
 #include "camera_reader.h"
 #include "ffmpeg.h"
@@ -1551,12 +1552,8 @@ PicturePtr card_to_memory(const Picture &on_card) {
     uint8_t *uv = y + static_cast<size_t>(w) * h;
     copy_rows(y, w, cpu->data[0], cpu->linesize[0], w, h);
     for (int row = 0; row < ch; ++row) {
-        const uint8_t *from = cpu->data[1] + row * cpu->linesize[1];
         uint8_t *to_row = uv + static_cast<size_t>(row) * w;
-        for (int x = 0; x < cw; ++x) {
-            to_row[x] = from[2 * x];
-            to_row[cw + x] = from[2 * x + 1];
-        }
+        sc::split_uv(cpu->data[1] + row * cpu->linesize[1], to_row, to_row + cw, cw);
     }
     return pic;
 }
@@ -1634,12 +1631,8 @@ PicturePtr make_picture(Held &held, const AVFrame *f, int ow, int oh, bool small
         copy_rows(y, ow, f->data[0], f->linesize[0], ow, oh);
         if (f->format == AV_PIX_FMT_NV12) {  // U and V share one plane, UVUV...
             for (int row = 0; row < ch; ++row) {
-                const uint8_t *from = f->data[1] + row * f->linesize[1];
                 uint8_t *to_row = uv + static_cast<size_t>(row) * ow;
-                for (int x = 0; x < cw; ++x) {
-                    to_row[x] = from[2 * x];
-                    to_row[cw + x] = from[2 * x + 1];
-                }
+                sc::split_uv(f->data[1] + row * f->linesize[1], to_row, to_row + cw, cw);
             }
         } else {
             copy_rows(uv, ow, f->data[1], f->linesize[1], cw, ch);
