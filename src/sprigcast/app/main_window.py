@@ -2132,14 +2132,7 @@ class MainWindow(QMainWindow):
                     self._fill_link_menu(link, scene)
             else:
                 part = self.collection.main_part(scene)
-                for canvas in self.collection.canvases:
-                    show = self.collection.active_scene(canvas.id)
-                    if show is None:
-                        continue
-                    action = menu.addAction(tt("Add to “{value}”  ({id})", value=literal(show.name), id=canvas.id))
-                    if self.collection.contains(part, show.id):
-                        action.setEnabled(False)
-                    action.triggered.connect(lambda _=False, pid=part.id, sid=show.id: self._add_part_source(pid, sid))
+                self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
                 menu.addSeparator()
                 states = menu.addAction(tt("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
                 states.setToolTip(tr("Looks for this {PART} that you switch between in Live, like “Alert showing”", PART=PART))
@@ -6553,6 +6546,27 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_all()
         self._show_part_editor()
+
+    def _fill_add_to(self, menu, part) -> None:
+        """A sprig's right-click "Add “Starting Soon” To ›": every bloom, under its canvas, with the one you're building
+        first. It named only the bloom on air, so right-clicking Starting Soon offered "Add to “Be Right Back”"
+        and read as if it were about Be Right Back (user 2026-12-09)."""
+        canvases = [c for c in self.collection.canvases if c.enabled and self.collection.scenes_for(c.id)]
+        building = getattr(self, "last_bloom_id", None)
+        by_id = {c.id: c for c in self.collection.sources}
+
+        def holds(bloom) -> bool:
+            return any(self.collection.part_of(by_id[i.source]) is part for i in bloom.items if i.source in by_id)
+        for canvas in canvases:
+            if len(canvases) > 1:
+                menu.heading(tt(canvas.id))
+            blooms = self.collection.scenes_for(canvas.id)
+            blooms.sort(key=lambda b: b.id != building)  # the bloom you're building first, the rest in list order
+            for bloom in blooms:
+                action = menu.addAction(literal(bloom.name))
+                if self.collection.contains(part, bloom.id) or holds(bloom):
+                    action.setEnabled(False)  # already in it, or it would hold itself
+                action.triggered.connect(lambda _=False, pid=part.id, sid=bloom.id: self._add_part_source(pid, sid))
 
     def _add_part_source(self, part_id: str, target_id: str | None = None) -> None:
         """Place a part in the selected scene (or in `target_id`, which becomes the selected scene)."""

@@ -675,3 +675,39 @@ def test_screenshots_leave_out_what_is_only_for_show_however_deep(compositor):
     for source in engine._sources.values():
         source.stop()
     compositor.parts = {}
+
+
+def test_a_sprigs_add_to_menu_names_it_and_lists_every_bloom(app, tmp_path, monkeypatch):
+    """(user 2026-12-09) right-clicking Starting Soon offered only "Add to “Be Right Back”" (the bloom on air), which
+    read as if it were about Be Right Back: now "Add “Starting Soon” To ›" with every bloom under its canvas."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    from sprigcast.app.main import load_collection
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.app.menu_look import V1Menu
+    from sprigcast.core.scene import Scene
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PartsAddTo")
+    QSettings().clear()
+    col = load_collection(tmp_path / "scenes.json")
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        part = Scene(id=col.new_id("part"), name="Starting Soon", canvas="horizontal", kind="part")
+        col.scenes.append(part)
+        bloom = col.scenes_for("horizontal")[0]
+        w._add_part_source(part.id, bloom.id)
+        menu = V1Menu("", w)
+        w._fill_add_to(menu, part)
+        names = [a.text() for a in menu.actions() if not a.isSeparator()]
+        for canvas in col.canvases:
+            for b in col.scenes_for(canvas.id):
+                assert b.name in names
+        placed = next(a for a in menu.actions() if a.text() == bloom.name)
+        assert not placed.isEnabled()  # already in it
+        others = [a for a in menu.actions() if a.text() not in (bloom.name, "") and a.isEnabled()]
+        assert others
+    finally:
+        w.close()
