@@ -5127,6 +5127,9 @@ class MainWindow(QMainWindow):
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
         self._send_whole(another_garden)
+        if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
+            self._garden_left = True
+            self._settle_blooms = None
         ids = {s.id for s in self.collection.scenes}
         if self.selected_scene_id not in ids:
             self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
@@ -10989,7 +10992,18 @@ class MainWindow(QMainWindow):
         from sprigcast.core import painted, pacing
 
         painted.forget_art()
-        pacing.tidy()
+        if getattr(self, "_garden_left", False):
+            # A garden switch: the old garden's leaves, plugin cards and pages sit in reference cycles that tidy()
+            # had already frozen, so only a look through everything frees them, and until then the heaps can't
+            # give them back (PC build 6: 354 MB before Test Garden, ~790 MB private / 849 MB committed back in
+            # Main 3 minutes later, as SprigCast wasn't minimized). Once per switch, at rest, nothing going out.
+            self._garden_left = False
+            before = pacing.private_mb()
+            ms = pacing.settle()
+            log.info("after the garden switch: looked through everything in %.0f ms (private %.0f MB before)", ms,
+                     before)
+        else:
+            pacing.tidy()
         self._sweep_due = True
         if self.isMinimized():
             self._sweep_if_due()

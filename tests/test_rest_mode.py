@@ -136,3 +136,30 @@ def test_memory_is_given_back_a_minute_after_start_and_after_each_bloom_switch(c
         w._check_rest()
         clock["now"] += 2
     assert w.rests == 2
+
+
+def test_the_rest_after_a_garden_switch_looks_through_everything_once(monkeypatch):
+    """PC build 6: back in Main after Test Garden, ~450 MB stayed committed. The old garden's cycles were frozen by
+    tidy(), so the rest after a garden switch runs settle() (frozen included), once; later rests tidy as before."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core import painted, pacing
+
+    seen = []
+    monkeypatch.setattr(pacing, "settle", lambda: seen.append("settle") or 5.0)
+    monkeypatch.setattr(pacing, "tidy", lambda: seen.append("tidy") or (0, 0.0))
+    monkeypatch.setattr(pacing, "trim_working_set_later", lambda done=None, compact=False: seen.append("trim"))
+    monkeypatch.setattr(painted, "forget_art", lambda: None)
+
+    class Window:
+        _rest_if_idle, _busy_with_outputs = MainWindow._rest_if_idle, MainWindow._busy_with_outputs
+        recording = streaming = replay = None
+        _garden_left = True
+
+        def isMinimized(self):
+            return False
+
+    w = Window()
+    w._rest_if_idle()
+    assert seen == ["settle", "trim"] and w._garden_left is False
+    w._rest_if_idle()
+    assert seen[2:] == ["tidy", "trim"]
