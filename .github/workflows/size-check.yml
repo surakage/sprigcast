@@ -23,7 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
+        # one job per screen: the macOS runner takes ~15 min for one screen's windows (main window alone ~2 min)
+        screen: ["1024x768", "1280x800", "1366x768", "1920x1080", "4K"]
     runs-on: ${{ matrix.os }}
+    name: sizes (${{ matrix.os }}, ${{ matrix.screen }})
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -43,10 +46,11 @@ jobs:
         env:
           PYTHONPATH: src
           QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
-        run: python tools/sizecheck.py --pictures size-pictures
+          SIZECHECK_SCREEN_S: "1800"
+        run: python tools/sizecheck.py "${{ matrix.screen }}" --pictures size-pictures
       - uses: actions/upload-artifact@v4
         if: ${{ failure() }}
         with:
-          name: size-pictures-${{ runner.os }}
+          name: size-pictures-${{ runner.os }}-${{ matrix.screen }}
           path: size-pictures
           retention-days: 14

@@ -100,7 +100,7 @@ def _config(name: str) -> Path:
     return path
 
 
-SCREEN_S = 420  # one screen's windows; a hung window is stopped sooner (faulthandler, WINDOW_S)
+SCREEN_S = int(os.environ.get("SIZECHECK_SCREEN_S", "420"))  # one screen's windows (macOS CI: ~20 min); a hung window is stopped sooner (faulthandler, WINDOW_S)
 
 
 def _watch(args: list[str], env: dict, cwd: Path, log: Path):
