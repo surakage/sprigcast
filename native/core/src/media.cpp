@@ -1135,6 +1135,23 @@ void Core::open(Held &held, const std::string &file) {
     if (!held.pkt || !held.frame) throw std::bad_alloc();
 }
 
+// A phone's own stream whose pictures don't say their colours (Android's encoder often leaves them out): read as an
+// HD picture's (BT.709), as players read an untagged HD video, not as BT.601, which turned the phone's reds and
+// greens a little off on the PC. SPRIGCAST_NO_PHONE_HD_COLOURS=1 reads them as BT.601 again. Asked at each open.
+bool phone_hd_colours_wanted() {
+#ifdef _WIN32
+    char buffer[8] = {};
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_NO_PHONE_HD_COLOURS", buffer, sizeof buffer);
+    return n == 0 || n >= sizeof buffer || buffer[0] == '0';
+#else
+    const char *value = std::getenv("SPRIGCAST_NO_PHONE_HD_COLOURS");
+    return !value || !*value || *value == '0';
+#endif
+}
+
+// An untagged picture this big is HD (either way round: a phone's tall screen too).
+bool hd_size(int w, int h) { return std::max(w, h) >= 1280 || std::min(w, h) >= 720; }
+
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 // SPRIGCAST_CAMERA_READER=ffmpeg reads every camera through FFmpeg's input, as before SprigCast had its own (to
 // compare the two on one PC). Asked at each open.
@@ -1946,6 +1963,17 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             if (held.adec) ff.avcodec_flush_buffers(held.adec);
         }
         int bad = 0;
+        // A phone's untagged pictures: BT.709 when HD (phone_hd_colours_wanted); said once an open.
+        const bool phone_hd = phone_stream.load() && phone_hd_colours_wanted();
+        bool phone_colours_said = false;
+        auto phone_colours = [&](const PicturePtr &picture, AVColorSpace tagged, int w, int h) {
+            if (!phone_hd || tagged != AVCOL_SPC_UNSPECIFIED || !hd_size(w, h) || picture->matrix == 709) return;
+            const_cast<Picture &>(*picture).matrix = 709;  // made just now: nobody else holds it yet
+            if (phone_colours_said) return;
+            phone_colours_said = true;
+            sc::log_line(SC_LOG_INFO, "media: the phone's pictures don't say their colours; read as HD (BT.709, " +
+                                          std::string(picture->full ? "full" : "TV") + " range)");
+        };
         bool have_sound_time = false;
         double sound_time = 0;
 
@@ -1979,8 +2007,11 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             const float shrink_now = shrink.load();  // a new size shows from the next picture on
             int ow, oh;
             shrunk(size_w, size_h, shrink_now, ow, oh);
+            const AVColorSpace tagged = f->colorspace;
+            const int made_w = f->width, made_h = f->height;
             PicturePtr picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera,
                                               camera && mirror.load());
+            phone_colours(picture, tagged, made_w, made_h);
             ff.av_frame_unref(f);
             {
                 std::lock_guard<std::mutex> hold(lock);
@@ -2022,6 +2053,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 int64_t pts = f->pts != AV_NOPTS_VALUE ? f->pts : f->best_effort_timestamp;
                 if (pts == AV_NOPTS_VALUE && pkt) pts = pkt->pts;
                 if (PicturePtr on_card_picture = card_picture(f)) {  // left on the engine's card, as it is
+                    phone_colours(on_card_picture, f->colorspace, f->width, f->height);
                     const double at_card =
                         (pts != AV_NOPTS_VALUE ? static_cast<double>(pts) * av_q2d(video->time_base) : 0.0) - origin;
                     ff.av_frame_unref(f);
