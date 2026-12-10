@@ -166,7 +166,8 @@ def flat(message: Any) -> Any:
     return out
 EVENT_GROUPS = ("bloom", "item", "sprig", "sound", "filter", "source", "output", "transition", "media", "custom",
                 "plugin", "garden", "path", "alert")
-HIGH_VOLUME = ("meters", "chat")  # only when asked for by name: meters about 15 a second, chat a line each
+HIGH_VOLUME = ("meters", "chat", "phone")  # only when asked for by name: meters about 15 a second, chat a line each,
+# phone (phone.keyframe, phone.health) only for the companion app
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio", "media")
 MAX_STEPS = 100  # in one {"steps": [...]} list
 MAX_WAIT_MS = 10 * 60 * 1000  # all its waits together
@@ -1745,6 +1746,7 @@ class NativeApi:
             "one has paired (paired).")
     def phone_cameras(self, data):
         from sprigcast.app import phone_camera
+        from sprigcast.app.phone_server import STREAM_CAPS
 
         phones = self._phone_cameras()
         srv = phone_camera.server() if phones else None
@@ -1754,10 +1756,10 @@ class NativeApi:
             session = srv.sessions.get(code)
             kind = "screen" if source.settings.get("phone_kind") == "screen" else "camera"  # a Phone Screen leaf
             out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
-                        "url": srv.phone_url(code),
+                        "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
                         "live": srv.connected(code), "state": session.state if session is not None else "",
-                        "paired": srv.paired(code)})
-        return {"cameras": out}
+                        "paired": srv.paired(code), "streamCaps": STREAM_CAPS})
+        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "
@@ -1773,7 +1775,7 @@ class NativeApi:
         with srv.lock:
             key = srv.new_key(code)
         log.info("control: an app took a phone camera key")
-        return {"url": srv.phone_url(code), "key": key}
+        return {"url": srv.phone_url(code), "key": key, "fingerprint": srv.fingerprint(), "pcId": srv.pc_id()}
 
     def _caller_name(self) -> str:
         """The asking app's paired name (Settings → Connections), else what it called itself; "" for a web link."""

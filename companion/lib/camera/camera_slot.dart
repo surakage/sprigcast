@@ -81,6 +81,30 @@ class CameraSlot extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// SprigCast renewed its certificate (Root: under 398 days, iOS refuses longer) and said so over the paired,
+  /// password-checked Control API (phone.cameras): pin the new one, so the link doesn't need linking again.
+  void repin(String fingerprint) {
+    final l = link;
+    if (l == null || l.fingerprint == fingerprint) return;
+    l.fingerprint = fingerprint;
+    keeper.save(l);
+  }
+
+  /// The PC has a new home address (found again by its advert): the leaf link follows, unless a share runs now.
+  void moveTo(String host, int? phonePort) {
+    final l = link;
+    final s = sender;
+    if (l == null || l.url.host == host && (phonePort == null || l.url.port == phonePort)) return;
+    if (s != null && s.state != Sending.off && s.state != Sending.failed) return;
+    final moved = CameraLink(
+      url: l.url.replace(host: host, port: phonePort ?? l.url.port),
+      key: l.key,
+      fingerprint: l.fingerprint,
+    );
+    keeper.save(moved);
+    use(moved);
+  }
+
   Future<void> forget() async {
     await sender?.stop();
     sender?.dispose();

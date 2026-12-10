@@ -52,7 +52,11 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => PhoneLog.add('app: ${state.name}');
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    PhoneLog.add('app: ${state.name}');
+    // inactive is only a moment (the notification shade, a call banner); hidden/paused is really out of sight
+    if (state != AppLifecycleState.inactive) PhoneLog.away.value = state != AppLifecycleState.resumed;
+  }
 
   @override
   void didChangePlatformBrightness() {
@@ -94,6 +98,7 @@ class SecurePairingStore implements PairingStore {
       host: host,
       port: int.tryParse(await _s.read(key: 'port') ?? '') ?? defaultPort,
       key: key,
+      pcId: await _s.read(key: 'pcId') ?? '',
     );
   }
 
@@ -102,11 +107,12 @@ class SecurePairingStore implements PairingStore {
     await _s.write(key: 'host', value: p.host);
     await _s.write(key: 'port', value: '${p.port}');
     await _s.write(key: 'key', value: p.key);
+    await _s.write(key: 'pcId', value: p.pcId);
   }
 
   @override
   Future<void> forget() async {
-    for (final k in ['host', 'port', 'key']) {
+    for (final k in ['host', 'port', 'key', 'pcId']) {
       await _s.delete(key: k);
     }
   }
@@ -135,22 +141,36 @@ class _RootState extends State<Root> {
   void initState() {
     super.initState();
     widget.store.load().then((saved) {
-      if (saved != null) _start(saved.host, saved.port, key: saved.key);
+      if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
     });
   }
 
-  void _start(String host, int port, {String? key, String? code}) {
+  void _start(String host, int port, {String? key, String? code, String pcId = ''}) {
     model?.dispose();
+    late final CompanionModel next;
+    // what's kept: the PC's address (which can move), the phone's key and the PC's id
+    void keep() {
+      final k = next.client.key;
+      if (k == null || k.isEmpty) return;
+      widget.store.save(Pairing(host: next.client.host, port: next.client.port, key: k, pcId: next.pcId));
+    }
+
     final client = SprigCastClient(
       host: host,
       port: port,
       key: key,
       code: code,
       events: CompanionModel.wanted,
-      onKey: (k) => widget.store.save(Pairing(host: host, port: port, key: k)),
+      onKey: (_) => keep(),
     );
-    final next = CompanionModel(client);
+    next = CompanionModel(client, pcId: pcId);
+    next.onPcId = (_) => keep();
+    final moved = client.onMoved;
+    client.onMoved = (h, p, phone) {
+      moved?.call(h, p, phone);
+      keep();
+    };
     next.addListener(_watch);
     model = next;
     client.connect();

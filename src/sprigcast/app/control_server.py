@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import logging
 from collections import deque
@@ -766,7 +767,19 @@ class ControlServer(QObject):
         log.info("control: listening on %s:%d%s", "all addresses" if lan else "localhost", port,
                  " with a password" if password else " without a password")
         self._write_info(self.local_key)
+        self._advertise(lan and bool(password))  # (phones are only let in with a password: needs_turning_on)
         return True
+
+    def _advertise(self, on: bool) -> None:
+        """Phones find this PC by itself on the home network (app/phone_mdns.py) while the API listens there."""
+        if not on and "sprigcast.app.phone_mdns" not in sys.modules:
+            return
+        try:
+            from sprigcast.app import phone_mdns
+
+            phone_mdns.sync(on, self.port if on else 0)
+        except Exception:  # noqa: BLE001 (being found by name is a nicety: the saved address still works)
+            log.exception("control: couldn't advertise this PC to phones")
 
     def _write_info(self, key: str) -> None:
         """api.json next to SprigCast's settings (this Windows user's own folder): the port and a key, so an app on
@@ -833,6 +846,7 @@ class ControlServer(QObject):
         self.keep_devices()  # closing or restarting: what's paired now is what the next start finds
         if self.server is None:
             return
+        self._advertise(False)
         self._remove_info()
         self.broadcast("ExitStarted", Sub.GENERAL, None)
         self.native_broadcast("app.closing", {})

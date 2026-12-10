@@ -609,6 +609,7 @@ MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
+    _phone_event = Signal(str, object)  # a phone-link event (phone server threads) for the Control API's apps
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
     _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
     muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
@@ -5712,6 +5713,11 @@ class MainWindow(QMainWindow):
                 self._phone_turn_wired = True
                 self._phone_turn_wake.connect(self._phone_turn_tick, Qt.ConnectionType.QueuedConnection)
             server.on_new_size = self._phone_turn_wake.emit  # queued to this thread: refit on the first new frame
+        if server is not None and getattr(server, "on_event", 1) is None:
+            if not getattr(self, "_phone_event_wired", False):
+                self._phone_event_wired = True
+                self._phone_event.connect(self._tell_phone_apps, Qt.ConnectionType.QueuedConnection)
+            server.on_event = self._phone_event.emit  # phone.keyframe, phone.health: queued to this thread
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -5723,6 +5729,11 @@ class MainWindow(QMainWindow):
                 timer.start()
             elif not has_phone:
                 timer.stop()
+
+    def _tell_phone_apps(self, name: str, data: object) -> None:
+        control = getattr(self, "control", None)
+        if control is not None and isinstance(data, dict):
+            control.native_broadcast(name, data)
 
     def _phone_turn_tick(self) -> None:
         if self._turn_phone_cameras():

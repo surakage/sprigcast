@@ -1,5 +1,7 @@
 """Phone chat (Tools → Phone Chat): chat lines out to apps, chat.recent, the /phone page and its window."""
 
+import re
+
 import pytest
 from PySide6.QtCore import QObject, Signal
 from test_control_api import FakeHost, _collection, _qt
@@ -203,10 +205,14 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
                                                 settings={"phone": "abc123", "url": ""}))
     api = NativeApi(host)
     out = api.run("phone.cameras", {})
+    from sprigcast.app.phone_server import STREAM_CAPS
+
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
-                                "live": False, "state": "", "paired": False}]}
+                                "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
+                                "streamCaps": STREAM_CAPS}], "pcId": srv.pc_id()}
+    assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
-    assert got["key"] and got["url"] == ""  # no page running here: no address yet
+    assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet
     with srv.lock:
         assert srv.knows("abc123", got["key"]) and not srv.knows("abc123", "other")
     assert api.run("phone.cameras", {})["cameras"][0]["paired"]
@@ -230,9 +236,14 @@ def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
     assert NativeApi(host).run("phone.cameras", {})["cameras"][0]["kind"] == "screen"
 
 
-def test_phone_cameras_with_none():
+def test_phone_cameras_with_none(tmp_path, monkeypatch):
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
     api = NativeApi(FakeHost(_collection()))
-    assert api.run("phone.cameras", {}) == {"cameras": []}
+    assert api.run("phone.cameras", {}) == {"cameras": [], "pcId": srv.pc_id()}  # (the app keeps it for mDNS)
 
 
 def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
