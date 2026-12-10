@@ -97,7 +97,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "service", "sourceId", "sprigId", "step", "text", "title", "was", "from", "at", "event", "raid", "raidLogin",
         "list", "during", "userLogin", "tier", "currency", "amountText", "giftName", "messageId", "redemptionId",
         "status", "choice", "choiceId", "winner", "args", "user_id", "reward_id", "tier", "money", "ref", "picture",
-        "kind", "color", "code")},
+        "kind", "color", "code", "model")},
     **{name: "number" for name in (
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
@@ -105,7 +105,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
-        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice")},
+        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
         "badges", "rewards", "goals")},
@@ -284,6 +284,9 @@ EVENTS: dict[str, dict[str, Any]] = {
                      "soundBehindMs: how much later its sound arrives than its picture of the same moment (null: "
                      "not known); also sent while that is 200 ms or more either way.",
                      "fields": ["code", "behindMs", "soundBehindMs"]},
+    "phone.usb": {"group": "phone", "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb "
+                  "reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app "
+                  "can move over to the cable without waiting for its next look.", "fields": ["usb", "model"]},
     "replay.started": {"group": "plugin", "plugin": "Instant replay", "about": "A replay started playing.",
                        "fields": ["source", "sourceId", "seconds", "speed"]},
     "replay.ended": {"group": "plugin", "plugin": "Instant replay", "about": "A replay ended.",
@@ -353,7 +356,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
                                          "sending now), state, paired, streamCaps (what /stream takes, as /caps), battery "
                                          "({pct, charging} as phone.update last said, or null)}"),
-                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)")],
+                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"),
+                      ("usb", "boolean", "an Android phone reaches this PC by cable (adb reverse of the page's and the "
+                                         "API's ports): the app can try 127.0.0.1 first")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),

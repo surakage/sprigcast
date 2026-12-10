@@ -62,6 +62,9 @@ object DirectScreen {
     private class Chunk(val bytes: ByteArray, val video: Boolean, val key: Boolean, val at: Long = System.nanoTime())
 
     @Volatile private var running = false
+
+    /** Sending over the USB cable (adb reverse to 127.0.0.1, Root PR 1617): leaving Wi-Fi doesn't matter then. */
+    @Volatile private var overUsb = false
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var video: MediaCodec? = null
@@ -135,6 +138,7 @@ object DirectScreen {
         displays = dm
         quietContext = context.applicationContext
         if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && startSound(p)) PhoneQuiet.quiet(context)
+        overUsb = android.net.Uri.parse(url).host == "127.0.0.1"
         startSending(url, key, fingerprint)
         PhoneWatch.sharing(context, true)
         stepDown(PhoneWatch.steppedDown)
@@ -169,7 +173,7 @@ object DirectScreen {
 
     /** Wi-Fi has been gone for 3 s (PhoneWatch): stop with a clear note instead of a minute of retries. */
     fun leftWifi() {
-        if (!running) return
+        if (!running || overUsb) return
         stop()
         tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
     }

@@ -105,6 +105,7 @@ FEATURES = (
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
     "phone.link",          # phone.cameras: code, fingerprint, pcId, streamCaps; event group "phone" by name:
                            # phone.keyframe, phone.health; mDNS _sprigcast._tcp (phone-link-protocol.md)
+    "phone.usb",           # phone.cameras usb: a phone plugged in by cable reaches the page and API on 127.0.0.1
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
@@ -1770,7 +1771,10 @@ class NativeApi:
                         "state": "paused" if srv.paused(code) else session.state if session is not None else "",
                         "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
                         "battery": _battery(session)})
-        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
+        from sprigcast.app import phone_usb
+
+        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
+                "usb": phone_usb.usb()}  # a phone reaches this PC by cable (adb reverse): try 127.0.0.1 first
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "

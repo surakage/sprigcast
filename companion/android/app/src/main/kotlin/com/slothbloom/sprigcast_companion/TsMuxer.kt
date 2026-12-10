@@ -6,7 +6,7 @@ import java.io.ByteArrayOutputStream
  * A small MPEG-TS packer for the direct stream to SprigCast's engine (the same layout as the iPhone's TSMuxer.swift).
  *
  * One program: H.264 or HEVC video (PID 0x100, carries the clock) and, when there is sound, AAC in ADTS (PID 0x101).
- * PAT and PMT go before every keyframe, so SprigCast can join or rejoin within one keyframe gap (2 s).
+ * PAT and PMT go before every keyframe and at least once a second, so SprigCast can join or rejoin within one keyframe gap (2 s).
  * Times are in 90 kHz ticks. Nothing here touches the network; it only turns frames into 188-byte packets.
  */
 class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
@@ -82,6 +82,7 @@ class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
 
     private val counters = HashMap<Int, Int>()
     private var pmtVersion = 0
+    private var lastTables = Long.MIN_VALUE / 2
 
     /** Whether the PMT lists the turn notes stream (set before the first picture; changing it bumps the version). */
     var turnNotes: Boolean = false
@@ -99,9 +100,12 @@ class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
      */
     fun video(annexB: ByteArray, pts: Long, keyframe: Boolean, turn: Int? = null): ByteArray {
         val out = ByteArrayOutputStream(annexB.size + annexB.size / 184 * 4 + 4 * PACKET)
-        if (keyframe) {
+        // the tables before every keyframe and at least once a second (Root PR 1642: a PC that missed part of the
+        // stream finds the program again sooner)
+        if (keyframe || pts - lastTables >= 90_000L || pts < lastTables) {
             out.write(table(PAT_PID, patSection()))
             out.write(table(PMT_PID, pmtSection()))
+            lastTables = pts
         }
         if (turn != null && turnNotes) {
             val seq = turnSeq++ and 0xFFFFFFFFL
