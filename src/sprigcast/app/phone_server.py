@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -52,6 +53,7 @@ STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxL
 # A phone that finds no "camera" in kinds (an older SprigCast) keeps sending its camera by WebRTC to the leaf's page.
 STREAM_KINDS = ("screen", "camera")
 # Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
+
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 # A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
 # REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
@@ -77,7 +79,17 @@ TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this ofte
 # Control API socket they already hold (event group "phone"), instead of asking.
 KEYFRAME_EVERY_S = 1.0  # phone.keyframe: at most this often per leaf (sent when the engine opens a phone's stream)
 HEALTH_EVERY_S = 1.0  # phone.health: while a stream is open and behind (and once more when it has caught up)
+LOW_BATTERY = 15  # percent: said once in the log (not charging), so a report shows why a phone stopped
 KEYS_KEPT = 8  # phones paired with one leaf
+
+
+def stream_caps() -> dict:
+    """STREAM_CAPS, plus "rotation": the engine reads the phone's turn notes (native/core/src/phone_turn.h), so the
+    phone sends its pictures as its screen makes them and only says which way it is turned (no new size, so no
+    encoder restart, on a turn). SPRIGCAST_NO_PHONE_TURN_NOTES=1 leaves it out: the phone turns them itself."""
+    if os.environ.get("SPRIGCAST_NO_PHONE_TURN_NOTES", "") not in ("", "0"):
+        return dict(STREAM_CAPS)
+    return {**STREAM_CAPS, "rotation": ["sprg1"]}
 
 
 def new_pin() -> str:
@@ -130,6 +142,7 @@ class Session:
         self.video_at = 0.0
         self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
         self.unheard_said = False  # "no leaf page is asking" logged for this run of unanswered offers
+        self.battery: tuple[int, bool] | None = None  # (percent, charging), as the app said (phone.update)
 
 
 def _plain_ssl_context() -> type:
@@ -720,6 +733,28 @@ class PhoneServer:
 
     # Requests (server threads) ------------------------------------------------------------------------
 
+    def note_status(self, code: str, battery: tuple[int, bool] | None) -> None:
+        """What the companion app says about its phone (phone.update): its battery for now."""
+        with self.lock:
+            session = self.sessions.setdefault(code, Session())
+            low_before = session.battery is not None and session.battery[0] <= LOW_BATTERY and not session.battery[1]
+            session.battery = battery
+            low = battery is not None and battery[0] <= LOW_BATTERY and not battery[1]
+        if low and not low_before:
+            log.info("phone camera: the phone's battery is low (%d%%, not charging)", battery[0])
+
+    def battery_words(self, code: str) -> str:
+        """"Battery 54%", "Battery 54%, charging" or "" (the app hasn't said), for the leaf's pop-up."""
+        with self.lock:
+            session = self.sessions.get(code)
+            battery = session.battery if session is not None else None
+        if battery is None:
+            return ""
+        from sprigcast.core.lang import tr
+
+        pct, charging = battery
+        return tr("Battery {pct}%, charging", pct=pct) if charging else tr("Battery {pct}%", pct=pct)
+
     def stream_port(self, code: str) -> int | None:
         """The 127.0.0.1 port the engine reads this leaf's phone stream from, or None while none was sent."""
         with self.lock:
@@ -957,7 +992,7 @@ def _handler(server: PhoneServer, phone: bool):
                         session.seen = time.monotonic()
                     ready = known and what == "answer" and session.answer_id == after and session.answer
                 if known and what == "caps":  # what this SprigCast takes at /stream (Hawthorn, Briar)
-                    self._send(200, json.dumps(STREAM_CAPS).encode(), "application/json")
+                    self._send(200, json.dumps(stream_caps()).encode(), "application/json")
                     return
                 if known and what == "health":  # how far behind the engine side is, so the phone can ease off
                     with server.lock:

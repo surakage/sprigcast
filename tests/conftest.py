@@ -132,6 +132,14 @@ def _no_profile_pictures(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _category_read_afresh():
+    """The shared channel category (sprigcast/channel_info.py) is kept for a minute: each test reads its own."""
+    from sprigcast import channel_info
+
+    channel_info.forget()
+
+
+@pytest.fixture(autouse=True)
 def _reward_spam_gate_off(monkeypatch):
     """Plugin tests redeem one reward again and again with the same redemption id; the spam gate
     (community.gate) has its own tests in tests/test_reward_gate.py."""
@@ -293,3 +301,12 @@ def store_imports_undone():
     for name in set(sys.modules) - kept[3]:
         if name.startswith("sprigcast.store."):
             del sys.modules[name]
+
+
+@pytest.fixture(autouse=True)
+def _pc_never_too_busy_to_send(monkeypatch):
+    """Auto-pilot keeps the bitrate when the whole PC is busy and the sender barely sent (output/autopilot.py
+    BUSY_CPU): a loaded CI runner would hold the steps the steering tests expect. tests/test_autopilot.py sets it."""
+    from sprigcast.output import autopilot
+
+    monkeypatch.setattr(autopilot, "BUSY_CPU", 2.0)

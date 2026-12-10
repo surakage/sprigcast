@@ -118,4 +118,22 @@ class FrameBudget {
     std::string what_;
 };
 
+// Next-level item 15: whether the frame thread's time on each source is counted (sc_engine_costs_take). Off:
+// SPRIGCAST_NO_SOURCE_COSTS=1.
+inline bool source_costs_on() {
+    static const bool on = [] {
+#ifdef _MSC_VER  // getenv is a C4996 warning there (an error in our build)
+        char *off = nullptr;
+        size_t n = 0;
+        const bool said = _dupenv_s(&off, &n, "SPRIGCAST_NO_SOURCE_COSTS") == 0 && off && *off && *off != '0';
+        std::free(off);
+        return !said;
+#else
+        const char *off = std::getenv("SPRIGCAST_NO_SOURCE_COSTS");
+        return !(off && *off && *off != '0');
+#endif
+    }();
+    return on;
+}
+
 }  // namespace sc

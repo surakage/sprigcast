@@ -61,6 +61,9 @@ object DirectCamera {
     private var sensor = 90
     private var rotation = -1
     @Volatile private var running = false
+
+    /** Sending over the USB cable (adb reverse to 127.0.0.1, Root PR 1617): leaving Wi-Fi doesn't matter then. */
+    @Volatile private var overUsb = false
     @Volatile private var paused = false
 
     private fun tell(state: String, note: String, stopped: Boolean = false, forget: Boolean = false) =
@@ -90,8 +93,10 @@ object DirectCamera {
         preview = textures.createSurfaceProducer()
         val direct = DirectLink(TAG, "camera", hevc, { s, n, st, f -> tell(s, n, st, f) }, { main.post { stop() } })
         link = direct
+        direct.muted = muted
         direct.useTurnNotes(turnNotes)
         openVideo(app)
+        overUsb = android.net.Uri.parse(url).host == "127.0.0.1"
         direct.start(url, key, fingerprint)
         if (mic) startMic(direct)
         openCamera(app, id)
@@ -115,6 +120,7 @@ object DirectCamera {
     fun stop() {
         if (!running && link == null) return
         running = false
+        muted = false
         context?.let { PhoneWatch.sharing(it, false) }
         displayListener?.let { l -> displays?.unregisterDisplayListener(l) }
         displayListener = null
@@ -151,8 +157,15 @@ object DirectCamera {
 
     fun keyframe() = link?.keyframe()
 
+    /** Mute the mic: silence goes instead, the camera keeps going. */
+    fun mute(on: Boolean) {
+        muted = on
+        link?.muted = on
+    }
+    @Volatile private var muted = false
+
     fun leftWifi() {
-        if (!running) return
+        if (!running || overUsb) return
         stop()
         tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
     }
@@ -164,6 +177,13 @@ object DirectCamera {
     }
 
     fun health(behindMs: Int) = link?.health(behindMs)
+
+    /** Privacy Pause: a dark picture and silence go to SprigCast; the link and the camera stay up. */
+    fun pause(on: Boolean) {
+        gl?.paused = on
+        link?.silent = on
+        link?.keyframe() // the PC shows the change at once
+    }
 
     /** The app is back in front: a camera Android stopped in the background comes back. */
     @Synchronized

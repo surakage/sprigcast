@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 54  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 56  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -340,6 +340,29 @@ _WINDOWS_ONLY = frozenset({
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 
+def shader_cache_folder() -> Path | None:
+    """Where the engine keeps compiled looks between runs (native/core/src/shader_cache.h, next-level item 12): the
+    app's "Shader cache" folder, or None with SPRIGCAST_NO_SHADER_CACHE=1."""
+    if os.environ.get("SPRIGCAST_NO_SHADER_CACHE", "") not in ("", "0"):
+        return None
+    try:
+        from PySide6.QtCore import QStandardPaths
+
+        base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation))
+    except Exception:  # noqa: BLE001
+        base = Path.home() / ".sprigcast"
+    return base / "Shader cache"
+
+
+def _tell_shader_cache() -> None:
+    """Sets SPRIGCAST_SHADER_CACHE for the engine before it loads (one set by hand wins)."""
+    if os.environ.get("SPRIGCAST_SHADER_CACHE"):
+        return
+    folder = shader_cache_folder()
+    if folder is not None and str(folder) not in ("", "Shader cache"):
+        os.environ["SPRIGCAST_SHADER_CACHE"] = str(folder)
+
+
 @functools.cache
 def _lib():
     """The loaded DLL with its functions typed, or None (not built, or an older interface). macOS and Linux: the
@@ -352,6 +375,7 @@ def _lib():
     if not path.is_file():
         log.info("native engine: %s isn't there; using the Python engine", path)
         return None
+    _tell_shader_cache()
     try:
         lib = ctypes.CDLL(str(path))
     except OSError as e:
@@ -437,12 +461,15 @@ def _lib():
         "sc_engine_memory_note": (c_int, [vp, ctypes.c_char_p, c_int]),
         "sc_engine_redraws_take": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint32), c_int,
                                            ctypes.POINTER(c_int)]),
+        "sc_engine_costs_take": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(c_float), c_int,
+                                         ctypes.POINTER(c_int)]),
         "sc_engine_canvas_read": (c_int, [vp, c_int, vp, c_int, c_int]),
         "sc_engine_canvas_watch": (c_int, [vp, c_int, c_int, c_int, c_int]),
         "sc_engine_canvas_take": (c_int, [vp, c_int, vp, c_int, c_int, ctypes.POINTER(ctypes.c_uint64),
                                           ctypes.POINTER(c_int), ctypes.POINTER(ctypes.c_double)]),
         "sc_engine_debug_fault": (c_int, [vp, c_int]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
+        "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
         "sc_engine_output_set": (c_int, [vp, c_int, c_int, c_int, c_int, c_int, c_int]),
         "sc_engine_device": (c_int, [vp, out, ctypes.POINTER(c_int)]),
         "sc_engine_output_take_texture": (c_int, [vp, c_int, c_int, out, ctypes.POINTER(ctypes.c_uint64),
@@ -704,6 +731,13 @@ def _draw_lib():
     return lib
 
 
+class SpeedTest(ctypes.Structure):
+    """include/sprigcore.h sc_speed_test (version 55)."""
+
+    _fields_ = [("width", ctypes.c_int), ("height", ctypes.c_int), ("draw_ms", ctypes.c_double),
+                ("blur_ms", ctypes.c_double), ("nv12_ms", ctypes.c_double), ("cpu_rows_ms", ctypes.c_double)]
+
+
 # The compositor's functions the engine's OpenGL side has on macOS and Linux (native/core/src/gl_compositor.cpp,
 # docs/native-engine.md "Mac and Linux", step 2): Device and Canvas work there too. Nothing in the app draws with
 # them yet; the checks in tests/test_native_compositor.py do.
@@ -711,7 +745,7 @@ _GL_DRAWING = ("sc_adapter_count", "sc_device_create", "sc_device_destroy", "sc_
                "sc_canvas_destroy", "sc_canvas_clear", "sc_canvas_draw_bgra", "sc_canvas_read_bgra",
                "sc_source_upload", "sc_source_forget", "sc_source_hold", "sc_source_draws", "sc_look_set",
                "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault", "sc_canvas_render_transition",
-               "sc_canvas_read_nv12")
+               "sc_canvas_read_nv12", "sc_speed_test_run")
 
 
 @functools.cache
@@ -749,6 +783,7 @@ def _gl_lib():
         "sc_canvas_render_transition": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double,
                                                 ctypes.POINTER(TransitionSpec), c_float]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
+        "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
     }
     try:
         for name, (restype, argtypes) in sigs.items():
@@ -763,6 +798,25 @@ def _gl_lib():
 def drawing_available() -> bool:
     """Whether Device and Canvas can be made here: the native engine on Windows, its OpenGL side elsewhere."""
     return _lib() is not None or _gl_lib() is not None
+
+
+def speed_test(width: int = 1920, height: int = 1080) -> dict | None:
+    """How fast this PC draws (next-level engine item 9, sc_speed_test_run), in ms: draw (a typical bloom), blur
+    (the same with a blurred camera), nv12 (the canvas made NV12 and read back), cpu_rows (a 1080p NV12 picture
+    packed on the CPU). Takes a second or so on a device of its own: never on the window's thread, never while
+    live. None when the engine isn't here."""
+    lib = _lib() or _gl_lib()
+    if lib is None or not hasattr(lib, "sc_speed_test_run"):
+        return None
+    got = SpeedTest()
+    code = lib.sc_speed_test_run(int(width), int(height), ctypes.byref(got))
+    drain_log()
+    if code != SC_OK:
+        log.warning("speed test: %s", lib.sc_last_error().decode("utf-8", "replace") if hasattr(lib, "sc_last_error")
+                    else code)
+        return None
+    return {"width": got.width, "height": got.height, "draw_ms": round(got.draw_ms, 2), "blur_ms": round(got.blur_ms, 2),
+            "nv12_ms": round(got.nv12_ms, 2), "cpu_rows_ms": round(got.cpu_rows_ms, 2)}
 
 
 def adapters() -> list[dict]:
@@ -1334,6 +1388,14 @@ class Engine:
         _check(_need().sc_engine_redraws_take(self.handle, ids, counts, most, ctypes.byref(n)))
         return {int(ids[i]): int(counts[i]) for i in range(n.value)}
 
+    def costs_take(self, most: int = 64) -> dict[int, float]:
+        """What each source cost the engine's frame thread since the last call, most first (source key ->
+        milliseconds of its own work on that source's pictures; not the graphics card's time). Next-level item 15:
+        divide by the seconds between calls for "ms a second". Empty with SPRIGCAST_NO_SOURCE_COSTS=1."""
+        ids, ms, n = (ctypes.c_uint64 * most)(), (ctypes.c_float * most)(), ctypes.c_int(0)
+        _check(_need().sc_engine_costs_take(self.handle, ids, ms, most, ctypes.byref(n)))
+        return {int(ids[i]): round(float(ms[i]), 3) for i in range(n.value)}
+
     def read_bgra(self, index: int) -> bytes:
         """Canvas ``index`` as BGRA bytes from a frame drawn after this call. Tests and screenshots only."""
         if index not in self._sizes:
@@ -1768,6 +1830,7 @@ def _media_sigs() -> dict:
         "sc_media_set_shrink": (c_int, [vp, ctypes.c_float]),
         "sc_media_info_get": (c_int, [vp, ctypes.POINTER(MediaInfo)]),
         "sc_media_live_get": (c_int, [vp, ctypes.POINTER(MediaLive)]),
+        "sc_media_cpu_seconds": (c_int, [vp, ctypes.POINTER(ctypes.c_double)]),
         "sc_media_video_frame": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(MediaPicture), vp,
                                          ctypes.c_size_t]),
         "sc_media_read_audio": (c_int, [vp, vp, c_int, c_int]),
@@ -2114,6 +2177,12 @@ class MediaPlayer:
             "sound_behind_ms": round(got.sound_behind_ms, 1) if got.sync_measured else None,
         }
 
+    def cpu_seconds(self) -> float:
+        """CPU seconds its reading and decoding thread has used since it opened (next-level item 15)."""
+        got = ctypes.c_double(0.0)
+        _check(self._call(self._lib.sc_media_cpu_seconds, ctypes.byref(got)))
+        return float(got.value)
+
     def video_frame(self):
         """The picture on screen now, if it isn't the one this took last: (array, channel order), with the order as the compositors
         take it ("I420/709/tv", "I420A/601/pc", "RGBA"). "blank" when nothing should show from now on. None when
@@ -2283,6 +2352,24 @@ class Writer:
     def keyframe(self) -> None:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
+
+    def switch_encoder(self, codec: str, options: dict[str, str] | None = None) -> bool:
+        """Swap the video encoder mid-stream (N16): the new one opens beside the old, takes over at its first
+        keyframe and nothing drops; if it won't open, the old one carries on. False when this engine is too old to
+        switch or ``codec`` isn't an encoder of the same kind; raises when the writer refuses."""
+        fn = getattr(self._lib, "sc_writer_switch_encoder", None)  # added after interface 53
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype = ctypes.c_int
+            fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+            fn._sc_typed = True
+        text = "\n".join(f"{k}={v}" for k, v in (options or {}).items())  # as video_options at the start
+        code = self._call(fn, codec.encode("utf-8"), text.encode("utf-8"))
+        if code == -1:  # SC_ERR_ARGUMENT: no such encoder, or it makes another codec
+            return False
+        _check(code)
+        return True
 
     def captions(self, pairs: bytes) -> bool:
         """CEA-608 byte pairs (output/cc608.py) for the next pictures, one pair a picture. False when too many

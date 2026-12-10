@@ -57,6 +57,14 @@ Every shader lives in its own `native/core/src/shader_*.h` and is compiled when 
 (`native/core/tools/shader_bake.cpp` writes `baked_shaders.h`), so nothing is compiled while SprigCast runs: one
 compiled at run time held a frame 3.4 s on the CI runner. A shader whose source no longer matches what was baked
 is compiled at run time, off the frame thread where it can be (`warm_shaders`).
+That thread runs calm (`thread_calm.h`: below normal, and EcoQoS so Windows can put it on an efficient core;
+the utility QoS class on a Mac; a nicer thread on Linux). Only native threads whose work can wait are calmed: never
+the frame, sound, writer or watchdog threads, and never a Python thread (it holds Python's lock, so a calm one
+would hold up everything waiting for it). `SPRIGCAST_NO_CALM_THREADS=1` leaves them all as they are.
+A look's own shader (the Prism plugin, `sc_shader_set` / `sc_engine_shader_set`) is compiled once and kept in the
+app's `Shader cache` folder (`shader_cache.h`; sprigcore.py sets `SPRIGCAST_SHADER_CACHE`): later starts read it
+back instead of compiling it again. Each file holds the text and compiler it was made from; at most 256 files.
+`SPRIGCAST_NO_SHADER_CACHE=1` compiles every time. (OpenGL drivers keep their own shader caches.)
 
 The checks draw with Windows' software renderer (WARP), so they give the same answer on every PC and in CI
 (`.github/workflows/core.yml`). The installer build puts the DLL in `sprigcast\engine\`.
@@ -69,6 +77,24 @@ the frame thread takes the whole queue at the start of a frame, so Python never 
 frame thread never waits on Python. A source uploaded twice before a frame only sends the newest picture. A frame
 that runs long skips the frame times it missed (counted as `late`) instead of queueing them. With no canvases and
 no previews the thread sleeps.
+
+**Only what shows is drawn.** A canvas whose bloom has nothing that changed or moves by itself keeps its last
+picture (drawn again once a second). In a bloom where something moves, the items under a picture that covers the
+whole canvas with no see-through pixel aren't drawn: a camera, capture card or video (YUV, RGB, BGRX) placed over
+everything, upright and uncut, with only colour filters (no fade, key, opacity, shape, blur or move). A full-screen
+game over a background picture and its frames costs one picture's drawing, not three (both engines;
+`compose_math.h` `covers_target`, `keeps_opaque`). The log says so once; `SPRIGCAST_NO_HIDDEN_SKIP=1` draws
+everything. An item's look (its shader) that reads no time or random numbers is drawn again only when its picture
+changes or something changes for every item (a new snapshot, look, shape or shader); otherwise the last frame's
+shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_REUSE=1` draws it every frame.
+A sprig's own picture is drawn once a frame whichever canvases show it, and kept from frame to frame while nothing
+in it (its sprigs too) changed or moves by itself (`sc::part_still`). `SPRIGCAST_NO_PART_REUSE=1` draws it for each
+canvas every frame.
+
+**This PC's speed** (`sc_speed_test_run`, Python `sprigcore.speed_test()`, `speed_test.cpp`): a typical bloom (a
+background, a 720p camera, two see-through overlays) drawn on a device of its own, the same with a blurred camera, the
+canvas made NV12 and read back, and the CPU packing a 1080p NV12 picture, each in ms, and a log line. Takes a second
+or so: for Optimize, never on the window's thread or while live.
 
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
@@ -392,6 +418,10 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   upward compressor, noise suppression, low cut, de-esser) run there too, through PyAV's libavfilter
   (`sc_mixer_source_filters_text`, #817). A sound a plugin listens to keeps its whole chain in Python. New settings keep each filter's state.
   `SPRIGCAST_NO_NATIVE_FILTERS=1` runs every chain in Python.
+  A sound's filters rest while nobody can hear it (muted, its blooms off air and faded out, push to talk closed),
+  and after about 2 s of exact silence going in: either way their output would be silence. Heard again, they run
+  from the next block, eased in over it (what a chain held from before isn't heard as a blip); after silence the
+  first sound comes whole. `SPRIGCAST_NO_FILTER_REST=1` runs them always.
 - **Sound into the writers** (`sc_mixer_tap_writer`, interface 42): an output the engine's writer encodes
   (recordings, the shared stream and clips encoder, Source record) gets its sound straight from the mixer's
   thread, with no thread of Python's between. Python's mixer thread asks the output (`Recorder.sound_writer`) once
@@ -518,6 +548,10 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   sound came in the last 2 s, pictures each second, how many came and how many were shown, a phone's sound
   waiting and its cushion, times it ran dry, and the lip sync, smoothed. Counted as they come, read when asked;
   `SPRIGCAST_NO_PHONE_HEALTH=1` gives Python none.
+- What each source costs (next-level item 15): `sc_engine_costs_take` gives the frame thread's own milliseconds on
+  each source's pictures since the last call (asked for, taken, uploaded, copied, drawn into its list), most first;
+  the graphics card's time isn't in it. `sc_media_cpu_seconds` gives a player's reading and decoding thread's CPU
+  time. `SPRIGCAST_NO_SOURCE_COSTS=1` counts nothing.
 
 ## Mac and Linux (`libsprigcore.dylib` / `libsprigcore.so`)
 

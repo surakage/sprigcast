@@ -946,6 +946,56 @@ def test_a_phone_hears_how_far_behind_the_pc_is_without_asking(server, monkeypat
     assert health == [{"code": "code1", "behindMs": 250}, {"code": "code1", "behindMs": 0}]  # then quiet
 
 
+def test_the_pop_up_says_when_windows_firewall_keeps_phones_out(tmp_path, monkeypatch):
+    """Phone link list (user "All" 2026-12-10): a closed "Allow access?" box or a Public network kept phones out
+    with no word why. The pop-up says which, with the one-click fix; a phone that connects hides it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import firewall, phone_camera
+
+    app = QApplication.instance() or QApplication([])
+    srv = phone_server.PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    srv.use(["code1"])
+    allowed = []
+    monkeypatch.setattr(firewall, "allow", lambda ports: allowed.append(list(ports)) or True)
+    monkeypatch.setattr(phone_camera, "_look_after", lambda: firewall.Verdict(allowed=True))
+
+    class Grab:
+        def __call__(self, source_id, back, raw, limit):
+            pass
+
+        def stop(self):
+            pass
+
+    try:
+        dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
+                                          source_id="browser-1", grab=Grab())
+        dialog.show()
+        dialog._wall = firewall.Verdict(blocked=True)
+        dialog._show_wall(False)
+        app.processEvents()
+        assert dialog.wall.isVisible() and "Windows Firewall" in dialog.wall.text()
+        assert dialog.wall_fix.text() == "Allow phones"
+        import os
+        shots = os.environ.get("SPRIGCAST_SHOTS")
+        if shots:
+            dialog.grab().save(os.path.join(shots, "phone-firewall-note.png"))
+        dialog._show_wall(True)  # a phone got through: nothing to say
+        assert not dialog.wall.isVisible()
+        dialog._show_wall(False)
+        dialog.wall_fix.click()
+        assert allowed and allowed[0][0] == srv.phone_port
+        assert not dialog.wall_fix.isVisible()
+        dialog._wall = firewall.Verdict(public=True, allowed=False)
+        dialog._show_wall(False)
+        assert "Public" in dialog.wall.text() and dialog.wall_fix.text() == "Open network settings"
+        dialog.accept()
+    finally:
+        srv.stop()
+
+
 def _health(**kw):
     h = {"live": True, "fps": 30.0, "pictures": 100, "shown": 100, "since_picture_ms": 30.0, "sound": True,
          "sound_waiting_ms": 0.0, "cushion_ms": 80.0, "sound_ran_dry": 0, "sound_behind_ms": 40.0}

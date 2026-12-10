@@ -340,7 +340,9 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
-             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button."),
+             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
+             # (tour rule) Music Mode switch, PR 1657
+             "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),
@@ -355,7 +357,9 @@ def _stops() -> list[Stop]:
              "it's made."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
-             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more."), _named("leavesCard"),
+             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(
+             # (tour rule) leaf Show/Hide transitions, PR 1656
+             "Show Transition and Hide Transition there fade or slide a leaf in and out."), _named("leavesCard"),
              mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
