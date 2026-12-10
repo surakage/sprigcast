@@ -29,7 +29,7 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted, showing
+from sprigcast.core import avatars, cards, painted, people_card, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -37,17 +37,18 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 15, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 16, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between. Simulate waits its turn in the Queue too, so you can watch it work."}
+          "new": "The card shows the month's top three as profile pictures, 1st in the middle with a crown."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
 EVENT_READERS.add(KIND)
-H = cards.H
-W = 900
+H = people_card.TALL  # (user 2026-12-09) the glass card with the row of pictures
+BOX = (700, H)
+W = BOX[0]
 TITLE = "Roll Call"
 CHECKED = "{name} checked in! You have {checkins} for {month} and rank #{rank}."
 ALREADY = "{name}, you already checked in today. Your points are back."
@@ -148,6 +149,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
                                   rank=BOOK.rank(event.user_id),
                                   month=community.month_name(BOOK.month)))
     BOOK.last_name = event.user
+    avatars.want(event)  # their picture on the card (user 2026-12-09)
     TURNS.add(community.take_turn(KIND, number(settings, "card_seconds", 20, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "in"
 
@@ -184,28 +186,29 @@ EYEBROW = "Roll Call"  # (user 2026-12-06, plugin looks redesign) the card's top
 
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+    """(user 2026-12-09) the glass card: who checked in, then the month's top three as viewers' pictures, 1st in
+    the middle with a crown, each name with their check-ins this month."""
     look = cards.look_of(settings)
     from datetime import datetime
 
-    if family.wanted(look):  # (173) the mockup's card: who checked in, their count, a podium of the top three
-        rows = []  # small is "1. Name 12 · 2. Name 10 · ..."
-        for part in small.split(" · ") if small else []:
-            _, _, rest = part.partition(". ")
-            name, _, count = rest.rpartition(" ")
-            rows.append((name or rest, count))
-        name, _ = family.split_name(big)
-        mine = next((c for n, c in rows if n == name), "")
-        line = f"{mine} check-in{'' if mine == '1' else 's'} this month" if mine else ""
-        got = rows + [("", "")] * (3 - len(rows))
-        pod = [("2nd", got[1][0] or "Open", got[1][1]), ("1st", got[0][0] or "Open", got[0][1]),
-               ("3rd", got[2][0] or "Open", got[2][1])]
-        card = family.Card(560, 280, family.LEAF, EYEBROW, ((datetime.now().strftime("%B"), ""),), (),
-                           big.replace("!", "") if big.endswith("checked in!") else big, small=line,
-                           foot=("pod", pod, 1))
-        return family.paint(card, look, H, detail)
-
-    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=datetime.now().strftime("%B"))  # (173) this month
-    return cards.paint(cards.house(shown, look, 22, 56), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
+    rows = []  # small is "1. Name 12 · 2. Name 10 · ..."
+    for part in small.split(" · ") if small else []:
+        place, dot, rest = part.partition(". ")
+        if not dot or not place.isdigit():
+            continue  # (the open card's "Check in with channel points")
+        name, _, count = rest.rpartition(" ")
+        rows.append((name or rest, count))
+    people = []
+    for i in range(3):
+        if i < len(rows):
+            name, count = rows[i]
+            shown_name = f"{name} · {count}" if count.isdigit() else name  # their check-ins this month
+            people.append(people_card.Person(shown_name, people_card.face(name), ("1st", "2nd", "3rd")[i], crown=i == 0))
+        else:
+            people.append(people_card.Person("", None, ("1st", "2nd", "3rd")[i], open=True))
+    title = big.replace("!", "") if big.endswith("checked in!") else big
+    shown = cards.Words(title + ("!" if title != big else ""), eyebrow=EYEBROW, chip=datetime.now().strftime("%B"))
+    return people_card.paint_podium(BOX[0], shown, people, look, detail, height=BOX[1])
 
 
 @register(KIND)
@@ -229,7 +232,7 @@ class RollCallSource(Source):
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (round(H * 560 / 280), H)  # the family card's own shape (560 x 280), drawn H tall
+    own_sprig = BOX  # the glass card with its row of pictures
     own_sprig_corner = "top_left"
     own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
@@ -308,7 +311,7 @@ class RollCallSource(Source):
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
         big, small = trial or (card_words(settings) if has else ("Roll Call is open", card_words(settings)[1] or "Check in with channel points"))
-        key = (big, small, cards.look_of(settings).key, self.detail)
+        key = (big, small, cards.look_of(settings).key, self.detail, avatars.LANDED[0])  # (drawn again as pictures arrive)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)

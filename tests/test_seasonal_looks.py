@@ -20,7 +20,11 @@ def test_every_season_is_a_look_and_parses():
         parsed = cards.look_of(style.apply_look({}, look))
         assert parsed.season == s.id
         assert family.kind_of(parsed) == "season"
-    assert cards.look_of(style.apply_look({}, style.LOOKS["Seasonal (Auto)"])).season == "auto"
+    import datetime
+
+    # (2026-12-09) the card shows today's season: Seasonal (Auto) is read by the date
+    assert cards.look_of(style.apply_look({}, style.LOOKS["Seasonal (Auto)"])).season in (
+        "auto", __import__("sprigcast.core.seasons", fromlist=["for_date"]).for_date(datetime.date.today()))
 
 
 def test_no_birthday_and_no_names():

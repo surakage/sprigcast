@@ -330,7 +330,7 @@ class GardenControl:
 
         name_plugin_leaves(incoming)  # (user 2026-12-05) plugin leaves named after their words take the plugin's name
         text = incoming.to_text()  # written out once: read back, saved and kept for undo from this one text
-        w._restore_state(text, saved=False)  # hands it to the renderer, redraws
+        w._restore_state(text, saved=False, another_garden=True)  # hands it to the renderer, redraws
         w.collection.save(w.scenes_path, text)
         self._forget_undo(text)
         w._load_thumbs()

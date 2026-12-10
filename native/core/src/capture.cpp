@@ -124,6 +124,8 @@ struct Converter {
 
 }  // namespace
 
+extern "C" void sc_playback_give(sc_playback *playback, const float *frames, size_t count, float gain);  // playback.cpp
+
 struct sc_capture {
     sc_mixer *mixer = nullptr;
     int source = 0;
@@ -144,6 +146,9 @@ struct sc_capture {
     std::vector<float> converted;
     sc::sound::DriftMeter drift;  // evens out a device whose clock runs slow or fast (capture_drift.h)
     std::string drift_name;       // the device, for the log line when that starts
+    std::mutex direct_lock;            // guards direct (a playback being closed waits for the push in hand)
+    sc_playback *direct = nullptr;     // low delay: also handed straight to this playback (sc_capture_direct)
+    float direct_gain = 1.0f;
     double drift_said = 1.0;      // the evening-out last put in the log
     static constexpr double DRIFT_SAY_STEP = 0.005;
 
@@ -186,6 +191,10 @@ struct sc_capture {
         converter.run(frames, count, converted);
         const int n = static_cast<int>(converted.size() / 2);
         if (n) sc_mixer_source_push(mixer, source, converted.data(), n);
+        if (n) {
+            std::lock_guard<std::mutex> hold(direct_lock);
+            if (direct) sc_playback_give(direct, converted.data(), static_cast<size_t>(n), direct_gain);
+        }
         std::lock_guard<std::mutex> hold(lock);
         stats.frames += static_cast<uint64_t>(n);
         stats.channels = channels;
@@ -1266,6 +1275,16 @@ SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int co
         std::lock_guard<std::mutex> hold(capture->apps_lock);
         capture->apps_wanted.assign(pids, pids + count);
         capture->apps_changed = true;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_capture_direct(sc_capture *capture, sc_playback *playback, float gain) {
+    return sc::guarded("sc_capture_direct", [&]() -> int {
+        if (!capture) return sc::fail(SC_ERR_ARGUMENT, "sc_capture_direct: no capture");
+        std::lock_guard<std::mutex> hold(capture->direct_lock);
+        capture->direct = playback;
+        capture->direct_gain = gain;
         return SC_OK;
     });
 }

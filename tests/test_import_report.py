@@ -68,7 +68,7 @@ def test_adding_a_plugin_installs_it_and_wakes_what_waits(app, tmp_path, monkeyp
     window = QWidget()
     window.plugins_dir = tmp_path
     window._fill_more_menu = lambda: calls.append("menu")
-    window._send_whole = lambda: calls.append("canvas")
+    window._send_whole = lambda *a: calls.append("canvas")
     slide = next(p for p in plugin_store.catalog() if p.id == "slide_show")
     assert gardens_menu.add_store_plugin(window, slide) is None
     assert calls == ["slide_show", "menu", "canvas"]

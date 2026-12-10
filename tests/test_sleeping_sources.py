@@ -590,3 +590,43 @@ def test_a_camera_is_never_drawn_every_second_frame():
     for _ in range(120):
         engine._charge("cam", source, 0.012)
     assert engine._source_every["cam"] > 1  # anything else that slow is still drawn less often
+
+
+def test_a_leaf_changed_off_screen_sleeps_before_its_update():
+    """A garden switch gives an id to another garden's leaf: changed while awake and off screen, it goes to sleep
+    first, so a Sleep page isn't opened (starting the page helper) only to be put to sleep the next tick."""
+    engine, col = _engine()
+    fake = FakeCompositor()
+    for source in engine._sources.values():
+        source.kind = "color"
+        source.update = lambda settings, source=source: source.log.append("update")
+    col.sources[1].settings = {"color": "#102030ff"}  # "soon": its bloom isn't on air
+    col.sources[0].settings = {"color": "#302010ff"}  # "game": on air
+    engine._sync_sources(fake)
+    assert engine._sources["soon"].log == ["sleep", "update"] and engine._sources["soon"].asleep
+    assert "soon" in fake.forgotten
+    assert engine._sources["game"].log == ["update"] and not engine._sources["game"].asleep
+
+
+def test_a_garden_switch_cuts_and_leaves_nothing_of_the_old_garden_drawn():
+    """Another garden's bloom never fades out over the new one: its leaf ids are the new garden's now, and drawing
+    it woke the new garden's Sleep pages with the same ids (the page helper started on every switch, PC 2026-12-09)."""
+    from sprigcast.core.events import ReplaceCollection
+    from sprigcast.core.scene import Transition
+
+    engine, col = _engine()
+    fake = FakeCompositor()
+    engine._tick(fake, 100.0)
+    new = col.model_copy(deep=True)
+    new.transition = Transition(kind="fade", duration_ms=300)
+    new.active_scenes = {"h": "b"}
+    new.scenes[0].name = "Another garden's bloom"
+    engine.commands.put(ReplaceCollection(new, another_garden=True))
+    engine._drain_commands(fake)
+    assert not engine._transitions and not engine._waking
+    assert [s.id for s in engine._drawn_scenes(engine._collection)] == ["b"]
+    same = new.model_copy(deep=True)
+    same.active_scenes = {"h": "a"}
+    engine.commands.put(ReplaceCollection(same))  # a switch in the same garden still fades
+    engine._drain_commands(fake)
+    assert "h" in engine._transitions

@@ -54,7 +54,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 12, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 13, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
           "new": "A new card starts at the same base size as the others. New card look like the other overlays. Only Counts While Live: it starts 2 seconds after you go live, never before."}
@@ -221,7 +221,8 @@ def paint_fitted(text: str, label: str, settings: dict[str, Any], counting: bool
         return family.paint(card, look, H, detail)
     done_text = str(settings.get("done_text", "") or "").strip()
     width = card_width(longest(settings), cards.even(text), label, has_vine, look, done_text)
-    return paint(text, label, settings, counting, vine, detail, width)
+    # (2026-12-09, every look the glass card) at least the family card's width, so a placed countdown keeps its size
+    return paint(text, label, settings, counting, vine, detail, max(width, round(H * 440 / 170)))
 
 
 # Telling the app (the source runs on the render thread; these run on the UI thread) ---------------
