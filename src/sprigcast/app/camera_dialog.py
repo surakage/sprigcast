@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, field_label
@@ -83,7 +83,6 @@ class CameraDialog(CardDialog):
         from sprigcast.app.game_dialog import _row
         from sprigcast.app.icons import icon
         from sprigcast.app.live_stage import Switch
-        from sprigcast.app.pick_rows import ComboRows, ComboSegments
 
         self.cameras = cameras
         self._modes = {}  # camera path or name -> its listed modes, once known
@@ -111,8 +110,7 @@ class CameraDialog(CardDialog):
         picture = self.section(tt("Picture"))
         self.device.setAccessibleName(tr("Device"))
         picture.addWidget(self.device)
-        self.device_rows = ComboRows(self.device, find="Find a camera", visible=3)
-        picture.addWidget(self.device_rows)
+        # (user 2026-12-09) a brand drop-down, as Size is: the list of rows with a search box took half the card
         # (0.6) Camera lists cameras, Capture Card lists capture cards; the switch shows every device, and is on
         # by itself when none of that kind is plugged in or the leaf already uses another kind of device.
         self.show_all = Switch()
@@ -145,10 +143,7 @@ class CameraDialog(CardDialog):
         pair = QHBoxLayout()
         pair.setSpacing(12)
         pair.addLayout(_field(tr("Size"), self.size), 1)
-        self.rate_segments = ComboSegments(self.rate, lambda i: str(self.rate.itemData(i)))
-        rate_col = _field(tr("Frame rate"), self.rate)
-        rate_col.addWidget(self.rate_segments)
-        pair.addLayout(rate_col, 1)
+        pair.addLayout(_field(tr("Frame rate"), self.rate), 1)  # (user 2026-12-09) a drop-down beside Size
         picture.addLayout(pair)
 
         # What the device itself is asked for, as it lists it (a capture card fed 1440p, a camera's MJPEG): off,
@@ -192,21 +187,14 @@ class CameraDialog(CardDialog):
         options.addLayout(_row(tr("Mirror"), tr(self.mirror)))
         # Held back to meet a voice that arrives late through other apps (Wave Link, NVIDIA Broadcast, Voicemod:
         # about 0.4 s on the PC, 2026-11-25). A sound's own Delay can only make the sound later.
-        self.delay = QSpinBox()
+        # (user 2026-12-09) the V1 number box: snug to its widest value ("1000 ms"), the number in the middle
+        from sprigcast.app.leaf_pops import _number
+
+        self.delay = _number(round(delay_of(current) * 1000), 0, MAX_DELAY_MS, " ms")
         self.delay.setObjectName("videoDelay")
-        self.delay.setRange(0, MAX_DELAY_MS)
         self.delay.setSingleStep(10)
-        self.delay.setSuffix(" ms")
-        self.delay.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.delay.setAccessibleName(tr("Video delay"))
         self.delay.setToolTip(tr("Holds the picture back to line it up with a voice that arrives late"))
-        self.delay.setStyleSheet(
-            f"QSpinBox#videoDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 12px; padding: 6px 14px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
-            f"QSpinBox#videoDelay:focus {{ border-color: {theme.ACCENT}; }}"
-            "QSpinBox#videoDelay::up-button, QSpinBox#videoDelay::down-button { subcontrol-origin: margin;"
-            " width: 0px; height: 0px; border: none; }")
-        self.delay.setFixedWidth(84)
         self.delay.setValue(round(delay_of(current) * 1000))
         options.addLayout(_row(tr("Video delay"), tr(self.delay)))
 
@@ -309,8 +297,15 @@ class CameraDialog(CardDialog):
         """Whether a listed device is the kind this pop-up adds (any, when it isn't Camera or Capture Card)."""
         return self.only is None or is_capture_card(self.cameras[index].name) == (self.only == "card")
 
+    def shown_devices(self) -> list[int]:
+        """The devices the drop-down lists now (all of them, or only this pop-up's kind)."""
+        view = self.device.view()
+        return [i for i in range(self.device.count()) if not view.isRowHidden(i)]
+
     def _show_all_devices(self, on: bool) -> None:
-        self.device_rows.show_only(None if on else self._fits)
+        view = self.device.view()
+        for i in range(self.device.count()):
+            view.setRowHidden(i, not on and not self._fits(i))
         if not on and not self._fits(self.device.currentIndex()):
             first = next((i for i in range(len(self.cameras)) if self._fits(i)), None)
             if first is not None:

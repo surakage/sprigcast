@@ -341,9 +341,9 @@ def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
                    CameraDevice(2, "OBS Virtual Camera", "virt")]
         card = CameraDialog(devices, {"name": "", "path": ""}, only="card")
         assert card.heading.text() == "Capture Card" and card.device_choice().name == "Elgato HD60 X"
-        assert sorted(card.device_rows.rows) == [1] and not card.show_all.isChecked()
+        assert card.shown_devices() == [1] and not card.show_all.isChecked()
         card.show_all.setChecked(True)
-        assert sorted(card.device_rows.rows) == [0, 1, 2]
+        assert card.shown_devices() == [0, 1, 2]
         card.device.setCurrentIndex(0)
         card.show_all.setChecked(False)  # back to cards alone: the pick follows
         assert card.device_choice().name == "Elgato HD60 X"
@@ -351,7 +351,7 @@ def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
 
         cam = CameraDialog(devices, {"name": "", "path": ""}, only="camera")
         assert cam.heading.text() == "Camera" and cam.device_choice().name == "Facecam MK.2"
-        assert sorted(cam.device_rows.rows) == [0, 2] and not cam.none_of_kind.isVisibleTo(cam)
+        assert cam.shown_devices() == [0, 2] and not cam.none_of_kind.isVisibleTo(cam)
         cam.deleteLater()
 
         none = CameraDialog(devices[:1], {"name": "", "path": ""}, only="card")
