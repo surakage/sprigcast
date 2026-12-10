@@ -126,7 +126,13 @@ FakeSprigCast busyPc() => FakeSprigCast()
   ..answers['record.status'] = {'on': true, 'seconds': 3725}
   ..answers['blooms.list'] = {
     'blooms': [
-      for (final (i, n) in ['Starting Soon', 'Just Chatting With Everyone', 'Gaming', 'BRB', 'Ending'].indexed)
+      for (final (i, n) in [
+        'Starting Soon',
+        'Just Chatting With Everyone',
+        'Gaming With Friends Late Night',
+        'BRB',
+        'Art Stream: Painting the Sloth Village',
+      ].indexed)
         {
           'id': 'b$i',
           'name': n,
