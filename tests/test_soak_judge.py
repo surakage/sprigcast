@@ -92,3 +92,44 @@ def test_helpers_restarting_fail_when_the_app_says_so():
         r["all"]["restarts"] = i
     assert verdict(soak.judge(readings, CYCLE_MIN), "helper restarts")
     assert not any(c["check"] == "helper restarts" for c in soak.judge(rests([700] * 6), CYCLE_MIN))
+
+
+def test_a_slow_first_answer_is_asked_again_not_failed(tmp_path, monkeypatch):
+    """test-0.6-6: the API was up, then blooms.list took longer than one socket timeout while plugins woke."""
+    calls = []
+
+    class Slow:
+        def __init__(self, info, timeout=30):
+            self.sock = type("S", (), {"settimeout": lambda *_: None, "close": lambda *_: None})()
+
+        def do(self, action, **fields):
+            calls.append(action)
+            if len(calls) < 3:
+                raise TimeoutError("timed out")
+            return True, {"blooms": []}
+
+    monkeypatch.setattr(soak, "Client", Slow)
+    monkeypatch.setattr(soak.time, "sleep", lambda s: None)
+    info = tmp_path / "api.json"
+    info.write_text('{"port": 1}', encoding="utf-8")
+    link = soak.Link(info, lambda: True)
+    assert link.ask("blooms.list", wait=60) == (True, {"blooms": []}) and len(calls) == 3
+
+
+def test_an_app_that_never_answers_or_closes_fails(tmp_path, monkeypatch):
+    class Never:
+        def __init__(self, info, timeout=30):
+            raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(soak, "Client", Never)
+    monkeypatch.setattr(soak.time, "sleep", lambda s: None)
+    info = tmp_path / "api.json"
+    info.write_text('{"port": 1}', encoding="utf-8")
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(soak.time, "monotonic", lambda: next(clock))
+    import pytest
+
+    with pytest.raises(TimeoutError):
+        soak.Link(info, lambda: True).ask("blooms.list", wait=60)
+    with pytest.raises(ConnectionError):
+        soak.Link(info, lambda: False).ask("blooms.list", wait=60)

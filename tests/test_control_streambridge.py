@@ -751,3 +751,25 @@ def test_a_second_copy_leaves_the_first_ones_connection_files_alone(tmp_path, mo
     finally:
         server.stop()
     assert not conn.exists() and not info.exists()
+
+
+def test_an_apps_user_agent_is_read_without_an_error():
+    """rawHeader(b"User-Agent") is a TypeError in PySide 6.12 (it takes a string): every connection lost the app's
+    name and paid for PySide's error text, 0.8 s on an AMD E2 laptop's window thread (0.6 build 5)."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtNetwork import QNetworkRequest
+
+    from sprigcast.app import control_server as cs
+
+    request = QNetworkRequest(QUrl("http://10.0.0.8:4455"))
+    request.setRawHeader(b"User-Agent", b"Mozilla/5.0 (Linux; Android 15)")
+
+    class Socket:
+        def request(self):
+            return request
+
+        def origin(self):
+            return "http://10.0.0.8:4455"
+
+    assert cs._client_label(Socket()) == ("says it is 'Mozilla/5.0 (Linux; Android 15)', "
+                                          "from the page http://10.0.0.8:4455")

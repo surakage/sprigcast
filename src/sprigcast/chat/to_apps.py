@@ -1,5 +1,6 @@
 """Chat for apps: each line the Chat panel gets goes to connected apps that asked for chat (Control API group
-"chat", high volume, so only apps that ask for it by name get it), and the last lines are kept for chat.recent.
+"chat", high volume, so only apps that ask for it by name get it), and the last 50 lines read are kept for
+chat.recent, so an app opened mid-stream starts with the chat so far.
 
 The phone chat page (sprigcast/phone/, Tools → Phone Chat) is the first such app: it shows the merged chat and
 answers with chat.send. While an app wants chat, chat is read even with the Chat panel off screen (the hub's
@@ -46,35 +47,33 @@ class ChatToApps:
         """An app asked for chat (or the last one that did left)."""
         if on == self.on:
             return
-        self.on = on
-        if not on:
-            LINES.clear()
+        self.on = on  # (lines stay kept: a phone opened mid-stream shows the chat so far, not an empty page)
         self.hub.want("apps", on)
         log.info("chat: %s", "an app wants chat, so chat is read" if on else "no app wants chat any more")
 
     def _message(self, message: Any) -> None:
-        if not self.on:
-            return
+        # Kept whenever chat is read (the Chat panel reads it too), not only while an app wants it: the phone page
+        # asks for the last lines when it opens, and opened mid-stream it showed nothing until someone wrote
+        # (user 2026-12-09: "the chat does not show on phone"). 50 short lines.
         out = line(message)
         LINES.append(out)
-        self.send("chat.received", out)
+        if self.on:
+            self.send("chat.received", out)
 
     def _deleted(self, platform: str, message_id: str) -> None:
-        if not self.on:
-            return
         for i, kept in enumerate(LINES):
             if kept["platform"] == platform and kept["id"] == message_id:
                 del LINES[i]
                 break
-        self.send("chat.deleted", {"platform": platform, "id": message_id})
+        if self.on:
+            self.send("chat.deleted", {"platform": platform, "id": message_id})
 
     def _cleared(self, platform: str, user_id: str) -> None:
-        if not self.on:
-            return
         keep = [k for k in LINES if k["platform"] != platform or (user_id and k["userId"] != user_id)]
         LINES.clear()
         LINES.extend(keep)
-        self.send("chat.cleared", {"platform": platform, "userId": user_id})
+        if self.on:
+            self.send("chat.cleared", {"platform": platform, "userId": user_id})
 
     def _states(self) -> None:
         STATES.clear()

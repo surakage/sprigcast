@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
-from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title
+from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title, snug_combo
 from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
 from sprigcast.app.live_stage import Switch
@@ -1697,7 +1697,16 @@ class SettingsDialog(CardDialog):
                             self.rows[k] = grid
                     continue
                 if self._plain_number(key, defaults) or self._unit_float(key, defaults, units):
+                    if small and isinstance(small[-1][1], QComboBox):
+                        self._small_line(box, small, units)  # numbers and drop-downs each keep their own lines
                     small.append((key, self._field(key, defaults[key], settings.get(key, defaults[key]))))
+                    continue
+                if self._short_choice(key):  # (user 2026-12-09 "organize the dropdowns") snug, two to a line
+                    if small and not isinstance(small[-1][1], QComboBox):
+                        self._small_line(box, small, units)
+                    widget = self._field(key, defaults[key], settings.get(key, defaults[key]))
+                    snug_combo(widget)
+                    small.append((key, widget))
                     continue
                 self._small_line(box, small, units)
                 row = self._card_row(key, defaults, settings)
@@ -1852,10 +1861,24 @@ class SettingsDialog(CardDialog):
         return (isinstance(value, float) and bool(units.get(key)) and key not in ("seconds", "minutes")
                 and key not in self.ranges and key not in self.choices and key not in self.secrets)
 
+    def _short_choice(self, key: str) -> bool:
+        """A fixed list of a few short words (Speed, Quality, Corner): a snug drop-down that shares a line. Lists
+        made from the garden (sources, blooms, rewards) keep the whole width: their names can be long."""
+        options = self.choices.get(key)
+        if (options is None or callable(options) or key in self.secrets or key in self.follows
+                or key in self.shows_when):  # one shown or hidden alone keeps its own line
+            return False
+        try:
+            words = [str(label) for _, label in options]
+        except (TypeError, ValueError):
+            return False
+        return 0 < len(words) <= 12 and max(len(w) for w in words) <= 22
+
     def _small_line(self, box: QVBoxLayout, small: list, units: dict) -> None:
         """Up to three small boxes side by side, each name over its box and its unit (min) beside it, outside."""
         any_unit = any(units.get(k) for k, _ in small)
-        across = 2 if any_unit else 3  # a unit beside each box: two fit the pop-up
+        lists = any(isinstance(w, QComboBox) for _, w in small)
+        across = 2 if any_unit or lists else 3  # a unit beside each box (or a drop-down): two fit the pop-up
         group: list = []  # (Dew's sweep 54) every box of these lines one width, every unit spot one width: columns line up
         if small:
             self._small_groups = getattr(self, "_small_groups", [])

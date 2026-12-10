@@ -579,7 +579,7 @@ def _client_label(socket) -> str:
     origin has no path, so nothing personal), cut short."""
     parts = []
     try:
-        agent = bytes(socket.request().rawHeader(b"User-Agent")).decode("utf-8", "replace").strip()
+        agent = bytes(socket.request().rawHeader("User-Agent")).decode("utf-8", "replace").strip()
     except Exception:  # noqa: BLE001 - a socket Qt already let go
         agent = ""
     try:
