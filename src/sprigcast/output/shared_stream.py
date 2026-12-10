@@ -247,7 +247,14 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         if not live:
             return
         behind, link = self.steering_backlog([(link.backlog_seconds(), link) for link in live])
-        kbps = self.autopilot.update(now, behind)
+        from sprigcast.output.autopilot import pc_busy, sending_share
+
+        # The share of the last second each link spent sending: little while behind on a PC at 99% = busy, not the
+        # network (all links looked at each time, so each has its last reading)
+        busy = pc_busy(self)
+        shares = {one.name: sending_share(self, now, one.mux_seconds, busy, one.name) for one in live}
+        sending = shares.get(link.name) if link is not None else None
+        kbps = self.autopilot.update(now, behind, sending)
         if kbps is not None:
             why = f" ({link.name} behind {link.backlog_seconds():.2f} s)" if kbps < self._want_kbps and link else ""
             log.info("shared stream %s: auto-pilot bitrate %d kbps%s", self.label, kbps, why)

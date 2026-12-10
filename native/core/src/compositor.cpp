@@ -61,6 +61,7 @@ struct Piece {
     double detail = 0;            // picture pixels per layout pixel, 0 = none
     int size_w = 0, size_h = 0;   // the size the item is laid out with
     bool opaque = false;          // a source with no see-through pixels (sc::opaque_format)
+    uint64_t from = 0;            // the source it is (0: a sprig's or a list's picture)
 };
 
 void set_compositor_state(sc_device &dev);  // below: what every piece is drawn with
@@ -183,6 +184,7 @@ struct Renderer {
         p.pic_h = s.pic_h;
         p.planar = s.planar;
         p.opaque = sc::opaque_format(s.format, s.planar);
+        p.from = it.source;
         std::memcpy(p.yuv, s.yuv, sizeof p.yuv);
         p.premul = s.format == SC_FMT_PBGRA || s.premultiplied;
         switch (s.format) {
@@ -310,7 +312,7 @@ struct Renderer {
             for (size_t i = 0; i < size; ++i) stamp = (stamp ^ bytes[i]) * 1099511628211ull;
         };
         mix(fx.shader_numbers, sizeof fx.shader_numbers);
-        mix(&time, sizeof time);
+        if (fx.shader_live) mix(&time, sizeof time);  // one that reads no time draws the same picture each frame
         mix(&p.view, sizeof p.view);
 
         out = Piece{};
@@ -320,9 +322,12 @@ struct Renderer {
         out.detail = stretched ? 0 : p.detail;  // stretched: drawn at its laid-out size already
         out.size_w = p.size_w;
         out.size_h = p.size_h;
-        if (comp.frame && s.frame == comp.frame && s.stamp == stamp && s.out.view && s.out.width == w &&
-            s.out.height == h) {
-            out.view = s.out.view.Get();  // drawn already this frame (the same item on another canvas)
+        if (comp.frame && s.stamp == stamp && s.out.view && s.out.width == w && s.out.height == h &&
+            (s.frame == comp.frame ||
+             (p.from && sc::shade_still(comp.changed_at, comp.all_changed_at, p.from, s.frame, comp.frame,
+                                        fx.shader_live)))) {
+            // drawn already this frame (the same item on another canvas), or its picture and look still stand
+            out.view = s.out.view.Get();
             return true;
         }
 
@@ -685,6 +690,17 @@ struct Renderer {
         if (found == snap.by_id.end()) return SC_OK;
         const sc_scene &part = snap.scenes[found->second];
         if (part.width < 1 || part.height < 1) return SC_OK;
+        auto &comp = dev.comp;
+        {  // drawn already this frame for the other canvas, or nothing in it changed since: its picture stands
+            auto kept = comp.parts.find(id);
+            auto when = comp.part_frame.find(id);
+            if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width == part.width &&
+                kept->second.height == part.height &&
+                sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                done.insert(id);
+                return SC_OK;
+            }
+        }
         open.insert(id);
         int code = draw_parts(part, part.width, part.height, done, open, depth + 1);
         open.erase(id);
@@ -695,6 +711,7 @@ struct Renderer {
             if (code != SC_OK) return code;
         }
         draw_scene(part, t.target.Get(), t.width, t.height);
+        if (comp.frame) comp.part_frame[id] = comp.frame;
         done.insert(id);
         return SC_OK;
     }
