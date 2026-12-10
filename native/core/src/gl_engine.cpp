@@ -14,6 +14,7 @@
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
 // Python's engine takes over.
+#include "turn_hold.h"
 #include "compose_math.h"
 #include "frame_budget.h"
 #include "marquee.h"
@@ -538,6 +539,8 @@ struct sc_engine {
     std::unordered_map<uint64_t, std::shared_ptr<void>> medias;  // sources shown straight from a media player
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
     std::unordered_map<uint64_t, std::pair<int, int>> media_sized;  // frame thread: the size its picture has now
+    std::unordered_map<uint64_t, sc::TurnHold> turns;  // turned videos held a moment (turn_hold.h)
+    const bool turn_hold_on = sc::turn_hold_allowed();
     std::unordered_map<uint64_t, std::string> shareds;           // sources shown from another process's memory
     std::set<uint64_t> shared_held;  // shareds held still (a freeze): their pictures taken, not shown
     std::unordered_map<uint64_t, SharedFrame> shared_frames;    // "fd:" shareds: where the newest picture is
@@ -1229,6 +1232,10 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         const auto same = [&](const auto &m) { return m.first == found->first; };
         found = std::any_of(medias.begin(), medias.end(), same) ? std::next(found) : e.media_sized.erase(found);
     }
+    for (auto found = e.turns.begin(); found != e.turns.end();) {
+        const auto same = [&](const auto &m) { return m.first == found->first; };
+        found = std::any_of(medias.begin(), medias.end(), same) ? std::next(found) : e.turns.erase(found);
+    }
     for (auto &[id, player] : medias) {
         auto &seen = e.media_seen[id];
         if (seen.first != player.get()) seen = {player.get(), 0};
@@ -1245,6 +1252,25 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         if (due.what == SC_MEDIA_PICTURE && size.first > 0 && size.second > 0) {
             due.how.layout_width = size.first;
             due.how.layout_height = size.second;
+        }
+        if (due.what == SC_MEDIA_PICTURE && e.turn_hold_on) {  // turned before its leaf: the old picture a moment
+            const auto &snap = snapshot ? snapshot : e.kept_snapshot;
+            const int box = snap ? sc::turn_box_shape(snap->items, id, size) : -2;
+            sc::TurnHold &turn = e.turns[id];
+            const double now_s = static_cast<double>(now) / static_cast<double>(qpf());
+            const bool was = turn.until >= 0;
+            const double began = was ? turn.until - sc::TURN_HOLD_S : now_s;
+            const bool hold = turn.feed(due.how.width, due.how.height, box, now_s);
+            if (was && !hold)
+                log_line(SC_LOG_INFO, "engine: a turned video's last picture stayed " +
+                                          std::to_string(static_cast<int>(1000 * (now_s - began))) +
+                                          " ms, until " + (box == turn.shape ? std::string("its leaf turned too")
+                                          : now_s - began >= sc::TURN_HOLD_S ? std::string("the most it waits (1 s)")
+                                                                             : std::string("its leaf stopped needing it")));
+            if (hold) {
+                seen.second = 0;  // the newest picture is asked for again next frame
+                continue;
+            }
         }
         if (due.what == SC_MEDIA_PICTURE && due.data) {
             changed.insert(id);

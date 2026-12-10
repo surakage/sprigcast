@@ -75,6 +75,10 @@
     {
       "group": "chat",
       "highVolume": true
+    },
+    {
+      "group": "phone",
+      "highVolume": true
     }
   ],
   "events": [
@@ -953,6 +957,30 @@
       ],
       "fieldTypes": {
         "paths": "array"
+      }
+    },
+    {
+      "name": "phone.health",
+      "group": "phone",
+      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
+      "fields": [
+        "code",
+        "behindMs"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "behindMs": "integer"
+      }
+    },
+    {
+      "name": "phone.keyframe",
+      "group": "phone",
+      "about": "The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf).",
+      "fields": [
+        "code"
+      ],
+      "fieldTypes": {
+        "code": "string"
       }
     },
     {
@@ -4833,6 +4861,16 @@
           "name": "key",
           "type": "string",
           "about": "send it as X-Key, as a phone that typed the pairing code would"
+        },
+        {
+          "name": "fingerprint",
+          "type": "string",
+          "about": "SHA-256 of the page's certificate (DER, hex): trust only that one"
+        },
+        {
+          "name": "pcId",
+          "type": "string",
+          "about": "this PC's id"
         }
       ]
     },
@@ -4847,7 +4885,12 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps)}"
+        },
+        {
+          "name": "pcId",
+          "type": "string",
+          "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
         }
       ]
     },

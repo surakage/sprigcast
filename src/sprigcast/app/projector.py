@@ -17,6 +17,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QScreen
 from PySide6.QtWidgets import QWidget
 from sprigcast.app.menu_look import V1Menu
+from sprigcast.app.preview import kept_copy
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -210,8 +211,9 @@ class Projector(QWidget):
             self._data = data
             self._image = QImage(data, width, height, width * 4, QImage.Format.Format_RGBX8888)
         else:
+            own = self._image if self._data is None else None  # (never one showing someone's bytes in place)
             self._data = None
-            self._image = QImage(data, width, height, width * 4, QImage.Format.Format_RGBX8888).copy()
+            self._image = kept_copy(own, data, width, height, QImage.Format.Format_RGBX8888)  # no new memory
         now = time.monotonic()
         if now - self._looked >= (EMPTY_AGAIN_S if self.empty else EMPTY_LOOK_S):
             self._looked = now

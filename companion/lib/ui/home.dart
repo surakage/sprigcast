@@ -29,7 +29,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   late int tab = widget.startTab;
   Timer? tick;
 
@@ -43,14 +43,33 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    // The timer pill only needs a repaint once a second, and only while live or recording.
+    WidgetsBinding.instance.addObserver(this);
+    _startTick();
+  }
+
+  // The timer pill only needs a repaint once a second, only while live or recording, and only while the app is in
+  // sight: out of sight the tick stops, and the pill catches up on return (it counts from when the stream began).
+  void _startTick() {
+    tick?.cancel();
     tick = Timer.periodic(Duration(seconds: 1), (_) {
       if (widget.model.live || widget.model.recording) setState(() {});
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startTick();
+      setState(() {});
+    } else if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      tick?.cancel();
+      tick = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
     super.dispose();
   }

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- the Wi-Fi band and strength for the hint before sharing (no location, no network names) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Screen sharing: Android only allows it from a foreground service (with its notification). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

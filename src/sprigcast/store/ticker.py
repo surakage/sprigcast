@@ -42,12 +42,13 @@ import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import drawn, painted, style
+from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ticker", "name": "News ticker", "version": 3, "adds": "Source",
+PLUGIN = {"id": "ticker", "name": "News ticker", "version": 4, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A thin bar along the bottom that scrolls your own news: schedule changes, socials, "
                    "shout-outs.",
@@ -457,7 +458,7 @@ class TickerSource(Source):
             self._shown = key
             t0 = time.perf_counter() - (now - self._since)  # (the slide's start on the engine's clock)
             return sliding(bar, speed(self.settings) * bar.detail, t0, f"ticker:{self.id}")
-        if now - self._last < 1.0 / MOST_FPS - 0.002 and self._shown is not None:
+        if now - self._last < 1.0 / motion.fps(MOST_FPS, motion.LIGHT_SCROLL_FPS) - 0.002 and self._shown is not None:
             return None
         slid = int((now - self._since) * speed(self.settings) * bar.detail)
         key = (id(bar), slid % bar.period if bar.period else 0)

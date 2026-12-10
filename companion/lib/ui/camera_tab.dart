@@ -1,6 +1,7 @@
 // Camera and Screen: the phone's camera (and mic), or its screen, into a Phone Camera leaf in SprigCast. Connect the
 // leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
 // Camera and Screen each keep their own leaf, so both can go at once to two leaves.
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,10 +36,34 @@ class _CameraTabState extends State<CameraTab> {
   final pin = TextEditingController();
   CameraLink? scanned;
 
+  /// A word before sharing when the phone's Wi-Fi is the slow kind (2.4 GHz) or weak (Android only: an iPhone app
+  /// can't read the band without the hotspot entitlement and location).
+  String? wifiHint;
+
+  static const _device = MethodChannel('sprigcast/device');
+
   @override
   void initState() {
     super.initState();
     slot.addListener(_changed);
+    _checkWifi();
+  }
+
+  Future<void> _checkWifi() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final w = await _device.invokeMethod<Map>('wifi');
+      final ghz = (w?['ghz'] as num?)?.toDouble() ?? 0;
+      final rssi = (w?['rssi'] as num?)?.toInt() ?? 0;
+      final hint = wifiHint = w == null
+          ? null
+          : rssi != 0 && rssi < -70
+          ? 'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.'
+          : ghz > 2 && ghz < 3
+          ? 'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.'
+          : null;
+      if (mounted && hint != null) setState(() {});
+    } catch (_) {}
   }
 
   @override
@@ -63,7 +88,12 @@ class _CameraTabState extends State<CameraTab> {
   Future<void> _pickFromSprigCast(Map<String, dynamic> camera) async {
     try {
       final got = await widget.model.client.ask('phone.cameraKey', {'source': camera['sourceId'] ?? camera['source']});
-      final l = CameraLink(url: Uri.parse('${got['url']}'), key: '${got['key']}');
+      final fp = '${got['fingerprint'] ?? camera['fingerprint'] ?? ''}'.toLowerCase();
+      final l = CameraLink(
+        url: Uri.parse('${got['url']}'),
+        key: '${got['key']}',
+        fingerprint: RegExp(r'^[0-9a-f]{64}$').hasMatch(fp) ? fp : null, // pinned from the start (newer PCs)
+      );
       if (!isHomeAddress(l.url.host)) throw ApiError('failed', 'SprigCast has no home network address right now.');
       await keeper.save(l);
       _use(l);
@@ -151,6 +181,22 @@ class _CameraTabState extends State<CameraTab> {
                             ],
                           ),
                         )
+                      : sending && s.previewTexture != null
+                      ? ClipRect(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: 1000 * s.previewAspect,
+                              height: 1000,
+                              // the direct camera's own preview (the stream itself isn't mirrored; the preview of the
+                              // front camera is, like a mirror)
+                              child: Transform.flip(
+                                flipX: !s.back,
+                                child: Texture(textureId: s.previewTexture!),
+                              ),
+                            ),
+                          ),
+                        )
                       : sending
                       ? RTCVideoView(
                           s.preview,
@@ -228,6 +274,14 @@ class _CameraTabState extends State<CameraTab> {
             style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
           ),
         ],
+        if (!sending && wifiHint != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            wifiHint!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.bright, fontSize: 14.5, fontWeight: FontWeight.w700),
+          ),
+        ],
         const SizedBox(height: 10),
         CanopyButton.job(
           sending ? Canopy.remove : Canopy.save,
@@ -240,10 +294,13 @@ class _CameraTabState extends State<CameraTab> {
           const SizedBox(height: 8),
           Text(
             Theme.of(context).platform == TargetPlatform.iOS
-                ? (s.direct
+                // (said "comes in a later build" before every share: only an older SprigCast without the direct
+                // share really goes without sound)
+                ? (s.direct || !sending
                       ? "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. "
                             "Apple Music can't be shared."
-                      : 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.')
+                      : 'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at '
+                            'the top of your iPhone.')
                 : "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),

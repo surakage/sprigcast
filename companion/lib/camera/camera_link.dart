@@ -1,8 +1,9 @@
 // The phone's link to one Phone Camera leaf in SprigCast (app/phone_server.py): its page address
 // https://<PC>:<port>/phone/<code>, the key this phone got for it, and the PC's certificate fingerprint.
 //
-// SprigCast's phone server uses its own self-signed certificate (phones only give the camera to a secure page), so
-// this trusts that one certificate on first use, only for a home-network address, and refuses any other after.
+// SprigCast's phone server uses its own self-signed certificate (phones only give the camera to a secure page). Newer
+// PCs give its fingerprint with the link (QR #fp=, phone.cameraKey), and only that certificate is trusted; with an
+// older PC this trusts the first certificate seen, only for a home-network address, and refuses any other after.
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,8 +25,12 @@ class CameraLink {
     final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
     if (parts.length != 2 || parts[0] != 'phone' || !RegExp(r'^[A-Za-z0-9_-]{6,}$').hasMatch(parts[1])) return null;
     if (!isHomeAddress(uri.host)) return null;
+    // newer PCs put their certificate's SHA-256 in the QR (#fp=<hex>, Root 2026-12-10): pinned from the start,
+    // instead of trusting whichever certificate answers first
+    final fp = Uri.splitQueryString(uri.fragment)['fp']?.toLowerCase();
     return CameraLink(
       url: uri.replace(query: '', fragment: ''),
+      fingerprint: fp != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(fp) ? fp : null,
     );
   }
 

@@ -43,11 +43,12 @@ import numpy as np
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
+from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 6, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
@@ -459,7 +460,7 @@ class EmoteWallSource(Source):
                 return None
             self._empty_sent = True
             return painted.clear_frame(*self.size)
-        if now - self._last < 1.0 / MOST_FPS - 0.002:
+        if now - self._last < 1.0 / motion.fps(MOST_FPS) - 0.002:
             return None
         self._last, self._empty_sent = now, False
         self.status = f"{len(self._flying)} on screen"
