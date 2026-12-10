@@ -15,13 +15,17 @@ import '../camera/camera_link.dart';
 import '../camera/camera_sender.dart';
 import '../camera/camera_slot.dart';
 import 'scanner_error.dart';
+import 'chat_bubble.dart';
 import 'theme.dart';
 
 class CameraTab extends StatefulWidget {
-  const CameraTab({super.key, required this.model, this.screen = false, this.keeper});
+  const CameraTab({super.key, required this.model, this.screen = false, this.keeper, this.bubble});
   final CompanionModel model;
   final bool screen;
   final CameraKeeper? keeper;
+
+  /// The chat bubble over games switch (Screen tab, Android 14+).
+  final ChatBubbleFeed? bubble;
 
   @override
   State<CameraTab> createState() => _CameraTabState();
@@ -386,6 +390,7 @@ class _CameraTabState extends State<CameraTab> {
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
           ),
+          if (widget.bubble != null) ...[const SizedBox(height: 8), BubbleRow(feed: widget.bubble!)],
         ],
         TextButton(
           onPressed: _forget,
