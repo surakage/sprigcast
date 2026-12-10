@@ -3,10 +3,15 @@ import sys
 import av
 
 c = av.open(sys.argv[1], format="mpegts")
-print("streams:", [(s.type, s.codec_context.name) for s in c.streams])
+print("streams:", [(s.type, s.codec_context.name if s.codec_context else None) for s in c.streams])
+notes = []  # SprigCast rotation track (PID 0x102, ROTATION=1)
 sizes, audio, errors = [], 0, 0
 pcm = []
 for packet in c.demux():
+    if packet.stream.type == "data":
+        if packet.size:
+            notes.append((float(packet.pts * packet.time_base) if packet.pts is not None else None, bytes(packet).hex()))
+        continue
     try:
         for frame in packet.decode():
             if packet.stream.type == "video":
@@ -37,3 +42,5 @@ except Exception as e:
     print("sound check skipped:", e)
 print("SOUND CLEAN" if clean else "SOUND DIRTY")
 print("PASS" if sizes and not errors and len({(w, h) for _, w, h, _ in sizes}) == 2 and audio > 48000 else "FAIL")
+if notes:
+    print("rotation notes:", notes)
