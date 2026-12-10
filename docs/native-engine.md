@@ -70,6 +70,12 @@ frame thread never waits on Python. A source uploaded twice before a frame only 
 that runs long skips the frame times it missed (counted as `late`) instead of queueing them. With no canvases and
 no previews the thread sleeps.
 
+**Battery and heat** (`power.h`, `power.cpp`, `power_mac.mm`): looked at every 10 s. On battery (Windows' power
+status, a Mac's power source, Linux's `/sys/class/power_supply`), previews show at most 30 pictures a second; while
+a Mac says it is getting hot (thermal state serious or critical), at most 15. The stream and recording never change.
+The log says each change. Stats: `preview_cap_fps` is the cap whatever the reason, `budget_step` only the frame
+budget's own (so a cap with step 0 is power). `SPRIGCAST_NO_POWER_SAVE=1` turns it off.
+
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
 

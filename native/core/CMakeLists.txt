@@ -23,7 +23,7 @@ if(NOT WIN32)
   # packaging/build_unix.sh puts libsprigcore.dylib / libsprigcore.so in sprigcast/engine.
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
-              src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp
+              src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp src/power.cpp
               src/camera_reader_v4l2.cpp src/asio_host.cpp)
   target_include_directories(sprigcore PUBLIC include)
   target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include ../third_party/khronos)
@@ -34,17 +34,17 @@ if(NOT WIN32)
     set_target_properties(sprigcore PROPERTIES INSTALL_NAME_DIR "@loader_path")
     # Microphones through Core Audio (capture.cpp); cameras through AVFoundation (camera_reader_mac.mm).
     enable_language(OBJCXX)
-    target_sources(sprigcore PRIVATE src/camera_reader_mac.mm)
-    set_source_files_properties(src/camera_reader_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(sprigcore PRIVATE src/camera_reader_mac.mm src/power_mac.mm)
+    set_source_files_properties(src/camera_reader_mac.mm src/power_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
-                          "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation")
+                          "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation" "-framework IOKit")
   else()
     target_link_options(sprigcore PRIVATE -static-libstdc++ -static-libgcc)
   endif()
   return()
 endif()
 
-add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/transition.cpp
+add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/power.cpp src/transition.cpp
             src/nv12.cpp src/nv12_source.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/page_texture.cpp
             src/mixer.cpp src/capture.cpp src/playback.cpp src/visual.cpp src/capture_wgc.cpp src/move.cpp
             src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp)
