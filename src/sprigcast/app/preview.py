@@ -158,7 +158,9 @@ class Preview(QWidget):
         self._image: QImage | None = None
         self._image_data: bytes | None = None  # what _image draws from, kept alive while it does
         self._drag: tuple[str, int | None, QPointF, SceneItem] | None = None  # mode, corner, start, item copy
-        self.setMinimumSize(160, 160)
+        # (U1 size check, 2026-12-09: 160 tall kept Build 46 px too tall for a 1024x768 screen once the app's own
+        # font and spacing were on; its title line and the canvas still show whole at 120)
+        self.setMinimumSize(160, 120)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)  # sprigs dragged in from the library
@@ -638,7 +640,7 @@ class Preview(QWidget):
                     p.setFont(font)
                     p.drawText(QRectF(box.left() + 4, top + mark + 4, box.width() - 8, text_h),
                                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-                               tr("Browser · {value}×{value2}\nAdd a link in Sources", value=size[0], value2=size[1]))
+                               tr("Web Pages · {value}×{value2}\nAdd a link in Sources", value=size[0], value2=size[1]))
             p.restore()
 
     def _paint_sample(self, p: QPainter, item) -> None:

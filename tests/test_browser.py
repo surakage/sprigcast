@@ -16,7 +16,7 @@ def test_page_url_and_name(tmp_path):
     assert page_url({"url": "https://x.com", "file": str(page)}).startswith("file:")
     assert page_name({"url": "https://streamelements.com/overlay/1"}) == "Streamelements"
     assert page_name({"file": str(page)}) == "My alerts"
-    assert page_name({}) == "Browser"
+    assert page_name({}) == "Web Pages"
 
 
 def test_without_a_host_it_says_so_and_stays_see_through():

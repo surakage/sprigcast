@@ -177,6 +177,29 @@ def item_key(scene_id: str, source_id: str) -> str:
     return f"{scene_id}/{source_id}"
 
 
+LEAF_TRANSITIONS = ("none", "fade", "slide", "swipe")  # (user 2026-12-09 "basic transitions, no need for stingers")
+LEAF_DIRECTIONS = ("left", "right", "up", "down")
+
+
+class LeafTransition(BaseModel):
+    """How a leaf shows or hides (Show Transition / Hide Transition, user 2026-12-09): played whenever its eye,
+    a hotkey, a Seed, the Control API or a sprig's state shows or hides it. "none": it pops, as before.
+    slide: in from (or out to) that side of the canvas; swipe: revealed (or wiped away) from that side."""
+
+    kind: Literal["none", "fade", "slide", "swipe"] = "none"
+    direction: Literal["left", "right", "up", "down"] = "left"
+    duration_ms: int = 300
+
+    @field_validator("duration_ms")
+    @classmethod
+    def _sane(cls, value: int) -> int:
+        return max(0, min(5000, int(value)))
+
+    @property
+    def plays(self) -> bool:
+        return self.kind != "none" and self.duration_ms > 0
+
+
 class SceneItem(BaseModel):
     source: str
     x: float = 0.0  # top-left corner of its box (unrotated), canvas pixels
@@ -196,6 +219,8 @@ class SceneItem(BaseModel):
     bounds_align: str = "center"  # where the picture sits in its box when it doesn't fill it
     visible: bool = True
     locked: bool = False
+    show_transition: LeafTransition | None = None  # None / kind "none": it pops in, as before
+    hide_transition: LeafTransition | None = None
     # Effects on this item only (Pixelate, Blackout, Barrel roll, Freeze), not on its source wherever else it
     # shows (user 2026-11-20). Plugin kinds; they do nothing while their plugin isn't added.
     effects: list[Filter] = Field(default_factory=list)
@@ -1895,6 +1920,41 @@ class SceneCollection(BaseModel):
         main = self.canvas(part.canvas)
         here = self.canvas(shape.canvas)
         self._refit_placements(part, shape.canvas, (here.width, here.height), (main.width, main.height))
+
+    def split_shape(self, shape: Scene) -> Scene | None:
+        """(user 2026-12-09) Make a sprig's layout for another canvas a sprig of its own, named "X (Vertical)"
+        (never twice). Blooms and sprigs on that canvas that placed the sprig now place the new one, at the same
+        spot; the other canvas keeps the main layout. Returns the new sprig (None when `shape` isn't a shape)."""
+        if shape.kind != "part" or shape.shape_of is None:
+            return None
+        part = self.main_part(shape)
+        if part is shape:
+            return None
+        word = shape.canvas.replace("_", " ").title()
+        name = shape.name if shape.name.endswith(f" ({word})") else f"{shape.name} ({word})"
+        shape.shape_of, shape.name, shape.folder, shape.state, shape.states = None, name, part.folder, None, []
+        sources = {s.id: s for s in self.sources}
+        here_by: dict[str, bool] = {}  # placement source id -> also placed on another canvas
+        for scene in self.scenes:
+            for item in scene.items:
+                placement = sources.get(item.source)
+                if placement is not None and self.part_of(placement) is part:
+                    here_by[item.source] = here_by.get(item.source, False) or scene.canvas != shape.canvas
+        for scene in self.scenes:
+            if scene.canvas != shape.canvas or scene is shape:
+                continue
+            for item in scene.items:
+                if item.source not in here_by:
+                    continue
+                placement = sources[item.source]
+                if here_by[item.source]:  # one placement shown on both canvases: this canvas gets its own copy
+                    placement = placement.model_copy(deep=True, update={"id": self.new_id("part-src")})
+                    self.sources.append(placement)
+                    sources[placement.id] = placement
+                    item.source = placement.id
+                placement.settings = {**placement.settings, "scene": shape.id}
+                placement.name = name
+        return shape
 
     def resize_canvas(self, canvas_id: str, width: int, height: int) -> None:
         """Give a canvas a new size, with everything laid out on it scaled to match.
