@@ -200,6 +200,9 @@ class StyleExtras:
         row.setSpacing(8)
         self.picker = combo()
         self.picker.setAccessibleName(tr("Looks"))
+        # (Dew, build 6 on the PC: the grouped list ran past the screen's bottom) a list of 14 that scrolls: the
+        # style sheet's own popup ignored setMaxVisibleItems and opened over the box at full length
+        self.picker.setStyleSheet(self.picker.styleSheet() + " QComboBox { combobox-popup: 0; }")
         self.picker.activated.connect(lambda _i: self._use(self.picker.currentData()))
         row.addWidget(self.picker)
         self.more = menu_button(tr("More for looks"))
