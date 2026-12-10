@@ -136,6 +136,8 @@ object DirectScreen {
         quietContext = context.applicationContext
         if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && startSound(p)) PhoneQuiet.quiet(context)
         startSending(url, key, fingerprint)
+        PhoneWatch.sharing(context, true)
+        stepDown(PhoneWatch.steppedDown)
         Log.i(TAG, "started ${if (useHevc) "HEVC" else "H.264"} ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
         return true
     }
@@ -160,7 +162,22 @@ object DirectScreen {
         projection = null
         queue.clear()
         quietContext?.let { PhoneQuiet.restore(it) }
+        quietContext?.let { PhoneWatch.sharing(it, false) }
+        stepDown(false)
         Log.i(TAG, "stopped")
+    }
+
+    /** Wi-Fi has been gone for 3 s (PhoneWatch): stop with a clear note instead of a minute of retries. */
+    fun leftWifi() {
+        if (!running) return
+        stop()
+        tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
+    }
+
+    /** Lighter or back to normal; the note says why while it's lighter. */
+    fun lighter(on: Boolean, why: String) {
+        stepDown(on)
+        if (running && connected) tell("live", if (on) why else "Live in SprigCast")
     }
 
     // Video ----------------------------------------------------------------------------------------------------
@@ -226,6 +243,7 @@ object DirectScreen {
         val mime = if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val full = (width.toLong() * height * fps / 10).toInt().coerceIn(1_500_000, 8_000_000)
         target = if (hevc) (full * 6 / 10).coerceAtLeast(1_000_000) else full
+        if (cut) target = target * 6 / 10
         if (bitrate == 0 || bitrate > target) bitrate = target
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -348,6 +366,21 @@ object DirectScreen {
         } catch (_: Exception) {}
     }
 
+
+
+    @Volatile private var cut = false
+
+    /** Hot phone or Battery Saver (PhoneWatch): about 40% less bitrate until it passes. */
+    fun stepDown(on: Boolean) {
+        if (on == cut) return
+        cut = on
+        if (on) {
+            target = target * 6 / 10
+            setBitrate(min(bitrate, target))
+        } else {
+            target = target * 10 / 6 // calm() climbs back up to it
+        }
+    }
 
     // SprigCast's own word (Root: phone.keyframe / phone.health on the Control API socket) -----------------------
 

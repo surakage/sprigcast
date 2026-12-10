@@ -1,6 +1,7 @@
 // Camera and Screen: the phone's camera (and mic), or its screen, into a Phone Camera leaf in SprigCast. Connect the
 // leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
 // Camera and Screen each keep their own leaf, so both can go at once to two leaves.
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,10 +36,34 @@ class _CameraTabState extends State<CameraTab> {
   final pin = TextEditingController();
   CameraLink? scanned;
 
+  /// A word before sharing when the phone's Wi-Fi is the slow kind (2.4 GHz) or weak (Android only: an iPhone app
+  /// can't read the band without the hotspot entitlement and location).
+  String? wifiHint;
+
+  static const _device = MethodChannel('sprigcast/device');
+
   @override
   void initState() {
     super.initState();
     slot.addListener(_changed);
+    _checkWifi();
+  }
+
+  Future<void> _checkWifi() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final w = await _device.invokeMethod<Map>('wifi');
+      final ghz = (w?['ghz'] as num?)?.toDouble() ?? 0;
+      final rssi = (w?['rssi'] as num?)?.toInt() ?? 0;
+      final hint = wifiHint = w == null
+          ? null
+          : rssi != 0 && rssi < -70
+          ? 'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.'
+          : ghz > 2 && ghz < 3
+          ? 'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.'
+          : null;
+      if (mounted && hint != null) setState(() {});
+    } catch (_) {}
   }
 
   @override
@@ -247,6 +272,14 @@ class _CameraTabState extends State<CameraTab> {
             'Stop from the red bar, Control Center, or here.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ],
+        if (!sending && wifiHint != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            wifiHint!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.bright, fontSize: 14.5, fontWeight: FontWeight.w700),
           ),
         ],
         const SizedBox(height: 10),

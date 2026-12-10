@@ -104,6 +104,8 @@ object DirectCamera {
         }
         dm.registerDisplayListener(displayListener, main)
         displays = dm
+        PhoneWatch.sharing(app, true)
+        direct.stepDown(PhoneWatch.steppedDown)
         Log.i(TAG, "started ${if (front) "front" else "back"} camera ${cameraSize.width}x${cameraSize.height}, mic $mic")
         return preview!!.id()
     }
@@ -112,6 +114,7 @@ object DirectCamera {
     fun stop() {
         if (!running && link == null) return
         running = false
+        context?.let { PhoneWatch.sharing(it, false) }
         displayListener?.let { l -> displays?.unregisterDisplayListener(l) }
         displayListener = null
         closeCamera()
@@ -146,6 +149,18 @@ object DirectCamera {
     }
 
     fun keyframe() = link?.keyframe()
+
+    fun leftWifi() {
+        if (!running) return
+        stop()
+        tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
+    }
+
+    fun lighter(on: Boolean, why: String) {
+        val direct = link ?: return
+        direct.stepDown(on)
+        if (running && !paused) tell("live", if (on) why else "Live in SprigCast")
+    }
 
     fun health(behindMs: Int) = link?.health(behindMs)
 

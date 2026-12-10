@@ -142,6 +142,7 @@ class DirectLink(
         val mime = if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val full = (width.toLong() * height * fps / 10).toInt().coerceIn(1_500_000, 8_000_000)
         target = if (hevc) (full * 6 / 10).coerceAtLeast(1_000_000) else full
+        if (cut) target = target * 6 / 10
         if (bitrate == 0 || bitrate > target) bitrate = target
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -235,6 +236,21 @@ class DirectLink(
         } catch (_: Exception) {}
     }
 
+
+
+    @Volatile private var cut = false
+
+    /** Hot phone or Battery Saver (PhoneWatch): about 40% less bitrate until it passes. */
+    fun stepDown(on: Boolean) {
+        if (on == cut) return
+        cut = on
+        if (on) {
+            target = target * 6 / 10
+            setBitrate(min(bitrate, target))
+        } else {
+            target = target * 10 / 6 // calm() climbs back up to it
+        }
+    }
 
     // SprigCast's own word (Root: phone.keyframe / phone.health on the Control API socket) -----------------------
 

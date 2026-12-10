@@ -34,6 +34,15 @@ class MainActivity : FlutterActivity() {
         // The screen straight to SprigCast's engine (DirectScreen.kt): consent, then start once the foreground
         // service runs (Android 14+ wants the service after the "Start now" yes and before the capture).
         cameraChannel(flutterEngine)
+        deviceChannel(flutterEngine)
+        PhoneWatch.onStepDown = { on, why ->
+            DirectScreen.lighter(on, why)
+            DirectCamera.lighter(on, why)
+        }
+        PhoneWatch.onLeftWifi = {
+            DirectScreen.leftWifi()
+            DirectCamera.leftWifi()
+        }
         val direct = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/direct")
         DirectScreen.onEvent = { state, note, stopped, forget ->
             direct.invokeMethod("event", mapOf("state" to state, "note" to note, "stopped" to stopped, "forget" to forget))
@@ -126,6 +135,24 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         DirectCamera.resume()
+    }
+
+    private fun deviceChannel(flutterEngine: FlutterEngine) {
+        // The phone's own state for SprigCast and the app (PhoneWatch.kt): battery news while connected, Wi-Fi hint.
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/device")
+        PhoneWatch.onBattery = { pct, charging ->
+            channel.invokeMethod("battery", mapOf("pct" to pct, "charging" to charging))
+        }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "battery" -> {
+                    PhoneWatch.battery(applicationContext, call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "wifi" -> result.success(PhoneWatch.wifi(applicationContext))
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun cameraChannel(flutterEngine: FlutterEngine) {
