@@ -325,6 +325,7 @@ class BrowserSource(Source):
             if note is not None and size is not None and size != stream.said_size:
                 stream.said_size = size
                 note(str(self.settings.get("phone")), size)  # the leaf turns with the phone (phone_camera.turned)
+            stream.hold_until_fits(size, self.size, bool(self.settings.get("follow", True)))
             return
         self._note_sound()
         if getattr(_host, "painted", lambda _id: False)(self.id):

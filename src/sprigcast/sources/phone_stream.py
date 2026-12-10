@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 
 from sprigcast import sprigcore
 
@@ -17,6 +18,8 @@ log = logging.getLogger(__name__)
 
 # The player starts on the first bytes and holds none back: a live picture, newest first.
 OPTIONS = "analyzeduration=0:probesize=32768:fflags=nobuffer"
+FIT_HOLD_S = 1.5  # a new shape's pictures wait at most this long for the leaf to turn to it
+FIT_SLACK = 0.03  # shapes this close (even-number rounding) count as the same
 
 
 def use_engine() -> bool:
@@ -168,6 +171,8 @@ class PhoneStream:
         self.source_id = source_id
         self.port = port
         self.said_size: tuple[int, int] | None = None  # the size last told to the server (told when it changes)
+        self._held = False  # the player holds its picture while the leaf turns (hold_until_fits)
+        self._wrong_since: float | None = None
         self.player = sprigcore.MediaPlayer(playing=True)
         self.player.set_decode(not os.environ.get("SPRIGCAST_NO_PHONE_CARD_DECODE"))
         self.player.set_device("mpegts", [(f"tcp://127.0.0.1:{port}", OPTIONS)])
@@ -182,6 +187,25 @@ class PhoneStream:
         except Exception:  # noqa: BLE001 (closed)
             return None
         return (int(info.width), int(info.height)) if info.width > 0 and info.height > 0 else None
+
+    def hold_until_fits(self, size: tuple[int, int] | None, box: tuple[int, int], follows: bool) -> None:
+        """Render thread, each tick: while the phone's pictures come in a new shape and the leaf hasn't turned to
+        it yet, the last picture in the old shape stays (the engine's player holds), so the picture and its box
+        change in one step, never a squeezed picture first (user 2026-12-10). At most FIT_HOLD_S."""
+        wrong = bool(follows and size and box[0] > 0 and box[1] > 0
+                     and abs(size[0] / size[1] - box[0] / box[1]) > FIT_SLACK)
+        now = time.monotonic()
+        if wrong and self._wrong_since is None:
+            self._wrong_since = now
+        elif not wrong:
+            self._wrong_since = None
+        hold = wrong and now - self._wrong_since < FIT_HOLD_S
+        if hold != self._held:
+            self._held = hold
+            try:
+                self.player.set_hold(hold)
+            except Exception:  # noqa: BLE001 (closed)
+                pass
 
     def close(self) -> None:
         if _open.get(self.source_id) is self:
