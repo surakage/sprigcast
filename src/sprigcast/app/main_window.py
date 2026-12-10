@@ -5670,9 +5670,12 @@ class MainWindow(QMainWindow):
         """Record My Screen, or Stop Recording My Screen while it runs (the menu and the tray say the same)."""
         on = getattr(self, "_screen_session", None) is not None
         text = tt("Stop Recording My Screen") if on else tt("Record My Screen")
+        from shiboken6 import isValid
+
         for action in (getattr(self, "screen_record_action", None),
                        getattr(getattr(self, "tray", None), "screen_action", None)):
-            if action is not None:
+            # (Dew, build 7) a menu rebuilt since let its action go: "Internal C++ object already deleted"
+            if action is not None and isValid(action):
                 action.setText(text)
 
     def _end_screen_recording(self) -> None:
@@ -6143,6 +6146,7 @@ class MainWindow(QMainWindow):
                     if config.kind in ("audio_input", "audio_output") else None),
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
+            music=bool(st.get("music_mode", False)),
         )
 
     def _sound_source_text(self, config) -> str | None:
@@ -11327,6 +11331,9 @@ class MainWindow(QMainWindow):
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
         why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        eased = int(getattr(event, "preview_fps", 0) or 0)
+        if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
+            why += tr("Previews eased to {fps} pictures a second to protect the stream", fps=eased) + "\n"
         self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------

@@ -340,7 +340,9 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
-             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button."),
+             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
+             # (tour rule) Music Mode switch, PR 1657
+             "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),

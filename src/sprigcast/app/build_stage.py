@@ -772,6 +772,16 @@ class InsideList(QListWidget):
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
         return super().event(event) if handled is None else handled
 
+    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        # The row a drag starts from is the row pressed: currentRow() isn't always it (after a move rebuilds the
+        # list, or on the first drag), and a drop measured from the wrong row did nothing (Dew, build 7).
+        self._pressed_row = self.indexAt(event.position().toPoint()).row()
+        super().mousePressEvent(event)
+
+    def _dragged_row(self) -> int:
+        row = getattr(self, "_pressed_row", -1)
+        return row if 0 <= row < self.count() else self.currentRow()
+
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
@@ -810,7 +820,7 @@ class InsideList(QListWidget):
         if event.source() is not self:
             super().dragMoveEvent(event)
             return
-        slot = self._slot_at(event.position().y(), self.currentRow())
+        slot = self._slot_at(event.position().y(), self._dragged_row())
         if slot != getattr(self, "_drop_slot", None):
             self._drop_slot = slot
             self.viewport().update()
@@ -846,7 +856,7 @@ class InsideList(QListWidget):
             event.accept()
             self.sprig_dropped.emit(bytes(event.mimeData().data(SPRIG_MIME)).decode())
             return
-        source = self.currentRow()
+        source = self._dragged_row()
         slot = self._slot_at(event.position().y(), source)
         target = slot - 1 if slot > source else slot  # the slot counts the row being moved
         event.setDropAction(Qt.DropAction.IgnoreAction)

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -47,7 +48,9 @@ LIST_W, FORM_W, CARD_W = 290, 480, 236
 # (U1 size check, 1024x768: the window was 1126 wide) on a screen narrower than the full window, the list, the
 # editor and What Viewers See each give up a little room
 SNUG_W = (252, 446, 190)
-EXTRA_W = 2 * 16 + 48 + 40  # the gaps between the cards and the window's own edges
+# the gaps between the cards (2 x 16), the pop-up's own edges (48) and the body's margins (24 + 20): 40 for the
+# margins left the body 4 px past its scroll at 1024x768 on Windows (Oak's CI, 2026-12-10: 960 of 964)
+EXTRA_W = 2 * 16 + 48 + 24 + 20
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int, int]:
@@ -789,10 +792,13 @@ class RewardsWindow(CardDialog):
         limits.setContentsMargins(0, 4, 0, 0)
         limits.setSpacing(6)
         limits.addWidget(field_label("Limits"))
-        row = QHBoxLayout()
+        row = QGridLayout()
         row.setSpacing(8)
+        # (Dew's build 7 check, 1024x768) the snug editor can't hold three Limits side by side: the third goes
+        # under the first two instead of running under the card's edge
+        across = len(LIMITS) if self.form_w >= FORM_W else 2
         self.limit_boxes = {}
-        for key, words, unit_words, most in LIMITS:
+        for n, (key, words, unit_words, most) in enumerate(LIMITS):
             tile, switch = _switch_tile(words, "")
             number = _number(1, 1, most)  # as wide as its biggest value
             number.valueChanged.connect(self._changed)
@@ -806,8 +812,10 @@ class RewardsWindow(CardDialog):
             tile.layout().addLayout(line)
             switch.toggled.connect(number.setEnabled)
             switch.toggled.connect(self._changed)
-            row.addWidget(tile, 1)
+            row.addWidget(tile, n // across, n % across)
             self.limit_boxes[key] = (switch, number)
+        for column in range(across):
+            row.setColumnStretch(column, 1)
         limits.addLayout(row)
         fields.addWidget(self.limits)
         # (Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the bottom of the three cards was under the screen's
@@ -857,7 +865,11 @@ class RewardsWindow(CardDialog):
 
     def _room_for_bar(self, _low: int, high: int) -> None:
         bar = self.BAR if high > 0 else 0
-        self.fields.layout().setContentsMargins(0, 0, bar, 0)
+        # a bar drawn over the fields (Mac's own bars come and go over the content) needs room kept beside them;
+        # one that takes its own room already narrows the view, and the room kept twice cut the fields' right
+        # edge (Rewards at 1280x800: the Limits row 5 px under the bar)
+        over = self.fields_scroll.style().styleHint(QStyle.StyleHint.SH_ScrollBar_Transient, None, self.fields_scroll)
+        self.fields.layout().setContentsMargins(0, 0, bar if over else 0, 0)
         # (What Viewers See gives up the room: the window keeps its width) but never below what its own card needs:
         # at 1024x768 (snug widths) its card needs all 190 px, and the window's body ran 4 px sideways
         # past its scroll whenever the editor's fields scrolled (U1 size check, PR 1575's run)
