@@ -130,7 +130,12 @@ def _forms(value: str) -> set[str]:
     for part in re.split(r"[?&=]", value):
         if len(part) >= 20 or (len(part) >= 12 and any(c.isdigit() for c in part)):
             forms.add(part)
-    return {f for f in forms if len(f) >= 4}
+    return {f for f in forms if len(f) >= 4 and not _TIME_OR_NUMBER.fullmatch(f)}
+
+
+# A date, time or plain number is never a secret, even in a secret-sounding field (a sign-in's expiry): one taken
+# for a secret hid today's date in every log line and crash.log ("started [hidden] 18:30:42", 0.6 test build 5).
+_TIME_OR_NUMBER = re.compile(r"[\d\s:.,/+\-TZ]+")
 
 
 _SECRET_FIELD = re.compile(r"(?i)key|token|secret|password|auth|code")
