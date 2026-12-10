@@ -2156,6 +2156,7 @@ DWORD WINAPI frame_main(void *arg) {
 // Compiles every shader before the frame thread needs one (internal.h warm_shaders): once per process.
 DWORD WINAPI warm_main(void *) {
     name_thread(L"SprigCast engine shaders");
+    calm_this_thread();  // (below normal already, set by warm_once: on efficient cores too where there are any)
     try {
         const int64_t start = qpc();
         warm_shaders();
