@@ -82,6 +82,10 @@ shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_RE
 A sprig's own picture is drawn once a frame whichever canvases show it, and kept from frame to frame while nothing
 in it (its sprigs too) changed or moves by itself (`sc::part_still`). `SPRIGCAST_NO_PART_REUSE=1` draws it for each
 canvas every frame.
+Each frame a writer takes comes with where the canvas changed since its last one (`sc::canvas_moved`, boxes around
+items with a new picture or that move by themselves, `sc::writer_regions`): x264, x265, NVENC and Quick Sync spend
+their bits there. A switch, a transition, a new snapshot, a spin or tilt, or more than 32 boxes gives no hint.
+`SPRIGCAST_NO_MOVING_REGIONS=1` never tells.
 
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.

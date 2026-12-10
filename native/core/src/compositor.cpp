@@ -1011,6 +1011,24 @@ bool sc::scene_still(sc_device &dev, uint64_t scene, const std::unordered_set<ui
     return still;
 }
 
+bool sc::canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uint64_t since, std::vector<float> &out,
+                      uint64_t &now) {
+    out.clear();
+    auto &comp = dev.comp;  // (the caller holds the device's lock)
+    now = comp.frame;
+    std::shared_ptr<const Snapshot> snap = comp.snapshot;
+    if (!since || since >= now || !moving_regions_on() || !snap || comp.all_changed_at > since) return false;
+    auto found = snap->by_id.find(scene);
+    if (found == snap->by_id.end()) return false;
+    const sc_scene &s = snap->scenes[found->second];
+    Renderer r{dev, *snap, 0.0, dev.context.Get()};
+    if (sc::moved_boxes<Piece>(r, snap->items.data() + s.first_item, s.item_count, width, height, comp.changed_at,
+                               since, out))
+        return true;
+    out.clear();
+    return false;
+}
+
 extern "C" {
 
 SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how) {

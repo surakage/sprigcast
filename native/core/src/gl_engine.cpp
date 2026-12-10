@@ -310,6 +310,7 @@ struct Copy {
     double drawn = 0;
     uint64_t serial = 0;
     int width = 0, height = 0;
+    std::vector<float> moved;  // an output's: where its frame changed (OutFrame::moved)
 
     Copy() = default;
     Copy(const Copy &) = delete;
@@ -398,6 +399,7 @@ struct Reader {  // the frame thread's: a small picture of a canvas and three co
 struct OutFrame {
     std::vector<uint8_t> data;
     double drawn = 0;
+    std::vector<float> moved;  // where it changed since the output's last frame (sc::writer_regions; empty: no hint)
 };
 
 // An output linked to a writer (sc_engine_output_link): the frame thread hands it each finished frame itself.
@@ -464,6 +466,7 @@ bool hand_over(Link &l, const OutFrame &f, int w, int h) {
     try {
         int64_t first = 0, pts = 0;
         if (!frame_numbers(l.start, l.fps_num, l.fps_den, l.last, l.fill, f.drawn, first, pts)) return l.keep;
+        sc::writer_regions(l.writer, f.moved.data(), static_cast<int>(f.moved.size() / 4));
         link_result(l, sc::writer_feed(l.writer, f.data.data(), w, h, first, pts), pts);
         if (l.ended) return true;
     } catch (...) {
@@ -491,6 +494,7 @@ struct OutReader {  // the frame thread's: an output's two planes and three copi
     int64_t due_last = -1;
     const void *due_writer = nullptr;
     double due_start = 0;
+    uint64_t moved_since = 0;  // the device frame its last frame was drawn in (sc::gl::canvas_moved)
     void reset() {
         y.reset();
         uv.reset();
@@ -573,6 +577,10 @@ struct sc_engine {
     sc_device *dev = nullptr;
     sc_canvas *gpu[SC_ENGINE_CANVASES] = {};
     uint64_t drawings[SC_ENGINE_CANVASES] = {};  // each canvas's drawings so far: previews copy only new ones
+    // Next-level item 7: each canvas's bloom as last drawn, and the device frame it was last drawn whole (a switch,
+    // a transition, its first picture): what moved since an output's last frame is only told after that.
+    uint64_t moved_scene[SC_ENGINE_CANVASES] = {};
+    uint64_t whole_at[SC_ENGINE_CANVASES] = {};
     std::unordered_map<uint64_t, uint64_t> holds_made;  // still copy -> the ask (HoldWant.serial) it was made for
     uint32_t canvas_draws = 0;
     struct Still {  // a canvas whose picture is still the one drawn last (engine.cpp's)
@@ -1008,6 +1016,29 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
     gl_check("Copying a canvas back");
 }
 
+// Next-level item 7: where the frame just drawn for a linked output changed since that output's last one (boxes for
+// sc::writer_regions; empty: no hint), and `since` moved on to this frame. Only for an output a writer takes.
+void moved_since_last(sc_engine &e, int index, int slot, const sc_canvas &canvas, uint64_t &since,
+                      std::vector<float> &out) {
+    out.clear();
+    {
+        std::lock_guard<std::mutex> st(e.state);
+        if (!e.outputs[index][slot].link) {
+            since = 0;
+            return;
+        }
+    }
+    uint64_t now = 0;
+    const uint64_t scene = e.moved_scene[index];
+    const bool hint = scene && e.whole_at[index] <= since &&
+                      sc::gl::canvas_moved(*e.dev, scene, canvas.width, canvas.height, since, out, now);
+    if (!hint) {
+        out.clear();
+        now = e.dev->comp.frame;
+    }
+    since = now;
+}
+
 // An output's frames: collect the copies that are done into its queue (or hand them to its writer), then, when it
 // takes this frame (due), draw it as NV12 and start its copy back, never waiting on the card.
 void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, const OutputWant &want, double drawn,
@@ -1037,6 +1068,7 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
             continue;
         }
         frame.drawn = c.drawn;
+        frame.moved.swap(c.moved);
         std::shared_ptr<Link> link;
         {
             std::lock_guard<std::mutex> st(e.state);
@@ -1083,6 +1115,7 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
     c.mark();
     c.drawn = drawn;
     c.serial = want.serial;
+    moved_since_last(e, index, slot, *canvas, r.moved_since, c.moved);
     c.width = want.width;
     c.height = want.height;
     r.next = (r.next + 1) % 3;
@@ -1472,6 +1505,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
             std::lock_guard<std::mutex> lock(e.state);
             if (e.redrawn_by.size() < 4096 || e.redrawn_by.count(why)) ++e.redrawn_by[why];
         }
+        if (run.on || !cfg.scene || still.scene != cfg.scene || why == SC_REDRAW_STARTED)
+            e.whole_at[i] = e.dev->comp.frame;
+        e.moved_scene[i] = cfg.scene;
         still.valid = false;
         still.why = run.on ? SC_REDRAW_SWITCH : 0;
         at(e, "drawing a bloom", static_cast<uint64_t>(i));  // (the steps before it: what changed, who reads it)
