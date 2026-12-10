@@ -544,6 +544,10 @@ into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_na
 out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
 `src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
 
+**One trip for a Mac camera's picture** (next-level item 4): SprigCast's own Mac camera reader keeps the camera's
+NV12 picture (its CVPixelBuffer) instead of copying it into a buffer of its own; the player reads it where it is
+and lets it go when the next one is taken. At most two are held. `SPRIGCAST_NO_CAMERA_HOLD=1` copies as before.
+
 ## Phases
 
 Ordered by how much heavy-run stalling each removes. The plan: https://claude.ai/artifact/3zTFrUsXtNhCzszAczL7r7

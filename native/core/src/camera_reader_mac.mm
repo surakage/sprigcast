@@ -161,6 +161,7 @@ public:
               o.reader = nullptr;
             });
         }
+        for (int i = 0; i < 3; ++i) let_go(i);
     }
 
     // On the session's queue, for each picture the camera sends.
@@ -205,6 +206,27 @@ public:
             std::lock_guard<std::mutex> hold(lock);
             slot = free_slot();
         }
+        if (layout == Layout::nv12 && planar && hold_wanted()) {
+            // One trip (next-level engine item 4): the camera's own picture is kept, not copied; next() reads it
+            // where it is. At most two are held (the newest and the one being read), well inside the camera's pool.
+            Colors seen = colors_of(image, type);
+            CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+            CVPixelBufferRetain(image);
+            std::lock_guard<std::mutex> hold(lock);
+            if (newest >= 0) {
+                ++counts.replaced;
+                let_go(newest);
+            }
+            let_go(slot);
+            held[slot] = image;
+            newest = slot;
+            frames[slot] = Frame{nullptr, 0, w, h, 0, layout, false};
+            colors = seen;
+            last_copy = now;
+            ++counts.copied;
+            ready.notify_one();
+            return;
+        }
         std::vector<uint8_t> &to = buffers[slot];
         if (to.size() < bytes) to.resize(bytes);
         if (layout == Layout::nv12 && planar) {
@@ -225,7 +247,10 @@ public:
         CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
         {
             std::lock_guard<std::mutex> hold(lock);
-            if (newest >= 0) ++counts.replaced;
+            if (newest >= 0) {
+                ++counts.replaced;
+                let_go(newest);
+            }
             newest = slot;
             frames[slot] = Frame{to.data(), bytes, w, h, stride, layout, false};
             colors = seen;
@@ -250,8 +275,28 @@ public:
             if (ready.wait_until(hold, until) == std::cv_status::timeout) break;
         }
         if (newest < 0) return false;
+        if (taken >= 0 && taken != newest) let_go(taken);  // the last one's memory is done with (Reader::next)
         taken = newest;
         newest = -1;
+        if (CVPixelBufferRef image = held[taken]) {
+            if (CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+                let_go(taken);
+                taken = -1;
+                return false;
+            }
+            locked[taken] = true;
+            Frame &f = frames[taken];
+            f.data = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(image, 0));
+            f.stride = static_cast<int>(CVPixelBufferGetBytesPerRowOfPlane(image, 0));
+            f.chroma = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(image, 1));
+            f.chroma_stride = static_cast<int>(CVPixelBufferGetBytesPerRowOfPlane(image, 1));
+            f.size = static_cast<size_t>(f.stride) * f.height + static_cast<size_t>(f.chroma_stride) * ((f.height + 1) / 2);
+            if (!f.data || !f.chroma) {
+                let_go(taken);
+                taken = -1;
+                return false;
+            }
+        }
         out = frames[taken];
         ++counts.taken;
         return true;
@@ -292,6 +337,24 @@ private:
         return c;
     }
 
+    // SPRIGCAST_NO_CAMERA_HOLD=1: each picture is copied into the reader's own memory, as before.
+    static bool hold_wanted() {
+        static const bool on = [] {
+            const char *off = std::getenv("SPRIGCAST_NO_CAMERA_HOLD");
+            return !(off && *off && *off != '0');
+        }();
+        return on;
+    }
+
+    // A slot's kept camera picture let go (with `lock` held, or once nothing else runs).
+    void let_go(int slot) {
+        if (slot < 0 || !held[slot]) return;
+        if (locked[slot]) CVPixelBufferUnlockBaseAddress(held[slot], kCVPixelBufferLock_ReadOnly);
+        CVPixelBufferRelease(held[slot]);
+        held[slot] = nullptr;
+        locked[slot] = false;
+    }
+
     // A buffer neither waiting to be taken nor taken.
     int free_slot() const {
         for (int i = 0; i < 3; ++i)
@@ -302,6 +365,8 @@ private:
     std::mutex lock;
     std::condition_variable ready;
     std::vector<uint8_t> buffers[3];
+    CVPixelBufferRef held[3] = {nullptr, nullptr, nullptr};  // the camera's own pictures, kept (hold_wanted)
+    bool locked[3] = {false, false, false};
     Frame frames[3];
     int newest = -1, taken = -1;
     double last_copy = 0;
