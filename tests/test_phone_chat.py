@@ -205,11 +205,11 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
                                                 settings={"phone": "abc123", "url": ""}))
     api = NativeApi(host)
     out = api.run("phone.cameras", {})
-    from sprigcast.app.phone_server import STREAM_CAPS
+    from sprigcast.app.phone_server import stream_caps
 
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
                                 "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
-                                "streamCaps": STREAM_CAPS, "battery": None}], "pcId": srv.pc_id()}
+                                "streamCaps": stream_caps(), "battery": None}], "pcId": srv.pc_id(), "usb": False}
     assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
     assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet
@@ -243,7 +243,7 @@ def test_phone_cameras_with_none(tmp_path, monkeypatch):
     srv = PhoneServer(tmp_path)
     monkeypatch.setattr(phone_camera, "_server", srv)
     api = NativeApi(FakeHost(_collection()))
-    assert api.run("phone.cameras", {}) == {"cameras": [], "pcId": srv.pc_id()}  # (the app keeps it for mDNS)
+    assert api.run("phone.cameras", {}) == {"cameras": [], "pcId": srv.pc_id(), "usb": False}  # (the app keeps it for mDNS)
 
 
 def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
