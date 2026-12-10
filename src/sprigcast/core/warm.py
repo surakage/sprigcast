@@ -36,6 +36,10 @@ def pause_between() -> float:
 
     return LOW_MEMORY_PAUSE_S if pacing.low_memory() else 0.02
 MODULES = [
+    # First: the picture library the chat card draws with. Its first drawing imported ImageOps on the window's
+    # thread 15 s after start, while the warm-up read code from the disk, and the window froze 6.8 s (Dew, 0.6
+    # test build 5). Loaded here on the worker before anything else, and never by the window's own modules.
+    "PIL.Image", "PIL.ImageChops", "PIL.ImageDraw", "PIL.ImageFilter", "PIL.ImageOps",
     "av.codec.hwaccel", "av.video.reformatter", "av.video.frame",
     "sprigcast.output.naming", "sprigcast.output.storage", "sprigcast.output.keys",
     "sprigcast.output.recorder", "sprigcast.output.source_record", "sprigcast.output.replay",
