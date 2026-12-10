@@ -106,7 +106,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Priority", "General", False), ("Graphics card", "General", False),
     ("Hidden sources", "General", False),
     ("Preview", "General", False), ("Preview while live", "General", False), ("Preview speed", "General", False),
-    ("Plug-in motion", "General", False),
+    ("Plugin motion", "General", False),
     ("Places to stream", "Stream/Destinations", False), ("Stream key", "Stream/Destinations", False),
     ("Server", "Stream/Destinations", False), ("Resolution", "Stream/Destinations", False),
     ("Frame rate (stream)", "Stream/Destinations", False), ("Bitrate (stream)", "Stream/Destinations", False),
@@ -1704,9 +1704,9 @@ class SettingsWindow(QDialog):
         from sprigcast.core import motion
 
         self.plugin_motion = _Picks([(k, tr(v)) for k, v in motion.PICKS.items()], motion.chosen())
-        self.plugin_motion.setToolTip(tr("Light: plug-ins that move (Emote wall, Ticker, Critter Catch, Now playing, "
+        self.plugin_motion.setToolTip(tr("Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, "
                                          "Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC."))
-        form.addRow(tt("Plug-in motion"), self.plugin_motion)
+        form.addRow(tt("Plugin motion"), self.plugin_motion)
         from sprigcast.app.preview import show_overflow_setting
 
         self.show_overflow = Switch()

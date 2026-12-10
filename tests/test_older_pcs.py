@@ -413,7 +413,7 @@ def test_no_graphics_driver_means_no_decoding_on_the_card(monkeypatch):
 
 
 def test_older_pc_draws_moving_plugins_lighter(monkeypatch):
-    """E2-7110 report: moving plug-ins draw fewer pictures a second on an older PC (Plug-in motion: Light)."""
+    """E2-7110 report: moving plugins draw fewer pictures a second on an older PC (Plugin motion: Light)."""
     from sprigcast.core import motion
 
     saved = {}
@@ -421,13 +421,13 @@ def test_older_pc_draws_moving_plugins_lighter(monkeypatch):
     monkeypatch.setattr(motion, "save", lambda value: (saved.update(v=value), motion.set_light(value == "light")))
     col = _collection()
     col.sources.append(SourceConfig(id="ew", kind="emote_wall", name="Emote wall", settings={}))
-    rows = [r for r in lowend.older_changes(col) if "plug-in" in r[1]]
-    assert [r[1] for r in rows] == ["1 moving plug-in drawn at 20 fps (Plug-in motion: Light)"]
-    assert not [r for r in lowend.older_changes(col, older=False) if "plug-in" in r[1]]
+    rows = [r for r in lowend.older_changes(col) if "plugin" in r[1]]
+    assert [r[1] for r in rows] == ["1 moving plugin drawn at 20 fps (Plugin motion: Light)"]
+    assert not [r for r in lowend.older_changes(col, older=False) if "plugin" in r[1]]
     try:
         lowend.older_changes(col, apply=True)
         assert motion.light() and motion.fps(30) == 20 and motion.fps(60, motion.LIGHT_SCROLL_FPS) == 30
-        assert not [r for r in lowend.older_changes(col) if "plug-in" in r[1]]
+        assert not [r for r in lowend.older_changes(col) if "plugin" in r[1]]
     finally:
         motion.set_light(False)
     assert motion.fps(30) == 30

@@ -1,6 +1,6 @@
-"""Plug-in motion (Settings → General, and Optimize on an older PC): Smooth, or Light.
+"""Plugin motion (Settings → General, and Optimize on an older PC): Smooth, or Light.
 
-Light: plug-ins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer) draw fewer new
+Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer) draw fewer new
 pictures a second. Each new picture is a plug-in's drawing in Python plus a copy to the graphics card, so on a
 weak PC (the E2-7110 tester, 4 GB) every one saved is time the window and the stream get back. Cards that only
 change when something happens (timers, goals, alerts) are the same either way: they draw only on a change.
@@ -23,7 +23,7 @@ def set_light(on: bool) -> None:
 
 
 def fps(smooth: float, light_fps: float = LIGHT_FPS) -> float:
-    """How many new pictures a second a moving plug-in draws: smooth, or at most light_fps when Light."""
+    """How many new pictures a second a moving plugin draws: smooth, or at most light_fps when Light."""
     return min(smooth, light_fps) if _light[0] else smooth
 
 

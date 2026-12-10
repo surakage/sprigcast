@@ -28,7 +28,7 @@ BARE_PRESET = "p1"  # x264 ultrafast: a PC too slow for even 480p30 on superfast
 
 OLDER_BROWSER_FPS = 24  # browser sources on an older PC: alerts and widgets still look smooth
 OLDER_CLIPS_IDLE = 5  # minutes before an unused clips buffer pauses on an older PC
-MOVING_PLUGINS = ("emote_wall", "ticker", "critter_catch", "now_playing", "audio_visualizer")  # Plug-in motion
+MOVING_PLUGINS = ("emote_wall", "ticker", "critter_catch", "now_playing", "audio_visualizer")  # Plugin motion
 
 # CPUs from about 2008-2015 (Core i 1st-4th gen, AMD A-series/FX/Phenom) and low-power ones (Atom,
 # Celeron, older Pentium, AMD E-series): what a 2013 all-in-one has. Newer ones are judged by threads.
@@ -324,8 +324,8 @@ def older_changes(collection: SceneCollection, apply: bool = False, hdd: bool = 
     if moving and motion.chosen() != "light":
         def motion_light():
             motion.save("light")
-        count = f"{len(moving)} moving plug-in{'s' if len(moving) != 1 else ''}"
-        rows.append(("Video", f"{count} drawn at {motion.LIGHT_FPS} fps (Plug-in motion: Light)", "Smooth",
+        count = f"{len(moving)} moving plugin{'s' if len(moving) != 1 else ''}"
+        rows.append(("Video", f"{count} drawn at {motion.LIGHT_FPS} fps (Plugin motion: Light)", "Smooth",
                      motion_light))
     enhanced = [o for o in collection.outputs if older and o.type == "stream" and o.enhanced]
     if enhanced:

@@ -4579,5 +4579,7 @@
  "Couldn't save the replay": "No se pudo guardar la repetición",
  "Play Replay": "Reproducir repetición",
  "Stop Replay": "Detener repetición",
- "Save This Replay": "Guardar esta repetición"
+ "Save This Replay": "Guardar esta repetición",
+ "Plugin motion": "Movimiento de plugins",
+ "Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC.": "Ligero: los plugins que se mueven (Muro de emotes, Ticker, Critter Catch, Now playing, Visualizador de audio)\ndibujan menos imágenes por segundo. Más ligero en un PC lento."
 }
