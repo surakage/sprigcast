@@ -326,6 +326,10 @@ struct Renderer {
     static constexpr double SHADER_TOO_SLOW_MS = 10.0;
     static constexpr double SHADER_OVER_PLAIN = 4.0;
     static constexpr int SHADER_TIMED = 30;
+    // The first few timings of a look are left out: they include the driver finishing the shader on its first use
+    // (hundreds of ms on Apple's software renderer), and one of those in the eased average kept even a quick look
+    // above SHADER_TOO_SLOW_MS for all of SHADER_TIMED draws, so it was turned off (macOS CI, 2026-12-10).
+    static constexpr int SHADER_WARMING = 3;
     static bool query_ms(GLuint query, double &ms) {
         GLint ready = 0;
         glGetQueryObjectiv(query, GL_QUERY_RESULT_AVAILABLE, &ready);
@@ -346,6 +350,10 @@ struct Renderer {
             if (prog.plain_timing && !query_ms(prog.plain_timer, plain)) return false;
             const bool had_plain = prog.plain_timing;
             prog.timing = prog.plain_timing = false;
+            if (prog.warming < SHADER_WARMING) {
+                ++prog.warming;
+                return true;
+            }
             prog.gpu_ms = prog.timed ? prog.gpu_ms + (ms - prog.gpu_ms) * 0.1 : ms;
             if (had_plain) prog.plain_ms = prog.timed ? prog.plain_ms + (plain - prog.plain_ms) * 0.1 : plain;
             if (++prog.timed >= SHADER_TIMED && prog.gpu_ms > SHADER_TOO_SLOW_MS &&
