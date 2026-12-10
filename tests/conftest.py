@@ -132,6 +132,14 @@ def _no_profile_pictures(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _category_read_afresh():
+    """The shared channel category (sprigcast/channel_info.py) is kept for a minute: each test reads its own."""
+    from sprigcast import channel_info
+
+    channel_info.forget()
+
+
+@pytest.fixture(autouse=True)
 def _reward_spam_gate_off(monkeypatch):
     """Plugin tests redeem one reward again and again with the same redemption id; the spam gate
     (community.gate) has its own tests in tests/test_reward_gate.py."""

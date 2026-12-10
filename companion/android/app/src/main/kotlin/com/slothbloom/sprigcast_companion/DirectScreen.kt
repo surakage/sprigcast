@@ -62,6 +62,9 @@ object DirectScreen {
     private class Chunk(val bytes: ByteArray, val video: Boolean, val key: Boolean, val at: Long = System.nanoTime())
 
     @Volatile private var running = false
+
+    /** Sending over the USB cable (adb reverse to 127.0.0.1, Root PR 1617): leaving Wi-Fi doesn't matter then. */
+    @Volatile private var overUsb = false
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var video: MediaCodec? = null
@@ -122,6 +125,10 @@ object DirectScreen {
         }, main)
         useHevc = hevc && hardwareHevc()
         mux = TsMuxer(false, useHevc)
+        pauseContext = context.applicationContext
+        pauseMax = maxLongSide
+        pauseFps = fps
+        paused = false
         openVideo(context, maxLongSide, fps)
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         displayListener = object : DisplayManager.DisplayListener {
@@ -135,6 +142,7 @@ object DirectScreen {
         displays = dm
         quietContext = context.applicationContext
         if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && startSound(p)) PhoneQuiet.quiet(context)
+        overUsb = android.net.Uri.parse(url).host == "127.0.0.1"
         startSending(url, key, fingerprint)
         PhoneWatch.sharing(context, true)
         stepDown(PhoneWatch.steppedDown)
@@ -167,9 +175,50 @@ object DirectScreen {
         Log.i(TAG, "stopped")
     }
 
+    // Privacy Pause (a text, a bank app): the screen leaves the virtual display and a "paused" card is drawn on the
+    // encoder's surface instead (the encoder repeats it); the phone's sound goes as silence. Resuming opens a fresh
+    // encoder surface (a canvas-drawn surface can't be handed back to the display), at the same size.
+    @Volatile private var paused = false
+    private var pauseContext: Context? = null
+    private var pauseMax = 1280
+    private var pauseFps = 30
+
+    @Synchronized
+    fun pause(on: Boolean) {
+        if (!running || on == paused) return
+        paused = on
+        if (on) {
+            display?.surface = null
+            paintPaused()
+        } else {
+            val ctx = pauseContext ?: return
+            openVideo(ctx, pauseMax, pauseFps)
+        }
+        askKeyframe()
+        Log.i(TAG, if (on) "privacy pause" else "resumed")
+    }
+
+    private fun paintPaused() {
+        val surface = inputSurface ?: return
+        try {
+            val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) surface.lockHardwareCanvas() else surface.lockCanvas(null)
+            canvas.drawColor(android.graphics.Color.rgb(0x0A, 0x0E, 0x0C))
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(0xE3, 0xEB, 0xE6)
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = min(width, height) / 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            canvas.drawText("Screen paused", width / 2f, height / 2f, paint)
+            surface.unlockCanvasAndPost(canvas)
+        } catch (e: Exception) {
+            Log.w(TAG, "pause card: $e")
+        }
+    }
+
     /** Wi-Fi has been gone for 3 s (PhoneWatch): stop with a clear note instead of a minute of retries. */
     fun leftWifi() {
-        if (!running) return
+        if (!running || overUsb) return
         stop()
         tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
     }
@@ -229,12 +278,13 @@ object DirectScreen {
             display = p.createVirtualDisplay("SprigCast", width, height, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
         } else {
             d.resize(width, height, dpi)
-            d.surface = surface
+            d.surface = if (paused) null else surface
         }
         if (old !== surface) old?.release() // the display has moved off it
         val thread = Thread({ drainVideo(codec) }, "SprigCastDirectVideo")
         thread.start()
         videoThread = thread
+        if (paused) paintPaused() // turned while paused: the card at the new shape
         Log.i(TAG, "screen ${width}x$height (rotation $rotation)")
     }
 
@@ -463,6 +513,7 @@ object DirectScreen {
         synchronized(muxLock) { mux.hasAudio = true }
         record.startRecording()
         soundRecord = record
+        val level = SoundLevel(rate * channels * 2 / 10) { tell("level", "%.3f".format(java.util.Locale.ROOT, it)) }
         val thread = Thread({
             val pcm = ByteArray(1024 * channels * 2) // one AAC frame of samples
             val info = MediaCodec.BufferInfo()
@@ -475,13 +526,14 @@ object DirectScreen {
                         if (soundRecord !== record) break
                         continue
                     }
-                    headroom(pcm, got)
+                    if (paused) java.util.Arrays.fill(pcm, 0, got, 0.toByte()) else headroom(pcm, got)
                     val us = System.nanoTime() / 1000 - got.toLong() * 1_000_000 / (rate * channels * 2)
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
                         codec.getInputBuffer(inIndex)?.apply { clear(); put(pcm, 0, got) }
                         codec.queueInputBuffer(inIndex, 0, got, us, 0)
                     }
+                    level.look(pcm, got)
                     for (i in 0 until got / 2 step 64) peak = max(peak, kotlin.math.abs(((pcm[i * 2 + 1].toInt() shl 8) or (pcm[i * 2].toInt() and 0xFF)).toShort().toInt()))
                     while (true) {
                         val out = codec.dequeueOutputBuffer(info, 0)

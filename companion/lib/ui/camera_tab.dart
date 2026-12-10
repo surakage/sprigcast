@@ -1,6 +1,8 @@
 // Camera and Screen: the phone's camera (and mic), or its screen, into a Phone Camera leaf in SprigCast. Connect the
 // leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
 // Camera and Screen each keep their own leaf, so both can go at once to two leaves.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -70,6 +72,7 @@ class _CameraTabState extends State<CameraTab> {
   void dispose() {
     // the sender stays with the slot: turning the phone or picking another tab never stops a share
     slot.removeListener(_changed);
+    _clock?.cancel();
     pin.dispose();
     super.dispose();
   }
@@ -78,6 +81,18 @@ class _CameraTabState extends State<CameraTab> {
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  /// Repaints the share timer once a second, only while a share is live and this tab is on screen.
+  Timer? _clock;
+
+  void _keepClock(bool on) {
+    if (on && _clock == null) {
+      _clock = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+    } else if (!on) {
+      _clock?.cancel();
+      _clock = null;
+    }
   }
 
   Future<void> _forget() async {
@@ -150,6 +165,9 @@ class _CameraTabState extends State<CameraTab> {
     final s = sender;
     if (s == null) return _connect();
     final sending = s.state != Sending.off && s.state != Sending.failed;
+    final since = s.liveSince;
+    _keepClock(since != null && TickerMode.valuesOf(context).enabled);
+    final time = since == null ? null : shareTime(DateTime.now().difference(since));
     final shown = MediaQuery.of(context);
     s.screenLongSide = (shown.size.longestSide * shown.devicePixelRatio).round();
     return ListView(
@@ -207,14 +225,41 @@ class _CameraTabState extends State<CameraTab> {
                           child: Text('Camera preview', style: TextStyle(color: Canopy.muted, fontSize: 16)),
                         ),
                 ),
+                if (s.paused)
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: Canopy.bg.withValues(alpha: 0.86),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'Paused. SprigCast shows a paused picture and hears nothing.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (s.state == Sending.live)
-                  const Positioned(top: 12, left: 12, child: OnAirPill(label: 'IN SPRIGCAST', filled: true)),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    // PAUSED while Privacy Pause holds it; else ON AIR while a live/recorded bloom shows this leaf
+                    // (Root's tally), else IN SPRIGCAST
+                    child: OnAirPill(
+                      label:
+                          '${s.paused ? 'PAUSED' : (widget.model.slotOnAir(slot) ? 'ON AIR' : 'IN SPRIGCAST')}${time == null ? '' : ' · $time'}',
+                      filled: !s.paused,
+                    ),
+                  ),
               ],
             ),
           ),
         ),
         const SizedBox(height: 10),
-        Row(
+        Wrap(
+          runSpacing: 7,
           children: [
             if (!screen) ...[
               Chip2(label: s.back ? 'Back' : 'Front', on: true, onTap: s.flip),
@@ -234,6 +279,10 @@ class _CameraTabState extends State<CameraTab> {
               ),
               const SizedBox(width: 7),
             ],
+            if (screen && !s.iPhone) ...[
+              Chip2(label: 'Hide Pop-ups', on: slot.hidePopups, onTap: () => slot.setHidePopups(!slot.hidePopups)),
+              const SizedBox(width: 7),
+            ],
             Chip2(
               label: s.height >= 1080 ? '1080p' : '720p',
               on: true,
@@ -241,10 +290,27 @@ class _CameraTabState extends State<CameraTab> {
             ),
           ],
         ),
+        ValueListenableBuilder<double?>(
+          valueListenable: s.level,
+          builder: (context, level, _) => level == null || !s.mic || !sending
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: SoundMeter(
+                    label: screen ? 'Phone Sound' : 'Mic',
+                    icon: screen ? Icons.volume_up_rounded : Icons.mic_rounded,
+                    level: level,
+                  ),
+                ),
+        ),
         const SizedBox(height: 10),
         Text(
           screen && s.phoneSound == false && sending && s.mic
               ? "${s.note}\nPhone sound didn't start (it needs Android 10 or later)."
+              : s.paused
+              ? 'Paused. Tap Resume when you are ready.'
+              : s.state == Sending.live && s.note == 'Live in SprigCast' && time != null
+              ? 'Live in SprigCast for $time'
               : s.note,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -282,11 +348,23 @@ class _CameraTabState extends State<CameraTab> {
             style: TextStyle(color: Canopy.bright, fontSize: 14.5, fontWeight: FontWeight.w700),
           ),
         ],
+        if (sending && s.canPause) ...[
+          const SizedBox(height: 10),
+          // Privacy Pause: one tap hides the phone from SprigCast without ending the share
+          CanopyButton.job(
+            s.paused ? Canopy.save : Canopy.apply,
+            label: s.paused ? 'Resume' : 'Privacy Pause',
+            onTap: () => s.pause(!s.paused),
+          ),
+        ],
         const SizedBox(height: 10),
         CanopyButton.job(
           sending ? Canopy.remove : Canopy.save,
           big: true,
-          label: screen ? (sending ? 'Stop Sharing' : 'Share My Screen') : (sending ? 'Stop Sending' : 'Start Sending'),
+          // after a share that ended on its own (Wi-Fi, PC gone, Android stopped it): one tap starts it again
+          label: screen
+              ? (sending ? 'Stop Sharing' : (s.state == Sending.failed ? 'Share Again' : 'Share My Screen'))
+              : (sending ? 'Stop Sending' : (s.state == Sending.failed ? 'Send Again' : 'Start Sending')),
           onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
         ),
         const SizedBox(height: 8),
@@ -401,6 +479,9 @@ class _CameraTabState extends State<CameraTab> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: _LeafRow(
+                            model: widget.model,
+                            code: '${c['code'] ?? ''}',
+                            bloom: '${c['bloom'] ?? ''}',
                             name: '${c['name']}',
                             screen: c['kind'] == 'screen' || (c['kind'] == null && screen),
                             onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
@@ -462,14 +543,28 @@ class _CameraTabState extends State<CameraTab> {
 }
 
 /// V1's list row for a leaf: its kind tile (teal, the camera job colour), the name, and a chevron.
+/// A phone leaf to pick (Petal companion-ui-2 camera): its picture as it is now on the PC, name, the bloom it's in,
+/// and a pink On Air tally while that bloom is live.
 class _LeafRow extends StatelessWidget {
-  const _LeafRow({required this.name, required this.screen, required this.onTap});
-  final String name;
+  const _LeafRow({
+    required this.model,
+    required this.code,
+    required this.bloom,
+    required this.name,
+    required this.screen,
+    required this.onTap,
+  });
+  final CompanionModel model;
+  final String code, bloom, name;
   final bool screen;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final tight = MediaQuery.sizeOf(context).width < 360;
+    final onAir = model.onAir[code] == true;
+    final w = screen ? (tight ? 22.0 : 30.0) : (tight ? 58.0 : 84.0);
+    final h = screen ? (tight ? 38.0 : 52.0) : (tight ? 34.0 : 48.0);
     return Material(
       color: Canopy.button,
       shape: RoundedRectangleBorder(
@@ -483,18 +578,67 @@ class _LeafRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           child: Row(
             children: [
-              ToolTile(
-                color: Canopy.camera,
-                icon: screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
-                tip: screen ? 'Phone Screen' : 'Phone Camera',
-                onTap: null,
-                dim: false,
+              SizedBox(
+                width: tight ? 58 : 84,
+                height: h,
+                child: Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: SizedBox(
+                      width: w,
+                      height: h,
+                      child: FutureBuilder<Uint8List?>(
+                        future: model.thumb(code, maxSide: 160),
+                        initialData: model.cachedThumb(code),
+                        builder: (context, snap) {
+                          final jpeg = snap.data;
+                          if (jpeg != null) return Image.memory(jpeg, fit: BoxFit.cover, gaplessPlayback: true);
+                          // no picture yet (older PC, or the leaf isn't drawing): the kind's icon on dark
+                          return ColoredBox(
+                            color: const Color(0xFF0B0F0D),
+                            child: Icon(
+                              screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
+                              color: Canopy.camera,
+                              size: tight ? 18 : 22,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
-                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
+                      style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    if (onAir || bloom.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          children: [
+                            if (onAir) ...[
+                              const OnAirPill(label: 'On Air', filled: true, small: true),
+                              SizedBox(width: 6),
+                            ],
+                            if (bloom.isNotEmpty)
+                              Flexible(
+                                child: Text(
+                                  'In $bloom',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: Canopy.text),
@@ -504,4 +648,10 @@ class _LeafRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "0:42", "12:05", "1:02:05": how long a share has been live.
+String shareTime(Duration d) {
+  final h = d.inHours, m = d.inMinutes % 60, sec = (d.inSeconds % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
 }

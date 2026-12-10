@@ -48,7 +48,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 8, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 9, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
           "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
@@ -1807,7 +1807,8 @@ def _saved_note(details: dict) -> None:
     """The window's own "saved" note (Show in Explorer, Open), as for a screenshot or recording."""
     from PySide6.QtWidgets import QApplication
 
-    window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "_saved_note")), None)
+    windows = [w for w in QApplication.topLevelWidgets() if hasattr(w, "_saved_note")]
+    window = next((w for w in windows if w.isVisible()), windows[0] if windows else None)  # the one on screen
     if window is None:
         return
     try:

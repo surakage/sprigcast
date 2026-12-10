@@ -10,6 +10,7 @@ line that keeps going up, while a one-off step (a cache filling, a helper starti
 warm-up and isn't judged.
 
     python soak.py --python <SprigCast's Python> --out <folder> [--minutes 25] [--baseline <old results.json>]
+                   [--engine native|python|""]
                    [--launch <program> [args...]] [--cores 0,1] [--fail-on-worse]
 
 --python is the Python inside the build (or a dev venv): it sets the garden up and, unless --launch says how,
@@ -62,27 +63,41 @@ app.setOrganizationName("Slothbloom"); app.setApplicationName("SprigCast")
 from PySide6.QtCore import QSettings
 from sprigcast.app import getting_started
 from sprigcast.app.main import config_dir, load_collection
-from sprigcast.core.gardens import Shelf
+from sprigcast.core.gardens import Shelf, blank_garden
 from sprigcast.core.scene import SourceConfig
 from sprigcast.core.source import source_class, known_kinds
 from sprigcast import plugin_store
 import sprigcast.plugins as plugins
-s = QSettings()
-s.setValue(getting_started.DONE, True)
-for k in ("general/optimized", "tour/offered", "sharing/asked"):
-    s.setValue(k, True)
-s.sync()
-path = Shelf(config_dir()).garden_file(); path.parent.mkdir(parents=True, exist_ok=True)
+PRICE, OWN = "price" in sys.argv[1:], "own" in sys.argv[1:]
+shelf = Shelf(config_dir())
+path = shelf.garden_file(); path.parent.mkdir(parents=True, exist_ok=True)
 garden = load_collection(path)
-for c in garden.canvases:  # the light-PC sizes testers use
-    c.width, c.height = (1280, 720) if c.width >= c.height else (720, 1280); c.fps = 30
+restore = {}
+if OWN:  # someone's own PC: a garden of its own, put back afterwards (--own-garden); their settings untouched
+    restore = {"garden": shelf.index.garden, "installed": []}
+    garden = blank_garden(garden)
+else:  # a cloud runner: first-start pop-ups answered, the light-PC sizes testers use
+    s = QSettings()
+    s.setValue(getting_started.DONE, True)
+    for k in ("general/optimized", "tour/offered", "sharing/asked"):
+        s.setValue(k, True)
+    s.sync()
+    for c in garden.canvases:
+        c.width, c.height = (1280, 720) if c.width >= c.height else (720, 1280); c.fps = 30
 folder = config_dir() / "plugins"; folder.mkdir(parents=True, exist_ok=True)
 for p in plugin_store.catalog():
+    if OWN and plugin_store.installed_version(folder, p.id) is not None:
+        continue  # already theirs: left as it is
     plugin_store.install(folder, p)
+    if OWN:
+        restore["installed"].append(p.id)
 report = plugins.load_plugins(folder)
 canvas = next(c for c in garden.canvases if c.enabled)
-bloom = garden.scene(garden.active_scenes.get(canvas.id) or garden.scenes_for(canvas.id)[0].id)
-added = []
+shown = garden.active_scenes.get(canvas.id) or next((b.id for b in garden.scenes_for(canvas.id)), None)
+bloom = garden.scene(shown) if shown else garden.new_bloom("Plugins", [canvas.id])
+if OWN:
+    garden.new_bloom("Quiet", [canvas.id])
+added, priced = [], {}
 for kind in known_kinds():
     cls = source_class(kind)
     mod = sys.modules.get(getattr(cls, "__module__", ""))
@@ -97,9 +112,43 @@ for kind in known_kinds():
     part = garden.own_sprig(bloom, cfg.id, tuple(size), cfg.name)
     part.folder = garden.plugins_folder().id
     added.append(kind)
-garden.save(path)
+    if PRICE:  # a bloom of its own too, so it can go on air alone
+        alone = garden.new_bloom("Price " + kind, [canvas.id])
+        garden.own_sprig(alone, cfg.id, tuple(size), cfg.name).folder = garden.plugins_folder().id
+        priced[kind] = {"bloom": alone.name, "source": cfg.id, "name": cfg.name}
+if PRICE:  # the control: an empty bloom measured the same way, so switching itself isn't billed to a plugin
+    priced["(empty bloom)"] = {"bloom": garden.new_bloom("Price (empty bloom)", [canvas.id]).name, "source": "",
+                               "name": "(empty bloom)"}
+if OWN:
+    entry = shelf.add_garden("Soak test (removed afterwards)", garden)
+    restore["made"] = entry.id
+    shelf.index.garden = entry.id
+    shelf.save()
+else:
+    garden.save(path)
 print("SOAK-PREP " + json.dumps({"config": str(config_dir()), "bloom": bloom.name, "plugins": added,
-                                  "failed": report.failed}))
+                                  "failed": report.failed, "priced": priced, "restore": restore}))
+'''
+
+# --own-garden, afterwards (SprigCast closed): their garden back on, the soak's garden and the plugins it added gone.
+RESTORE = r'''
+import json, sys
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+app.setOrganizationName("Slothbloom"); app.setApplicationName("SprigCast")
+from sprigcast.app.main import config_dir
+from sprigcast.core.gardens import Shelf
+from sprigcast import plugin_store
+restore = json.loads(sys.argv[1])
+shelf = Shelf(config_dir())
+if any(g.id == restore["garden"] for g in shelf.index.gardens):
+    shelf.index.garden = restore["garden"]
+    shelf.save()
+if restore.get("made"):
+    shelf.remove("garden", restore["made"])  # its file goes to removed/, as Remove in Gardens does
+for plugin_id in restore.get("installed", []):
+    plugin_store.remove(config_dir() / "plugins", plugin_id)
+print("SOAK-RESTORED", shelf.garden().name, len(restore.get("installed", [])), "plugins removed")
 '''
 
 
@@ -213,6 +262,65 @@ class Link:
                 self.close()  # half a reply may still come: never reuse that connection
                 time.sleep(2)
         raise TimeoutError(f"{action}: no answer in {wait:.0f} s ({last})")
+
+
+class Handed:
+    """SprigCast started through a launcher that returns at once (Windows explorer.exe, as a person opens it):
+    followed by the pid api.json names, with Popen's poll/wait/kill."""
+
+    def __init__(self, pid: int):
+        import psutil
+
+        self.pid, self._p = pid, psutil.Process(pid)
+
+    def poll(self):
+        import psutil
+
+        try:
+            return None if self._p.is_running() and self._p.status() != psutil.STATUS_ZOMBIE else 0
+        except psutil.Error:
+            return 0
+
+    def wait(self, timeout=None):
+        import psutil
+
+        try:
+            return self._p.wait(timeout)
+        except psutil.TimeoutExpired as exc:
+            raise subprocess.TimeoutExpired("SprigCast", timeout) from exc
+        except psutil.Error:
+            return 0
+
+    def kill(self) -> None:
+        import psutil
+
+        try:
+            self._p.kill()
+        except psutil.Error:
+            pass
+
+
+def close(proc, pid: int) -> None:
+    """Closed as a person closes it where that's possible (Windows: WM_CLOSE, so it saves and leaves no crash
+    mark), forced after 30 s; with its helpers."""
+    import psutil
+
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True, check=False)
+    else:
+        try:
+            for p in [psutil.Process(pid), *psutil.Process(pid).children(recursive=True)]:
+                p.terminate()
+        except psutil.Error:
+            pass
+    try:
+        proc.wait(30)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+        proc.kill()
 
 
 # Readings -----------------------------------------------------------------------------------------------------
@@ -425,9 +533,31 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--launch", nargs=argparse.REMAINDER)
     ap.add_argument("--cores", default="0,1")
     ap.add_argument("--fail-on-worse", action="store_true")
+    ap.add_argument("--engine", default="native", help="SPRIGCAST_ENGINE for the run: native (default) or python; "
+                                                       "empty leaves SprigCast to choose")
+    ap.add_argument("--own-garden", action="store_true",
+                    help="on someone's own PC: the soak gets a garden of its own and adds only the plugins they "
+                         "don't have; afterwards their garden is back on and the soak's garden and plugins are gone")
+    ap.add_argument("--only", default="", help="with --price-tags: these plugin ids only (comma-separated)")
+    ap.add_argument("--price-tags", action="store_true",
+                    help="instead of the soak: each plugin on air alone, its memory and CPU over a quiet bloom")
     ap.add_argument("--cycle", default=f"{CYCLE_PLUGINS_S},{CYCLE_RECORD_S},{CYCLE_REST_S}",
                     help="seconds of plugins, recording and rest in a cycle (shorter only to try the script)")
     args = ap.parse_args(argv)
+    restore: dict = {}
+    try:
+        return _soak(args, restore)
+    finally:
+        running = restore.pop("_running", None)
+        if running is not None and running.poll() is None:
+            close(running, running.pid)
+        if restore.get("made"):  # --own-garden: put their PC back as it was
+            done = subprocess.run([args.python, "-c", RESTORE, json.dumps(restore)], check=False,
+                                  capture_output=True, text=True, timeout=300)
+            print((done.stdout.strip() or done.stderr[-2000:]), flush=True)
+
+
+def _soak(args, restore: dict) -> int:
     plugins_s, record_s, rest_s = (float(x) for x in args.cycle.split(","))
     import psutil
 
@@ -435,13 +565,21 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
-    prep = subprocess.run([args.python, "-c", PREP], check=False, env=env, capture_output=True, text=True, timeout=600)
+    # The engine streamers have. A cloud runner has only a software renderer, where SprigCast falls back to the Python
+    # engine (sprigcore.software_only): on ubuntu-22.04's llvmpipe that drew one frame in 3.5 s and left no time to
+    # answer the Control API at all (build 7). The soak tests the native engine, as on a PC with a graphics card.
+    if args.engine:
+        env["SPRIGCAST_ENGINE"] = args.engine
+    prep = subprocess.run([args.python, "-c", PREP] + (["price"] if args.price_tags else [])
+                          + (["own"] if args.own_garden else []),
+                          check=False, env=env, capture_output=True, text=True, timeout=600)
     line = next((ln for ln in prep.stdout.splitlines() if ln.startswith("SOAK-PREP ")), None)
     if line is None:
         print(prep.stdout[-3000:], prep.stderr[-3000:], sep="\n")
         print("FAIL: the garden couldn't be set up")
         return 1
     garden = json.loads(line.split(" ", 1)[1])
+    restore.update(garden.get("restore") or {})
     print(f"Garden: {len(garden['plugins'])} plugins on '{garden['bloom']}'"
           + (f", {len(garden['failed'])} failed to load: {sorted(garden['failed'])}" if garden["failed"] else ""),
           flush=True)
@@ -456,12 +594,23 @@ def main(argv: list[str] | None = None) -> int:
     log = open(out / "app-output.txt", "wb")  # noqa: SIM115 - open as long as SprigCast runs
     began = time.monotonic()
     proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+    # explorer.exe <SprigCast.exe>: opened as a person opens it (its own environment, no output); followed by the pid
+    # api.json names once it appears
+    handed = Path(command[0]).name.lower() == "explorer.exe"
+    restore["_running"] = None if handed else proc  # closed before anything is put back, whatever happens
     link = Link(config / "api.json", lambda: proc.poll() is None)
     try:
         while True:  # api.json appears once the API listens; the first answer can still take a while
-            if proc.poll() is not None:
+            if not handed and proc.poll() is not None:
                 raise ConnectionError("SprigCast closed while starting")
             if (config / "api.json").is_file():
+                if handed:
+                    try:
+                        proc = Handed(int(json.loads((config / "api.json").read_text(encoding="utf-8"))["pid"]))
+                    except (OSError, ValueError, KeyError, TypeError):
+                        time.sleep(1)  # still being written
+                        continue
+                    restore["_running"] = proc
                 break
             if time.monotonic() - began > 240:
                 raise TimeoutError("no api.json after 240 s")
@@ -495,9 +644,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: SprigCast stopped answering after it started ({exc})", flush=True)
         why_stuck(proc, pid, out)
         return 1
-    quiet = next((n for n in names if n != garden["bloom"]), garden["bloom"])
-    others = [n for n in names if n != garden["bloom"]] or [garden["bloom"]]
+    priced = {one["bloom"] for one in garden.get("priced", {}).values()}
+    quiet = next((n for n in names if n != garden["bloom"] and n not in priced), garden["bloom"])
+    others = [n for n in names if n != garden["bloom"] and n not in priced] or [garden["bloom"]]
     print(f"{len(names)} blooms, {len(sims)} plugin simulations", flush=True)
+
+    if args.price_tags:
+        only = {x.strip() for x in args.only.split(",") if x.strip()}
+        return _price_tags(link, meter, garden, quiet, sims, proc, out, began, only)
 
     samples: list[dict] = []
     rests: list[dict] = []
@@ -570,12 +724,7 @@ def main(argv: list[str] | None = None) -> int:
     alive = proc.poll() is None
     link.close()
     if alive:
-        try:
-            for p in [psutil.Process(pid)] + psutil.Process(pid).children(recursive=True):
-                p.terminate()
-            proc.wait(30)
-        except (psutil.Error, subprocess.TimeoutExpired):
-            proc.kill()
+        close(proc, pid)
 
     judged = rests[1:]  # the first cycle is the warm-up
     checks = judge(judged, cycle_s / 60)
@@ -591,7 +740,8 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = [c for c in checks if c["climbing"]]
     worse = [r for r in result.get("compare", []) if r["worse"]]
-    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}", "",
+    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}"
+             + (f" ({args.engine} engine)" if args.engine else ""), "",
              (f"{summary['cycles']} cycles judged after a warm-up, {len(garden['plugins'])} plugins, "
              f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
              f"{summary['rest_cpu']}% CPU; busy {summary['busy_cpu']}% CPU; peak {summary['peak_memory_mb']} MB."), ""]
@@ -618,6 +768,69 @@ def main(argv: list[str] | None = None) -> int:
     print(text)
     _chart(result, out / "soak.png")
     return 1 if failed or result["crashed"] or (args.fail_on_worse and worse) else 0
+
+
+PRICE_REST_S, PRICE_ON_S = 15, 30
+
+
+def _price_tags(link, meter, garden: dict, quiet: str, sims: list, proc, out: Path, began: float,
+                only: set[str] = frozenset()) -> int:
+    """Each plugin on air alone (its own bloom), its events fired: memory and CPU over a quiet bloom just before,
+    and what it left behind after. Written to price-tags.json and price-tags.md, heaviest CPU first."""
+    def mean(readings: list[dict], key: str) -> float:
+        return round(sum(r["all"][key] for r in readings) / max(1, len(readings)), 1)
+
+    def watch(seconds: float, fire=()) -> list[dict]:
+        got, end, pending = [], time.monotonic() + seconds, list(fire)
+        while time.monotonic() < end and proc.poll() is None:
+            for _ in range(2):
+                if pending:
+                    source, sim = pending.pop()
+                    link.ask("plugins.simulate", wait=60, source=source, simulation=sim)
+            time.sleep(SAMPLE_S)
+            got.append(meter.read())
+        return got
+
+    tags = []
+    link.ask("bloom.show", wait=120, bloom=quiet)
+    watch(PRICE_REST_S * 2)  # settle first
+    for kind, one in sorted(garden.get("priced", {}).items()):
+        if only and kind not in only and kind != "(empty bloom)":
+            continue
+        if proc.poll() is not None:
+            break
+        base = watch(PRICE_REST_S)[-2:]
+        link.ask("bloom.show", wait=120, bloom=one["bloom"])
+        on = watch(PRICE_ON_S, [s for s in sims if s[0] == one["source"]])[-4:]
+        link.ask("bloom.show", wait=120, bloom=quiet)
+        after = watch(PRICE_REST_S)[-2:]
+        tag = {"plugin": kind, "name": f"{one['name']} ({kind})" if one["name"] != kind else kind,
+               "memory_mb": round(mean(on, "memory_mb") - mean(base, "memory_mb"), 1),
+               "cpu": round(mean(on, "cpu") - mean(base, "cpu"), 1),
+               "kept_after_mb": round(mean(after, "memory_mb") - mean(base, "memory_mb"), 1),
+               "threads": round(mean(on, "threads") - mean(base, "threads"))}
+        tags.append(tag)
+        print(f"{one['name']}: {tag['cpu']:+.1f}% CPU, {tag['memory_mb']:+.0f} MB on air, "
+              f"{tag['kept_after_mb']:+.0f} MB kept after", flush=True)
+    close(proc, meter.main.pid)
+    control = next((t for t in tags if t["plugin"] == "(empty bloom)"), None)
+    if control is not None:  # what any bloom switch costs here: taken off every plugin's numbers
+        tags.remove(control)
+        for t in tags:
+            t["cpu"] = round(t["cpu"] - control["cpu"], 1)  # memory isn't: an empty bloom's is settling noise
+    tags.sort(key=lambda t: -t["cpu"])
+    (out / "price-tags.json").write_text(json.dumps(tags, indent=1), encoding="utf-8")
+    lines = ["## Plugin price tags", "", ("Each plugin on air alone with its events firing, against a quiet bloom "
+             "just before. CPU in % of one core. Noise is a few points and ~10 MB."), "",
+             "| Plugin | CPU | Memory on air | Kept after | Threads |", "|---|---|---|---|---|"]
+    if control is not None:
+        lines[2] += (f" An empty bloom cost {control['cpu']:+.1f} CPU points the same way; that is taken off "
+                     "every CPU number.")
+    lines += [f"| {t['name']} | {t['cpu']:+.1f} | {t['memory_mb']:+.0f} MB | {t['kept_after_mb']:+.0f} MB | "
+              f"{t['threads']:+d} |" for t in tags]
+    (out / "price-tags.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    return 0
 
 
 def _chart(result: dict, path: Path) -> None:
