@@ -11,6 +11,31 @@ import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
 
+/// One piece of a chat line: words, or an emote picture (chat.parts, Linden PR 1654; sized at [h] tall).
+class ChatPart {
+  const ChatPart.words(this.text) : url = null, w = 0, h = 0;
+  const ChatPart.emote(this.text, this.url, this.w, this.h);
+  final String text;
+  final String? url;
+  final double w, h;
+  bool get isEmote => url != null && url!.isNotEmpty;
+
+  static ChatPart? from(Object? raw) {
+    if (raw is! Map) return null;
+    if (raw['emote'] is String) {
+      final h = (raw['h'] as num?)?.toDouble() ?? 28;
+      return ChatPart.emote(raw['emote'] as String, '${raw['url'] ?? ''}', (raw['w'] as num?)?.toDouble() ?? h, h);
+    }
+    return raw['text'] is String ? ChatPart.words(raw['text'] as String) : null;
+  }
+}
+
+/// A chatter's badge: its id (moderator, vip, subscriber...), the words for it, and a picture once the PC has them.
+class ChatBadge {
+  const ChatBadge(this.id, this.title, [this.url = '']);
+  final String id, title, url;
+}
+
 class ChatLine {
   ChatLine({
     required this.platform,
@@ -21,28 +46,81 @@ class ChatLine {
     this.color,
     this.action = false,
     this.notice = false,
+    this.first = false,
+    this.parts = const [],
+    this.badges = const [],
+    this.alert,
+    this.amount = 0,
+    this.tier = '',
+    this.money = '',
+    this.reward = '',
   });
 
-  factory ChatLine.from(Map<String, dynamic> d) => ChatLine(
-    platform: d['platform'] as String? ?? '',
-    id: '${d['id'] ?? ''}',
-    user: d['user'] as String? ?? '',
-    userId: '${d['userId'] ?? ''}',
-    text: d['text'] as String? ?? '',
-    color: _color(d['color']),
-    action: d['action'] == true,
-    notice: d['notice'] == true,
-  );
+  factory ChatLine.from(Map<String, dynamic> d) {
+    final names = ((d['badges'] as List?) ?? const []).map((b) => '$b').toList();
+    final info = ((d['badgeInfo'] as List?) ?? const []).whereType<Map>().toList();
+    return ChatLine(
+      platform: d['platform'] as String? ?? '',
+      id: '${d['id'] ?? ''}',
+      user: d['user'] as String? ?? '',
+      userId: '${d['userId'] ?? ''}',
+      text: d['text'] as String? ?? '',
+      color: _color(d['color']),
+      action: d['action'] == true,
+      notice: d['notice'] == true,
+      first: d['first'] == true || names.contains('first'),
+      parts: ((d['parts'] as List?) ?? const []).map(ChatPart.from).whereType<ChatPart>().toList(),
+      badges: info.isNotEmpty
+          ? [for (final b in info) ChatBadge('${b['id'] ?? ''}', '${b['title'] ?? b['id'] ?? ''}', '${b['url'] ?? ''}')]
+          : [for (final n in names) ChatBadge(n, n)],
+    );
+  }
+
+  /// A stream event from the "alert" group (alert.follow, sub, resub, gift, cheer, raid, redeem), shown in the feed
+  /// as a card. Null for anything that isn't one the feed shows.
+  static ChatLine? fromAlert(String name, Map<String, dynamic> d) {
+    final kind = name.startsWith('alert.') ? name.substring(6) : '';
+    if (!const {'follow', 'sub', 'resub', 'gift', 'cheer', 'raid', 'redeem'}.contains(kind)) return null;
+    return ChatLine(
+      platform: d['platform'] as String? ?? '',
+      id: '${d['id'] ?? d['ref'] ?? ''}',
+      user: d['user'] as String? ?? '',
+      userId: '${d['user_id'] ?? ''}',
+      text: d['text'] as String? ?? '',
+      alert: kind,
+      amount: (d['amount'] as num?) ?? 0,
+      tier: '${d['tier'] ?? ''}',
+      money: '${d['money'] ?? ''}',
+      reward: '${d['reward'] ?? ''}',
+    );
+  }
 
   final String platform, id, user, userId, text;
   final Color? color;
-  final bool action, notice;
+  final bool action, notice, first;
+  final List<ChatPart> parts;
+  final List<ChatBadge> badges;
+
+  /// follow, sub, resub, gift, cheer, raid or redeem for a stream event card; null for a chat line.
+  final String? alert;
+  final num amount;
+  final String tier, money, reward;
+
+  bool get isEvent => alert != null;
 
   static Color? _color(Object? hex) {
     if (hex is! String) return null;
     final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(hex.trim());
     return m == null ? null : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
   }
+}
+
+/// The chat line pinned on stream now (chat.pinned), and when it comes down by itself (null: until unpinned).
+class PinnedLine {
+  const PinnedLine(this.platform, this.id, this.line, this.until);
+  final String platform, id;
+  final ChatLine? line;
+  final DateTime? until;
 }
 
 class Bloom {
@@ -89,7 +167,8 @@ class CompanionModel extends ChangeNotifier {
   static const keep = 200;
 
   // phone.keyframe / phone.health (Root 2026-12-10, by name) for the leaves this phone sends to; older PCs skip them
-  static const wanted = ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health', 'phone.usb'];
+  // "alert": follows, subs, raids and cheers as cards in the chat feed
+  static const wanted = ['chat', 'output', 'bloom', 'sound', 'alert', 'phone.keyframe', 'phone.health', 'phone.usb'];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -100,6 +179,11 @@ class CompanionModel extends ChangeNotifier {
   List<Sound> sounds = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
+
+  /// The chat line pinned on stream (chat.pin), and everyone watching now across places (viewers.counts; null: none
+  /// known yet).
+  PinnedLine? pinned;
+  int? viewers;
   Set<String> features = {};
   Timer? _healthTimer;
 
@@ -285,12 +369,76 @@ class CompanionModel extends ChangeNotifier {
       ..addAll(((c['lines'] as List?) ?? const []).whereType<Map>().map((m) => ChatLine.from(m.cast())));
     reading = (c['reading'] as Map?)?.cast<String, dynamic>() ?? {};
     notifyListeners();
+    if (features.contains('chat.status')) await refreshReading();
   }
+
+  /// chat.status places (connected, connecting, failed, off + why) in chat.recent's reading words, so one status line
+  /// reads both.
+  static Map<String, dynamic> readingFrom(List places) => {
+    for (final p in places.whereType<Map>())
+      if (p['state'] != 'off' && p['platform'] is String)
+        p['platform'] as String: switch (p['state']) {
+          'connected' => 'live',
+          'connecting' => p['why'] is String ? 'waiting: ${p['why']}' : 'connecting',
+          _ => 'offline: ${p['why'] ?? 'lost the connection'}',
+        },
+  };
+
+  /// Everyone watching now, added up across the places that say (viewers.counts, about once a minute while live).
+  Future<void> refreshViewers() async {
+    if (!features.contains('viewers.counts') || !live) {
+      if (viewers != null) {
+        viewers = null;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      final c = await client.ask('viewers.counts');
+      int? sum;
+      for (final p in ((c['platforms'] as Map?) ?? const {}).values.whereType<Map>()) {
+        final n = p['viewers'];
+        if (p['live'] == true && n is num) sum = (sum ?? 0) + n.toInt();
+      }
+      viewers = sum;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  ChatLine? _find(String platform, String id) {
+    for (final l in chat.reversed) {
+      if (!l.isEvent && l.platform == platform && l.id == id) return l;
+    }
+    return null;
+  }
+
+  void _pinned(Map<String, dynamic> d) {
+    final platform = '${d['platform'] ?? ''}', id = '${d['id'] ?? ''}';
+    final until = d['until'] is num ? DateTime.fromMillisecondsSinceEpoch(((d['until'] as num) * 1000).round()) : null;
+    pinned = PinnedLine(platform, id, _find(platform, id), until);
+    _pinTimer?.cancel();
+    if (until != null) {
+      _pinTimer = Timer(until.difference(DateTime.now()) + const Duration(milliseconds: 500), () {
+        if (pinned?.id == id) {
+          pinned = null;
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  Timer? _pinTimer;
 
   /// How each place's chat is doing now (live, connecting, waiting: why, offline: why), for the Chat tab's status
   /// line. Asks for one line only; the lines already here stay.
   Future<void> refreshReading() async {
     try {
+      if (features.contains('chat.status')) {
+        final c = await client.ask('chat.status');
+        reading = readingFrom((c['places'] as List?) ?? const []);
+        notifyListeners();
+        return;
+      }
       final c = await client.ask('chat.recent', {'count': 1});
       final now = (c['reading'] as Map?)?.cast<String, dynamic>();
       if (now != null) {
@@ -306,10 +454,21 @@ class CompanionModel extends ChangeNotifier {
         chat.add(ChatLine.from(e.data));
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'chat.deleted':
-        chat.removeWhere((l) => l.platform == e.data['platform'] && l.id == '${e.data['id']}');
+        chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && l.id == '${e.data['id']}');
       case 'chat.cleared':
         final user = '${e.data['userId'] ?? ''}';
-        chat.removeWhere((l) => l.platform == e.data['platform'] && (user.isEmpty || l.userId == user));
+        chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && (user.isEmpty || l.userId == user));
+      case 'chat.status':
+        reading = readingFrom((e.data['places'] as List?) ?? const []);
+      case 'chat.pinned':
+        _pinned(e.data);
+      case 'chat.unpinned':
+        if (pinned == null || pinned!.id == '${e.data['id'] ?? pinned!.id}') pinned = null;
+      case final name when name.startsWith('alert.'):
+        final card = ChatLine.fromAlert(name, e.data);
+        if (card == null) return;
+        chat.add(card);
+        if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'stream.changed' || 'place.changed':
         _loadStream().catchError((_) {});
         return;
@@ -359,6 +518,7 @@ class CompanionModel extends ChangeNotifier {
   @override
   void dispose() {
     _healthTimer?.cancel();
+    _pinTimer?.cancel();
     logs.dispose();
     for (final slot in _slots.values) {
       slot.dispose();

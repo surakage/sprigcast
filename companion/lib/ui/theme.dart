@@ -127,6 +127,18 @@ class Canopy {
   static const menu = Color(0xFF8A55D6); // menus and More: violet
   static const camera = Color(0xFF2AA596); // cameras and capture: teal
 
+  // stream event cards in chat (Petal companion-ui-3): follow teal, sub Twitch purple, raid Settings orange,
+  // cheer Search indigo, tip gold; the second colour is the icon tile's edge
+  static const follow = (Color(0xFF2AA596), Color(0xFF17675E));
+  static const sub = (Color(0xFF9146FF), Color(0xFF5B2CA0));
+  static const raid = (Color(0xFFE8702E), Color(0xFF9A4415));
+  static const cheer = (Color(0xFF5560E8), Color(0xFF2E37A6));
+  static const tip = (Color(0xFFC79A1A), Color(0xFF7A5D0A));
+
+  /// Highlight bands: first-time chatter green, highlight word yellow (the Edit yellow).
+  static Color get firstBand => add.withValues(alpha: dark ? 0.14 : 0.11);
+  static Color get wordBand => edit.withValues(alpha: 0.15);
+
   static const live = Color(0xFFF0477F);
   static const liveEdge = Color(0xFFC2305F);
   static const pearl = Color(0xFFF4F3EE);
