@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 52  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 53  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -404,6 +404,9 @@ def _lib():
         "sc_engine_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_engine_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64]),
         "sc_engine_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_engine_source_marquee": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item),
+                                             ctypes.POINTER(c_float), c_int, c_int, c_float, c_float, c_float,
+                                             c_float, ctypes.c_double]),
         "sc_engine_source_media": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_media_size": (c_int, [vp, ctypes.c_uint64, c_int, c_int]),
         "sc_engine_source_shared": (c_int, [vp, ctypes.c_uint64, ctypes.c_wchar_p]),
@@ -1177,6 +1180,18 @@ class Engine:
         """As :meth:`Device.draws`, drawn from the next frame on (and again after a rebuild)."""
         array, count = draw_items(items)
         _check(_need().sc_engine_source_draws(self.handle, key(source_id), int(width), int(height), array, count))
+
+    def source_marquee(self, source_id: str, width: int, height: int, items, moving_from: int, px_per_s: float,
+                       clip_x0: float, clip_x1: float, period: float, t0: float) -> None:
+        """As :meth:`draws`, with items[moving_from:] sliding left on their own at px_per_s from t0
+        (time.perf_counter() seconds), repeating every ``period`` pixels (0: once) and shown only inside
+        [clip_x0, clip_x1) (cropped at its edges). items[:moving_from] stay still. The engine draws the slide
+        itself; send it again only when the words, look or size change. None drops it."""
+        array, count = draw_items(items)
+        widths = (ctypes.c_float * max(1, count))(*[float(item[3]) for item in (items or ())])
+        _check(_need().sc_engine_source_marquee(self.handle, key(source_id), int(width), int(height), array, widths,
+                                                count, int(moving_from), float(px_per_s), float(clip_x0),
+                                                float(clip_x1), float(period), float(t0)))
 
     def attach_media(self, source_id: str, player: "MediaPlayer | None") -> None:
         """Source ``source_id`` shows what ``player`` plays: the frame thread takes each picture from the player
