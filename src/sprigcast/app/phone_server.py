@@ -245,7 +245,14 @@ class _Server(ThreadingHTTPServer):
             self.shutdown_request(request)
 
     def handle_error(self, request, client_address) -> None:  # never the address in the log
-        log.exception("phone camera: a request to the %s failed", "phone page" if self.context else "view page")
+        import sys
+
+        exc = sys.exc_info()[1]
+        page = "phone page" if self.context else "view page"
+        if isinstance(exc, (ConnectionError, TimeoutError)):  # the other end went away (a page helper closing)
+            log.info("phone camera: the %s's connection closed mid-request (%s)", page, type(exc).__name__)
+            return
+        log.exception("phone camera: a request to the %s failed", page)
 
 
 class StreamRelay:
