@@ -83,7 +83,8 @@ for p in plugin_store.catalog():
 report = plugins.load_plugins(folder)
 canvas = next(c for c in garden.canvases if c.enabled)
 bloom = garden.scene(garden.active_scenes.get(canvas.id) or garden.scenes_for(canvas.id)[0].id)
-added = []
+added, priced = [], {}
+PRICE = bool(sys.argv[1:2] == ["price"])
 for kind in known_kinds():
     cls = source_class(kind)
     mod = sys.modules.get(getattr(cls, "__module__", ""))
@@ -98,9 +99,16 @@ for kind in known_kinds():
     part = garden.own_sprig(bloom, cfg.id, tuple(size), cfg.name)
     part.folder = garden.plugins_folder().id
     added.append(kind)
+    if PRICE:  # a bloom of its own too, so it can go on air alone
+        alone = garden.new_bloom("Price " + kind, [canvas.id])
+        garden.own_sprig(alone, cfg.id, tuple(size), cfg.name).folder = garden.plugins_folder().id
+        priced[kind] = {"bloom": alone.name, "source": cfg.id, "name": cfg.name}
+if PRICE:  # the control: an empty bloom measured the same way, so switching itself isn't billed to a plugin
+    priced["(empty bloom)"] = {"bloom": garden.new_bloom("Price (empty bloom)", [canvas.id]).name, "source": "",
+                               "name": "(empty bloom)"}
 garden.save(path)
 print("SOAK-PREP " + json.dumps({"config": str(config_dir()), "bloom": bloom.name, "plugins": added,
-                                  "failed": report.failed}))
+                                  "failed": report.failed, "priced": priced}))
 '''
 
 
@@ -428,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fail-on-worse", action="store_true")
     ap.add_argument("--engine", default="native", help="SPRIGCAST_ENGINE for the run: native (default) or python; "
                                                        "empty leaves SprigCast to choose")
+    ap.add_argument("--price-tags", action="store_true",
+                    help="instead of the soak: each plugin on air alone, its memory and CPU over a quiet bloom")
     ap.add_argument("--cycle", default=f"{CYCLE_PLUGINS_S},{CYCLE_RECORD_S},{CYCLE_REST_S}",
                     help="seconds of plugins, recording and rest in a cycle (shorter only to try the script)")
     args = ap.parse_args(argv)
@@ -444,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.engine:
         env["SPRIGCAST_ENGINE"] = args.engine
     prep = subprocess.run([args.python, "-c", PREP], check=False, env=env, capture_output=True, text=True, timeout=600)
+    prep = subprocess.run([args.python, "-c", PREP] + (["price"] if args.price_tags else []), check=False, env=env, capture_output=True, text=True, timeout=600)
     line = next((ln for ln in prep.stdout.splitlines() if ln.startswith("SOAK-PREP ")), None)
     if line is None:
         print(prep.stdout[-3000:], prep.stderr[-3000:], sep="\n")
@@ -503,9 +514,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: SprigCast stopped answering after it started ({exc})", flush=True)
         why_stuck(proc, pid, out)
         return 1
-    quiet = next((n for n in names if n != garden["bloom"]), garden["bloom"])
-    others = [n for n in names if n != garden["bloom"]] or [garden["bloom"]]
+    priced = {one["bloom"] for one in garden.get("priced", {}).values()}
+    quiet = next((n for n in names if n != garden["bloom"] and n not in priced), garden["bloom"])
+    others = [n for n in names if n != garden["bloom"] and n not in priced] or [garden["bloom"]]
     print(f"{len(names)} blooms, {len(sims)} plugin simulations", flush=True)
+
+    if args.price_tags:
+        return _price_tags(link, meter, garden, quiet, sims, proc, out, began)
 
     samples: list[dict] = []
     rests: list[dict] = []
@@ -627,6 +642,68 @@ def main(argv: list[str] | None = None) -> int:
     print(text)
     _chart(result, out / "soak.png")
     return 1 if failed or result["crashed"] or (args.fail_on_worse and worse) else 0
+
+
+PRICE_REST_S, PRICE_ON_S = 15, 30
+
+
+def _price_tags(link, meter, garden: dict, quiet: str, sims: list, proc, out: Path, began: float) -> int:
+    """Each plugin on air alone (its own bloom), its events fired: memory and CPU over a quiet bloom just before,
+    and what it left behind after. Written to price-tags.json and price-tags.md, heaviest CPU first."""
+    def mean(readings: list[dict], key: str) -> float:
+        return round(sum(r["all"][key] for r in readings) / max(1, len(readings)), 1)
+
+    def watch(seconds: float, fire=()) -> list[dict]:
+        got, end, pending = [], time.monotonic() + seconds, list(fire)
+        while time.monotonic() < end and proc.poll() is None:
+            for _ in range(2):
+                if pending:
+                    source, sim = pending.pop()
+                    link.ask("plugins.simulate", wait=60, source=source, simulation=sim)
+            time.sleep(SAMPLE_S)
+            got.append(meter.read())
+        return got
+
+    tags = []
+    link.ask("bloom.show", wait=120, bloom=quiet)
+    watch(PRICE_REST_S * 2)  # settle first
+    for kind, one in sorted(garden.get("priced", {}).items()):
+        if proc.poll() is not None:
+            break
+        base = watch(PRICE_REST_S)[-2:]
+        link.ask("bloom.show", wait=120, bloom=one["bloom"])
+        on = watch(PRICE_ON_S, [s for s in sims if s[0] == one["source"]])[-4:]
+        link.ask("bloom.show", wait=120, bloom=quiet)
+        after = watch(PRICE_REST_S)[-2:]
+        tag = {"plugin": kind, "name": f"{one['name']} ({kind})" if one["name"] != kind else kind,
+               "memory_mb": round(mean(on, "memory_mb") - mean(base, "memory_mb"), 1),
+               "cpu": round(mean(on, "cpu") - mean(base, "cpu"), 1),
+               "kept_after_mb": round(mean(after, "memory_mb") - mean(base, "memory_mb"), 1),
+               "threads": round(mean(on, "threads") - mean(base, "threads"))}
+        tags.append(tag)
+        print(f"{one['name']}: {tag['cpu']:+.1f}% CPU, {tag['memory_mb']:+.0f} MB on air, "
+              f"{tag['kept_after_mb']:+.0f} MB kept after", flush=True)
+    for p in [proc]:
+        if p.poll() is None:
+            p.terminate()
+    control = next((t for t in tags if t["plugin"] == "(empty bloom)"), None)
+    if control is not None:  # what any bloom switch costs here: taken off every plugin's numbers
+        tags.remove(control)
+        for t in tags:
+            t["cpu"] = round(t["cpu"] - control["cpu"], 1)  # memory isn't: an empty bloom's is settling noise
+    tags.sort(key=lambda t: -t["cpu"])
+    (out / "price-tags.json").write_text(json.dumps(tags, indent=1), encoding="utf-8")
+    lines = ["## Plugin price tags", "", ("Each plugin on air alone with its events firing, against a quiet bloom "
+             "just before. CPU in % of one core. Noise is a few points and ~10 MB."), "",
+             "| Plugin | CPU | Memory on air | Kept after | Threads |", "|---|---|---|---|---|"]
+    if control is not None:
+        lines[2] += (f" An empty bloom cost {control['cpu']:+.1f} CPU points the same way; that is taken off "
+                     "every CPU number.")
+    lines += [f"| {t['name']} | {t['cpu']:+.1f} | {t['memory_mb']:+.0f} MB | {t['kept_after_mb']:+.0f} MB | "
+              f"{t['threads']:+d} |" for t in tags]
+    (out / "price-tags.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    return 0
 
 
 def _chart(result: dict, path: Path) -> None:
