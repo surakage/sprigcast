@@ -114,3 +114,24 @@ def test_the_memory_line_is_worked_out_off_the_window(monkeypatch):
         time.sleep(0.01)
     assert lines == ["stream stopped; memory: Task Manager 1 MB"]
     assert seen["thread"] == "memory line"
+
+
+def test_a_report_rests_at_least_as_long_as_it_cleaned(tmp_path, monkeypatch):
+    """At most half of Python's time goes to a report (made while live on the E2 laptop, everything waited 7 s)."""
+    import time
+
+    monkeypatch.setattr(tester_report, "CHUNK_BYTES", 64)
+    log = tmp_path / "sprigcast 2026-12-09.log"
+    log.write_text("".join(f"line {i}\n" for i in range(100)), encoding="utf-8")
+    rests = []
+    monkeypatch.setattr(tester_report.time, "sleep", rests.append)
+
+    def scrub(text):
+        end = time.perf_counter() + 0.01
+        while time.perf_counter() < end:
+            pass
+        return text
+
+    with zipfile.ZipFile(tmp_path / "out.zip", "w") as z:
+        tester_report._copy_scrubbed(z, "logs/a.log", log, scrub)
+    assert rests and min(rests) >= 0.0095
