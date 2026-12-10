@@ -2342,7 +2342,7 @@ class MainWindow(QMainWindow):
     def _folder_menu(self, menu: QMenu, folder) -> None:
         sprigs = folder.holds == "part"
         add = self._add_part if sprigs else self._add_scene
-        menu.addAction(tt("New {value} here…", value=PART if sprigs else SHOW)).triggered.connect(
+        menu.addAction(tt("New {KIND} Here…", KIND=PART if sprigs else SHOW)).triggered.connect(
             lambda: (setattr(self, "selected_folder_id", folder.id), add()))
         menu.addSeparator()
         if not sprigs:
@@ -6524,10 +6524,19 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
         self._refresh_previews()
 
+    def _tall_name(self, name: str, canvas_id: str) -> str:
+        """(user 2026-12-09) A bloom or sprig made on the vertical side ends in " (Vertical)", like "Starting Soon
+        (Vertical)", so the two sides read apart in lists; never twice."""
+        name = name.strip()
+        canvas = self.collection.canvas(canvas_id)
+        if canvas.height <= canvas.width or name.lower().endswith("(vertical)"):
+            return name
+        return f"{name} (Vertical)"
+
     def _add_scene(self) -> None:
         canvas_id = self.build_canvas  # the Build tab you're on
         title = f"New {canvas_id} {SHOW}"
-        name, ok = popups.ask_text(self, tr(title), tr("Name"), primary="Add")
+        name, ok = popups.ask_text(self, tt(title), tt("Name"), primary="Add")
         if not ok or not name.strip():
             return
         linked = None
@@ -6543,8 +6552,8 @@ class MainWindow(QMainWindow):
         folder = self.selected_folder_id
         if folder is not None and all(f.id != folder for f in self.collection.folders_for(canvas_id)):
             folder = None
-        scene = Scene(id=self.collection.new_id("scene"), name=name.strip(), canvas=canvas_id, linked_to=linked,
-                      folder=folder)
+        scene = Scene(id=self.collection.new_id("scene"), name=self._tall_name(name, canvas_id), canvas=canvas_id,
+                      linked_to=linked, folder=folder)
         self.collection.scenes.append(scene)
         self.collection.active_scenes.setdefault(canvas_id, scene.id)
         self.selected_scene_id = scene.id
@@ -6568,14 +6577,15 @@ class MainWindow(QMainWindow):
     def _add_part(self) -> None:
         scene = self._scene()
         show = scene if scene is not None and scene.kind == "show" else None
-        answer = NewPartDialog.ask(self.collection, show, self)
+        answer = NewPartDialog.ask(self.collection, show, self, self.sprig_canvas)
         if answer is None:
             return
         name, canvas_id, add_to_show = answer
         folder = self.selected_folder_id
         if folder is not None and all(f.id != folder for f in self.collection.part_folders()):
             folder = None
-        part = Scene(id=self.collection.new_id("part"), name=name, canvas=canvas_id, kind="part", folder=folder)
+        part = Scene(id=self.collection.new_id("part"), name=self._tall_name(name, canvas_id), canvas=canvas_id,
+                     kind="part", folder=folder)
         self.collection.scenes.append(part)
         if add_to_show and show is not None:
             self._add_part_source(part.id, show.id)
@@ -7095,7 +7105,8 @@ class MainWindow(QMainWindow):
         # (user 2026-12-03 "change all in place") on its library row or Live tile when one is showing
         if self._rename_row(ROLE_ID, scene.id, scene.name, keep) or self._rename_tile(scene.id, scene.name, keep):
             return
-        name, ok = popups.ask_text(self, tr("Rename scene"), tr("Scene name"), scene.name, "Rename")
+        kind = PART if scene.kind == "part" else SHOW
+        name, ok = popups.ask_text(self, tt("Rename {KIND}", KIND=kind), tt("Name"), scene.name, "Rename")
         if ok:
             keep(name)
 
@@ -7623,7 +7634,7 @@ class MainWindow(QMainWindow):
         size = getattr(cls, "own_sprig", None)
         if size and not callable(getattr(cls, "place_new", None)):
             self.collection.sources.append(config)
-            start = Scene(id="", name="", canvas=self.build_canvas)
+            start = Scene(id="", name="", canvas=self.sprig_canvas)  # the canvas tab you're on (user 2026-12-09)
             part = self.collection.own_sprig(start, config.id, tuple(size), config.name,
                                              getattr(cls, "own_sprig_corner", None),
                                              getattr(cls, "own_sprig_height", None),
@@ -7636,8 +7647,8 @@ class MainWindow(QMainWindow):
             self._show_part_editor()
             self._say(tr("{name} is in Sprigs, in Plugins. Put it in a bloom with + Add.", name=repr(config.name)))
             return True
-        part = Scene(id=self.collection.new_id("part"), name=config.name, canvas=self.build_canvas, kind="part",
-                     folder=folder.id)
+        part = Scene(id=self.collection.new_id("part"), name=self._tall_name(config.name, self.sprig_canvas),
+                     canvas=self.sprig_canvas, kind="part", folder=folder.id)
         self.collection.scenes.append(part)
         self.selected_scene_id = part.id
         self._refresh_scenes()

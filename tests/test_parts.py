@@ -263,6 +263,10 @@ def test_main_window_parts(app, tmp_path, monkeypatch):
         w._add_part()
         part = w._scene()
         assert part.kind == "part" and part.name == "Webcam frame"
+        # (user 2026-12-09) made on the vertical side: " (Vertical)" at the end, never twice
+        assert w._tall_name("Starting Soon", "vertical") == "Starting Soon (Vertical)"
+        assert w._tall_name("Starting Soon (Vertical)", "vertical") == "Starting Soon (Vertical)"
+        assert w._tall_name("Starting Soon", "horizontal") == "Starting Soon"
         w._show_part_editor()
         assert w.center.currentIndex() == 1 and w.engine.editing_part == part.id
         shows = [col.active_scenes[c.id] for c in col.canvases]
@@ -441,6 +445,13 @@ def test_new_part_dialog(app):
     dialog = NewPartDialog(col, None)
     dialog.name.setText("x")
     assert dialog.values() == ("x", "h", False) and not dialog.add_row.isVisibleTo(dialog)
+    # (user 2026-12-09) the shape starts on the canvas tab you're on, not the bloom's own shape
+    dialog = NewPartDialog(col, col.scene("show-h") or col.scene("show-v"), canvas="v")
+    dialog.name.setText("x")
+    assert dialog.values()[1] == "v"
+    dialog = NewPartDialog(col, col.scene("show-v"), canvas="h")
+    dialog.name.setText("x")
+    assert dialog.values()[1] == "h"
 
 
 def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
