@@ -57,6 +57,10 @@ Every shader lives in its own `native/core/src/shader_*.h` and is compiled when 
 (`native/core/tools/shader_bake.cpp` writes `baked_shaders.h`), so nothing is compiled while SprigCast runs: one
 compiled at run time held a frame 3.4 s on the CI runner. A shader whose source no longer matches what was baked
 is compiled at run time, off the frame thread where it can be (`warm_shaders`).
+That thread runs calm (`thread_calm.h`: below normal, and EcoQoS so Windows can put it on an efficient core;
+the utility QoS class on a Mac; a nicer thread on Linux). Only native threads whose work can wait are calmed: never
+the frame, sound, writer or watchdog threads, and never a Python thread (it holds Python's lock, so a calm one
+would hold up everything waiting for it). `SPRIGCAST_NO_CALM_THREADS=1` leaves them all as they are.
 A look's own shader (the Prism plugin, `sc_shader_set` / `sc_engine_shader_set`) is compiled once and kept in the
 app's `Shader cache` folder (`shader_cache.h`; sprigcore.py sets `SPRIGCAST_SHADER_CACHE`): later starts read it
 back instead of compiling it again. Each file holds the text and compiler it was made from; at most 256 files.
