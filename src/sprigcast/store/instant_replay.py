@@ -1807,7 +1807,8 @@ def _saved_note(details: dict) -> None:
     """The window's own "saved" note (Show in Explorer, Open), as for a screenshot or recording."""
     from PySide6.QtWidgets import QApplication
 
-    window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "_saved_note")), None)
+    window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "_saved_note") and w.isVisible()),
+                  None)  # (a closed window lingers in the list until it's deleted: never note there)
     if window is None:
         return
     try:
