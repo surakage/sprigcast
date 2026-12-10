@@ -75,6 +75,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private var seen = 0, skipped = 0, sent = 0, resent = 0, size = ""
   private var summaryAt: TimeInterval = 0
   private var direct: DirectStream?  // straight to SprigCast's engine (Direct/), when the app saved a direct link
+  private var live: PhoneLiveStream?  // Go Live On Phone (Direct/PhoneLiveStream.swift), when the app saved a plan
 
   /// The app's Stop button posts this Darwin notification; the extension then ends the broadcast.
   static let stopName = "com.slothbloom.sprigcast.stopScreenShare" as CFString
@@ -88,6 +89,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+    if let plan = PhoneLivePlan.take(group: appGroup) {
+      return startLive(plan)
+    }
     ShareLog.write("started")
     report("live")
     let center = CFNotificationCenterGetDarwinNotifyCenter()
@@ -156,6 +160,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func broadcastFinished() {
+    if let live {
+      ShareLog.write("go live: finished by the user")
+      self.live = nil
+      endLive(live, why: "Screen sharing stopped, so the stream ended.")
+      return
+    }
     ShareLog.write("finished by the user")
     report("ended", "Stopped.")
     CFNotificationCenterRemoveEveryObserver(
@@ -205,6 +215,27 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
+    if let live {
+      switch sampleBufferType {
+      case .audioApp: live.sound(sampleBuffer)
+      case .audioMic: live.mic(sampleBuffer)
+      case .video:
+        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let orientation = Self.orientation(of: sampleBuffer)
+        if let before = self.orientation, before != orientation {
+          turnedAt = now
+          ShareLog.write("go live: the phone turned (orientation \(before) -> \(orientation))")
+        }
+        self.orientation = orientation
+        if now - turnedAt < directTurnSettle { return }  // half-turned frames: the last picture is held
+        live.picture(
+          pixels, orientation: CGImagePropertyOrientation(rawValue: orientation) ?? .up,
+          time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds)
+      @unknown default: break
+      }
+      return
+    }
     if let direct, sampleBufferType == .audioApp {
       direct.sound(sampleBuffer)
       return
@@ -246,6 +277,82 @@ final class SampleHandler: RPBroadcastSampleHandler {
       self.deliver(frame)
       self.summarize()
     }
+  }
+
+  // MARK: Go Live On Phone
+
+  private func startLive(_ plan: PhoneLivePlan) {
+    ShareLog.write("go live: started (screen)")
+    PhoneLiveBridge.running = true
+    let stream = PhoneLiveStream(plan: plan, kind: "screen")
+    stream.onEvent = { [weak self] event in
+      PhoneLiveBridge.post(event)
+      if event["type"] as? String == "ended" {
+        // every place turned the stream away: end the broadcast too
+        DispatchQueue.main.async {
+          guard let self, self.live === stream else { return }
+          self.live = nil
+          PhoneLiveBridge.running = false
+          self.stopObserving()
+          self.finishBroadcastWithError(
+            NSError(domain: "SprigCast", code: 2, userInfo: [NSLocalizedFailureReasonErrorKey: event["why"] as? String ?? "Stopped."]))
+        }
+      }
+    }
+    live = stream
+    let control = PhoneLiveBridge.control()
+    if control["mute"] as? Bool == true { stream.setMuted(true) }
+    if control["pause"] as? Bool == true { stream.setPaused(true) }
+    let center = CFNotificationCenterGetDarwinNotifyCenter()
+    let me = Unmanaged.passUnretained(self).toOpaque()
+    CFNotificationCenterAddObserver(
+      center, me,
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let handler = Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue()
+        DispatchQueue.main.async {
+          guard let live = handler.live else { return }
+          ShareLog.write("go live: stopped from the app")
+          handler.live = nil
+          handler.endLive(live, why: "Stopped.")
+          handler.finishBroadcastWithError(
+            NSError(domain: "SprigCast", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: "Your stream ended."]))
+        }
+      }, PhoneLiveBridge.stopNote as CFString, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, me,
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let handler = Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue()
+        let control = PhoneLiveBridge.control()
+        handler.live?.setMuted(control["mute"] as? Bool ?? false)
+        handler.live?.setPaused(control["pause"] as? Bool ?? false)
+      }, PhoneLiveBridge.controlNote as CFString, nil, .deliverImmediately)
+    guard stream.start() else {
+      live = nil
+      PhoneLiveBridge.running = false
+      PhoneLiveBridge.post(["type": "ended", "why": "None of the places has a usable server address."])
+      stopObserving()
+      finishBroadcastWithError(
+        NSError(domain: "SprigCast", code: 2, userInfo: [NSLocalizedFailureReasonErrorKey: "No place to stream to."]))
+      return
+    }
+  }
+
+  /// The stream ends (user stopped the broadcast, or the app's Stop): Dart gets "ended" with the summary.
+  private func endLive(_ stream: PhoneLiveStream, why: String) {
+    var summary = stream.stop()
+    summary["type"] = "ended"
+    summary["why"] = why
+    PhoneLiveBridge.post(summary)
+    PhoneLiveBridge.running = false
+    PhoneLiveBridge.clearControl()
+    stopObserving()
+  }
+
+  private func stopObserving() {
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
   }
 
   // MARK: Frames

@@ -11,6 +11,8 @@ import VideoToolbox
 final class VideoEncoder {
   /// Annex B access unit (AUD first, SPS/PPS before keyframes) with its time in seconds.
   var onFrame: ((Data, Double, Bool) -> Void)?
+  /// Go Live On Phone: the encoder's own sample (AVCC pictures, avcC record in its format) instead of Annex B.
+  var onSample: ((CMSampleBuffer) -> Void)?
 
   private var longSide: CGFloat
   private var bitrate: Int
@@ -22,10 +24,16 @@ final class VideoEncoder {
 
   /// HEVC in use. Starts as asked; drops to H.264 for good if this phone's HEVC encoder won't open.
   private(set) var hevc: Bool
+  private let fps: Int
+  /// Go Live On Phone: every picture is this size whatever way the phone is held; the picture fills it when the
+  /// shapes nearly match, else fits inside with dark bars (a turn never changes the stream's size).
+  private let canvas: CGSize?
 
-  init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000, hevc: Bool = false) {
+  init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000, hevc: Bool = false, fps: Int = 30, canvas: CGSize? = nil) {
     self.longSide = longSide
     self.hevc = hevc
+    self.fps = max(15, min(60, fps))
+    self.canvas = canvas.map { CGSize(width: CGFloat(Int($0.width) & ~1), height: CGFloat(Int($0.height) & ~1)) }
     self.bitrate = hevc ? bitrate * 6 / 10 : bitrate
   }
 
@@ -61,13 +69,27 @@ final class VideoEncoder {
   func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
     var image = CIImage(cvPixelBuffer: pixels).oriented(Self.upright(orientation))
     let full = image.extent.size
-    let scale = min(1, longSide / max(full.width, full.height))
-    // even sizes for the encoder
-    let want = CGSize(
-      width: CGFloat(Int(full.width * scale) & ~1), height: CGFloat(Int(full.height * scale) & ~1))
     image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
-    image = image.transformed(
-      by: CGAffineTransform(scaleX: want.width / full.width, y: want.height / full.height))
+    let want: CGSize
+    if let canvas {
+      want = canvas
+      let fill = abs(full.width / full.height - canvas.width / canvas.height) < 0.1
+      let fit = fill
+        ? max(canvas.width / full.width, canvas.height / full.height)
+        : min(canvas.width / full.width, canvas.height / full.height)
+      image = image.transformed(by: CGAffineTransform(scaleX: fit, y: fit))
+      image = image.transformed(
+        by: CGAffineTransform(
+          translationX: (canvas.width - image.extent.width) / 2, y: (canvas.height - image.extent.height) / 2))
+      let box = CGRect(origin: .zero, size: canvas)
+      image = image.cropped(to: box).composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: box))
+    } else {
+      let scale = min(1, longSide / max(full.width, full.height))
+      // even sizes for the encoder
+      want = CGSize(width: CGFloat(Int(full.width * scale) & ~1), height: CGFloat(Int(full.height * scale) & ~1))
+      image = image.transformed(
+        by: CGAffineTransform(scaleX: want.width / full.width, y: want.height / full.height))
+    }
     if want != size || session == nil {
       guard open(want) else { return false }
     }
@@ -176,8 +198,8 @@ final class VideoEncoder {
     set(kVTCompressionPropertyKey_ProfileLevel, hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
     set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
     set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 2 as CFNumber)
-    set(kVTCompressionPropertyKey_MaxKeyFrameInterval, 60 as CFNumber)
-    set(kVTCompressionPropertyKey_ExpectedFrameRate, 30 as CFNumber)
+    set(kVTCompressionPropertyKey_MaxKeyFrameInterval, (fps * 2) as CFNumber)
+    set(kVTCompressionPropertyKey_ExpectedFrameRate, fps as CFNumber)
     set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
     // never more than 1.5x the average in any second, so a busy screen can't flood the Wi-Fi
     set(kVTCompressionPropertyKey_DataRateLimits, [bitrate * 3 / 2 / 8, 1] as CFArray)
@@ -215,6 +237,7 @@ final class VideoEncoder {
   private static let startCode: [UInt8] = [0, 0, 0, 1]
 
   private func deliver(_ sample: CMSampleBuffer) {
+    if let onSample { return onSample(sample) }
     guard let block = CMSampleBufferGetDataBuffer(sample) else { return }
     let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
     let keyframe = !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)

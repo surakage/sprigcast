@@ -25,6 +25,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastDirectCamera") {
       DirectCamera.register(messenger: registrar.messenger(), textures: registrar.textures())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastPhoneLive") {
+      PhoneLiveChannel.register(messenger: registrar.messenger(), textures: registrar.textures())
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastFind") {
       FindChannel.register(messenger: registrar.messenger())
     }
@@ -199,10 +202,13 @@ enum ShareChannel {
   }
 
   /// iOS has no call to start a broadcast; tapping the system picker's own button is the supported way.
-  private static func showPicker() {
+  /// Go Live On Phone (PhoneLiveChannel): the same sheet, with the mic button so the streamer's voice can go along.
+  static func openPicker(mic: Bool) { showPicker(mic: mic) }
+
+  private static func showPicker(mic: Bool = false) {
     let view = picker ?? RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     view.preferredExtension = "com.slothbloom.sprigcastCompanion.ScreenShare"
-    view.showsMicrophoneButton = false
+    view.showsMicrophoneButton = mic
     view.alpha = 0.01
     if view.superview == nil,
       let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
@@ -292,7 +298,8 @@ final class ScreenShareKeeper {
   }
 
   private func update(background: Bool) {
-    if background && UIScreen.main.isCaptured && !Self.directShare { start() } else { stop() }
+    // a direct share or Go Live On Phone streams from the extension itself: the app needn't stay awake
+    if background && UIScreen.main.isCaptured && !Self.directShare && !PhoneLiveBridge.running { start() } else { stop() }
   }
 
   /// The app saved a direct link (setDirectLink) for this share: the extension does the sending itself.

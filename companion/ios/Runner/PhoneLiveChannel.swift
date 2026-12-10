@@ -1,0 +1,434 @@
+// SprigCast Companion: Go Live On Phone, iPhone side of channel "sprigcast/phoneLive" (Dart: Briar's
+// companion/lib/golive/phone_live.dart; Android: PhoneLive.kt).
+//
+//   allow {camera}  -> {camera, mic}           asks iOS for the camera (Camera only) and the mic
+//   status          -> {battery, charging, heat, saver}   heat in rough degrees (iOS only gives four steps)
+//   start {source "camera"|"screen", width, height, fps, kbps, front, mic, line, places:[{name, server, key}]}
+//                   -> {textureId}              the camera preview, or -1 for Screen
+//   stop            -> {seconds, dropped, averageKbps, hottest, places}
+//   mute {on}, pause {on} (viewers see a dark picture, the sound goes on), flip (Camera), bubble (Android only)
+// Events to Dart: "event" {type: place|stats|stepdown|ended, ...}.
+//
+// Camera runs here in the app. Screen runs in the ScreenShare extension (only it can see the whole screen): the
+// app saves the plan to the App Group, opens the Start Broadcast sheet and answers at once; the extension streams
+// and its events come back through PhoneLiveBridge. If the sheet is closed without starting, Dart gets "ended".
+// iOS can't film the camera from the extension, so there's no Both (screen + face bubble) on iPhone.
+import AVFoundation
+import Flutter
+import UIKit
+
+final class PhoneLiveChannel {
+  private static var channel: FlutterMethodChannel?
+  private static var textures: FlutterTextureRegistry?
+  private static var camera: PhoneLiveCamera?
+  // Screen mode (the extension streams)
+  private static var screenOn = false
+  private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
+  private static var lastSeq = 0
+  private static var lastStats: [String: Any] = [:]
+  private static var kbpsSum = 0, kbpsCount = 0
+  private static var hottest = 0.0
+  private static var sheetSeen = false
+  private static var sheetGoneAt: Date?
+  private static var watchTimer: Timer?
+
+  static func register(messenger: FlutterBinaryMessenger, textures: FlutterTextureRegistry) {
+    let channel = FlutterMethodChannel(name: "sprigcast/phoneLive", binaryMessenger: messenger)
+    Self.channel = channel
+    Self.textures = textures
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), nil,
+      { _, _, _, _, _ in DispatchQueue.main.async { PhoneLiveChannel.pump() } },
+      PhoneLiveBridge.eventNote as CFString, nil, .deliverImmediately)
+    // Darwin notes can be missed while the app sleeps in the background: catch up when it comes back
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in pump() }
+    channel.setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "allow":
+        allow(camera: (args["camera"] as? Bool) ?? true, result)
+      case "status":
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let level = UIDevice.current.batteryLevel
+        result([
+          "battery": level < 0 ? -1 : Int((level * 100).rounded()),
+          "charging": UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full,
+          "heat": PhoneLiveStream.heatC(),
+          "saver": ProcessInfo.processInfo.isLowPowerModeEnabled,
+        ])
+      case "start":
+        start(args, result)
+      case "stop":
+        result(stop())
+      case "mute":
+        let on = (args["on"] as? Bool) ?? false
+        camera?.stream.setMuted(on)
+        if screenOn { PhoneLiveBridge.setControl(mute: on) }
+        result(nil)
+      case "pause":
+        let on = (args["on"] as? Bool) ?? false
+        camera?.stream.setPaused(on)
+        if screenOn { PhoneLiveBridge.setControl(pause: on) }
+        result(nil)
+      case "flip":
+        if let camera {
+          camera.flip()
+          result(nil)
+        } else {
+          result(FlutterError(code: "unsupported", message: "Only the camera can flip.", details: nil))
+        }
+      case "bubble":
+        result(nil)  // Android only (no Both on iPhone)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  static func event(_ e: [String: Any]) {
+    DispatchQueue.main.async { channel?.invokeMethod("event", arguments: e) }
+  }
+
+  // MARK: allow / start / stop
+
+  private static func allow(camera wantCamera: Bool, _ result: @escaping FlutterResult) {
+    let mic = {
+      AVCaptureDevice.requestAccess(for: .audio) { micOK in
+        let cameraOK = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        DispatchQueue.main.async { result(["camera": cameraOK, "mic": micOK]) }
+      }
+    }
+    if wantCamera {
+      AVCaptureDevice.requestAccess(for: .video) { _ in mic() }
+    } else {
+      mic()
+    }
+  }
+
+  private static func start(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    _ = stop()
+    guard let plan = PhoneLivePlan(args) else {
+      return result(FlutterError(code: "bad", message: "Pick a place with a stream key first.", details: nil))
+    }
+    let source = (args["source"] as? String) ?? "camera"
+    PhoneLog.write("go live: starting (\(source)) to \(plan.places.map(\.name).joined(separator: ", "))")
+    if source == "screen" {
+      PhoneLiveBridge.clearEvents()
+      PhoneLiveBridge.clearControl()
+      if !plan.mic { PhoneLiveBridge.setControl(mute: true) }
+      guard plan.save(group: PhoneLiveBridge.group) else {
+        return result(FlutterError(code: "screen", message: "Couldn't hand the stream to the screen share.", details: nil))
+      }
+      lastSeq = 0
+      lastStats = [:]
+      kbpsSum = 0
+      kbpsCount = 0
+      hottest = 0
+      screenOn = true
+      screenStarted = Date()
+      sheetSeen = false
+      sheetGoneAt = nil
+      ShareChannel.openPicker(mic: true)  // the streamer turns the mic on in the sheet
+      watchSheet()
+      result(["textureId": -1])
+      return
+    }
+    guard let textures else { return result(FlutterError(code: "camera", message: "No preview.", details: nil)) }
+    let cam = PhoneLiveCamera(plan: plan, front: (args["front"] as? Bool) ?? true, textures: textures)
+    camera = cam
+    cam.begin { id, error in
+      if let error {
+        camera = nil
+        result(FlutterError(code: "camera", message: error, details: nil))
+      } else {
+        result(["textureId": id])
+      }
+    }
+  }
+
+  private static func stop() -> [String: Any] {
+    if let camera {
+      Self.camera = nil
+      return camera.stop()
+    }
+    guard screenOn else { return [:] }
+    screenOn = false
+    watchTimer?.invalidate()
+    watchTimer = nil
+    PhoneLiveBridge.notify(PhoneLiveBridge.stopNote)
+    PhoneLivePlan.clear(group: PhoneLiveBridge.group)  // not started yet: the extension mustn't pick it up later
+    // the extension's own summary comes later than Dart waits; this one is from its last numbers
+    return [
+      "seconds": lastStats["seconds"] ?? 0, "dropped": lastStats["dropped"] ?? 0,
+      "averageKbps": kbpsCount > 0 ? kbpsSum / kbpsCount : 0, "hottest": hottest,
+      "places": lastStats["places"] ?? [],
+    ]
+  }
+
+  /// The camera stream ended by itself (every place turned it away).
+  fileprivate static func cameraEnded(_ cam: PhoneLiveCamera) {
+    if camera === cam { camera = nil }
+  }
+
+  // MARK: Screen: the extension's events, the sheet
+
+  /// Hands Dart every event the extension posted since the last look.
+  static func pump() {
+    guard screenOn else { return }
+    for e in PhoneLiveBridge.events() {
+      guard let seq = e["seq"] as? Int, seq > lastSeq else { continue }
+      lastSeq = seq
+      screenStarted = nil  // the extension is running
+      var out = e
+      out.removeValue(forKey: "seq")
+      let type = e["type"] as? String
+      if type == "stats" {
+        lastStats = out
+        if let k = out["kbps"] as? Int, k > 0 {
+          kbpsSum += k
+          kbpsCount += 1
+        }
+        hottest = max(hottest, (out["heat"] as? Double) ?? 0)
+      }
+      if type == "ended" {
+        screenOn = false
+        watchTimer?.invalidate()
+        watchTimer = nil
+        lastStats = out
+      }
+      event(out)
+    }
+  }
+
+  /// Every second while the sheet may be up: a sheet closed without starting = "ended" (as the Screen tab does).
+  private static func watchSheet() {
+    watchTimer?.invalidate()
+    watchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
+      pump()
+      guard screenOn, let since = screenStarted else { return timer.invalidate() }
+      let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+      if window?.rootViewController?.presentedViewController != nil {
+        sheetSeen = true
+        sheetGoneAt = nil
+        return
+      }
+      let gone = sheetGoneAt ?? Date()
+      sheetGoneAt = gone
+      // the sheet closed 3 s ago and nothing started (or it never showed within 15 s)
+      let unused = sheetSeen ? Date().timeIntervalSince(gone) > 3 : Date().timeIntervalSince(since) > 15
+      if unused, !UIScreen.main.isCaptured {
+        PhoneLog.write("go live: the Start Broadcast sheet was closed without starting")
+        timer.invalidate()
+        screenOn = false
+        PhoneLivePlan.clear(group: PhoneLiveBridge.group)
+        event(["type": "ended", "why": "Screen sharing didn't start.", "seconds": 0, "cancelled": true])
+      }
+    }
+  }
+}
+
+/// Go Live On Phone with the camera: films with AVCaptureSession, previews in a Flutter Texture, streams with
+/// PhoneLiveStream. Pictures turn with the phone and are fitted into the stream's fixed size.
+final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSampleBufferDelegate,
+  AVCaptureAudioDataOutputSampleBufferDelegate
+{
+  let stream: PhoneLiveStream
+  private let plan: PhoneLivePlan
+  private var front: Bool
+  private weak var textures: FlutterTextureRegistry?
+  private let session = AVCaptureSession()
+  private let queue = DispatchQueue(label: "sprigcast.golive.camera", qos: .userInitiated)
+  private let audioQueue = DispatchQueue(label: "sprigcast.golive.mic", qos: .userInitiated)
+  private var videoInput: AVCaptureDeviceInput?
+  private var videoConnection: AVCaptureConnection?
+  private var textureId: Int64 = 0
+  private let previewLock = NSLock()
+  private var preview: CVPixelBuffer?
+  private var observers: [NSObjectProtocol] = []
+  private var held: UIDeviceOrientation = .portrait
+  private var ended = false
+
+  init(plan: PhoneLivePlan, front: Bool, textures: FlutterTextureRegistry) {
+    self.plan = plan
+    self.front = front
+    self.textures = textures
+    stream = PhoneLiveStream(plan: plan, kind: "camera")
+    super.init()
+    stream.onEvent = { [weak self] e in
+      PhoneLiveChannel.event(e)
+      if e["type"] as? String == "ended" {
+        DispatchQueue.main.async {
+          guard let self else { return }
+          self.close()
+          PhoneLiveChannel.cameraEnded(self)
+        }
+      }
+    }
+  }
+
+  func begin(_ done: @escaping (Int64, String?) -> Void) {
+    AVCaptureDevice.requestAccess(for: .video) { ok in
+      guard ok else { return DispatchQueue.main.async { done(0, "SprigCast needs the camera. Allow it in Settings.") } }
+      AVCaptureDevice.requestAccess(for: .audio) { _ in
+        DispatchQueue.main.async {
+          UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+          let now = UIDevice.current.orientation
+          if now.isPortrait || now.isLandscape { self.held = now }
+          self.queue.async {
+            if let problem = self.setUp() { return DispatchQueue.main.async { done(0, problem) } }
+            DispatchQueue.main.async {
+              guard self.stream.start() else {
+                self.close()
+                return done(0, "None of the places has a usable server address.")
+              }
+              self.textureId = self.textures?.register(self) ?? 0
+              self.watch()
+              self.queue.async { self.session.startRunning() }
+              done(self.textureId, nil)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// On [queue]. Nil when ready, else words for the user.
+  private func setUp() -> String? {
+    session.beginConfiguration()
+    defer { session.commitConfiguration() }
+    session.sessionPreset = max(plan.width, plan.height) > 1280 ? .hd1920x1080 : .hd1280x720
+    guard let input = cameraInput(front: front), session.canAddInput(input) else {
+      return "This iPhone's camera couldn't open."
+    }
+    session.addInput(input)
+    videoInput = input
+    let video = AVCaptureVideoDataOutput()
+    video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+    video.alwaysDiscardsLateVideoFrames = true
+    video.setSampleBufferDelegate(self, queue: queue)
+    guard session.canAddOutput(video) else { return "This iPhone's camera couldn't open." }
+    session.addOutput(video)
+    videoConnection = video.connection(with: .video)
+    turn()
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, let mic = AVCaptureDevice.default(for: .audio),
+      let micInput = try? AVCaptureDeviceInput(device: mic), session.canAddInput(micInput)
+    {
+      session.addInput(micInput)
+      let sound = AVCaptureAudioDataOutput()
+      sound.setSampleBufferDelegate(self, queue: audioQueue)
+      if session.canAddOutput(sound) { session.addOutput(sound) }
+    } else {
+      PhoneLog.write("go live: no mic (not allowed), the stream has no voice")
+    }
+    return nil
+  }
+
+  private func cameraInput(front: Bool) -> AVCaptureDeviceInput? {
+    guard
+      let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: front ? .front : .back),
+      let input = try? AVCaptureDeviceInput(device: device)
+    else { return nil }
+    let fps = plan.fps
+    if (try? device.lockForConfiguration()) != nil {
+      if device.activeFormat.videoSupportedFrameRateRanges.contains(where: {
+        $0.maxFrameRate >= Double(fps) && $0.minFrameRate <= Double(fps)
+      }) {
+        let gap = CMTime(value: 1, timescale: CMTimeScale(fps))
+        device.activeVideoMinFrameDuration = gap
+        device.activeVideoMaxFrameDuration = gap
+      } else {
+        PhoneLog.write("go live: this camera mode can't do \(fps) fps; it runs at its own rate")
+      }
+      device.unlockForConfiguration()
+    }
+    return input
+  }
+
+  func flip() {
+    queue.async {
+      guard let old = self.videoInput, let new = self.cameraInput(front: !self.front) else { return }
+      self.session.beginConfiguration()
+      self.session.removeInput(old)
+      if self.session.canAddInput(new) {
+        self.session.addInput(new)
+        self.videoInput = new
+        self.front.toggle()
+      } else {
+        self.session.addInput(old)
+      }
+      self.videoConnection = self.session.outputs.compactMap({ $0.connection(with: .video) }).first
+      self.turn()
+      self.session.commitConfiguration()
+      PhoneLog.write("go live: switched to the \(self.front ? "front" : "back") camera")
+    }
+  }
+
+  func stop() -> [String: Any] {
+    let summary = stream.stop()
+    close()
+    return summary
+  }
+
+  private func close() {
+    guard !ended else { return }
+    ended = true
+    observers.forEach(NotificationCenter.default.removeObserver)
+    observers = []
+    queue.async { self.session.stopRunning() }
+    let id = textureId
+    if id != 0 { textures?.unregisterTexture(id) }
+  }
+
+  private func watch() {
+    let center = NotificationCenter.default
+    observers.append(
+      center.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        let held = UIDevice.current.orientation  // read on main (off it, it kept saying portrait)
+        self?.queue.async { self?.turn(held) }
+      })
+    observers.append(
+      center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { _ in
+        PhoneLog.write("go live: camera paused by iOS (app in the background); the last picture is held")
+      })
+    observers.append(
+      center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { _ in
+        PhoneLog.write("go live: camera back")
+      })
+  }
+
+  /// On [queue]: pictures come upright for the way the phone is held (flat or face-down keeps the last way).
+  private func turn(_ now: UIDeviceOrientation? = nil) {
+    if let now, now.isPortrait || now.isLandscape { held = now }
+    guard let connection = videoConnection, connection.isVideoOrientationSupported else { return }
+    let way: AVCaptureVideoOrientation
+    switch held {
+    case .portraitUpsideDown: way = .portraitUpsideDown
+    case .landscapeLeft: way = .landscapeRight  // the device's left is the camera's right
+    case .landscapeRight: way = .landscapeLeft
+    default: way = .portrait
+    }
+    if connection.videoOrientation != way { connection.videoOrientation = way }
+    if connection.isVideoMirroringSupported { connection.isVideoMirrored = false }  // viewers see the real way
+  }
+
+  func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+    if output is AVCaptureAudioDataOutput {
+      stream.sound(sample)
+      return
+    }
+    guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+    previewLock.lock()
+    preview = pixels
+    previewLock.unlock()
+    if textureId != 0 { textures?.textureFrameAvailable(textureId) }
+    stream.picture(pixels, orientation: .up, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+  }
+
+  func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
+    previewLock.lock()
+    defer { previewLock.unlock() }
+    return preview.map { Unmanaged.passRetained($0) }
+  }
+}

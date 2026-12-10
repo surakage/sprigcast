@@ -215,7 +215,83 @@ final class AudioEncoder {
     }
   }
 
+  // MARK: Go Live On Phone, screen: the mic (ReplayKit's .audioMic) mixed into the phone's sound
+
+  /// The mic is mixed in while on (Dart's mute turns it off; the phone's sound goes on).
+  var micOn = true
+  private let micFormat = AVAudioFormat(
+    commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false)!
+  private var micConverter: AVAudioConverter?
+  private var micFrom: AVAudioFormat?
+  private var micWaiting: [Float] = []  // 48 kHz mono, mixed into the next sound that goes out
+  static let micMost = 14_400  // 0.3 s: older mic sound is dropped (the two clocks drift apart slowly)
+
+  func mixIn(_ sample: CMSampleBuffer) {
+    guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
+      let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)
+    else { return }
+    let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+    guard frames > 0 else { return }
+    var desc = asbd.pointee
+    guard let from = AVAudioFormat(streamDescription: &desc),
+      let input = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: frames)
+    else { return }
+    input.frameLength = frames
+    guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
+      sample, at: 0, frameCount: Int32(frames), into: input.mutableAudioBufferList) == noErr
+    else { return }
+    let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    if firstTime == nil {
+      // no phone sound yet: the mic starts the stream's sound clock (the filler then carries it)
+      firstTime = at
+      lag = CMClockGetTime(CMClockGetHostTimeClock()).seconds - at
+      ShareLog.write("sound: the mic started the sound clock")
+    }
+    guard micOn else { return micWaiting.removeAll() }
+    if micFrom != from {
+      micConverter = AVAudioConverter(from: from, to: micFormat)
+      micFrom = from
+      ShareLog.write("mic: \(Int(desc.mSampleRate)) Hz, \(desc.mChannelsPerFrame) ch -> mixed into the stream's sound")
+    }
+    guard let micConverter,
+      let out = AVAudioPCMBuffer(
+        pcmFormat: micFormat, frameCapacity: AVAudioFrameCount(Double(frames) * micFormat.sampleRate / from.sampleRate) + 64)
+    else { return }
+    var given = false
+    var error: NSError?
+    micConverter.convert(to: out, error: &error) { _, status in
+      if given {
+        status.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return input
+    }
+    guard error == nil, out.frameLength > 0, let p = out.floatChannelData?[0] else { return }
+    micWaiting.append(contentsOf: UnsafeBufferPointer(start: p, count: Int(out.frameLength)))
+    if micWaiting.count > Self.micMost { micWaiting.removeFirst(micWaiting.count - Self.micMost) }
+  }
+
+  /// Adds waiting mic sound into [buffer] (both channels).
+  private func mixMic(into buffer: AVAudioPCMBuffer) {
+    let n = min(Int(buffer.frameLength), micWaiting.count)
+    guard n > 0 else { return }
+    var loudest: Float = 0
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = buffer.floatChannelData![ch]
+      for i in 0..<n {
+        p[i] = max(-1, min(1, p[i] + micWaiting[i]))
+        loudest = max(loudest, abs(p[i]))
+      }
+    }
+    micWaiting.removeFirst(n)
+    peak = max(peak, loudest)
+    meter = max(meter, loudest)
+  }
+
   private func append(_ buffer: AVAudioPCMBuffer) {
+    mixMic(into: buffer)
     let have = pending?.frameLength ?? 0
     guard let joined = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: have + buffer.frameLength) else { return }
     for ch in 0..<Int(pcm.channelCount) {
