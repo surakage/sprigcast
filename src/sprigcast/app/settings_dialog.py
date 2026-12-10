@@ -21,7 +21,7 @@ A source class can also give:
 from __future__ import annotations
 
 import functools
-
+import html
 import logging
 from typing import Any
 
@@ -1647,6 +1647,11 @@ class SettingsDialog(CardDialog):
         buttons = dict(getattr(cls, "card_buttons", None) or {})
         statuses = dict(getattr(cls, "card_status", None) or {})  # {card title: fn() -> (linked, words)}
         self.card_statuses = statuses
+        # {card title: keys shown only while not linked} (user 2026-12-10: Chat Walkers said Connected but still
+        # asked for the extension's code): once linked, the card shows the green chip and Disconnect instead
+        self.card_link_fields: dict[str, tuple] = dict(getattr(cls, "card_link_fields", None) or {})
+        self.linked_cards: dict[str, bool] = {}
+        self.link_chips: dict[str, QLabel] = {}
         self.card_button_rows: dict[str, list[QPushButton]] = {}
         self.status_lines: dict[str, tuple[QLabel, QLabel]] = {}
         follows = getattr(cls, "follows", None)  # (a source's own `follows` property, a vertical twin's, isn't it)
@@ -1743,7 +1748,16 @@ class SettingsDialog(CardDialog):
                                    else "")
                 self.card_button_rows.setdefault(title, []).append(button)
                 line.addWidget(button)
-            if buttons.get(title):
+            if title in statuses:  # linked: "✓ Connected" as a green chip, Disconnect beside it
+                from sprigcast.app.stream_dialog import CONNECTED_CHIP
+
+                chip = QLabel()
+                chip.setTextFormat(Qt.TextFormat.RichText)
+                chip.setStyleSheet(CONNECTED_CHIP)
+                chip.hide()
+                line.insertWidget(0, chip)
+                self.link_chips[title] = chip
+            if buttons.get(title) or title in statuses:
                 line.addStretch(1)
                 box.addLayout(line)
             if title in statuses:
@@ -1846,7 +1860,15 @@ class SettingsDialog(CardDialog):
             log.debug("card status failed", exc_info=True)
             return
         words = str(words or "").strip()
+        linked = bool(linked)
         dot, label = self.status_lines.get(title, (None, None))
+        chip = self.link_chips.get(title)
+        if chip is not None:  # linked: the chip says it, the grey line and the code box go
+            chip.setText(f"✓&nbsp; <b>{html.escape(words or tt('Connected'))}</b>")
+            chip.setVisible(linked)
+            for part in (dot, label):
+                if part is not None:
+                    part.setVisible(not linked)
         if dot is not None:
             colour = theme.ACCENT if linked else theme.LABEL
             dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
@@ -1857,6 +1879,10 @@ class SettingsDialog(CardDialog):
         for button in self.card_button_rows.get(title, []):
             job = button.property("linkJob")
             button.setVisible(not ((job == "on" and linked) or (job == "off" and not linked)))
+        if self.linked_cards.get(title) != linked:
+            self.linked_cards[title] = linked
+            if self.card_link_fields.get(title):
+                self._show_rows()
 
     def _plain_number(self, key: str, defaults: dict[str, Any]) -> bool:
         """A whole number with no slider or list of its own: a small box that shares a line."""
@@ -2020,6 +2046,9 @@ class SettingsDialog(CardDialog):
             # a rule's values None: shown while that field has anything (a bloom picked to switch to)
             got = values.get(rule[0]) if rule is not None else None
             shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
+            if any(key in keys and self.linked_cards.get(title) for title, keys in
+                   getattr(self, "card_link_fields", {}).items()):
+                shown[key] = False  # linked: its code is used up
             row = dict.get(self.rows, key)
             if row is not None:
                 row.setVisible(shown[key])

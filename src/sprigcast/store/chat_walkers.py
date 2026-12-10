@@ -1180,6 +1180,7 @@ def extension_card_status() -> tuple[bool, str]:
 
 
 ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
+ChatWalkersSource.card_link_fields = {"Twitch Extension": ("extension_code",)}  # the code: only until paired
 
 _EXTENSION_KINDS = frozenset(extension_link.KINDS)
 
