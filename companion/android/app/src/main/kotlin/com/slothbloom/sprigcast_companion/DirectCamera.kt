@@ -61,6 +61,9 @@ object DirectCamera {
     private var sensor = 90
     private var rotation = -1
     @Volatile private var running = false
+
+    /** Sending over the USB cable (adb reverse to 127.0.0.1, Root PR 1617): leaving Wi-Fi doesn't matter then. */
+    @Volatile private var overUsb = false
     @Volatile private var paused = false
 
     private fun tell(state: String, note: String, stopped: Boolean = false, forget: Boolean = false) =
@@ -92,6 +95,7 @@ object DirectCamera {
         link = direct
         direct.useTurnNotes(turnNotes)
         openVideo(app)
+        overUsb = android.net.Uri.parse(url).host == "127.0.0.1"
         direct.start(url, key, fingerprint)
         if (mic) startMic(direct)
         openCamera(app, id)
@@ -152,7 +156,7 @@ object DirectCamera {
     fun keyframe() = link?.keyframe()
 
     fun leftWifi() {
-        if (!running) return
+        if (!running || overUsb) return
         stop()
         tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
     }

@@ -448,21 +448,26 @@ class Chip2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: on ? Canopy.pick : Canopy.button,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
+    // a switch-like chip: screen readers hear "button, selected" (it was only text before)
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: on ? Canopy.pick : Canopy.button,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
+            ),
           ),
         ),
       ),
@@ -520,6 +525,69 @@ class OneLine extends StatelessWidget {
           softWrap: false,
           overflow: TextOverflow.ellipsis,
           style: style.copyWith(fontSize: size * fit),
+        );
+      },
+    );
+  }
+}
+
+/// Up to two lines, never cut on the word (Petal companion-ui-2: bloom names): a long name steps its size down from
+/// [style]'s size to [least] (half a point at a time) until it fits two lines; past that it ends with "…".
+class TwoLines extends StatelessWidget {
+  const TwoLines(this.text, {super.key, required this.style, this.least = 12.5});
+  final String text;
+  final TextStyle style;
+  final double least;
+
+  /// The font size at which [text] fits two lines of [width] (or [least]).
+  static double fit(String text, TextStyle style, double width, TextScaler scaler, {double least = 12.5}) {
+    var size = style.fontSize ?? 15;
+    while (size > least) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: style.copyWith(fontSize: size),
+        ),
+        maxLines: 2,
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout(maxWidth: width);
+      // a single word wider than the line would break mid-word: count that as not fitting
+      final words = text.split(RegExp(r'\s+'));
+      final widest = words
+          .map((w) {
+            final p = TextPainter(
+              text: TextSpan(
+                text: w,
+                style: style.copyWith(fontSize: size),
+              ),
+              textDirection: TextDirection.ltr,
+              textScaler: scaler,
+            )..layout();
+            final x = p.width;
+            p.dispose();
+            return x;
+          })
+          .fold<double>(0, (a, b) => a > b ? a : b);
+      final fits = !painter.didExceedMaxLines && widest <= width;
+      painter.dispose();
+      if (fits) break;
+      size -= 0.5;
+    }
+    return size < least ? least : size;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final merged = DefaultTextStyle.of(context).style.merge(style);
+        final size = fit(text, merged, box.maxWidth, MediaQuery.textScalerOf(context), least: least);
+        return Text(
+          text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(fontSize: size),
         );
       },
     );
