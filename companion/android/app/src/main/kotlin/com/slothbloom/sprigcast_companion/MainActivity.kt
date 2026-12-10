@@ -247,6 +247,12 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         DirectCamera.resume()
+        ChatBubble.front(true)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ChatBubble.front(false)
     }
 
     private fun deviceChannel(flutterEngine: FlutterEngine) {
