@@ -523,6 +523,10 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   sound came in the last 2 s, pictures each second, how many came and how many were shown, a phone's sound
   waiting and its cushion, times it ran dry, and the lip sync, smoothed. Counted as they come, read when asked;
   `SPRIGCAST_NO_PHONE_HEALTH=1` gives Python none.
+- What each source costs (next-level item 15): `sc_engine_costs_take` gives the frame thread's own milliseconds on
+  each source's pictures since the last call (asked for, taken, uploaded, copied, drawn into its list), most first;
+  the graphics card's time isn't in it. `sc_media_cpu_seconds` gives a player's reading and decoding thread's CPU
+  time. `SPRIGCAST_NO_SOURCE_COSTS=1` counts nothing.
 
 ## Mac and Linux (`libsprigcore.dylib` / `libsprigcore.so`)
 
