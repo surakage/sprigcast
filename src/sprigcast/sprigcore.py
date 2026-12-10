@@ -2336,6 +2336,24 @@ class Writer:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
 
+    def switch_encoder(self, codec: str, options: dict[str, str] | None = None) -> bool:
+        """Swap the video encoder mid-stream (N16): the new one opens beside the old, takes over at its first
+        keyframe and nothing drops; if it won't open, the old one carries on. False when this engine is too old to
+        switch or ``codec`` isn't an encoder of the same kind; raises when the writer refuses."""
+        fn = getattr(self._lib, "sc_writer_switch_encoder", None)  # added after interface 53
+        if fn is None:
+            return False
+        if not getattr(fn, "_sc_typed", False):
+            fn.restype = ctypes.c_int
+            fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+            fn._sc_typed = True
+        text = "\n".join(f"{k}={v}" for k, v in (options or {}).items())  # as video_options at the start
+        code = self._call(fn, codec.encode("utf-8"), text.encode("utf-8"))
+        if code == -1:  # SC_ERR_ARGUMENT: no such encoder, or it makes another codec
+            return False
+        _check(code)
+        return True
+
     def captions(self, pairs: bytes) -> bool:
         """CEA-608 byte pairs (output/cc608.py) for the next pictures, one pair a picture. False when too many
         already wait (they're dropped, never held up)."""

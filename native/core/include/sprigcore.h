@@ -822,6 +822,13 @@ typedef struct sc_writer_packet {
 SC_API int sc_writer_packet_take(sc_writer *writer, sc_writer_packet *info, uint8_t *data, int capacity);
 /* The video bitrate from the next picture on (a stream steering itself); max_kbps / buffer_kbits 0 = unchanged. */
 SC_API int sc_writer_set_bitrate(sc_writer *writer, int kbps, int max_kbps, int buffer_kbits);
+/* Change the video encoder before the next picture without dropping any (engine list N16): `codec` (an FFmpeg
+ * encoder name making the same kind of video, H.264 or HEVC) opens with `options` ("key=value" lines, NULL: none)
+ * while the old one finishes into the file, and starts on a keyframe; frames meanwhile repeat the newest picture.
+ * It takes pictures from memory from then on. One that won't open: the old encoder opens again and goes on (the
+ * log says so). SC_ERR_ARGUMENT: no such encoder, or another kind of video. Added after interface 53; look it up
+ * before calling (sprigcore.Writer.switch_encoder). */
+SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const char *options);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
 /* Closed captions (CEA-608, field 1) for the pictures from the next one on: `pairs` byte pairs, odd parity already
