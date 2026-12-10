@@ -253,6 +253,8 @@ class NativeCanvases:
         self._link_resets = weakref.WeakKeyDictionary()  # linked recording -> (outputs made again while linked, when last)
         self.output_drops = 0
         self.pace: tuple | None = None  # (engine clock, frames drawn, frame times missed, ms a frame) at the last check
+        # Previews the engine slowed to protect the stream (frame budget, interface 52): pictures a second, 0 = not
+        self.preview_cap_fps = 0
         self._late: dict[str, int] = {}  # output ("horizontal 1280x720 on the card") -> frames not taken, since said
         self.lost = 0  # frames of the output take_outputs last looked at that the engine let go of
         self._wipe_maps: set[str] = set()
@@ -1105,6 +1107,11 @@ class NativeCanvases:
             return
         # The engine's own pace, for the frame rate SprigCast shows (render/engine.py _engine_pace).
         self.pace = (stats.get("time", now), stats.get("ticks", 0), stats.get("late", 0), stats.get("render_ms_avg", 0.0))
+        eased = int(stats.get("preview_cap_fps", 0) or 0)  # (an older engine has no such field: 0)
+        if eased != self.preview_cap_fps:
+            log.info("native engine: %s", f"previews eased to {eased} pictures a second to protect the stream"
+                     if eased else "previews back to full speed")
+            self.preview_cap_fps = eased
         if stats["rebuilds"] != self._rebuilds:
             self._rebuilds = stats["rebuilds"]
             log.warning("native engine: rebuilt its device (%d so far)", self._rebuilds)
