@@ -662,7 +662,7 @@ class DoctorDialog(CardWindow):
     """Listens for a few seconds, then shows a verdict header and a card per finding."""
 
     def __init__(self, gather: Callable[[], Checkup], parent: QWidget | None = None, listen: float = LISTEN_SECONDS):
-        super().__init__("Stream doctor", parent)
+        super().__init__("Stream Doctor", parent)
         self.setStyleSheet(STYLE)
         self.card.setMinimumWidth(560)
         self._gather, self._listen = gather, listen
@@ -670,6 +670,20 @@ class DoctorDialog(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(18, 18, 18, 16)
         root.setSpacing(12)
+        # (sweep #25, Q2) the pop-up's own name and the red ×, like every other V1 pop-up
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        title_row.addWidget(pop_look.title("Stream Doctor"))
+        title_row.addStretch(1)
+        self.close_x = QPushButton()
+        self.close_x.setToolTip(tt("Close"))
+        self.close_x.setAccessibleName(tt("Close"))
+        self.close_x.setCursor(Qt.CursorShape.PointingHandCursor)
+        theme.make_cross(self.close_x, 30, red=True)
+        self.close_x.setAutoDefault(False)  # never Enter's button: Done is
+        self.close_x.clicked.connect(self.reject)
+        title_row.addWidget(self.close_x)
+        root.addLayout(title_row)
 
         header = QFrame()
         header.setObjectName("doctorHeader")
