@@ -378,8 +378,12 @@ def _read(path: Path, tail: int | None = None) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-CHUNK_BYTES = 256 * 1024  # a log is read and cleaned this much at a time
+CHUNK_BYTES = 64 * 1024  # a log is read and cleaned this much at a time
 CHUNK_PAUSE_S = 0.005  # with a pause between, so the window gets Python back
+# ...and never less than the cleaning took: at most half of Python's time goes to a report. A report made while live
+# on the AMD E2 laptop (0.6 build 5) made everything wait 7 s at _copy_scrubbed and the encoder fell behind, with
+# 256 KB pieces and only the short pause.
+CHUNK_SHARE = 1.0
 LOW_MEMORY_LOG_BYTES = 8 * 2**20  # the newest logs only, on a PC with little memory (core/pacing.py low_memory)
 
 
@@ -403,8 +407,9 @@ def _copy_scrubbed(z: zipfile.ZipFile, name: str, path: Path, scrub, tail: int |
                 rest = data
                 continue
             rest = data[cut:]
+            began = time.perf_counter()
             out.write(scrub(data[:cut].decode("utf-8", errors="replace")).encode("utf-8"))
-            time.sleep(pause_s)
+            time.sleep(max(pause_s, (time.perf_counter() - began) * CHUNK_SHARE) if pause_s else 0)
         if rest:
             out.write(scrub(rest.decode("utf-8", errors="replace")).encode("utf-8"))
 

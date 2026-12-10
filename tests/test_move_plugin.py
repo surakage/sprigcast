@@ -186,7 +186,11 @@ def test_going_live_and_another_move_ending_start_moves(move_added):
         plugin_hooks.output_changed("stream", 1.0)
         _watch(api)
         assert _item(col, "chat-h", "cam").x == 10.0
-        _wait(250)  # the cam's trip ends: the alert's move starts
+        # the cam's trip ends: the alert's move starts (waited for, not a fixed 250 ms: a busy CI runner missed it)
+        for _ in range(60):
+            _wait(50)
+            if _item(col, "chat-h", "alert").x == 5.0:
+                break
         assert _item(col, "chat-h", "alert").x == 5.0
     finally:
         plugin_hooks.output_changed("stream", None)
