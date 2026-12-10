@@ -64,6 +64,7 @@ enum StorefrontChannel {
 ///                      cancelled: Bool (the Start Broadcast sheet was closed without starting; state "ended")}
 ///                     state/note come from the extension: why it ended, in words for the user
 ///   stop           -> asks the running broadcast to end (no-op if none)
+///   pause {on}     -> Privacy Pause (direct share): SprigCast gets a dark "Screen paused" picture and silence
 ///   keyframe       -> SprigCast asked for a keyframe (phone.keyframe): passed to the extension
 ///   health {behindMs} -> SprigCast's lag (phone.health): passed to the extension, which steers its bitrate
 enum ShareChannel {
@@ -111,6 +112,7 @@ enum ShareChannel {
         // A finished share leaves {state: "ended"} behind; cleared here, or the app's first status check (before
         // Start Broadcast is tapped) reads it as this new share ending and stops watching.
         defaults?.removeObject(forKey: "screenShareState")
+        defaults?.removeObject(forKey: "screenPaused")  // a new share starts unpaused
         startingSince = Date()
         sheetSeen = false
         sheetGoneAt = nil
@@ -136,6 +138,13 @@ enum ShareChannel {
           // the Start Broadcast sheet was closed without starting: nothing to report as a failure
           "cancelled": saved["cancelled"] as? Bool ?? false,
         ])
+      case "pause":
+        // Privacy Pause for the direct screen share: the extension reads the flag on the notification
+        defaults?.set(((call.arguments as? [String: Any])?["on"] as? Bool) ?? false, forKey: "screenPaused")
+        CFNotificationCenterPostNotification(
+          CFNotificationCenterGetDarwinNotifyCenter(),
+          CFNotificationName("com.slothbloom.sprigcast.pause" as CFString), nil, nil, true)
+        result(nil)
       case "keyframe":
         CFNotificationCenterPostNotification(
           CFNotificationCenterGetDarwinNotifyCenter(),

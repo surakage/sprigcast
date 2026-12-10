@@ -10,6 +10,7 @@
 //         -> {textureId: Int} (the preview, a Flutter Texture)
 //   flip  -> switches front/back camera while sending
 //   stop  -> ends the stream
+//   pause {on} -> Privacy Pause: SprigCast gets a dark "Camera paused" picture and silence, the stream stays up
 //   keyframe {} / health {behindMs} -> from SprigCast's Control API events phone.keyframe / phone.health
 // and calls Dart's "event" {state: "live"|"paused"|"ended"|"size", note: String, forget: Bool}; "size" has the
 // preview's "WxH" as its note, sent first and again whenever the phone turns.
@@ -63,6 +64,12 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
             result(["textureId": id])
           }
         }
+      case "pause":
+        guard let stream = current?.stream else {
+          return result(FlutterError(code: "idle", message: "the camera isn't sending", details: nil))
+        }
+        stream.setPaused(((call.arguments as? [String: Any])?["on"] as? Bool) ?? false)
+        result(nil)
       case "keyframe":
         current?.stream?.keyframeNow()
         result(nil)

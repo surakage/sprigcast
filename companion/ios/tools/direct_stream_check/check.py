@@ -1,4 +1,5 @@
 """Decode out.ts with PyAV: report streams, sizes per second, keyframes and any decode errors."""
+import os
 import sys
 import av
 
@@ -18,6 +19,8 @@ for packet in c.demux():
                 if not sizes:
                     # what the stream says about its colours (BT.709 = 1; full range = 2 / JPEG)
                     print("colours:", {k: str(getattr(frame, k, "?")) for k in ("colorspace", "color_range", "color_primaries", "color_trc")})
+                if os.environ.get("PAUSE") == "1" and abs(float(frame.pts * packet.stream.time_base) - 2.2) < 0.02:
+                    frame.to_image().save("pause-frame.png")  # the cover at 1.2 s (stream starts at 1.0)
                 sizes.append((round(float(frame.pts * packet.stream.time_base), 2), frame.width, frame.height, frame.key_frame))
             else:
                 audio += frame.samples

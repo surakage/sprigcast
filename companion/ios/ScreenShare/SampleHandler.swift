@@ -111,6 +111,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
       center, Unmanaged.passUnretained(self).toOpaque(),
       { _, observer, _, _, _ in
         guard let observer else { return }
+        let on = UserDefaults(suiteName: appGroup)?.bool(forKey: "screenPaused") ?? false
+        Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.setPaused(on)
+      }, "com.slothbloom.sprigcast.pause" as CFString, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
         let ms = UserDefaults(suiteName: appGroup)?.integer(forKey: "directBehindMs") ?? 0
         Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.health(behindMs: ms)
       }, "com.slothbloom.sprigcast.health" as CFString, nil, .deliverImmediately)

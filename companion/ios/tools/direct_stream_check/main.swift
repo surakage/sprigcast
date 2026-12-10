@@ -74,11 +74,19 @@ func tone(start: Int, frames: Int) -> CMSampleBuffer {
   return sample!
 }
 
+// PAUSE=1 ./run.sh: frames 30-44 (1.0-1.5 s) are the Privacy Pause cover, then pictures again
+let usePause = ProcessInfo.processInfo.environment["PAUSE"] == "1"
 let base = 1000.0
 for i in 0..<120 {  // 4 s at 30 fps
   let t = base + Double(i) / 30
   let turned: CGImagePropertyOrientation = i < 60 ? .up : .left
-  _ = video.encode(picture(i), orientation: turned, time: t)
+  if usePause && (30..<45).contains(i) {
+    if i == 30 { video.keyframeNext() }
+    _ = video.cover(text: "Screen paused", turns: 0, time: t)
+  } else {
+    if usePause && i == 45 { video.keyframeNext() }
+    _ = video.encode(picture(i), orientation: turned, time: t)
+  }
   if i % 2 == 0 { audio.encode(tone(start: Int((t - base) * 44100) + Int(base * 44100), frames: 2940)) }
   usleep(10_000)
 }

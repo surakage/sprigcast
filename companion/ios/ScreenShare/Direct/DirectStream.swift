@@ -77,6 +77,9 @@ final class DirectStream {
   private var memoryShrunk = false
   private var checkedAt: Double = 0
   private var lastFrameTime: Double = 0
+  // Privacy Pause (on [work]): SprigCast gets a dark picture with [pauseText] and silence; the share stays up
+  private var paused = false
+  private let pauseText: String
   // rotation notes (link.rotation): each picture's quarter turns by its time, until packed (under [lock])
   private let rotates: Bool
   private var turns: [Double: UInt8] = [:]
@@ -96,6 +99,7 @@ final class DirectStream {
     baseBitrate = bitrate
     memoryWatched = kind == "screen"
     rotates = link.rotation
+    pauseText = kind == "camera" ? "Camera paused" : "Screen paused"
     video = VideoEncoder(longSide: longSide, bitrate: bitrate, hevc: link.hevc)
     upload = StreamUploader(link: link, kind: kind)
     audio = link.audio ? AudioEncoder() : nil
@@ -147,7 +151,31 @@ final class DirectStream {
   }
 
   /// A screen frame from ReplayKit (already rate-capped and turn-settled by the caller).
+  /// Privacy Pause on or off. On: a dark "paused" picture at once (and every second after) plus silence; off:
+  /// the last real picture again at once, then the live ones.
+  func setPaused(_ on: Bool) {
+    work.async { [weak self] in
+      guard let self, self.paused != on else { return }
+      self.paused = on
+      ShareLog.write(on ? "privacy pause on" : "privacy pause off")
+      self.video.keyframeNext()
+      // on the pictures' own clock, as the still-screen resend does
+      let uptime = ProcessInfo.processInfo.systemUptime
+      let time = self.lastVideo > 0 ? self.lastTime + max(0.001, uptime - self.lastVideo) : self.lastTime
+      if on {
+        _ = self.video.cover(text: self.pauseText, turns: self.sentTurns ?? 0, time: time)
+      } else {
+        _ = self.video.repeatLast(time: time)
+      }
+      if self.lastVideo > 0 {
+        self.lastVideo = uptime
+        self.lastTime = time
+      }
+    }
+  }
+
   func screen(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
+    if paused { return }  // the cover is sent instead (setPaused, resendIfStill)
     // stepped down: 30 frames a second at most (the screen is capped there already; the camera may run 60)
     if steppedDown, time - lastFrameTime < 1.0 / 30 - 0.002 {
       skipped += 1
@@ -184,7 +212,11 @@ final class DirectStream {
   }
 
   func sound(_ sample: CMSampleBuffer) {
-    work.async { [weak self] in self?.audio?.encode(sample) }
+    // paused: nothing goes in, so the filler sends silence on the stream's clock
+    work.async { [weak self] in
+      guard let self, !self.paused else { return }
+      self.audio?.encode(sample)
+    }
   }
 
   private static let stillGap: TimeInterval = 1.0
@@ -283,7 +315,11 @@ final class DirectStream {
     // sends every 50 ms); the 0.5 s of the WebRTC path was for the leaf page, which cleared after 2 s.
     lastTime += now - lastVideo
     lastVideo = now
-    _ = video.repeatLast(time: lastTime)
+    if paused {
+      _ = video.cover(text: pauseText, turns: sentTurns ?? 0, time: lastTime)
+    } else {
+      _ = video.repeatLast(time: lastTime)
+    }
   }
 
   private func ticks(_ time: Double) -> UInt64? {

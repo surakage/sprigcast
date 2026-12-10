@@ -81,6 +81,36 @@ final class VideoEncoder {
     return submit(out, time: time)
   }
 
+  /// Privacy Pause: a plain dark picture (#0A0E0C) with [text] in the middle, at the size being sent now, in
+  /// place of the real one ([last] keeps the real picture for when the pause ends). [turns]: the rotation note's
+  /// quarter turns clockwise that SprigCast will apply (0 when the pictures are turned here), so the words are
+  /// drawn turned the other way and come out upright.
+  func cover(text: String, turns: UInt8, time: Double) -> Bool {
+    guard session != nil, size != .zero, let pool = session.flatMap(VTCompressionSessionGetPixelBufferPool) else {
+      return false
+    }
+    var out: CVPixelBuffer?
+    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+    guard let out else { return false }
+    Self.tag709(out)
+    let box = CGRect(origin: .zero, size: size)
+    var image = CIImage(color: CIColor(red: 10 / 255, green: 14 / 255, blue: 12 / 255)).cropped(to: box)
+    let words = CIFilter(name: "CITextImageGenerator", parameters: [
+      "inputText": text, "inputFontName": "HelveticaNeue-Medium",
+      "inputFontSize": max(18, min(size.width, size.height) / 16), "inputScaleFactor": 1,
+    ])?.outputImage
+    if var words {
+      // white words, turned against SprigCast's turn (CoreImage angles go anticlockwise)
+      words = words.applyingFilter("CIColorMatrix", parameters: ["inputBiasVector": CIVector(x: 0.9, y: 0.92, z: 0.9, w: 0)])
+      words = words.transformed(by: CGAffineTransform(rotationAngle: CGFloat(turns & 3) * .pi / 2))
+      words = words.transformed(
+        by: CGAffineTransform(translationX: box.midX - words.extent.midX, y: box.midY - words.extent.midY))
+      image = words.composited(over: image)
+    }
+    context.render(image, to: out)
+    return submit(out, time: time)
+  }
+
   /// Send the last picture again (still screen), with a new time.
   func repeatLast(time: Double) -> Bool {
     guard let last else { return false }
