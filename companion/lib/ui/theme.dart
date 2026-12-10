@@ -475,21 +475,26 @@ class Chip2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: on ? Canopy.pick : Canopy.button,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
+    // a switch-like chip: screen readers hear "button, selected" (it was only text before)
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: on ? Canopy.pick : Canopy.button,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
+            ),
           ),
         ),
       ),
