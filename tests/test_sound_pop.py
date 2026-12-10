@@ -118,3 +118,17 @@ def test_low_delay_for_mics_and_instruments_only_while_heard(app):
         assert not pop.low_delay_row.isVisible()
     finally:
         pop.deleteLater()
+
+
+def test_music_mode_has_a_switch_and_fades_what_it_turns_off(app):
+    """Dew, build 7: Music Mode (Root PR 1522) had no switch. On: stereo and never leads ducking, so Mono and
+    Lowers others fade."""
+    pop, changes = _pop(Sound(id="gtr", name="Guitar", group="Voice", mono=True))
+    assert not pop.music.isChecked() and pop.mono.isEnabled()
+    pop.music.setChecked(True)
+    assert changes[-1] == {"music_mode": True}
+    assert not pop.mono.isEnabled() and not pop.tune.duck.isEnabled()
+    pop.close()
+    pop, _changes = _pop(Sound(id="gtr", name="Guitar", group="Voice", music=True))
+    assert pop.music.isChecked() and not pop.mono.isEnabled()
+    pop.close()
