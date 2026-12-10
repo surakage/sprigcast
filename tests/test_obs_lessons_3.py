@@ -378,6 +378,7 @@ def test_the_chapter_key_also_marks_the_twitch_stream(monkeypatch):
                               _marker_problem=types.SimpleNamespace(connect=lambda f: None, emit=said.append),
                               statusBar=lambda: None)
     w._twitch_marker = lambda name: MainWindow._twitch_marker(w, name)
+    w.mark_moment = lambda name="": MainWindow.mark_moment(w, name)
     assert MainWindow.mark_chapter(w, "Boss fight") is None
     assert asked == ["Boss fight"]
     w.streaming = None

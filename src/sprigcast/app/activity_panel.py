@@ -37,7 +37,7 @@ PILL_STYLE = (
     f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 12px;"
     f" padding: 4px 10px; font-weight: 600; }}"
     f"QPushButton:hover {{ background: {theme.RAISED}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    + theme.pick_checked("QPushButton")  # the brand's silver pick (user 2026-12-10)
 )
 
 
@@ -167,6 +167,18 @@ class ActivityPanel(QWidget):
         self.note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px; padding: 0 6px;")
         self.note.hide()
         root.insertWidget(1, self.note)
+        # An older Twitch sign-in can't read follows (MissingScope): one click signs in again over it, places and
+        # settings kept (Mikedog151's export 2026-12-09-1754: the note said so, but nothing did it)
+        self.reconnect = QPushButton(tr("Connect Twitch again"))
+        self.reconnect.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reconnect.setStyleSheet("QPushButton { background: #1f9e98; color: #ffffff; border: none; "
+                                     "border-radius: 6px; padding: 4px 10px; font-size: 12px; margin: 2px 6px; }"
+                                     "QPushButton:hover { background: #25b3ac; }")  # Reconnect's teal (one per job)
+        self.reconnect.setToolTip(tr("Sign in to Twitch again, so SprigCast may read your follows. Your places and "
+                                     "settings stay."))
+        self.reconnect.clicked.connect(self._reconnect_twitch)
+        self.reconnect.hide()
+        root.insertWidget(2, self.reconnect, 0, Qt.AlignmentFlag.AlignLeft)
         self.empty = QLabel(tr("Follows, subs, raids, cheers and Super Chats show up here."))
         self.empty.setWordWrap(True)
         self.empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -219,6 +231,13 @@ class ActivityPanel(QWidget):
             self.notes.pop(platform, None)
         self.note.setText("\n".join(tr(t) for t in sorted(set(self.notes.values()))))
         self.note.setVisible(bool(self.notes))
+        self.reconnect.setVisible("twitch" in self.notes and "Connect Twitch again" in self.notes["twitch"])
+
+    def _reconnect_twitch(self) -> None:
+        from sprigcast.app.modal import modal
+        from sprigcast.app.twitch_connect import TwitchConnectDialog
+
+        modal(TwitchConnectDialog(self.window()))  # a new sign-in starts follows again (chat/follows.py)
 
     def add(self, message: ChatMessage) -> None:
         """A chat message from the readers: kept and shown when it is an event."""

@@ -295,6 +295,12 @@ class WindowHost:
     def mark_chapter(self, name: str = "") -> str | None:
         return self.w.mark_chapter(name)
 
+    def mark_moment(self, name: str = "") -> tuple[str | None, list[str]]:
+        return self.w.mark_moment(name)
+
+    def phone_thumb_later(self, source_id: str, max_side: int) -> Later:
+        return self.w._phone_thumb_later(source_id, max_side)
+
     def clips_ready(self) -> bool:
         return self.w.replay is not None
 
@@ -471,12 +477,37 @@ class WindowHost:
                     for k, n in take().items():
                         by[names.get(k, "Other")] = by.get(names.get(k, "Other"), 0) + n
                     out["redrawsBy"] = by
+                costs = self._costs_by(native.engine)
+                if costs is not None:
+                    out["costsBy"] = costs
             except Exception:  # noqa: BLE001
                 pass
         status = self.stream_status()
         if status:
             out["outputSkippedFrames"], out["outputTotalFrames"] = status["skipped"], status["frames"] + status["skipped"]
         return out
+
+    def _costs_by(self, engine) -> dict[str, float] | None:
+        """What each source cost the engine's frame thread, in ms a second since the last ask, by name, most first
+        (Oak's sc_engine_costs_take, next-level item 15). The first ask only starts the count: its numbers would
+        cover everything since the engine started. None on an engine from before it, or on that first ask."""
+        import time
+
+        take = getattr(engine, "costs_take", None)
+        if take is None:
+            return None
+        taken, now = take(), time.monotonic()
+        was, self._costs_at = getattr(self, "_costs_at", None), now
+        if was is None or now - was < 0.2:
+            return None
+        from sprigcast import sprigcore
+
+        names = {sprigcore.key(s.id): s.name for s in getattr(self.w.collection, "sources", [])}
+        by: dict[str, float] = {}
+        for k, ms in taken.items():
+            name = names.get(k, "Other")
+            by[name] = by.get(name, 0.0) + float(ms) / (now - was)
+        return {name: round(ms, 2) for name, ms in sorted(by.items(), key=lambda kv: -kv[1]) if ms >= 0.01}
 
     def shelf_lists(self) -> dict[str, Any]:
         """The garden and path in use, and every one of each, A-Z (by name)."""

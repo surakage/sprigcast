@@ -33,6 +33,11 @@ def test_devices_sizes_and_turning_are_read():
     assert screen.parse_turned("Viewport INTERNAL: displayId=0, orientation=0, logicalFrame=[0, 0, 1440, 3120]") is False
     assert screen.parse_turned("    mCurrentRotation=ROTATION_270\n")
     assert screen.parse_turned("Touch orientation=1") is None and screen.parse_turned("") is None
+    # a pen's SurfaceOrientation listed before the display's viewport (S25 Ultra): the viewport says how it's held
+    pen_first = ("    SurfaceOrientation: 0\n  Viewport INTERNAL: displayId=0, orientation=1, logicalFrame=[0, 0, 3120, 1440]\n"
+                 "    SurfaceOrientation: 1\n")
+    assert screen.parse_turned(pen_first)
+    assert screen.parse_turned(pen_first.replace("orientation=1", "orientation=0").replace(": 0", ": 1")) is False
 
 
 def test_the_recorded_size_follows_the_screen_and_fits():

@@ -3,7 +3,9 @@ package com.slothbloom.sprigcast_companion
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Build
 import android.media.projection.MediaProjectionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -36,6 +38,21 @@ class MainActivity : FlutterActivity() {
         // service runs (Android 14+ wants the service after the "Start now" yes and before the capture).
         cameraChannel(flutterEngine)
         deviceChannel(flutterEngine)
+        shareServiceChannel(flutterEngine)
+        bubbleChannel(flutterEngine)
+        phoneLiveChannel(flutterEngine)
+        // a tab the notification or the Quick Settings tile asked for: Dart asks "wanted" at start, "open" after
+        val open = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/open")
+        openChannel = open
+        intent?.getStringExtra("open")?.let { openWanted = it }
+        open.setMethodCallHandler { call, result ->
+            if (call.method == "wanted") {
+                result.success(openWanted)
+                openWanted = null
+            } else {
+                result.notImplemented()
+            }
+        }
         // SprigCast PCs on the home network (PcFinder.kt), same call as the iPhone's (Hawthorn)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find").setMethodCallHandler { call, result ->
             if (call.method == "browse") {
@@ -47,6 +64,7 @@ class MainActivity : FlutterActivity() {
         PhoneWatch.onStepDown = { on, why ->
             DirectScreen.lighter(on, why)
             DirectCamera.lighter(on, why)
+            PhoneLive.lighter(on)
         }
         PhoneWatch.onLeftWifi = {
             DirectScreen.leftWifi()
@@ -62,8 +80,14 @@ class MainActivity : FlutterActivity() {
                     consentResult?.success(false)
                     consentResult = result
                     val sound = call.argument<Boolean>("sound") == true
-                    if (sound && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_SOUND)
+                    // the phone's sound (when on), and on Android 13+ the share's notification with Mute and Stop:
+                    // a no to either is fine, the screen still goes
+                    val missing = listOfNotNull(
+                        Manifest.permission.RECORD_AUDIO.takeIf { sound && checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED },
+                        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS.takeIf { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } else null,
+                    )
+                    if (missing.isNotEmpty()) {
+                        requestPermissions(missing.toTypedArray(), ASK_SOUND)
                     } else {
                         askScreen()
                     }
@@ -85,6 +109,14 @@ class MainActivity : FlutterActivity() {
                     DirectScreen.stop()
                     result.success(null)
                 }
+                "pause" -> {
+                    DirectScreen.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "mute" -> {
+                    DirectScreen.muted = call.argument<Boolean>("on") == true
+                    result.success(null)
+                }
                 "keyframe" -> {
                     DirectScreen.keyframe()
                     result.success(null)
@@ -98,7 +130,195 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** The tab a notification or the Quick Settings tile asked for ("screen"), until Dart reads it. */
+    private var openWanted: String? = null
+    private var openChannel: MethodChannel? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("open")?.let { tab ->
+            val d = openChannel
+            if (d != null) d.invokeMethod("open", tab) else openWanted = tab
+        }
+    }
+
+    private fun bubbleChannel(flutterEngine: FlutterEngine) {
+        // The chat bubble over games (ChatBubble.kt): shown only while the share is a single app
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/bubble").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "state" -> result.success(ChatBubble.state(applicationContext))
+                "allow" -> {
+                    ChatBubble.askAllow(this)
+                    result.success(null)
+                }
+                "want" -> {
+                    ChatBubble.want(applicationContext, call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "lines" -> {
+                    val raw = call.argument<List<Map<String, Any?>>>("lines") ?: emptyList()
+                    val lines = raw.map { l ->
+                        Triple(
+                            l["user"] as? String ?: "",
+                            l["text"] as? String ?: "",
+                            (l["color"] as? Number)?.toInt(),
+                        )
+                    }
+                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt())
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun shareServiceChannel(flutterEngine: FlutterEngine) {
+        // The screen share's foreground service (ShareService.kt) with Mute and Stop in its notification
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/shareService")
+        ShareService.onAction = { what -> channel.invokeMethod("action", what) }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    readShare(call)
+                    ShareService.withScreen = true
+                    ShareService.withCamera = false
+                    ShareService.withMic = false
+                    ShareService.title = "Sharing Your Screen"
+                    ShareService.start(applicationContext) { result.success(it) }
+                }
+                "update" -> {
+                    readShare(call)
+                    ShareService.update(applicationContext)
+                    result.success(null)
+                }
+                "stop" -> {
+                    ShareService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun readShare(call: io.flutter.plugin.common.MethodCall) {
+        call.argument<String>("line")?.let { ShareService.line = it }
+        call.argument<Number>("liveSince")?.let { ShareService.liveSince = it.toLong() }
+        call.argument<Boolean>("sound")?.let { ShareService.sound = it }
+        call.argument<Boolean>("muted")?.let { ShareService.muted = it }
+    }
+
     private var cameraCall: Pair<io.flutter.plugin.common.MethodCall, MethodChannel.Result>? = null
+    private var liveAsk: MethodChannel.Result? = null
+
+    /**
+     * Go Live On Phone (PhoneLive.kt): "allow" asks for the camera/mic/notifications it needs; "start" runs the
+     * foreground service with the right types, then streams; events go back as "event" {type, ...}.
+     */
+    private fun phoneLiveChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/phoneLive")
+        PhoneLive.onEvent = { type, data -> channel.invokeMethod("event", data + mapOf("type" to type)) }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "allow" -> {
+                    val camera = call.argument<Boolean>("camera") == true
+                    val missing = listOfNotNull(
+                        Manifest.permission.CAMERA.takeIf { camera && checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED },
+                        Manifest.permission.RECORD_AUDIO.takeIf { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED },
+                        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS.takeIf { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } else null,
+                    )
+                    if (missing.isEmpty()) {
+                        result.success(liveAllowed(camera))
+                    } else {
+                        liveAsk?.success(false)
+                        liveAsk = result
+                        liveAskCamera = camera
+                        requestPermissions(missing.toTypedArray(), ASK_LIVE)
+                    }
+                }
+                "start" -> {
+                    val source = call.argument<String>("source") ?: "camera"
+                    val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    if (source != "screen" && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        result.error("camera", "The camera isn't allowed for SprigCast Companion.", null)
+                        return@setMethodCallHandler
+                    }
+                    ShareService.withScreen = source != "camera"
+                    ShareService.withCamera = source != "screen"
+                    ShareService.withMic = mic
+                    ShareService.title = "Live From Your Phone"
+                    ShareService.line = call.argument<String>("line") ?: "Live"
+                    ShareService.liveSince = System.currentTimeMillis()
+                    ShareService.sound = false
+                    ShareService.start(applicationContext) { ok ->
+                        if (!ok) {
+                            result.error("service", "Android didn't let the stream run. Try again.", null)
+                            return@start
+                        }
+                        val engine = flutterEngine
+                        try {
+                            @Suppress("UNCHECKED_CAST")
+                            val places = (call.argument<List<Map<String, String>>>("places") ?: emptyList())
+                            val id = PhoneLive.start(
+                                applicationContext, engine.renderer, places, source,
+                                width = call.argument<Int>("width") ?: 1280,
+                                height = call.argument<Int>("height") ?: 720,
+                                fps = call.argument<Int>("fps") ?: 30,
+                                kbps = call.argument<Int>("kbps") ?: 4500,
+                                front = call.argument<Boolean>("front") != false,
+                                mic = mic && call.argument<Boolean>("mic") != false,
+                            )
+                            result.success(mapOf("textureId" to id))
+                        } catch (e: Exception) {
+                            ShareService.stop(applicationContext)
+                            result.error("start", e.message ?: "The stream didn't start.", null)
+                        }
+                    }
+                }
+                "stop" -> {
+                    val summary = PhoneLive.stop()
+                    ShareService.stop(applicationContext)
+                    result.success(summary)
+                }
+                "mute" -> {
+                    PhoneLive.mute(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "flip" -> {
+                    PhoneLive.flip()
+                    result.success(null)
+                }
+                "bubble" -> {
+                    PhoneLive.bubble(call.argument<Double>("x"), call.argument<Double>("y"), call.argument<Boolean>("show"))
+                    result.success(null)
+                }
+                "pause" -> {
+                    PhoneLive.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "status" -> {
+                    // the Ready Check: battery, charging, battery heat and Battery Saver
+                    val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                    val plugged = (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+                    val power = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    result.success(mapOf(
+                        "battery" to bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY),
+                        "charging" to plugged,
+                        "heat" to (i?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0,
+                        "saver" to power.isPowerSaveMode,
+                    ))
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private var liveAskCamera = false
+
+    private fun liveAllowed(camera: Boolean): Map<String, Boolean> = mapOf(
+        "camera" to (!camera || checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED),
+        "mic" to (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
+    )
 
     /** The camera (and mic, when on) are asked for first; a no to the camera answers error "camera" (WebRTC then). */
     private fun startCamera(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
@@ -145,6 +365,12 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         DirectCamera.resume()
+        ChatBubble.front(true)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ChatBubble.front(false)
     }
 
     private fun deviceChannel(flutterEngine: FlutterEngine) {
@@ -160,6 +386,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "wifi" -> result.success(PhoneWatch.wifi(applicationContext))
+                "lastExit" -> result.success(LastExit.read(applicationContext))
                 "popupsAllowed" -> result.success(PopupQuiet.allowed(applicationContext))
                 "askPopups" -> {
                     PopupQuiet.ask(this)
@@ -188,6 +415,14 @@ class MainActivity : FlutterActivity() {
                     DirectCamera.flip()
                     result.success(null)
                 }
+                "pause" -> {
+                    DirectCamera.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "mute" -> {
+                    DirectCamera.mute(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
                 "keyframe" -> {
                     DirectCamera.keyframe()
                     result.success(null)
@@ -214,6 +449,10 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == ASK_SOUND) askScreen() // no sound is fine: the screen goes without it
+        if (requestCode == ASK_LIVE) {
+            liveAsk?.success(liveAllowed(liveAskCamera))
+            liveAsk = null
+        }
         if (requestCode == ASK_CAMERA) {
             val waiting = cameraCall ?: return
             startCamera(waiting.first, waiting.second)
@@ -237,5 +476,6 @@ class MainActivity : FlutterActivity() {
         private const val ASK_SOUND = 4101
         private const val ASK_SCREEN = 4102
         private const val ASK_CAMERA = 4103
+        private const val ASK_LIVE = 4104
     }
 }

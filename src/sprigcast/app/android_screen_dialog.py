@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo
@@ -16,8 +16,9 @@ from sprigcast.sources import android_screen
 from sprigcast.core.lang import tr, tt
 
 BITRATES = ((4000, "4 Mbps"), (8000, "8 Mbps"), (12000, "12 Mbps"), (16000, "16 Mbps"))
-HOW_TO = ("Turn on USB debugging once: in Settings, open About phone and tap Build number 7 times. Then in "
-          "Developer options, turn on USB debugging. Plug in the phone and tap Allow.")
+HOW_TO = ("Android phones only. Turn on USB debugging once: in Settings, open About phone and tap Build number 7 "
+          "times. Then in Developer options, turn on USB debugging. Plug in the phone and tap Allow. An iPhone shares "
+          "its screen over Wi-Fi instead: add Phone Screen (Wi-Fi) and share from the SprigCast Companion app.")
 HOW_TO_MAC = ("iPhone or iPad: plug it in, unlock it and tap Trust. Android: turn on USB debugging once (Settings, "
               "About phone, tap Build number 7 times, then Developer options), plug it in and tap Allow.")
 
@@ -124,8 +125,9 @@ def download_adb(progress=None, cancelled=lambda: False) -> str:
 
 class AndroidScreenDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None, grab=None):
-        super().__init__(tr("Phone Screen"), parent, width=460)
+        super().__init__(tr("Phone Screen"), parent, width=760)
         self.add_close()
+        from sprigcast.app.card import section
         from sprigcast.app.icons import icon
         from sprigcast.app.pick_rows import ComboRows, ComboSegments
 
@@ -136,7 +138,20 @@ class AndroidScreenDialog(CardDialog):
         self._asked = False  # the download card is offered once per pop-up
         self._opened = time.monotonic()
 
-        phone = self.section(tt("Phone"))
+        # (user 2026-12-10 "organize the usb page as well") laid out as the Wi-Fi Phone Screen pop-up: Your Phone and
+        # Sound on the left; what SprigCast shows and the Picture on the right
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        left.setSpacing(14)
+        right.setSpacing(14)
+        columns.addLayout(left, 0)
+        columns.addLayout(right, 1)
+        self.body.addLayout(columns)
+        self.preview_home = right  # add_preview: the Preview heads the right column
+        frame, phone = section(tt("Your Phone"))
+        frame.setFixedWidth(326)
+        left.addWidget(frame)
         self.phone = combo(14)
         self.phone.setAccessibleName(tr("Phone"))
         phone.addWidget(self.phone)
@@ -145,7 +160,7 @@ class AndroidScreenDialog(CardDialog):
         tiles.setSpacing(10)
         self.phone_rows = ComboRows(self.phone, lambda i: (self.phone.itemText(i), tr("USB")))
         self.phone_rows.setMinimumWidth(210)  # a phone's whole name ("Galaxy S25 Ultra")
-        tiles.addWidget(self.phone_rows, 3)
+        tiles.addWidget(self.phone_rows, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 4px;")
@@ -158,11 +173,11 @@ class AndroidScreenDialog(CardDialog):
         self.again.setAutoDefault(False)
         self.again.clicked.connect(self.look)
         self.again.setStyleSheet(theme.button_style(12, "5px 12px"))
-        tiles.addWidget(self.again, 0, Qt.AlignmentFlag.AlignVCenter)
-        tiles.addStretch(1)
         phone.addLayout(tiles)
+        phone.addWidget(self.again, 0, Qt.AlignmentFlag.AlignLeft)  # its own line: the tile keeps a phone's whole name
 
-        picture = self.section(tt("Picture"))
+        frame, picture = section(tt("Picture"))
+        right.addWidget(frame)
         self.size = combo(8)
         for name, longest in android_screen.SIZES:
             self.size.addItem(name, longest)
@@ -190,7 +205,9 @@ class AndroidScreenDialog(CardDialog):
         self.fill.setAccessibleName(tr("Fill the canvas"))
         picture.addLayout(_row(tr("Fill the canvas"), tr(self.fill)))
 
-        sound = self.section(tt("Sound"))
+        frame, sound = section(tt("Sound"))
+        frame.setFixedWidth(326)
+        left.addWidget(frame)
         self.sound = Switch()
         self.sound.setChecked(bool(self.settings_in.get("sound", True)))
         self.sound.setAccessibleName(tr("Phone sound"))
@@ -199,7 +216,10 @@ class AndroidScreenDialog(CardDialog):
         self.note = QLabel(tr(HOW_TO_MAC if sys.platform == "darwin" else HOW_TO))
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
-        self.body.addWidget(self.note)
+        self.note.setFixedWidth(326)
+        left.addWidget(self.note)
+        left.addStretch(1)
+        right.addStretch(1)
         self.add_buttons(tr("Save"))
         self._poll = QTimer(self, interval=150)
         self._poll.timeout.connect(self._fill)
@@ -262,7 +282,10 @@ class AndroidScreenDialog(CardDialog):
             if time.monotonic() - self._opened < MAC_LOOK_FOR_S and self._lister is android_screen.list_phones:
                 QTimer.singleShot(int(MAC_LOOK_EVERY_S * 1000), self, self._look_again_quietly)
         else:
-            self.status.setText(tr("No phone found. Plug it in with USB debugging on, then Look again."))
+            # (Hawthorn, build 8: an iPhone plugged into a Windows PC found nothing and read as broken) off a Mac this
+            # leaf reads Android phones only; an iPhone goes over Wi-Fi
+            self.status.setText(tr("No Android phone found. Plug it in with USB debugging on, then Look again. "
+                                   "For an iPhone, add Phone Screen (Wi-Fi) instead."))
 
     def _look_again_quietly(self) -> None:
         if self.phone.count() == 0 and self._found is None and not self._poll.isActive():

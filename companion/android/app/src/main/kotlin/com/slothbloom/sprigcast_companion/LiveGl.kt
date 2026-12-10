@@ -1,0 +1,386 @@
+package com.slothbloom.sprigcast_companion
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Go Live On Phone's picture: the screen and/or the camera (external OES textures) drawn into the encoder's input
+ * surface, and into the app's preview. One GL thread, one shader, no copies through the CPU.
+ *
+ * - Camera: the camera fills the picture (cropped to its shape), turned upright, the front camera un-mirrored.
+ * - Screen: the screen (a VirtualDisplay the encoder's size) fills the picture.
+ * - Both (Android only, user 2026-12-10 "if possible and lightweight"): the screen, with the camera as a round face
+ *   bubble with a white rim that the streamer drags. Still one encode: the bubble is one more small draw.
+ *
+ * A picture is drawn when either input has a new frame, at most [fps] times a second.
+ */
+class LiveGl(private val width: Int, private val height: Int, private val fps: Int) {
+    private val thread = HandlerThread("SprigCastLiveGl").apply { start() }
+    private val handler = Handler(thread.looper)
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var config: EGLConfig? = null
+    private var still: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var encoder: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var preview: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var previewWidth = 0
+    private var previewHeight = 0
+    private var program = 0
+    @Volatile private var released = false
+    private var lastDrawNs = 0L
+
+    private class Input(val texture: Int, val st: SurfaceTexture, val surface: Surface) {
+        val matrix = FloatArray(16)
+        var fresh = false
+        var w = 0
+        var h = 0
+    }
+
+    private var screen: Input? = null
+    private var camera: Input? = null
+
+    /** Camera: quarter turns (degrees) that stand the picture up, and un-mirror (front camera). */
+    @Volatile var cameraTurn = 0
+    @Volatile var cameraMirror = false
+
+    /** The camera's sensor sits sideways (90 or 270 degrees): its pictures stand tall in the phone's natural hold. */
+    @Volatile var cameraSensorSideways = true
+
+    /** The bubble's centre (0..1 of the picture) and size (share of the picture's short side); shown or hidden. */
+    @Volatile var bubbleX = 0.18f // top-left under the LIVE chips (Petal golbothlive); the app snaps it to corners
+    @Volatile var bubbleY = 0.17f
+    @Volatile var bubbleSize = 0.30f
+    @Volatile var bubbleOn = true
+
+    /** Privacy: the stream gets a plain Night Canopy picture. */
+    @Volatile var paused = false
+
+    /** Frames drawn into the encoder (for the live screen's numbers). */
+    @Volatile var frames = 0L
+
+    init {
+        sync { setUp() }
+    }
+
+    /** A surface the screen's VirtualDisplay draws into (the encoder's size). */
+    fun screenSurface(): Surface {
+        var s: Surface? = null
+        sync {
+            val i = input(width, height)
+            screen = i
+            s = i.surface
+        }
+        return s!!
+    }
+
+    /** A surface the camera draws into, at the camera's size. */
+    fun cameraSurface(w: Int, h: Int): Surface {
+        var s: Surface? = null
+        sync {
+            camera?.let { old -> old.st.release(); old.surface.release() }
+            val i = input(w, h)
+            camera = i
+            s = i.surface
+        }
+        return s!!
+    }
+
+    private fun input(w: Int, h: Int): Input {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, ids[0])
+        for ((k, v) in listOf(
+            GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
+            GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
+        )) GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, k, v)
+        val st = SurfaceTexture(ids[0]).apply { setDefaultBufferSize(w, h) }
+        val i = Input(ids[0], st, Surface(st))
+        i.w = w
+        i.h = h
+        st.setOnFrameAvailableListener({ frame(i) }, handler)
+        return i
+    }
+
+    fun encoder(surface: Surface?) = sync {
+        if (encoder != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, encoder)
+            encoder = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null) encoder = window(surface)
+    }
+
+    fun preview(surface: Surface?, w: Int, h: Int) = sync {
+        if (preview != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, preview)
+            preview = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && surface.isValid) {
+            preview = window(surface)
+            previewWidth = w
+            previewHeight = h
+        }
+    }
+
+    fun release() {
+        if (released) return
+        sync {
+            released = true
+            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            for (s in listOf(encoder, preview, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (i in listOfNotNull(screen, camera)) {
+                i.st.setOnFrameAvailableListener(null)
+                i.surface.release()
+                i.st.release()
+            }
+            screen = null
+            camera = null
+            EGL14.eglDestroyContext(display, context)
+            EGL14.eglTerminate(display)
+        }
+        thread.quitSafely()
+    }
+
+    private fun frame(i: Input) {
+        if (released) return
+        try {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            i.st.updateTexImage()
+            i.st.getTransformMatrix(i.matrix)
+            i.fresh = true
+            val now = System.nanoTime()
+            if (now - lastDrawNs < 1_000_000_000L / fps * 8 / 10) return // at most fps pictures a second
+            lastDrawNs = now
+            if (encoder != EGL14.EGL_NO_SURFACE) {
+                drawAll(encoder, width, height)
+                EGLExt.eglPresentationTimeANDROID(display, encoder, now)
+                EGL14.eglSwapBuffers(display, encoder)
+                frames++
+            }
+            if (preview != EGL14.EGL_NO_SURFACE) {
+                drawAll(preview, previewWidth, previewHeight)
+                if (!EGL14.eglSwapBuffers(display, preview)) {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    EGL14.eglDestroySurface(display, preview)
+                    preview = EGL14.EGL_NO_SURFACE
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "draw failed: $e")
+        }
+    }
+
+    private fun drawAll(surface: EGLSurface, w: Int, h: Int) {
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        GLES20.glViewport(0, 0, w, h)
+        GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // Night Canopy #0A0E0C
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        if (paused) return
+        val s = screen
+        val c = camera
+        if (s != null) {
+            draw(s, 0f, 0f, 1f, 1f, w, h, turn = 0, mirror = false, circle = false, natural = false)
+            if (c != null && bubbleOn && c.fresh) {
+                val side = bubbleSize * min(w, h)
+                val bw = side / w
+                val bh = side / h
+                val x0 = (bubbleX - bw / 2).coerceIn(0f, 1f - bw)
+                val y0 = (bubbleY - bh / 2).coerceIn(0f, 1f - bh)
+                draw(c, x0, y0, x0 + bw, y0 + bh, w, h, cameraTurn, cameraMirror, circle = true, natural = cameraSensorSideways)
+            }
+        } else if (c != null && c.fresh) {
+            draw(c, 0f, 0f, 1f, 1f, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+        }
+    }
+
+    /**
+     * Draws [i] into the rectangle (x0,y0)-(x1,y1) (0..1, top-left origin), cropped to fill it, turned [turn] degrees
+     * and un-mirrored when [mirror]; [circle] masks it round with a white rim. [natural]: the texture's own transform
+     * already stands the buffer up (a sideways camera sensor), so its shape is the buffer's turned.
+     */
+    private fun draw(
+        i: Input, x0: Float, y0: Float, x1: Float, y1: Float, w: Int, h: Int, turn: Int, mirror: Boolean, circle: Boolean,
+        natural: Boolean,
+    ) {
+        // the input's upright shape, and how much of it to keep so it fills the rectangle (centre crop)
+        val sideways = (turn % 180 != 0) != natural
+        val iw = (if (sideways) i.h else i.w).toFloat()
+        val ih = (if (sideways) i.w else i.h).toFloat()
+        val rw = (x1 - x0) * w
+        val rh = (y1 - y0) * h
+        val want = rw / rh
+        val have = iw / max(ih, 1f)
+        val cropX = if (have > want) want / have else 1f
+        val cropY = if (have > want) 1f else have / want
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, i.texture)
+        GLES20.glUniformMatrix4fv(loc("uTex"), 1, false, i.matrix, 0)
+        // the picture turns by +turn (like CameraGl turning its quad), so the sampling turns the other way
+        val rad = Math.toRadians(-turn.toDouble())
+        val cs = Math.cos(rad).toFloat()
+        val sn = Math.sin(rad).toFloat()
+        GLES20.glUniformMatrix2fv(loc("uRot"), 1, false, floatArrayOf(cs, sn, -sn, cs), 0)
+        GLES20.glUniform2f(loc("uCrop"), cropX, cropY)
+        GLES20.glUniform1f(loc("uMirror"), if (mirror) -1f else 1f)
+        GLES20.glUniform1f(loc("uCircle"), if (circle) 1f else 0f)
+        GLES20.glUniform1f(loc("uRim"), if (circle) 3f / max(rw, 1f) else 0f) // a 3 px white rim
+        // NDC: y up; our rectangle has y down
+        val quad = floats(
+            x0 * 2 - 1, 1 - y1 * 2, x1 * 2 - 1, 1 - y1 * 2,
+            x0 * 2 - 1, 1 - y0 * 2, x1 * 2 - 1, 1 - y0 * 2,
+        )
+        val pos = GLES20.glGetAttribLocation(program, "aPos")
+        val uv = GLES20.glGetAttribLocation(program, "aUv")
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glEnableVertexAttribArray(uv)
+        GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 0, UV)
+        if (circle) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        if (circle) GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun loc(name: String) = GLES20.glGetUniformLocation(program, name)
+
+    private fun setUp() {
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        check(EGL14.eglInitialize(display, version, 0, version, 1)) { "no EGL" }
+        val attributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+            EGL_RECORDABLE_ANDROID, 1,
+            EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        check(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0) { "no EGL config" }
+        config = configs[0]
+        context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        still = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        EGL14.eglMakeCurrent(display, still, still, context)
+        program = program(VERTEX, FRAGMENT)
+    }
+
+    private fun window(surface: Surface): EGLSurface =
+        EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+
+    private fun program(vertex: String, fragment: String): Int {
+        fun shader(type: Int, source: String): Int = GLES20.glCreateShader(type).also {
+            GLES20.glShaderSource(it, source)
+            GLES20.glCompileShader(it)
+            val ok = IntArray(1)
+            GLES20.glGetShaderiv(it, GLES20.GL_COMPILE_STATUS, ok, 0)
+            if (ok[0] == 0) Log.w(TAG, "shader: ${GLES20.glGetShaderInfoLog(it)}")
+        }
+        return GLES20.glCreateProgram().also {
+            GLES20.glAttachShader(it, shader(GLES20.GL_VERTEX_SHADER, vertex))
+            GLES20.glAttachShader(it, shader(GLES20.GL_FRAGMENT_SHADER, fragment))
+            GLES20.glLinkProgram(it)
+        }
+    }
+
+    private fun sync(block: () -> Unit) {
+        if (Thread.currentThread() === thread) {
+            block()
+            return
+        }
+        val done = CountDownLatch(1)
+        var error: Throwable? = null
+        handler.post {
+            try {
+                block()
+            } catch (e: Throwable) {
+                error = e
+            } finally {
+                done.countDown()
+            }
+        }
+        if (!done.await(3, TimeUnit.SECONDS)) throw IllegalStateException("drawing didn't answer")
+        error?.let { throw it }
+    }
+
+    companion object {
+        private const val TAG = "LiveGl"
+        private const val EGL_RECORDABLE_ANDROID = 0x3142
+        private val UV = floats(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+
+        // aUv: 0..1 over the rectangle, (0,0) bottom-left. Crop around the centre, turn upright, then the
+        // SurfaceTexture's own transform.
+        private const val VERTEX = """
+            attribute vec4 aPos;
+            attribute vec2 aUv;
+            uniform mat4 uTex;
+            uniform mat2 uRot;
+            uniform vec2 uCrop;
+            uniform float uMirror;
+            varying vec2 vUv;
+            varying vec2 vLocal;
+            void main() {
+                gl_Position = aPos;
+                vLocal = aUv;
+                vec2 c = (aUv - 0.5) * uCrop;
+                vec2 r = uRot * c;
+                vec2 t = vec2(r.x * uMirror, r.y) + 0.5;
+                vUv = (uTex * vec4(t, 0.0, 1.0)).xy;
+            }
+        """
+
+        private const val FRAGMENT = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vUv;
+            varying vec2 vLocal;
+            uniform samplerExternalOES uSampler;
+            uniform float uCircle;
+            uniform float uRim;
+            void main() {
+                if (uCircle > 0.5) {
+                    // the face inside r, a white rim, then a soft shadow out to the quad's edge
+                    float d = distance(vLocal, vec2(0.5));
+                    float r = 0.46;
+                    if (d > 0.5) discard;
+                    if (d > r) {
+                        float a = 1.0 - (d - r) / (0.5 - r);
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.35 * a * a);
+                        return;
+                    }
+                    if (d > r - uRim) { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); return; }
+                    gl_FragColor = vec4(texture2D(uSampler, vUv).rgb, 1.0);
+                    return;
+                }
+                gl_FragColor = texture2D(uSampler, vUv);
+            }
+        """
+
+        private fun floats(vararg v: Float): FloatBuffer =
+            ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                put(v)
+                position(0)
+            }
+    }
+}

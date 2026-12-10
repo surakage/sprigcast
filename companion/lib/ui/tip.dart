@@ -1,6 +1,7 @@
 // The Tip button: opens slothbloom.com/tip (the same page as SprigCast's Support pop-up) in the phone's browser.
 // App Store rules allow an outside tip link only on the US storefront, so on iPhone it shows only there
-// (Hawthorn's "sprigcast/storefront" channel answers the storefront's country, or null when unknown).
+// (Hawthorn's "sprigcast/storefront" channel answers the storefront's country, or null when unknown). The Google
+// Play copy has no Tip heart.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,8 +12,12 @@ final tipUrl = Uri.parse('https://slothbloom.com/tip');
 
 const _storefront = MethodChannel('sprigcast/storefront');
 
+/// Which copy this is: 'play' for the Google Play bundle (CI --dart-define=STORE=play), empty for the website APK.
+const store = String.fromEnvironment('STORE');
+
 Future<bool> tipAllowed(TargetPlatform platform) async {
-  if (platform == TargetPlatform.android) return true;
+  // Google Play's payment rules don't clearly allow an outside tip link, so the Play copy leaves it out
+  if (platform == TargetPlatform.android) return store != 'play';
   if (platform != TargetPlatform.iOS) return false;
   try {
     return await _storefront.invokeMethod<String>('countryCode') == 'USA';

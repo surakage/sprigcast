@@ -1,19 +1,25 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api/client.dart';
 import 'api/model.dart';
 import 'api/pairing.dart';
+import 'golive/live_screens.dart';
+import 'golive/phone_live.dart';
 import 'log.dart';
+import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Upright everywhere; only the Deck tab turns the app sideways, and leaving it turns it back (user 2026-12-10)
+  SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
   PhoneLog.start();
   runApp(CompanionApp());
 }
@@ -198,6 +204,10 @@ class _RootState extends State<Root> {
     if (m == null) {
       return PairScreen(
         problem: problem,
+        onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
+        onGoLive: GoSetup.supported
+            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoLivePage()))
+            : null,
         onPair: (host, port, code) => setState(() {
           problem = null;
           _start(host, port, code: code);

@@ -7,9 +7,12 @@
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
 #include "frame_budget.h"
+#include "power.h"
 #include "internal.h"
 #include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
+#include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"  // after internal.h: it says the library is being built (SC_API exports)
+#include "thread_calm.h"
 #include "media.h"
 #include "visual.h"
 #include "wgc.h"
@@ -301,6 +304,7 @@ struct Reader {  // the frame thread's: a small picture and three copies on thei
 struct OutFrame {
     std::vector<uint8_t> data;
     double drawn = 0;
+    std::vector<float> moved;  // where it changed since the output's last frame (sc::writer_regions; empty: no hint)
 };
 
 struct SharedFrame {  // a frame kept on the card: one of its pool's textures, with a reference held
@@ -458,6 +462,7 @@ bool hand_over(Link &l, const OutFrame &f, int w, int h) {
     try {
         int64_t first = 0, pts = 0;
         if (!link_number(l, f.drawn, first, pts)) return l.keep;
+        sc::writer_regions(l.writer, f.moved.data(), static_cast<int>(f.moved.size() / 4));
         link_result(l, sc::writer_feed(l.writer, f.data.data(), w, h, first, pts), pts);
         if (l.ended) return true;
     } catch (...) {
@@ -487,7 +492,7 @@ struct Alive {
 // gives it back through `alive` when done). 0: a spare draw or a frame the writer didn't keep: give it back now.
 // -1: the link ended: Python takes this frame.
 int hand_over_texture(Link &l, const std::shared_ptr<Alive> &alive, int index, int slot, uint64_t pool, int entry,
-                      ID3D11Texture2D *texture, double drawn);
+                      ID3D11Texture2D *texture, double drawn, const std::vector<float> &moved);
 
 struct OutputWant {  // the frame thread's copy of what Python asked for
     int width = 0, height = 0, scale = 0;
@@ -508,6 +513,8 @@ struct OutReader {  // the frame thread's: an output's two planes and three copi
     bool pending[3] = {false, false, false};
     double drawn[3] = {0, 0, 0};
     uint64_t serial[3] = {0, 0, 0};
+    std::vector<float> moved[3];  // where each copy's frame changed (OutFrame::moved)
+    uint64_t moved_since = 0;     // the device frame its last frame was drawn in (sc::canvas_moved)
     int next = 0;
     double camera_at = -1e9;  // when the last frame for the virtual camera alone was drawn
     // output_due's: the frame number the last draw for a linked writer got (the link's own `last` lags while that
@@ -560,6 +567,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
     std::unordered_map<uint64_t, std::pair<int, int>> media_sized;  // frame thread: the size its picture has now
     std::unordered_map<uint64_t, sc::TurnHold> turns;  // turned videos held a moment (turn_hold.h)
+    std::unordered_map<uint64_t, sc::TurnDraw> turn_draws;  // phones that say which way they're turned (phone_turn.h)
     const bool turn_hold_on = sc::turn_hold_allowed();
     std::unordered_map<uint64_t, std::wstring> shareds;          // sources shown from another process's memory
     std::set<uint64_t> shared_held;  // shareds held still (a freeze): their pictures taken, not shown
@@ -581,6 +589,7 @@ struct sc_engine {
     uint64_t detach_asked = 0, detach_done = 0;
     sc_engine_stats stats{};
     sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    sc::PowerWatch power;    // the frame thread's (power.h): battery and heat
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
@@ -600,9 +609,18 @@ struct sc_engine {
         uint64_t why = 0;   // what made it need drawing, while it waits for a frame someone takes (SC_REDRAW_*, a source)
     };
     Still still[SC_ENGINE_CANVASES];
+    // Next-level item 7: each canvas's bloom as last drawn, and the device frame it was last drawn whole (a switch,
+    // a transition, its first picture): what moved since an output's last frame is only told after that.
+    uint64_t moved_scene[SC_ENGINE_CANVASES] = {};
+    uint64_t whole_at[SC_ENGINE_CANVASES] = {};
     // Canvases drawn again because of this source (its new picture, or a filter that moves), since Python last asked
     // (sc_engine_redraws_take): what keeps a bloom from being still. Under `state`.
     std::unordered_map<uint64_t, uint32_t> redrawn_by;
+    // Next-level item 15: the frame thread's own time on each source's pictures (sc_engine_costs_take). cost_*
+    // are the frame thread's; costs is under `state`, added to once a frame.
+    uint64_t cost_id = 0;
+    int64_t cost_from = 0;
+    std::unordered_map<uint64_t, int64_t> cost_run, costs;
     std::unordered_map<int, PreviewGpu> shown;
     Reader readers[SC_ENGINE_CANVASES];
     OutReader out_readers[SC_ENGINE_CANVASES][SC_ENGINE_OUTPUTS];
@@ -671,8 +689,22 @@ sc_snapshot view_of(const SnapData &s) {
 // An engine call's answer, from the frame thread: a bad value was already logged and the frame goes on; a
 // faulted or lost device ends the frame and the engine rebuilds.
 void at(sc_engine &e, const char *what, uint64_t id = 0) {
+    if (e.cost_id) {
+        const int64_t now = qpc();
+        e.cost_run[e.cost_id] += now - e.cost_from;
+        e.cost_id = 0;
+    }
     e.doing_id.store(id, std::memory_order_relaxed);
     e.doing.store(what, std::memory_order_release);
+}
+
+// A step for one source: its time until the next step is put down to it (sc_engine_costs_take).
+void at_source(sc_engine &e, const char *what, uint64_t id) {
+    at(e, what, id);
+    if (sc::source_costs_on()) {
+        e.cost_id = id;
+        e.cost_from = qpc();
+    }
 }
 
 void check(int code) {
@@ -695,6 +727,7 @@ void drop_gpu(sc_engine &e) {
     e.capture_staging.clear();
     e.shown.clear();
     e.media_seen.clear();  // a new device gets each player's picture again
+    e.turn_draws.clear();  // and turned phones go through a hidden source on it again
     for (auto &[id, block] : e.shared_open) {  // and each shared block's, its texture opened on the new device
         block.seen = 0;
         block.page = sc::PageTexture();
@@ -1083,6 +1116,30 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
     r.last = now;
 }
 
+// Next-level item 7: where the frame just drawn for a linked output changed since that output's last one (boxes for
+// sc::writer_regions; empty: no hint), and `since` moved on to this frame. Only for an output a writer takes. The
+// device's lock is held (output_back).
+void moved_since_last(sc_engine &e, int index, int slot, const sc_canvas &canvas, uint64_t &since,
+                      std::vector<float> &out) {
+    out.clear();
+    {
+        std::lock_guard<std::mutex> st(e.state);
+        if (!e.outputs[index][slot].link) {
+            since = 0;
+            return;
+        }
+    }
+    uint64_t now = 0;
+    const uint64_t scene = e.moved_scene[index];
+    const bool hint = scene && e.whole_at[index] <= since &&
+                      sc::canvas_moved(*e.dev, scene, canvas.width, canvas.height, since, out, now);
+    if (!hint) {
+        out.clear();
+        now = e.dev->comp.frame;
+    }
+    since = now;
+}
+
 // A shared output's frame: drawn as NV12 into a free texture of its pool and queued for the encoder, which reads
 // it on the card. No free texture (the encoder is behind): this frame is missed and counted.
 void share_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, const OutputWant &want, double drawn) {
@@ -1178,8 +1235,10 @@ void share_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, cons
         if (link) out.busy[free] = true;  // the writer's until it gives it back
     }
     if (link) {  // a writer whose encoder takes frames on the card: straight to it, nothing through Python
+        moved_since_last(e, index, slot, *canvas, r.moved_since, r.moved[0]);
         const int taken =
-            hand_over_texture(*link, e.alive, index, slot, r.pool, free, r.entries[free].texture.Get(), drawn);
+            hand_over_texture(*link, e.alive, index, slot, r.pool, free, r.entries[free].texture.Get(), drawn,
+                              r.moved[0]);
         std::lock_guard<std::mutex> st(e.state);
         Output &out = e.outputs[index][slot];
         if (link->ended.load() && out.link == link) out.link.reset();
@@ -1260,6 +1319,7 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         dev.context->Unmap(r.uvs[s].Get(), 0);
         dev.context->Unmap(r.ys[s].Get(), 0);
         frame.drawn = r.drawn[s];
+        frame.moved.swap(r.moved[s]);
         std::shared_ptr<Link> link;
         {
             std::lock_guard<std::mutex> st(e.state);
@@ -1327,16 +1387,18 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
     r.pending[s] = true;
     r.drawn[s] = drawn;
     r.serial[s] = want.serial;
+    moved_since_last(e, index, slot, *canvas, r.moved_since, r.moved[s]);
     r.next = (s + 1) % 3;
 }
 
 int hand_over_texture(Link &l, const std::shared_ptr<Alive> &alive, int index, int slot, uint64_t pool, int entry,
-                      ID3D11Texture2D *texture, double drawn) {
+                      ID3D11Texture2D *texture, double drawn, const std::vector<float> &moved) {
     std::lock_guard<std::mutex> hold(l.use);
     if (!l.writer) return -1;
     try {
         int64_t first = 0, pts = 0;
         if (!link_number(l, drawn, first, pts)) return 0;
+        sc::writer_regions(l.writer, moved.data(), static_cast<int>(moved.size() / 4));
         auto done = [alive, index, slot, pool, entry] {
             std::lock_guard<std::mutex> a(alive->m);
             if (alive->engine) alive->returned.push_back(Alive::Returned{index, slot, pool, entry});
@@ -1509,7 +1571,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         ++e.dev->comp.frame;
     }
     for (uint64_t id : forgets) {
-        at(e, "letting a source go", id);
+        at_source(e, "letting a source go", id);
         e.kept_sources.erase(id);
         e.kept_draws.erase(id);
         check(sc_source_forget(e.dev, id));
@@ -1529,6 +1591,15 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         const auto same = [&](const auto &m) { return m.first == found->first; };
         found = std::any_of(medias.begin(), medias.end(), same) ? std::next(found) : e.turns.erase(found);
     }
+    for (auto found = e.turn_draws.begin(); found != e.turn_draws.end();) {
+        const auto same = [&](const auto &m) { return m.first == found->first; };
+        if (std::any_of(medias.begin(), medias.end(), same)) {
+            ++found;
+            continue;
+        }
+        if (found->second.raw) check(sc_source_forget(e.dev, sc::turn_raw_id(found->first)));
+        found = e.turn_draws.erase(found);
+    }
     for (auto &[id, player] : medias) {
         auto &seen = e.media_seen[id];
         if (seen.first != player.get()) seen = {player.get(), 0};
@@ -1540,8 +1611,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             seen.second = 0;
         }
         MediaDue due;
-        at(e, "asking a video for its picture", id);
+        at_source(e, "asking a video for its picture", id);
         media_due(player, &seen.second, &due);
+        const int own_w = due.how.layout_width, own_h = due.how.layout_height;  // the picture as it comes
         if (due.what == SC_MEDIA_PICTURE && size.first > 0 && size.second > 0) {
             due.how.layout_width = size.first;
             due.how.layout_height = size.second;
@@ -1553,7 +1625,10 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             const double now_s = static_cast<double>(now) / static_cast<double>(qpf());
             const bool was = turn.until >= 0;
             const double began = was ? turn.until - sc::TURN_HOLD_S : now_s;
-            const bool hold = turn.feed(due.how.width, due.how.height, box, now_s);
+            // Its shape as it shows: a phone on its side (phone_turn.h) is drawn turned.
+            const int shown_w = own_w > 0 ? own_w : due.how.width, shown_h = own_h > 0 ? own_h : due.how.height;
+            const bool hold = due.turn & 1 ? turn.feed(shown_h, shown_w, box, now_s)
+                                           : turn.feed(shown_w, shown_h, box, now_s);
             if (was && !hold)
                 log_line(SC_LOG_INFO, "engine: a turned video's last picture stayed " +
                                           std::to_string(static_cast<int>(1000 * (now_s - began))) +
@@ -1565,15 +1640,31 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
                 continue;
             }
         }
+        // A phone on its side (phone_turn.h): its picture goes to a hidden source, and its own source is drawn from
+        // that, turned (easing round for a moment after each turn).
+        sc::TurnDraw &turned = e.turn_draws[id];
+        const double turn_now = static_cast<double>(now) / static_cast<double>(qpf());
+        if (due.what == SC_MEDIA_PICTURE) turned.take(due.turn, turn_now, true);
+        const bool to_raw = due.what == SC_MEDIA_PICTURE && (turned.turns != 0 || turned.spinning(turn_now));
+        const uint64_t to = to_raw ? sc::turn_raw_id(id) : id;
+        if (to_raw) {
+            turned.pic_w = own_w > 0 ? own_w : due.how.width;
+            turned.pic_h = own_h > 0 ? own_h : due.how.height;
+            const bool odd = turned.turns & 1;
+            turned.box_w = size.first > 0 && size.second > 0 ? size.first : odd ? turned.pic_h : turned.pic_w;
+            turned.box_h = size.first > 0 && size.second > 0 ? size.second : odd ? turned.pic_w : turned.pic_h;
+            due.how.layout_width = turned.pic_w;  // the hidden picture is laid out as it comes
+            due.how.layout_height = turned.pic_h;
+        }
         if (due.what == SC_MEDIA_PICTURE || due.what == SC_MEDIA_BLANK) changed.insert(id);
         if (due.what == SC_MEDIA_PICTURE && due.texture) {  // still on the card, where the decoder left it
             e.kept_sources.erase(id);
-            at(e, "taking a video's picture on the card", id);
+            at_source(e, "taking a video's picture on the card", id);
             ComPtr<ID3D11Device> on;
             auto *texture = static_cast<ID3D11Texture2D *>(due.texture);
             texture->GetDevice(&on);
             // One decoded on the device before a rebuild is skipped: the player's next ones come in memory.
-            const int code = on.Get() == e.dev->device.Get() ? source_nv12(*e.dev, id, texture, due.slice, due.how)
+            const int code = on.Get() == e.dev->device.Get() ? source_nv12(*e.dev, to, texture, due.slice, due.how)
                                                              : SC_OK;
             if (code != SC_OK) {
                 log_line(SC_LOG_WARNING, "engine: a video's picture on the card couldn't be taken: " +
@@ -1581,9 +1672,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
                 media_card_refused();  // the next ones come in memory; this one is skipped
             }
         } else if (due.what == SC_MEDIA_PICTURE) {
-            at(e, "uploading a video's picture", id);
+            at_source(e, "uploading a video's picture", id);
             e.kept_sources.erase(id);
-            check(sc_source_upload(e.dev, id, due.data, &due.how));
+            check(sc_source_upload(e.dev, to, due.data, &due.how));
         } else if (due.what == SC_MEDIA_BLANK) {
             static const uint8_t nothing[16] = {};
             sc_upload how{};
@@ -1593,13 +1684,26 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             e.kept_sources.erase(id);
             check(sc_source_upload(e.dev, id, nothing, &how));
         }
+        if (to_raw || (turned.raw && turned.started >= 0)) {  // drawn turned: each new picture, and while easing
+            turned.raw = true;
+            const double degrees = turned.angle(turn_now);
+            if (turned.started >= 0 && turn_now - turned.started >= sc::TURN_SPIN_S) turned.started = -1;
+            const sc_item item = sc::turn_item(sc::turn_raw_id(id), turned.pic_w, turned.pic_h, turned.box_w,
+                                               turned.box_h, degrees);
+            at(e, "turning a phone's picture", id);
+            check(sc_source_draws(e.dev, id, turned.box_w, turned.box_h, &item, 1));
+            changed.insert(id);
+        } else if (turned.raw && due.what != SC_MEDIA_NO_PICTURE) {  // upright again: shown straight from here on
+            turned.raw = false;
+            check(sc_source_forget(e.dev, sc::turn_raw_id(id)));
+        }
     }
     // Audio visualizers: the newest drawing, straight from the visualizer's thread.
     for (auto &[id, drawings] : visuals) {
         auto &seen = e.media_seen[id];
         if (seen.first != drawings.get()) seen = {drawings.get(), 0};
         MediaDue due;
-        at(e, "a visualizer's drawing", id);
+        at_source(e, "a visualizer's drawing", id);
         visual_due(drawings, &seen.second, &due);
         if (due.what == SC_MEDIA_PICTURE) {
             changed.insert(id);
@@ -1614,7 +1718,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         found = here ? std::next(found) : e.shared_open.erase(found);
     }
     for (auto &[id, name] : shareds) {
-        at(e, "a browser page or helper's picture", id);
+        at_source(e, "a browser page or helper's picture", id);
         SharedPictures &block = e.shared_open[id];
         if (block.name != name && !block.open(name)) continue;
         const uint8_t *data = nullptr;
@@ -1683,7 +1787,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             r.cap->slow(true);
         }
         if (keep) {
-            at(e, "a parked capture", run->first);
+            at_source(e, "a parked capture", run->first);
             if (r.cap->take(*e.dev, run->first, true)) {
                 r.copied = tick_now;
                 changed.insert(run->first);
@@ -1693,7 +1797,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         run = keep ? std::next(run) : e.capture_runs.erase(run);
     }
     for (auto &[id, want] : captures) {
-        at(e, "a screen or window capture", id);
+        at_source(e, "a screen or window capture", id);
         CaptureRun &run = e.capture_runs[id];
         if (run.serial != want.serial) {
             if (run.parked && run.cap && same_ask(run.ask, want.ask) && !run.cap->ended()) {
@@ -1782,7 +1886,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     }
     std::vector<std::pair<uint64_t, std::vector<uint8_t>>> used;
     for (auto &[id, pic] : uploads) {
-        at(e, "uploading a picture from Python", id);
+        at_source(e, "uploading a picture from Python", id);
         check(sc_source_upload(e.dev, id, pic.data.data(), &pic.how));
         changed.insert(id);
         e.kept_draws.erase(id);
@@ -1796,7 +1900,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     // Sources drawn from a list (after the pictures above, which the lists use).
     const double list_clock = static_cast<double>(now) / static_cast<double>(qpf());  // Python's perf_counter()
     for (auto &[id, d] : draws) {
-        at(e, "drawing a source's list", id);
+        at_source(e, "drawing a source's list", id);
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
         if (d.count < 0) {
@@ -1813,7 +1917,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         double moved = std::fabs(sc::marquee_shift(d.marquee, list_clock) - d.shift_drawn);
         if (d.marquee.period > 0.0f) moved = std::min(moved, static_cast<double>(d.marquee.period) - moved);
         if (!std::isnan(d.shift_drawn) && moved < sc::MARQUEE_STEP_PX) continue;
-        at(e, "sliding a source's list", id);
+        at_source(e, "sliding a source's list", id);
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
     }
@@ -1851,7 +1955,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     for (const auto &[id, want] : holds) {
         auto made = e.holds_made.find(id);
         if (made != e.holds_made.end() && made->second == want.serial) continue;
-        at(e, "copying a frozen item's picture", id);
+        at_source(e, "copying a frozen item's picture", id);
         const int code = sc_source_hold(e.dev, id, want.source, want.scene, seconds);
         if (code == SC_NOT_YET) continue;
         check(code);
@@ -1870,6 +1974,16 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         // (A frame held isn't numbered for a linked writer: its next one fills the gap, see frame_numbers.)
         for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o)
             due[i][o] = !(held && !read_asked[i]) && output_due(e, i, o, outputs[i][o], clock);
+    }
+    {  // what changed this frame, for pictures through a shader that stand while their source does (shade_still)
+        std::lock_guard<std::mutex> lock(e.dev->lock);
+        auto &comp = e.dev->comp;
+        // (compose_math.h sc::note_changes, written out: this file doesn't take the compositor's arithmetic)
+        if (all_changed || comp.changed_at.size() > 4096) {
+            comp.changed_at.clear();
+            comp.all_changed_at = comp.frame;
+        }
+        for (uint64_t id : changed) comp.changed_at[id] = comp.frame;
     }
     for (int i = 0; i < SC_ENGINE_CANVASES; ++i) {
         const CanvasCfg &cfg = canvases[i];
@@ -1925,6 +2039,11 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             std::lock_guard<std::mutex> lock(e.state);
             if (e.redrawn_by.size() < 4096 || e.redrawn_by.count(why)) ++e.redrawn_by[why];
         }
+        if (run.on || !cfg.scene || still.scene != cfg.scene || why == SC_REDRAW_STARTED) {
+            std::lock_guard<std::mutex> lock(e.dev->lock);
+            e.whole_at[i] = e.dev->comp.frame;
+        }
+        e.moved_scene[i] = cfg.scene;
         still.valid = false;  // until this frame's drawing is done (a transition's never counts)
         still.why = run.on ? SC_REDRAW_SWITCH : 0;
         if (run.on) {
@@ -1977,6 +2096,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     }
 
     std::lock_guard<std::mutex> lock(e.state);
+    for (const auto &[id, ticks] : e.cost_run)  // this frame's time on each source (sc_engine_costs_take)
+        if (e.costs.size() < 4096 || e.costs.count(id)) e.costs[id] += ticks;
+    e.cost_run.clear();
     e.detach_done = detach_seen;
     for (auto &[id, news] : capture_news) {
         auto found = e.capture_states.find(id);
@@ -1991,6 +2113,8 @@ void tick(sc_engine &e) {
     std::lock_guard<std::timed_mutex> frame(e.frame);
     const int64_t start = qpc();
     e.tick_started.store(start);
+    e.cost_id = 0;  // (a frame that ended early left one open: the time between frames is nobody's)
+    e.cost_run.clear();
     const double seconds = static_cast<double>(start - e.born) / static_cast<double>(qpf());
     uint64_t presented = 0, skipped = 0;
     bool drew = false;
@@ -2031,6 +2155,10 @@ void tick(sc_engine &e) {
     if (e.dev) {
         std::lock_guard<std::mutex> lock(e.dev->lock);
         sources = static_cast<int>(e.dev->comp.sources.size());
+    }
+    if (e.power.poll(seconds)) {  // on battery or hot: previews slower (power.h); the stream is unchanged
+        e.budget.set_floor(e.power.floor());
+        log_line(SC_LOG_INFO, e.power.what());
     }
     {
         std::lock_guard<std::mutex> lock(e.state);
@@ -2156,6 +2284,7 @@ DWORD WINAPI frame_main(void *arg) {
 // Compiles every shader before the frame thread needs one (internal.h warm_shaders): once per process.
 DWORD WINAPI warm_main(void *) {
     name_thread(L"SprigCast engine shaders");
+    calm_this_thread();  // (below normal already, set by warm_once: on efficient cores too where there are any)
     try {
         const int64_t start = qpc();
         warm_shaders();
@@ -2781,6 +2910,28 @@ SC_API int sc_engine_stats_get(sc_engine *engine, sc_engine_stats *out) {
         out->time = static_cast<double>(qpc() - engine->born) / static_cast<double>(qpf());
         out->hung = engine->hung.load() ? 1 : 0;
         out->faulted = engine->dead.load() ? 1 : 0;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_engine_costs_take(sc_engine *engine, uint64_t *ids, float *ms, int max, int *count) {
+    return guarded("sc_engine_costs_take", [&]() -> int {
+        if (!engine || !count || max < 0 || (max > 0 && (!ids || !ms)))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_costs_take: no engine or room");
+        std::vector<std::pair<uint64_t, int64_t>> all;
+        {
+            std::lock_guard<std::mutex> lock(engine->state);
+            all.assign(engine->costs.begin(), engine->costs.end());
+            engine->costs.clear();
+        }
+        std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+        const int n = std::min(max, static_cast<int>(all.size()));
+        for (int i = 0; i < n; ++i) {
+            ids[i] = all[static_cast<size_t>(i)].first;
+            ms[i] = static_cast<float>(1000.0 * static_cast<double>(all[static_cast<size_t>(i)].second) /
+                                       static_cast<double>(qpf()));
+        }
+        *count = n;
         return SC_OK;
     });
 }

@@ -925,7 +925,7 @@ class TransitionsPanel(QWidget):
                 "#wayStrip QPushButton { background: transparent; border: none; border-radius: 10px; padding: 0;"
                 " min-height: 30px; max-height: 30px; min-width: 38px; max-width: 38px; }"
                 f"#wayStrip QPushButton:hover {{ background: {theme.RAISED}; }}"
-                f"#wayStrip QPushButton:checked {{ background: {theme.SELECT_BG}; }}")
+                + theme.pick_checked("#wayStrip QPushButton"))  # the brand's silver pick (user 2026-12-10)
             inside = QHBoxLayout(strip)
             inside.setContentsMargins(4, 4, 4, 4)
             inside.setSpacing(2)
@@ -942,6 +942,9 @@ class TransitionsPanel(QWidget):
 
                 button.setIcon(chevron_icon(name, theme.TEXT))
                 button.setIconSize(QSize(16, 16))
+                # on the silver pick the chevron turns dark, as the pick's words do
+                button.toggled.connect(lambda on, b=button, n=name: b.setIcon(
+                    chevron_icon(n, theme.PICK_TEXT if on else theme.TEXT)))
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.setAccessibleName(tr(name))
                 inside.addWidget(button)

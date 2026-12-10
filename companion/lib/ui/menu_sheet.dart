@@ -7,6 +7,7 @@ import '../api/model.dart';
 import '../log.dart';
 import '../main.dart' show look;
 import '../whats_new.dart';
+import 'guest_screen.dart';
 import 'theme.dart';
 
 /// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes.
@@ -150,6 +151,16 @@ class _MenuSheetState extends State<MenuSheet> {
                     CanopyButton.job(Canopy.apply, label: "What's New", onTap: () => showWhatsNew(context)),
                   ],
                 ),
+              ),
+              gap,
+              CanopyButton.job(
+                Canopy.apply,
+                label: 'Join A Stream As A Guest',
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(MaterialPageRoute(builder: (_) => const GuestScreen()));
+                },
               ),
               gap,
               CanopyButton.job(Canopy.remove, label: 'Forget This PC', onTap: () => Navigator.pop(context, true)),

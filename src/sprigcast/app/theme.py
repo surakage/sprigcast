@@ -1589,7 +1589,35 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
     same_when_inactive(palette)
     app.setPalette(palette)
     app.setStyleSheet(STYLESHEET + nature_rules())
+    _own_tooltips(app)
     return True
+
+
+def _own_tooltips(app: QApplication) -> None:
+    """Tool tips in the app's font and colours. A tip takes QToolTip's own palette and font, which Windows fills
+    from the system (Segoe UI on black in dark mode: Dew's sweep 37), not the app's."""
+    from PySide6.QtWidgets import QToolTip
+
+    palette = QToolTip.palette()
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(PANEL))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(TEXT))
+    palette.setColor(QPalette.ColorRole.Window, QColor(PANEL))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(TEXT))
+    QToolTip.setPalette(palette)
+    QToolTip.setFont(app.font())
+
+
+def keep_own_look(app: QApplication | None = None) -> None:
+    """After the system changes its look (Windows light/dark switch, text size, a settings broadcast), Qt hands
+    menus, tool tips and lists the system's font and tip colours again: give them SprigCast's back (U4).
+    Cheap: a dozen font entries, no repaint of its own."""
+    app = app or QApplication.instance()
+    if app is None or _applied != "slothbloom" or os.environ.get("SPRIGCAST_SYSTEM_FONT"):
+        return
+    font = app.font()
+    if any(QApplication.font(name) != font for name in _OWN_FONT_CLASSES):
+        _same_font_everywhere(app)
+    _own_tooltips(app)
 
 
 # Nature shapes ---------------------------------------------------------------------------------

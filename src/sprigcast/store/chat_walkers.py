@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 16, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 18, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Simulate > Chatters Walk In shows each walker saying hello in the Preview."}
+          "new": "Build's canvas shows the sample walkers at their real live size."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -624,16 +624,38 @@ class ChatWalkersSource(Source):
 
         s = {**cls.defaults, **settings}
         side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
-        colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
-        floor = H - FLOOR
         gap = int(side * 1.6)  # a walker and its name tag each
-        d = drawn.Drawn(W, H)
+        d = cls._sample_walkers(s, simulation, W, H, [gap * (i + 0.5) for i in range(len(SAMPLE_NAMES))])
+        band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
+        wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
+        return d.paint().copy(0, H - band, wide, band)
+
+    @classmethod
+    def canvas_sample(cls, settings: dict[str, Any]):
+        """Build's canvas: the whole leaf with the walkers TRUE TO SIZE along its bottom, spread out as they walk live
+        (user 2026-12-10 "do they actually look like this live so big?": the pop-up's close-up strip, fitted to
+        the leaf, drew them about 3x too big)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        s = {**cls.defaults, **settings}
+        w, h = (TALL_W, TALL_H) if s.get("follows") else (W, H)
+        n = len(SAMPLE_NAMES)
+        return cls._sample_walkers(s, None, w, h, [w * (i + 0.5) / n for i in range(n)]).paint()
+
+    @classmethod
+    def _sample_walkers(cls, s: dict[str, Any], simulation: str | None, w: int, h: int, xs: list[float]):
+        from sprigcast.community import SAMPLE_NAMES
+
+        side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
+        colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
+        floor = h - FLOOR
+        d = drawn.Drawn(w, h)
         for i, name in enumerate(SAMPLE_NAMES):
             kind = find(name)
             sprite = PICTURES.sprite(kind.num, False, side, i % 2 == 0) if kind else None
             if sprite is None:
                 continue
-            x = gap * (i + 0.5)  # close together at the left, so the Preview can show them big (Dew, V1 build 9)
+            x = xs[i]  # the Preview: close together at the left, so it can show them big (Dew, V1 build 9)
             sw, sh = sprite.width(), sprite.height()
             top = floor - sh
             d.image(f"walker:{kind.num}:0:{side}:{int(i % 2 == 0)}", sprite, x - sw / 2, top, sw, sh)
@@ -648,9 +670,7 @@ class ChatWalkersSource(Source):
                 y -= bubble.height() + 4
                 d.image(f"walker-bubble:{said}:{side}:{colours}", bubble, x - bubble.width() / 2, y,
                         bubble.width(), bubble.height())
-        band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
-        wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
-        return d.paint().copy(0, H - band, wide, band)
+        return d
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -1180,6 +1200,7 @@ def extension_card_status() -> tuple[bool, str]:
 
 
 ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
+ChatWalkersSource.card_link_fields = {"Twitch Extension": ("extension_code",)}  # the code: only until paired
 
 _EXTENSION_KINDS = frozenset(extension_link.KINDS)
 

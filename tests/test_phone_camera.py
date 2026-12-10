@@ -10,6 +10,7 @@ import ssl
 import tempfile
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -582,7 +583,7 @@ def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
     caps = json.loads(_get(phone + "/caps", key=key)[1])
     assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
     assert caps["kinds"] == ["screen", "camera"]  # a camera may stream straight to the engine too (Hemlock idea 1)
-    assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
+    assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0, "soundBehindMs": None}
     assert _status(phone + "/health") == 401
     assert _status(phone + "/stream", b"x") == 401
     assert server.stream_port("code1") is None
@@ -942,4 +943,230 @@ def test_a_phone_hears_how_far_behind_the_pc_is_without_asking(server, monkeypat
     monkeypatch.setattr(phone_server.StreamRelay, "behind_ms", lambda self: next(behind, 0))
     _stream_to(server, key, [b"\x47" * 188, b"\x47" * 188, b"\x47" * 188, b"\x47" * 188])
     health = [d for n, d in told if n == "phone.health"]
-    assert health == [{"code": "code1", "behindMs": 250}, {"code": "code1", "behindMs": 0}]  # then quiet
+    assert health == [{"code": "code1", "behindMs": 250, "soundBehindMs": None},
+                      {"code": "code1", "behindMs": 0, "soundBehindMs": None}]  # then quiet
+
+
+def _ts(pid: int, payload: bytes, start: bool = False, random_access: bool = False) -> bytes:
+    """One 188-byte TS packet (padded with an adaptation field when the payload is short)."""
+    room = 184
+    if random_access or len(payload) < room:
+        fill = room - len(payload) - 2  # adaptation field: its length byte and flags byte, then stuffing
+        head = bytes([0x47, (0x40 if start else 0) | pid >> 8, pid & 0xFF, 0x30])
+        return head + bytes([1 + fill, 0x40 if random_access else 0]) + b"\xff" * fill + payload
+    return bytes([0x47, (0x40 if start else 0) | pid >> 8, pid & 0xFF, 0x10]) + payload[:room]
+
+
+def _pes(stream_id: int, pts: int, es: bytes) -> bytes:
+    b = bytes([0x21 | ((pts >> 29) & 0x0E), (pts >> 22) & 0xFF, 0x01 | ((pts >> 14) & 0xFE), (pts >> 7) & 0xFF,
+               0x01 | ((pts << 1) & 0xFE)])
+    return b"\x00\x00\x01" + bytes([stream_id, 0, 0, 0x80, 0x80, 5]) + b + es
+
+
+def _pmt(video_pid: int, stream_type: int) -> bytes:
+    streams = bytes([stream_type, 0xE0 | video_pid >> 8, video_pid & 0xFF, 0xF0, 0])
+    streams += bytes([0x0F, 0xE1, 0x01, 0xF0, 0])  # AAC on 0x101
+    body = bytes([0, 1, 0xC1, 0, 0, 0xE1, 0x00, 0xF0, 0]) + streams + b"\0\0\0\0"
+    table = bytes([0x02, 0xB0 | (len(body) >> 8), len(body) & 0xFF]) + body
+    return _ts(0x1000, b"\x00" + table, start=True)
+
+
+def test_after_a_dropout_the_picture_starts_again_at_a_keyframe(caplog):
+    """Relay list (c), user "All" 2026-12-10: after the engine missed part of the picture, the picture's packets
+    wait for the next keyframe (sound goes on) instead of smearing until then, and the phone is asked for one."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    asked = []
+    relay = phone_server.StreamRelay(on_open=lambda: asked.append(1))
+    try:
+        mine = relay.begin()
+        idr = _ts(0x100, _pes(0xE0, 9000, b"\x00\x00\x00\x01\x09\xf0\x00\x00\x00\x01\x67\x42" + b"\0" * 20), start=True)
+        p_frame = _ts(0x100, _pes(0xE0, 12000, b"\x00\x00\x00\x01\x09\xf0\x00\x00\x00\x01\x41\x9a" + b"\0" * 20),
+                      start=True)
+        more = _ts(0x100, b"\x11" * 184)
+        sound = _ts(0x101, _pes(0xC0, 9000, b"\xff\xf1" + b"\0" * 20), start=True)
+        assert all(len(p) == 188 for p in (idr, p_frame, more, sound))
+        relay.send(mine, _pmt(0x100, 0x1B) + idr)
+        assert relay.video_pid == 0x100 and relay.hevc is False
+        relay._skip_until = time.monotonic() + phone_server.SKIP_FOR_S  # (as a dropout sets it)
+        data, n = relay._look_through(p_frame + more + sound + idr + more, 5 * 188, time.monotonic())
+        assert data == sound + idr + more and n == 3 * 188  # the damaged picture left out, sound kept
+        assert relay._skip_until == 0.0 and relay.skipped == 2 * 188
+        assert "starts again at a keyframe" in caplog.text
+        relay._skip_until = time.monotonic() - 1  # no keyframe in time: the picture goes on as it is
+        data, n = relay._look_through(p_frame, 188, time.monotonic())
+        assert data == p_frame and relay._skip_until == 0.0
+    finally:
+        relay.close()
+
+
+def test_keyframes_are_found_in_hevc_too():
+    hevc_idr = _ts(0x100, _pes(0xE0, 0, b"\x00\x00\x00\x01\x40\x01\x0c" + b"\0" * 20), start=True)  # VPS
+    hevc_p = _ts(0x100, _pes(0xE0, 0, b"\x00\x00\x00\x01\x02\x01\xd0" + b"\0" * 20), start=True)  # TRAIL_R
+    h264_p = _ts(0x100, _pes(0xE0, 0, b"\x00\x00\x00\x01\x41\x9a" + b"\0" * 20), start=True)
+    assert phone_server.starts_keyframe(hevc_idr, True) and not phone_server.starts_keyframe(hevc_p, True)
+    assert not phone_server.starts_keyframe(h264_p, False) and not phone_server.starts_keyframe(h264_p, None)
+    assert phone_server.pmt_video(_pmt(0x100, 0x24)) == (0x100, True)
+    assert phone_server.starts_keyframe(_ts(0x100, b"\0" * 10, start=True, random_access=True), None)
+    assert phone_server.pes_start(_ts(0x101, _pes(0xC0, 123456, b"x"), start=True)) == (0x101, 0xC0, 123456)
+
+
+def test_sound_behind_and_a_paused_camera():
+    """Relay list (b)/(d): phone.health says how far the sound arrives behind the picture; a camera stream that
+    goes quiet while still open is paused on the phone (a screen isn't: it sends nothing while it doesn't change)."""
+    relay = phone_server.StreamRelay()
+    try:
+        mine = relay.begin()
+        now = time.monotonic()
+        relay._times = {"video": (90000 * 10, now), "audio": (90000 * 10 - 27000, now)}  # sound 300 ms older
+        assert relay.sound_behind_ms() == 300
+        relay._times["audio"] = (90000 * 10, now - 5)
+        assert relay.sound_behind_ms() is None  # not heard lately: not known
+        relay.send(mine, _ts(0x100, b"\0" * 184))
+        relay.open, relay.kind = 1, "camera"
+        assert not relay.paused()
+        relay.last -= phone_server.PAUSED_AFTER_S + 0.1
+        assert relay.paused()
+        relay.kind = "screen"
+        assert not relay.paused()
+    finally:
+        relay.close()
+
+
+def test_the_pop_up_says_when_windows_firewall_keeps_phones_out(tmp_path, monkeypatch):
+    """Phone link list (user "All" 2026-12-10): a closed "Allow access?" box or a Public network kept phones out
+    with no word why. The pop-up says which, with the one-click fix; a phone that connects hides it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import firewall, phone_camera
+
+    app = QApplication.instance() or QApplication([])
+    srv = phone_server.PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    srv.use(["code1"])
+    allowed = []
+    monkeypatch.setattr(firewall, "allow", lambda ports: allowed.append(list(ports)) or True)
+    monkeypatch.setattr(phone_camera, "_look_after", lambda: firewall.Verdict(allowed=True))
+
+    class Grab:
+        def __call__(self, source_id, back, raw, limit):
+            pass
+
+        def stop(self):
+            pass
+
+    try:
+        dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
+                                          source_id="browser-1", grab=Grab())
+        dialog.show()
+        dialog._wall = firewall.Verdict(blocked=True)
+        dialog._show_wall(False)
+        app.processEvents()
+        assert dialog.wall.isVisible() and "Windows Firewall" in dialog.wall.text()
+        assert dialog.wall_fix.text() == "Allow phones"
+        import os
+        shots = os.environ.get("SPRIGCAST_SHOTS")
+        if shots:
+            dialog.grab().save(os.path.join(shots, "phone-firewall-note.png"))
+        dialog._show_wall(True)  # a phone got through: nothing to say
+        assert not dialog.wall.isVisible()
+        dialog._show_wall(False)
+        dialog.wall_fix.click()
+        assert allowed and allowed[0][0] == srv.phone_port
+        assert not dialog.wall_fix.isVisible()
+        dialog._wall = firewall.Verdict(public=True, allowed=False)
+        dialog._show_wall(False)
+        assert "Public" in dialog.wall.text() and dialog.wall_fix.text() == "Open network settings"
+        dialog.accept()
+    finally:
+        srv.stop()
+
+
+def _health(**kw):
+    h = {"live": True, "fps": 30.0, "pictures": 100, "shown": 100, "since_picture_ms": 30.0, "sound": True,
+         "sound_waiting_ms": 0.0, "cushion_ms": 80.0, "sound_ran_dry": 0, "sound_behind_ms": 40.0}
+    h.update(kw)
+    return h
+
+
+def test_the_health_line_says_what_was_measured():
+    """Phone link list (user "All" 2026-12-10): "Live · 30 fps · 80 ms · sound on", only from what the engine
+    measured."""
+    from sprigcast.sources import phone_stream
+
+    assert phone_stream.health_words(_health()) == "Live · 30 fps · 80 ms · sound on"
+    assert phone_stream.health_words(_health(sound=False)) == "Live · 30 fps · 80 ms · no sound"
+    assert phone_stream.health_words(_health(sound_behind_ms=150.0)) == "Live · 30 fps · 80 ms · sound 150 ms late"
+    assert phone_stream.health_words(_health(sound_behind_ms=None)) == "Live · 30 fps · 80 ms · sound on"
+    assert phone_stream.health_words(_health(since_picture_ms=3500.0)) == "No picture for 3 s"
+    assert phone_stream.health_words(_health(live=False)) == "Waiting for the phone's first picture"
+    assert phone_stream.health_words(None) == ""
+
+
+def test_test_phone_checks_picture_sound_sync_and_turning(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import phone_camera
+    from sprigcast.sources import phone_stream
+
+    test = phone_stream.PhoneTest()
+    for i in range(16):
+        test.take(_health(sound_ran_dry=0), (1280, 720) if i < 8 else (720, 1280))
+    assert test.lines() == [(True, "Picture: 30 fps, smooth"), (True, "Sound: coming"),
+                            (True, "Sync: sound and picture in step (40 ms)"),
+                            (True, "Turning: the picture turned with the phone")]
+    test = phone_stream.PhoneTest()
+    test.take(_health(fps=12.0, sound=False), (1280, 720))
+    test.take(_health(fps=12.0, sound=False), (1280, 720))
+    lines = test.lines()
+    assert not lines[0][0] and "choppy" in lines[0][1] and lines[1] == (False, "Sound: none came (is the app's sound on?)")
+    assert lines[2][0] is None and "not tried" in lines[2][1]
+    test = phone_stream.PhoneTest()
+    test.take(_health(sound_ran_dry=1, sound_behind_ms=-200.0, since_picture_ms=900.0), None)
+    test.take(_health(sound_ran_dry=4, sound_behind_ms=-200.0), None)
+    lines = test.lines()
+    assert "stopped for 900 ms" in lines[0][1] and lines[1] == (False, "Sound: coming, but ran out 3 times (gaps you may hear)")
+    assert lines[2] == (False, "Sync: sound 200 ms early")
+    assert phone_stream.PhoneTest().lines() == [(False, "Picture: none came from the phone")]
+
+    # The pop-up: the health line, the button, the result
+    app = QApplication.instance() or QApplication([])
+    srv = phone_server.PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    monkeypatch.setattr(srv, "connected", lambda code: True)
+    srv.use(["code1"])
+
+    class Player:
+        def live_health(self):
+            return _health()
+
+    stream = types.SimpleNamespace(player=Player(), size=(1280, 720))
+    monkeypatch.setitem(phone_stream._open, "browser-1", stream)
+
+    class Grab:
+        def __call__(self, source_id, back, raw, limit):
+            pass
+
+        def stop(self):
+            pass
+
+    try:
+        dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
+                                          source_id="browser-1", grab=Grab())
+        dialog.show()
+        assert dialog.status.text() == "Live · 30 fps · 80 ms · sound on" and dialog.test.isVisible()
+        monkeypatch.setattr(phone_camera, "TEST_S", 0.0)
+        dialog._start_test()
+        assert not dialog.test.isVisible()
+        dialog._test_tick()
+        assert dialog._test is None and "Picture: 30 fps, smooth" in dialog.result.text()
+        assert dialog.test.isVisible()
+        import os
+        shots = os.environ.get("SPRIGCAST_SHOTS")
+        if shots:
+            app.processEvents()
+            dialog.grab().save(os.path.join(shots, "phone-test-result.png"))
+        dialog.accept()
+    finally:
+        srv.stop()

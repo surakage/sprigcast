@@ -293,3 +293,29 @@ def test_a_plugins_news_gets_no_problem_tag_on_its_row(monkeypatch):
     assert plain_problem(off_air, "test_walk") is None
     assert short_status("couldn't speak: no voice", "test_walk") == "problem"
     assert short_status("camera not found", "camera") == "not found"  # built-in leaves as before
+
+
+def test_a_clipping_sound_gets_a_one_click_fix_level():
+    """Mikedog151's mic at +7 dB (export 2026-12-09-1754): the warning offers Lower by 10 dB, which moves its fader."""
+    changed = []
+    c = _checkup(loudest={"mic": 7.0, "desk": -30}, set_sound=lambda sid, changes: changed.append((sid, changes)))
+    clip = next(f for f in examine(c) if "is clipping" in f.text)
+    words, run = clip.act
+    assert words == "Lower by 10 dB"
+    run()
+    assert changed == [("mic", {"volume_db": -10.0})]
+    assert next(f for f in examine(_checkup(loudest={"mic": 7.0})) if "is clipping" in f.text).act is None  # no hook
+
+
+def test_the_doctor_has_its_title_and_a_close_x():
+    """(sweep #25, Q2) Stream Doctor's own name at the top and the red × that closes it, like every V1 pop-up."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from sprigcast.app.doctor import DoctorDialog
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    dialog = DoctorDialog(lambda: _checkup(has_key=lambda ref: False), listen=0)
+    assert any(label.text() == "Stream Doctor" for label in dialog.findChildren(QLabel))
+    dialog.show()
+    dialog.close_x.click()
+    assert not dialog.isVisible()
