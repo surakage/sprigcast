@@ -1,5 +1,4 @@
 // Screen readers (TalkBack, VoiceOver) hear the app's own chips and tabs as buttons that say whether they're on.
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
