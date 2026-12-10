@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 55
+#define SC_INTERFACE_VERSION 56
 
 enum {
     SC_OK = 0,
@@ -569,6 +569,10 @@ SC_API int sc_engine_stats_get(sc_engine *engine, sc_engine_stats *out);
 #define SC_REDRAW_SECOND 4     /* a still canvas's once-a-second refresh */
 #define SC_REDRAW_OTHER 5      /* sprigs nested too deep to look through, or a bloom it doesn't have */
 SC_API int sc_engine_redraws_take(sc_engine *engine, uint64_t *ids, uint32_t *counts, int max, int *count);
+/* What each source cost the frame thread since the last call (next-level item 15), most first: milliseconds of
+ * the engine's own work on its pictures (asked for, taken, uploaded, copied, drawn into its list), not the graphics
+ * card's time. Off: SPRIGCAST_NO_SOURCE_COSTS=1 (nothing is counted). */
+SC_API int sc_engine_costs_take(sc_engine *engine, uint64_t *ids, float *ms, int max, int *count);
 /* One line, in words, of what the engine holds for its sources: textures on the card, staging copies in memory,
  * sprig drawings, browser pages' shared textures open, pictures kept for a rebuild. */
 SC_API int sc_engine_memory_note(sc_engine *engine, char *out, int size);
@@ -1049,6 +1053,9 @@ typedef struct sc_media_live {
     double sound_behind_ms;    /* the sound heard this far behind its picture, smoothed (negative: ahead) */
 } sc_media_live;
 SC_API int sc_media_live_get(sc_media *media, sc_media_live *out);
+/* CPU seconds the player's reading and decoding thread has used since it opened (next-level item 15: what each
+ * source costs). A camera with SprigCast's own reader counts the decoding here, not the reader's own thread. */
+SC_API int sc_media_cpu_seconds(sc_media *media, double *seconds);
 /* The picture on screen now on the file's clock, if it isn't the one *seen names (start *seen at 0; each taker
  * keeps its own): copied into `out` (`capacity` bytes) and described in *picture, and *seen is updated. Returns
  * SC_MEDIA_NO_PICTURE ... SC_MEDIA_TOO_SMALL, or a negative SC_ERR_*. Never waits for the decoder. */

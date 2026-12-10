@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 55  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 56  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -461,6 +461,8 @@ def _lib():
         "sc_engine_memory_note": (c_int, [vp, ctypes.c_char_p, c_int]),
         "sc_engine_redraws_take": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint32), c_int,
                                            ctypes.POINTER(c_int)]),
+        "sc_engine_costs_take": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(c_float), c_int,
+                                         ctypes.POINTER(c_int)]),
         "sc_engine_canvas_read": (c_int, [vp, c_int, vp, c_int, c_int]),
         "sc_engine_canvas_watch": (c_int, [vp, c_int, c_int, c_int, c_int]),
         "sc_engine_canvas_take": (c_int, [vp, c_int, vp, c_int, c_int, ctypes.POINTER(ctypes.c_uint64),
@@ -1386,6 +1388,14 @@ class Engine:
         _check(_need().sc_engine_redraws_take(self.handle, ids, counts, most, ctypes.byref(n)))
         return {int(ids[i]): int(counts[i]) for i in range(n.value)}
 
+    def costs_take(self, most: int = 64) -> dict[int, float]:
+        """What each source cost the engine's frame thread since the last call, most first (source key ->
+        milliseconds of its own work on that source's pictures; not the graphics card's time). Next-level item 15:
+        divide by the seconds between calls for "ms a second". Empty with SPRIGCAST_NO_SOURCE_COSTS=1."""
+        ids, ms, n = (ctypes.c_uint64 * most)(), (ctypes.c_float * most)(), ctypes.c_int(0)
+        _check(_need().sc_engine_costs_take(self.handle, ids, ms, most, ctypes.byref(n)))
+        return {int(ids[i]): round(float(ms[i]), 3) for i in range(n.value)}
+
     def read_bgra(self, index: int) -> bytes:
         """Canvas ``index`` as BGRA bytes from a frame drawn after this call. Tests and screenshots only."""
         if index not in self._sizes:
@@ -1820,6 +1830,7 @@ def _media_sigs() -> dict:
         "sc_media_set_shrink": (c_int, [vp, ctypes.c_float]),
         "sc_media_info_get": (c_int, [vp, ctypes.POINTER(MediaInfo)]),
         "sc_media_live_get": (c_int, [vp, ctypes.POINTER(MediaLive)]),
+        "sc_media_cpu_seconds": (c_int, [vp, ctypes.POINTER(ctypes.c_double)]),
         "sc_media_video_frame": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(MediaPicture), vp,
                                          ctypes.c_size_t]),
         "sc_media_read_audio": (c_int, [vp, vp, c_int, c_int]),
@@ -2165,6 +2176,12 @@ class MediaPlayer:
             "sound_ran_dry": int(got.sound_ran_dry),
             "sound_behind_ms": round(got.sound_behind_ms, 1) if got.sync_measured else None,
         }
+
+    def cpu_seconds(self) -> float:
+        """CPU seconds its reading and decoding thread has used since it opened (next-level item 15)."""
+        got = ctypes.c_double(0.0)
+        _check(self._call(self._lib.sc_media_cpu_seconds, ctypes.byref(got)))
+        return float(got.value)
 
     def video_frame(self):
         """The picture on screen now, if it isn't the one this took last: (array, channel order), with the order as the compositors
