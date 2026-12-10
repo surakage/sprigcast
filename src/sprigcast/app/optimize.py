@@ -624,6 +624,10 @@ def network_trouble(streamers, started: float) -> list[str]:
             shared = "" if own is not None else " (its shared encoder)"
             bits.append(f"auto-pilot lowered{shared} {pilot.steps_down} time{'s' if pilot.steps_down != 1 else ''}"
                         + (f", first at {first}" if first else ""))
+        if pilot is not None and getattr(pilot, "pc_busy", 0):
+            when = ", ".join(at(t) for t in getattr(pilot, "pc_busy_at", [])[:3])
+            bits.append("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
+                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize")
         if bits:
             lines.append(f"{getattr(st, 'name', '?')}: " + "; ".join(bits))
     return lines
