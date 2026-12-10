@@ -70,6 +70,14 @@ frame thread never waits on Python. A source uploaded twice before a frame only 
 that runs long skips the frame times it missed (counted as `late`) instead of queueing them. With no canvases and
 no previews the thread sleeps.
 
+**Only what shows is drawn.** A canvas whose bloom has nothing that changed or moves by itself keeps its last
+picture (drawn again once a second). In a bloom where something moves, the items under a picture that covers the
+whole canvas with no see-through pixel aren't drawn: a camera, capture card or video (YUV, RGB, BGRX) placed over
+everything, upright and uncut, with only colour filters (no fade, key, opacity, shape, blur or move). A full-screen
+game over a background picture and its frames costs one picture's drawing, not three (both engines;
+`compose_math.h` `covers_target`, `keeps_opaque`). The log says so once; `SPRIGCAST_NO_HIDDEN_SKIP=1` draws
+everything.
+
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
 

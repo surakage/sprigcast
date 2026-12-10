@@ -135,6 +135,7 @@ struct Compositor {
     ComPtr<ID3D11SamplerState> border;                   // past the picture's edge is see-through
     std::unordered_map<uint64_t, ComPtr<ID3D11PixelShader>> shaders;
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
     // The engine counts its frames here: a picture already drawn through its shader this frame (the same item
     // on a second canvas) is used again. 0 (a device used on its own) = drawn each time.
     uint64_t frame = 0;

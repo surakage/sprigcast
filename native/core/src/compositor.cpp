@@ -59,6 +59,7 @@ struct Piece {
     float yuv[3] = {0, 0, 0};
     double detail = 0;            // picture pixels per layout pixel, 0 = none
     int size_w = 0, size_h = 0;   // the size the item is laid out with
+    bool opaque = false;          // a source with no see-through pixels (sc::opaque_format)
 };
 
 void set_compositor_state(sc_device &dev);  // below: what every piece is drawn with
@@ -180,6 +181,7 @@ struct Renderer {
         p.pic_w = s.pic_w;
         p.pic_h = s.pic_h;
         p.planar = s.planar;
+        p.opaque = sc::opaque_format(s.format, s.planar);
         std::memcpy(p.yuv, s.yuv, sizeof p.yuv);
         p.premul = s.format == SC_FMT_PBGRA || s.premultiplied;
         switch (s.format) {
@@ -594,11 +596,42 @@ struct Renderer {
         target = nullptr;
     }
 
+    // The item covers the whole width x height target with no see-through pixel, so nothing under it shows
+    // (sc::covers_target, compose_math.h).
+    bool covers_all(const sc_item &it, int width, int height) {
+        if (it.fade < 1.0f || lean || laid_over(it, width, height)) return false;
+        const sc_item &shown = shown_by(it);
+        if (shown.part) return false;
+        Piece p;
+        if (!piece_for(shown, p) || !p.view || !p.opaque) return false;
+        const sc_effects &fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size())
+                                   ? snap.effects[static_cast<size_t>(it.effects)] : no_effects();
+        if (!sc::keeps_opaque(fx)) return false;
+        Corner q[4];
+        return item_quad(it, p.size_w, p.size_h, q) && sc::covers_target(q, width, height);
+    }
+
+    // The first item that shows: the top one that covers everything (covers_all), or the bottom one.
+    int first_shown(const sc_item *items, int count, int width, int height) {
+        if (!sc::hidden_skip_on()) return 0;
+        for (int i = count - 1; i > 0; --i) {
+            if (covers_all(items[i], width, height)) {
+                if (!dev.comp.hidden_said) {
+                    dev.comp.hidden_said = true;
+                    sc::log_line(SC_LOG_INFO, "engine: a picture covers the whole canvas, so what's under it isn't "
+                                              "drawn (SPRIGCAST_NO_HIDDEN_SKIP=1 draws it all)");
+                }
+                return i;
+            }
+        }
+        return 0;
+    }
+
     void draw_items(const sc_item *items, int count, ID3D11RenderTargetView *to, int width, int height) {
         const float clear[4] = {0, 0, 0, 0};
         c->ClearRenderTargetView(to, clear);
         bind_target(to, width, height);
-        for (int i = 0; i < count; ++i) draw_item(items[i], width, height);
+        for (int i = first_shown(items, count, width, height); i < count; ++i) draw_item(items[i], width, height);
         unbind();
     }
 
