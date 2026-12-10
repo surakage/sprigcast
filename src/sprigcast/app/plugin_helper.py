@@ -285,8 +285,23 @@ class PluginHost:
                 return False
             self.starts += 1
             log.info("plugin helper started (pid %s)", self.proc.pid)
+            from sprigcast.core import pacing, watchdog
+
+            pacing.helper_processes["plugin helper"] = self._pid  # its memory in the log, and for the watchdog
+            watchdog.restarters["plugin helper"] = self._watchdog_restart
             threading.Thread(target=self._read, args=(self.proc,), name="sprigcast-plugin-pipe", daemon=True).start()
             return True
+
+    def _pid(self) -> int | None:
+        proc = self.proc
+        return proc.pid if proc is not None and proc.poll() is None else None
+
+    def _watchdog_restart(self) -> None:
+        """The watchdog's restart (core/watchdog.py): the helper ends; the pipe reader starts it again."""
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            self._by_watchdog = True
+            proc.kill()
 
     def send(self, message: dict) -> None:
         proc = self.proc
@@ -368,10 +383,14 @@ class PluginHost:
             for source in self._sources.values():
                 source.status = "plugin helper stopped, starting it again"
         if again:
-            log.warning("plugin helper stopped (code %s): starting it again", proc.returncode)
-            from sprigcast.core import helper_health
+            if getattr(self, "_by_watchdog", False):
+                self._by_watchdog = False
+                log.info("plugin helper restarted by the watchdog: starting its sources again")
+            else:
+                log.warning("plugin helper stopped (code %s): starting it again", proc.returncode)
+                from sprigcast.core import helper_health
 
-            helper_health.note_restart("plugin helper", f"code {proc.returncode}")
+                helper_health.note_restart("plugin helper", f"code {proc.returncode}")
             time.sleep(RESTART_AFTER_S)
             with self._lock:
                 sources = list(self._sources.values())
