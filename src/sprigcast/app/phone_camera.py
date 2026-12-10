@@ -45,6 +45,37 @@ def on_air_codes(col, sending: bool) -> set[str]:
     return {s.settings["phone"] for s in col.sources if is_phone(s) and s.id in shown}
 
 
+def blooms_of(col, source_ids) -> dict[str, str]:
+    """For the companion app's leaf cards (phone.cameras bloom): the bloom each of these sources shows in, by name.
+    A bloom on air showing it wins; else the first bloom in the list holding it, however deep in sprigs. Sources in
+    no bloom are left out. Each bloom and sprig is walked once per bloom (as plugin_hooks._walk_on_air)."""
+    wanted = set(source_ids)
+    if not wanted:
+        return {}
+    configs = {s.id: s for s in col.sources}
+    scenes = {s.id: s for s in col.scenes}
+    on_air = [scenes[i] for i in col.active_scenes.values() if i in scenes]
+    blooms = on_air + [s for s in col.scenes if s.kind == "show" and s not in on_air]
+    found: dict[str, str] = {}
+    for bloom in blooms:
+        stack, walked = [bloom], set()
+        while stack and len(found) < len(wanted):
+            scene = stack.pop()
+            if scene is None or scene.id in walked:
+                continue
+            walked.add(scene.id)
+            for item in scene.items:
+                if item.source in wanted and item.source not in found:
+                    found[item.source] = bloom.name
+                config = configs.get(item.source)
+                part = col.part_of(config) if config is not None else None
+                if part is not None:
+                    stack.append(col.shape_for(part, scene.canvas))
+        if len(found) == len(wanted):
+            break
+    return found
+
+
 def phone_kind(settings: dict[str, Any] | None) -> str:
     """ "screen" for a Phone Screen (Wi-Fi) leaf, "camera" for a Phone Camera (and every leaf made before)."""
     return SCREEN if str((settings or {}).get(KIND_KEY) or "") == SCREEN else "camera"

@@ -208,6 +208,11 @@ int draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, i
 // Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current.
 int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time);
 
+// compositor.cpp sc::canvas_moved: where scene `scene` changed since engine frame `since`, for the encoder. On the
+// frame thread; makes no GL calls.
+bool canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uint64_t since, std::vector<float> &out,
+                  uint64_t &now);
+
 // One frame of a Move (move.h) onto the canvas, `progress` 0 .. 1 of the way through, its sprigs drawn first. The
 // context must be current.
 int render_move(sc_canvas &canvas, const sc::MovePlan &plan, double time, float progress);

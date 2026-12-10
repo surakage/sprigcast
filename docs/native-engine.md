@@ -90,11 +90,21 @@ shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_RE
 A sprig's own picture is drawn once a frame whichever canvases show it, and kept from frame to frame while nothing
 in it (its sprigs too) changed or moves by itself (`sc::part_still`). `SPRIGCAST_NO_PART_REUSE=1` draws it for each
 canvas every frame.
+Each frame a writer takes comes with where the canvas changed since its last one (`sc::canvas_moved`, boxes around
+items with a new picture or that move by themselves, `sc::writer_regions`): x264, x265, NVENC and Quick Sync spend
+their bits there. A switch, a transition, a new snapshot, a spin or tilt, or more than 32 boxes gives no hint.
+`SPRIGCAST_NO_MOVING_REGIONS=1` never tells.
 
 **This PC's speed** (`sc_speed_test_run`, Python `sprigcore.speed_test()`, `speed_test.cpp`): a typical bloom (a
 background, a 720p camera, two see-through overlays) drawn on a device of its own, the same with a blurred camera, the
 canvas made NV12 and read back, and the CPU packing a 1080p NV12 picture, each in ms, and a log line. Takes a second
 or so: for Optimize, never on the window's thread or while live.
+**Battery and heat** (`power.h`, `power.cpp`, `power_mac.mm`): looked at every 10 s. On battery (Windows' power
+status, a Mac's power source, Linux's `/sys/class/power_supply`), previews show at most 30 pictures a second; while
+a Mac says it is getting hot (thermal state serious or critical), at most 15. The stream and recording never change.
+The log says each change. Stats: `preview_cap_fps` is the cap whatever the reason, `budget_step` only the frame
+budget's own (so a cap with step 0 is power). `SPRIGCAST_NO_POWER_SAVE=1` turns it off.
+
 **Small PCs** (`memory_cap.h`): on a PC with at most 6 GB of memory (Mike's E2-7110 has 4 GB, shared with its
 graphics chip) the engine keeps less in hand: 8 spare picture buffers and 32 MB of them (not 16 and 96 MB), two
 pictures decoded ahead of a video (not three), a held-back camera at most 64 MB, and at most 16 pictures kept through

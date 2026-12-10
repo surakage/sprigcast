@@ -7,7 +7,7 @@ Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the righ
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -121,6 +121,11 @@ class PlaceDialog(CardDialog):
         self.body.setContentsMargins(20, 6, 16, 6)  # (a little more room for the two columns)
         self.body.addWidget(form)
         self.removed = False
+        # (user 2026-12-10: signing in to YouTube clipped Picture and Save) the form changes after it opens (the
+        # account chip, Sign Out, a sign-in error): fit the card again whenever its rows ask for new room
+        self._refit = QTimer(self, singleShot=True, interval=0)
+        self._refit.timeout.connect(self._fit)
+        form.installEventFilter(self)
 
     def _as_mockup(self, page: StreamPage, hero) -> None:
         """The cards as the V1 mockup draws them (placePop), in the app's own card, field and switch styles:
@@ -210,6 +215,11 @@ class PlaceDialog(CardDialog):
                     if item is not None and item.widget() is not None:
                         item.widget().setParent(self.page._spare)
                 return
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt naming)
+        if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
+            self._refit.start()
+        return super().eventFilter(watched, event)
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().showEvent(event)

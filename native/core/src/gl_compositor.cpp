@@ -940,6 +940,24 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     return SC_OK;
 }
 
+bool sc::gl::canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uint64_t since,
+                          std::vector<float> &out, uint64_t &now) {
+    out.clear();
+    auto &comp = dev.comp;  // (the frame thread's: no lock on a GL device)
+    now = comp.frame;
+    std::shared_ptr<const Snapshot> snap = comp.snapshot;
+    if (!since || since >= now || !moving_regions_on() || !snap || comp.all_changed_at > since) return false;
+    auto found = snap->by_id.find(scene);
+    if (found == snap->by_id.end()) return false;
+    const sc_scene &s = snap->scenes[found->second];
+    Renderer r(dev, *snap, 0.0);
+    if (sc::moved_boxes<Piece>(r, snap->items.data() + s.first_item, s.item_count, width, height, comp.changed_at,
+                               since, out))
+        return true;
+    out.clear();
+    return false;
+}
+
 int sc::gl::render_move(sc_canvas &canvas, const sc::MovePlan &plan, double time, float progress) {
     sc_device &dev = *canvas.device;
     int ready = dev.prepare_compositor();

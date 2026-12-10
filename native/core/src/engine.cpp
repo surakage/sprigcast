@@ -7,6 +7,7 @@
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
 #include "frame_budget.h"
+#include "power.h"
 #include "internal.h"
 #include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
@@ -303,6 +304,7 @@ struct Reader {  // the frame thread's: a small picture and three copies on thei
 struct OutFrame {
     std::vector<uint8_t> data;
     double drawn = 0;
+    std::vector<float> moved;  // where it changed since the output's last frame (sc::writer_regions; empty: no hint)
 };
 
 struct SharedFrame {  // a frame kept on the card: one of its pool's textures, with a reference held
@@ -460,6 +462,7 @@ bool hand_over(Link &l, const OutFrame &f, int w, int h) {
     try {
         int64_t first = 0, pts = 0;
         if (!link_number(l, f.drawn, first, pts)) return l.keep;
+        sc::writer_regions(l.writer, f.moved.data(), static_cast<int>(f.moved.size() / 4));
         link_result(l, sc::writer_feed(l.writer, f.data.data(), w, h, first, pts), pts);
         if (l.ended) return true;
     } catch (...) {
@@ -489,7 +492,7 @@ struct Alive {
 // gives it back through `alive` when done). 0: a spare draw or a frame the writer didn't keep: give it back now.
 // -1: the link ended: Python takes this frame.
 int hand_over_texture(Link &l, const std::shared_ptr<Alive> &alive, int index, int slot, uint64_t pool, int entry,
-                      ID3D11Texture2D *texture, double drawn);
+                      ID3D11Texture2D *texture, double drawn, const std::vector<float> &moved);
 
 struct OutputWant {  // the frame thread's copy of what Python asked for
     int width = 0, height = 0, scale = 0;
@@ -510,6 +513,8 @@ struct OutReader {  // the frame thread's: an output's two planes and three copi
     bool pending[3] = {false, false, false};
     double drawn[3] = {0, 0, 0};
     uint64_t serial[3] = {0, 0, 0};
+    std::vector<float> moved[3];  // where each copy's frame changed (OutFrame::moved)
+    uint64_t moved_since = 0;     // the device frame its last frame was drawn in (sc::canvas_moved)
     int next = 0;
     double camera_at = -1e9;  // when the last frame for the virtual camera alone was drawn
     // output_due's: the frame number the last draw for a linked writer got (the link's own `last` lags while that
@@ -584,6 +589,7 @@ struct sc_engine {
     uint64_t detach_asked = 0, detach_done = 0;
     sc_engine_stats stats{};
     sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    sc::PowerWatch power;    // the frame thread's (power.h): battery and heat
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
@@ -603,6 +609,10 @@ struct sc_engine {
         uint64_t why = 0;   // what made it need drawing, while it waits for a frame someone takes (SC_REDRAW_*, a source)
     };
     Still still[SC_ENGINE_CANVASES];
+    // Next-level item 7: each canvas's bloom as last drawn, and the device frame it was last drawn whole (a switch,
+    // a transition, its first picture): what moved since an output's last frame is only told after that.
+    uint64_t moved_scene[SC_ENGINE_CANVASES] = {};
+    uint64_t whole_at[SC_ENGINE_CANVASES] = {};
     // Canvases drawn again because of this source (its new picture, or a filter that moves), since Python last asked
     // (sc_engine_redraws_take): what keeps a bloom from being still. Under `state`.
     std::unordered_map<uint64_t, uint32_t> redrawn_by;
@@ -1106,6 +1116,30 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
     r.last = now;
 }
 
+// Next-level item 7: where the frame just drawn for a linked output changed since that output's last one (boxes for
+// sc::writer_regions; empty: no hint), and `since` moved on to this frame. Only for an output a writer takes. The
+// device's lock is held (output_back).
+void moved_since_last(sc_engine &e, int index, int slot, const sc_canvas &canvas, uint64_t &since,
+                      std::vector<float> &out) {
+    out.clear();
+    {
+        std::lock_guard<std::mutex> st(e.state);
+        if (!e.outputs[index][slot].link) {
+            since = 0;
+            return;
+        }
+    }
+    uint64_t now = 0;
+    const uint64_t scene = e.moved_scene[index];
+    const bool hint = scene && e.whole_at[index] <= since &&
+                      sc::canvas_moved(*e.dev, scene, canvas.width, canvas.height, since, out, now);
+    if (!hint) {
+        out.clear();
+        now = e.dev->comp.frame;
+    }
+    since = now;
+}
+
 // A shared output's frame: drawn as NV12 into a free texture of its pool and queued for the encoder, which reads
 // it on the card. No free texture (the encoder is behind): this frame is missed and counted.
 void share_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, const OutputWant &want, double drawn) {
@@ -1201,8 +1235,10 @@ void share_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, cons
         if (link) out.busy[free] = true;  // the writer's until it gives it back
     }
     if (link) {  // a writer whose encoder takes frames on the card: straight to it, nothing through Python
+        moved_since_last(e, index, slot, *canvas, r.moved_since, r.moved[0]);
         const int taken =
-            hand_over_texture(*link, e.alive, index, slot, r.pool, free, r.entries[free].texture.Get(), drawn);
+            hand_over_texture(*link, e.alive, index, slot, r.pool, free, r.entries[free].texture.Get(), drawn,
+                              r.moved[0]);
         std::lock_guard<std::mutex> st(e.state);
         Output &out = e.outputs[index][slot];
         if (link->ended.load() && out.link == link) out.link.reset();
@@ -1283,6 +1319,7 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         dev.context->Unmap(r.uvs[s].Get(), 0);
         dev.context->Unmap(r.ys[s].Get(), 0);
         frame.drawn = r.drawn[s];
+        frame.moved.swap(r.moved[s]);
         std::shared_ptr<Link> link;
         {
             std::lock_guard<std::mutex> st(e.state);
@@ -1350,16 +1387,18 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
     r.pending[s] = true;
     r.drawn[s] = drawn;
     r.serial[s] = want.serial;
+    moved_since_last(e, index, slot, *canvas, r.moved_since, r.moved[s]);
     r.next = (s + 1) % 3;
 }
 
 int hand_over_texture(Link &l, const std::shared_ptr<Alive> &alive, int index, int slot, uint64_t pool, int entry,
-                      ID3D11Texture2D *texture, double drawn) {
+                      ID3D11Texture2D *texture, double drawn, const std::vector<float> &moved) {
     std::lock_guard<std::mutex> hold(l.use);
     if (!l.writer) return -1;
     try {
         int64_t first = 0, pts = 0;
         if (!link_number(l, drawn, first, pts)) return 0;
+        sc::writer_regions(l.writer, moved.data(), static_cast<int>(moved.size() / 4));
         auto done = [alive, index, slot, pool, entry] {
             std::lock_guard<std::mutex> a(alive->m);
             if (alive->engine) alive->returned.push_back(Alive::Returned{index, slot, pool, entry});
@@ -2000,6 +2039,11 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             std::lock_guard<std::mutex> lock(e.state);
             if (e.redrawn_by.size() < 4096 || e.redrawn_by.count(why)) ++e.redrawn_by[why];
         }
+        if (run.on || !cfg.scene || still.scene != cfg.scene || why == SC_REDRAW_STARTED) {
+            std::lock_guard<std::mutex> lock(e.dev->lock);
+            e.whole_at[i] = e.dev->comp.frame;
+        }
+        e.moved_scene[i] = cfg.scene;
         still.valid = false;  // until this frame's drawing is done (a transition's never counts)
         still.why = run.on ? SC_REDRAW_SWITCH : 0;
         if (run.on) {
@@ -2111,6 +2155,10 @@ void tick(sc_engine &e) {
     if (e.dev) {
         std::lock_guard<std::mutex> lock(e.dev->lock);
         sources = static_cast<int>(e.dev->comp.sources.size());
+    }
+    if (e.power.poll(seconds)) {  // on battery or hot: previews slower (power.h); the stream is unchanged
+        e.budget.set_floor(e.power.floor());
+        log_line(SC_LOG_INFO, e.power.what());
     }
     {
         std::lock_guard<std::mutex> lock(e.state);

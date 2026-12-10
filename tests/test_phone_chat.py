@@ -246,6 +246,14 @@ def test_phone_tally_says_when_the_leaf_is_on_air(tmp_path, monkeypatch):
     assert [c["onAir"] for c in api.run("phone.cameras", {})["cameras"]] == [True, False]
     col.active_scenes["horizontal"] = "brb-h"
     assert phone_camera.on_air_codes(col, True) == {"abc123", "def456"}  # (the vertical Chatting still shows the sprig)
+    # bloom (Briar's leaf cards): the bloom on air showing it, else the first holding it; none: left out
+    names = {s.id: s.name for s in col.scenes}
+    cards = api.run("phone.cameras", {})["cameras"]
+    assert cards[1]["bloom"] == names["brb-h"]
+    assert cards[0]["bloom"] in {names[i] for i in col.active_scenes.values()}  # its sprig shows in one on air
+    col.sources.append(SourceConfig(id="phone-3", name="Phone Three", kind="browser", settings={"phone": "ghi789"}))
+    assert "bloom" not in api.run("phone.cameras", {})["cameras"][2]
+    assert phone_camera.blooms_of(col, []) == {}
 
 
 def test_phone_thumb_and_stream_marker(tmp_path, monkeypatch):

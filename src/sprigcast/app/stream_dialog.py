@@ -89,6 +89,15 @@ CONNECTED_CHIP = ("QLabel { background: " + theme.pearl_fill("#5fdd97") + ";"  #
 _GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
             + theme.SAVE_COLORS)
 
+ACCOUNT_LETTERS = 26  # a longer account name is shortened in its chip (the tooltip has it whole)
+
+
+def _short_name(name: str) -> str:
+    """The account chip's words: the name, cut with "…" when it's long, so the account line never pushes the card
+    wider than the screen."""
+    return name if len(name) <= ACCOUNT_LETTERS else name[:ACCOUNT_LETTERS - 1].rstrip() + "…"
+
+
 class Segment(QFrame):
     """A row of choices in one dark rounded strip (V1): Horizontal | Vertical, or Qualities 1 to 5.
 
@@ -1063,7 +1072,7 @@ class StreamPage(QWidget):
             gives_key = (output.service or "") in service_signin.GIVES_KEY
             # A key's account outlives a sign-out (the key still works); TikTok's sign-in is the whole story.
             name = central or (output.account if gives_key else "")
-            self.signin_state.setText(f"✓&nbsp; <b>{html.escape(name)}</b>" if name else "")
+            self.signin_state.setText(f"✓&nbsp; <b>{html.escape(_short_name(name))}</b>" if name else "")
             self.signin_state.setToolTip(tr("Signed in as {name}", name=name) if name else "")
             self.signin_state.setStyleSheet(CONNECTED_CHIP if name else "")
             self.signin_state.setVisible(bool(name))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
@@ -1080,7 +1089,7 @@ class StreamPage(QWidget):
             # V1: a green dot and the account, or "Not connected"
             # (user 2026-12-02: "red for not connected and green when connected ... so it's a visual": the red
             # Connect button alone when not connected; a green chip with the account when it is.)
-            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(account)}</b>" if account else "")
+            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(_short_name(account))}</b>" if account else "")
             self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
             self.twitch_label.setStyleSheet(CONNECTED_CHIP if account else "")
             self.twitch_label.setVisible(bool(account))

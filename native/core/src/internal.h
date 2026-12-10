@@ -271,6 +271,12 @@ bool has_scene(sc_device &dev, uint64_t scene);
 // isn't there or sprigs go too deep).
 bool scene_still(sc_device &dev, uint64_t scene, const std::unordered_set<uint64_t> &changed, uint64_t *why = nullptr);
 
+// Next-level item 7: where snapshot scene `scene`, drawn width x height, changed since engine frame `since` (boxes
+// x0, y0, x1, y1 as shares, compose_math.h sc::moved_boxes) for the encoder. `now` gets the device's frame. False
+// (and `out` empty): no hint. Off: SPRIGCAST_NO_MOVING_REGIONS=1. The device's lock must be held.
+bool canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uint64_t since, std::vector<float> &out,
+                  uint64_t &now);
+
 // Draws `picture` into the rectangle x, y, w, h of a target `tw` x `th` (the phase 1 drawing: bilinear, "over"
 // blending, or a plain copy with blend = false). The device's lock must be held.
 int draw_view(sc_device &dev, ID3D11RenderTargetView *target, int tw, int th, ID3D11ShaderResourceView *picture,
