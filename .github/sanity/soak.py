@@ -170,6 +170,51 @@ class Client:
                 return (True, m.get("result")) if m.get("ok") else (False, m.get("error"))
 
 
+class Link:
+    """The Control API, patient: a request with no answer yet (SprigCast still waking 34 plugins on a slow runner,
+    test-0.6-6) is asked again on a fresh connection until `wait` runs out. Answers slower than 5 s are noted."""
+
+    def __init__(self, info_path: Path, alive):
+        self.info_path, self.alive = info_path, alive
+        self.client: Client | None = None
+        self.slow: list[str] = []
+
+    def connect(self, timeout: float = 30) -> None:
+        self.close()
+        self.client = Client(json.loads(self.info_path.read_text(encoding="utf-8")), timeout=timeout)
+
+    def close(self) -> None:
+        if self.client is not None:
+            try:
+                self.client.sock.close()
+            except OSError:
+                pass
+            self.client = None
+
+    def ask(self, action: str, wait: float = 120, **fields):
+        """(ok, result or error). Raises TimeoutError when nothing answered in `wait` s, ConnectionError if the app
+        is gone."""
+        began = time.monotonic()
+        last = ""
+        while time.monotonic() - began < wait:
+            if not self.alive():
+                raise ConnectionError(f"SprigCast closed (asking {action})")
+            try:
+                if self.client is None:
+                    self.connect()
+                self.client.sock.settimeout(max(5.0, min(30.0, wait - (time.monotonic() - began))))
+                answer = self.client.do(action, **fields)
+                took = time.monotonic() - began
+                if took > 5 and len(self.slow) < 50:
+                    self.slow.append(f"{action}: {took:.0f} s")
+                return answer
+            except (OSError, ValueError, KeyError, ConnectionError) as exc:  # a timeout is an OSError
+                last = str(exc) or exc.__class__.__name__
+                self.close()  # half a reply may still come: never reuse that connection
+                time.sleep(2)
+        raise TimeoutError(f"{action}: no answer in {wait:.0f} s ({last})")
+
+
 # Readings -----------------------------------------------------------------------------------------------------
 
 _MODULE = re.compile(r"from sprigcast\.([\w.]+) import")
@@ -368,20 +413,24 @@ def main(argv: list[str] | None = None) -> int:
     log = open(out / "app-output.txt", "wb")  # noqa: SIM115 - open as long as SprigCast runs
     began = time.monotonic()
     proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
-    client, last = None, ""
-    while time.monotonic() - began < 240 and proc.poll() is None:
-        try:
-            client = Client(json.loads((config / "api.json").read_text(encoding="utf-8")))
-            if client.do("app.info")[0]:
+    link = Link(config / "api.json", lambda: proc.poll() is None)
+    try:
+        while True:  # api.json appears once the API listens; the first answer can still take a while
+            if proc.poll() is not None:
+                raise ConnectionError("SprigCast closed while starting")
+            if (config / "api.json").is_file():
                 break
-        except (OSError, ValueError, KeyError, ConnectionError) as exc:
-            client, last = None, str(exc)
-        time.sleep(1)
-    start_s = time.monotonic() - began
-    if client is None:
-        print(f"FAIL: no Control API after {start_s:.0f} s ({last})")
+            if time.monotonic() - began > 240:
+                raise TimeoutError("no api.json after 240 s")
+            time.sleep(1)
+        ok, said = link.ask("app.info", wait=240 - (time.monotonic() - began))
+        if not ok:
+            raise ConnectionError(f"app.info said {said}")
+    except (TimeoutError, ConnectionError) as exc:
+        print(f"FAIL: no Control API after {time.monotonic() - began:.0f} s ({exc})")
         proc.kill()
         return 1
+    start_s = time.monotonic() - began
     print(f"Control API up after {start_s:.1f} s", flush=True)
     pid = proc.pid  # a launcher that hands over is fine: its children are counted too
     try:  # newer builds name the app's own process in api.json
@@ -390,16 +439,21 @@ def main(argv: list[str] | None = None) -> int:
         pass
     meter = Meter(pid)
 
-    ok, blooms = client.do("blooms.list")
-    names = [b["name"] for b in (blooms or {}).get("blooms", []) if not b.get("folder")] if ok else []
+    try:  # still waking the plugins on a slow runner: up to 3 minutes for each of these
+        ok, blooms = link.ask("blooms.list", wait=180)
+        names = [b["name"] for b in (blooms or {}).get("blooms", []) if not b.get("folder")] if ok else []
+        ok, listed = link.ask("sources.list", wait=180)
+        sims = []
+        for s in (listed or {}).get("sources", []) if ok else []:
+            ok2, made = link.ask("plugins.simulations", wait=180, source=s.get("id"))
+            for m in (made or {}).get("simulations", []) if ok2 else []:
+                sims.append((s["id"], m["id"]))
+    except (TimeoutError, ConnectionError) as exc:
+        print(f"FAIL: SprigCast stopped answering after it started ({exc})")
+        proc.kill()
+        return 1
     quiet = next((n for n in names if n != garden["bloom"]), garden["bloom"])
     others = [n for n in names if n != garden["bloom"]] or [garden["bloom"]]
-    ok, listed = client.do("sources.list")
-    sims = []
-    for s in (listed or {}).get("sources", []) if ok else []:
-        ok2, made = client.do("plugins.simulations", source=s.get("id"))
-        for m in (made or {}).get("simulations", []) if ok2 else []:
-            sims.append((s["id"], m["id"]))
     print(f"{len(names)} blooms, {len(sims)} plugin simulations", flush=True)
 
     samples: list[dict] = []
@@ -413,10 +467,10 @@ def main(argv: list[str] | None = None) -> int:
     def act(action: str, **fields) -> None:
         nonlocal crashed
         try:
-            ok, said = client.do(action, **fields)
+            ok, said = link.ask(action, wait=90, **fields)
             if not ok and len(errors) < 50:
                 errors.append(f"{action} {fields}: {said}")
-        except (OSError, ConnectionError) as exc:
+        except (TimeoutError, ConnectionError) as exc:  # closed, or no answer in 90 s mid-soak: both fail it
             crashed = True
             errors.append(f"{action}: {exc}")
 
@@ -461,20 +515,17 @@ def main(argv: list[str] | None = None) -> int:
         rests.append({"cycle": cycle, **rest_reading([s for s in samples if s["cycle"] == cycle
                                                         and s["phase"] == "rest"])})
         try:  # helpers the app restarted itself (newer builds): flat memory can hide a helper that keeps dying
-            ok, stats = client.do("app.stats")
+            ok, stats = link.ask("app.stats", wait=90)
             if ok and isinstance(stats, dict) and "helperRestarts" in stats:
                 rests[-1]["all"]["restarts"] = stats["helperRestarts"]
-        except (OSError, ConnectionError):
+        except (TimeoutError, ConnectionError):
             pass
         r = rests[-1]["all"]
         print(f"cycle {cycle + 1}/{cycles}: at rest {r['memory_mb']:.0f} MB, CPU {r['cpu']:.0f}%, "
               f"{r['threads']:.0f} threads, {r['procs']:.0f} processes", flush=True)
 
     alive = proc.poll() is None
-    try:
-        client.sock.close()
-    except OSError:
-        pass
+    link.close()
     if alive:
         try:
             for p in [psutil.Process(pid)] + psutil.Process(pid).children(recursive=True):
@@ -486,7 +537,8 @@ def main(argv: list[str] | None = None) -> int:
     judged = rests[1:]  # the first cycle is the warm-up
     checks = judge(judged, cycle_s / 60)
     summary = summarize(samples, judged, start_s)
-    result = {"summary": summary, "checks": checks, "errors": errors, "crashed": not alive or crashed,
+    result = {"summary": summary, "checks": checks, "errors": errors, "slow_answers": link.slow,
+              "crashed": not alive or crashed,
               "plugins": garden["plugins"], "rests": rests, "samples": samples}
     before = None
     if args.baseline and args.baseline.is_file():
@@ -501,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
              f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
              f"{summary['rest_cpu']}% CPU; busy {summary['busy_cpu']}% CPU; peak {summary['peak_memory_mb']} MB."), ""]
     if result["crashed"]:
-        lines += ["**SprigCast closed during the soak.**", ""]
+        lines += ["**SprigCast closed or stopped answering (90 s) during the soak.**", ""]
     lines += ["| Check | First | Last | Rise | Verdict |", "|---|---|---|---|---|"]
     for c in checks:
         lines.append(f"| {c['check']} | {c.get('first', '')} | {c.get('last', '')} | {c.get('rise', '')} | "
@@ -513,6 +565,8 @@ def main(argv: list[str] | None = None) -> int:
                          f"{' **worse**' if r['worse'] else ''} |")
     if errors:
         lines += ["", f"{len(errors)} Control API answers weren't ok (first 5):"] + [f"- {e}" for e in errors[:5]]
+    if link.slow:
+        lines += ["", f"{len(link.slow)} answers took over 5 s (first 5): " + ", ".join(link.slow[:5])]
     text = "\n".join(lines) + "\n"
     (out / "summary.md").write_text(text, encoding="utf-8")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
