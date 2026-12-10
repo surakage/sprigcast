@@ -127,8 +127,14 @@ object DirectScreen {
 
             override fun onStop() {
                 if (running) {
+                    // A single-app share ends when that app closes (many games close on Back)
+                    val note = if (ChatBubble.singleApp) {
+                        "The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing."
+                    } else {
+                        "Android stopped the screen share."
+                    }
                     stop()
-                    tell("ended", "Android stopped the screen share.", stopped = true)
+                    tell("ended", note, stopped = true)
                 }
             }
         }, main)
