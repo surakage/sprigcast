@@ -552,6 +552,50 @@ class Preview(QWidget):
         placed and sized before the page exists. Only here in the editor: viewers see nothing."""
         if not self.editable or self.scene is None or self._image is None:
             return
+        self._chips: list[QRectF] = []  # each sample's box: its "Sample" chip is placed once all are known
+        try:
+            self._paint_empty_pages_in(p)
+        finally:
+            self._place_sample_chips(p)
+
+    def _place_sample_chips(self, p: QPainter) -> None:
+        """Each sample's "Sample" chip beside its box, never over another sample's card or another chip: with
+        cards stacked, a chip above one sat on the card over it (Dew, 0.6 test build 5: over the Ads Soon card).
+        Above, below, right or left of its box, else inside its own bottom-right corner."""
+        boxes, self._chips = self._chips, []
+        if not boxes:
+            return
+        text = tr("Sample")
+        room = self.canvas_rect()
+        taken: list[QRectF] = []
+        p.save()
+        for box in boxes:
+            chip = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 14, 18)
+            spots = [lambda c: c.moveBottomLeft(QPointF(box.left(), box.top() - 3)),
+                     lambda c: c.moveTopLeft(QPointF(box.left(), box.bottom() + 3)),
+                     lambda c: c.moveBottomRight(QPointF(box.right(), box.top() - 3)),
+                     lambda c: c.moveTopRight(QPointF(box.right(), box.bottom() + 3)),
+                     lambda c: c.moveTopLeft(QPointF(box.right() + 3, box.top())),
+                     lambda c: c.moveTopRight(QPointF(box.left() - 3, box.top()))]
+            placed = None
+            for spot in spots:
+                spot(chip)
+                if room.contains(chip) and not any(chip.intersects(o) for o in boxes if o is not box) and \
+                        not any(chip.intersects(t) for t in taken):
+                    placed = QRectF(chip)
+                    break
+            if placed is None:  # no side has room: inside its own corner
+                chip.moveBottomRight(QPointF(box.right() - 4, box.bottom() - 4))
+                placed = QRectF(chip)
+            taken.append(placed)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 160))
+            p.drawRoundedRect(placed, 9, 9)
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(placed, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
+
+    def _paint_empty_pages_in(self, p: QPainter) -> None:
         for index, item in enumerate(self.scene.items):
             status = self.statuses.get(item.source) if item.visible else None
             # Samples show in sprigs, where plugins are arranged (user 2026-12-06 "should show on sprigs but not on
@@ -675,27 +719,12 @@ class Preview(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolygon(shape)
         if box.width() >= 64 and box.height() >= 26:
-            text = tr("Sample")
-            chip = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 14, 18)
-            # Outside its box, never over its words (Dew's sweep 6: a card at the canvas top got it on its time):
-            # above, else below, else beside it; inside its corner only when no side has room
-            # ... and always on the canvas: above it sits the title line, the parent bloom's name (Dew, build 4)
-            room = self.canvas_rect()
-            if box.top() - room.top() >= chip.height() + 4:
-                chip.moveBottomLeft(QPointF(box.left(), box.top() - 3))
-            elif box.bottom() + chip.height() + 4 <= room.bottom():
-                chip.moveTopLeft(QPointF(box.left(), box.bottom() + 3))
-            elif box.right() + chip.width() + 4 <= room.right():
-                chip.moveTopLeft(QPointF(box.right() + 3, box.top()))
-            elif box.left() - room.left() >= chip.width() + 4:
-                chip.moveTopRight(QPointF(box.left() - 3, box.top()))
-            else:
-                chip.moveBottomRight(QPointF(box.right() - 4, box.bottom() - 4))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 160))
-            p.drawRoundedRect(chip, 9, 9)
-            p.setPen(QColor(theme.TEXT_BRIGHT))
-            p.drawText(chip, Qt.AlignmentFlag.AlignCenter, text)
+            # Outside its box, never over its words (Dew's sweep 6: a card at the canvas top got it on its time),
+            # always on the canvas (above it sits the title line, Dew build 4), and never on another sample's card:
+            # placed once every sample's box is known (_place_sample_chips)
+            chips = getattr(self, "_chips", None)
+            if chips is not None:
+                chips.append(QRectF(box))
         p.restore()
 
     def _paint_safe_zones(self, p: QPainter) -> None:

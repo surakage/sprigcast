@@ -69,6 +69,7 @@ TRIES = 5  # wrong pairing codes before a new code is made
 PAUSE_S = 30.0  # and pairing waits this long
 VIEW_QUIET_S = 5.0  # the leaf's page asks every half second: this long without, it isn't running
 WRONG_S = 1.0  # each wrong code is answered this late
+TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this often per leaf code
 KEYS_KEPT = 8  # phones paired with one leaf
 
 
@@ -425,6 +426,7 @@ class PhoneServer:
         self._keys: dict[str, list[str]] = self._read_keys()  # leaf code -> hashes of its phones' keys
         self._stop_later: threading.Timer | None = None
         self.relays: dict[str, StreamRelay] = {}  # leaf code -> its phone's stream for the engine (made when asked)
+        self._turned_said: dict[tuple[str, int], float] = {}  # (leaf code, 401/404) -> when it was last logged
 
     # The window's side -----------------------------------------------------------------------------
 
@@ -657,6 +659,19 @@ class PhoneServer:
             relay = self.relays[code] = StreamRelay()
         return relay
 
+    def turned_away(self, code: str, status: int, what: str) -> None:
+        """Log a phone's request turned away (an unknown leaf code, 404, or a key this computer didn't pair, 401),
+        once a minute per code: build 5 said nothing while a phone looped against a leaf gone after a reset
+        (Hawthorn). Only the code's first 4 characters are logged."""
+        now = time.monotonic()
+        with self.lock:
+            if now - self._turned_said.get((code, status), -TURNED_SAY_S) < TURNED_SAY_S:
+                return
+            self._turned_said[(code, status)] = now
+        why = ("no Phone leaf has its code now (the leaf was removed or made again); link the phone again"
+               if status == 404 else "its key isn't one this computer paired; the phone pairs again")
+        log.info("phone camera: a phone's %s (code %s…) was turned away (%d): %s", what or "page", code[:4], status, why)
+
     def session(self, code: str) -> Session | None:
         if code not in self.codes:
             return None
@@ -722,6 +737,8 @@ def _handler(server: PhoneServer, phone: bool):
                     log.info("phone camera: a phone's stream was turned away: no Phone leaf has its code now (404)")
                     self._refuse_stream(404)
                     return None
+                if phone:
+                    server.turned_away(parts[1], 404, parts[2] if len(parts) > 2 else "")
                 self._send(404)
                 return None
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
@@ -849,6 +866,7 @@ def _handler(server: PhoneServer, phone: bool):
                 with server.lock:
                     answer = session.answer
                 if not known:
+                    server.turned_away(code, 401, what)
                     self._send(401)
                 elif ready:
                     self._send(200, json.dumps({"sdp": answer}).encode(), "application/json")
@@ -888,6 +906,7 @@ def _handler(server: PhoneServer, phone: bool):
             with server.lock:
                 known = not phone or server.knows(code, self.headers.get("X-Key", ""))
             if not known:
+                server.turned_away(code, 401, what)
                 self._send(401)
                 return
             with server.lock:
