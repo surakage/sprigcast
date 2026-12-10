@@ -75,6 +75,7 @@ final class VideoEncoder {
     var out: CVPixelBuffer?
     CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
     guard let out else { return false }
+    Self.tag709(out)  // before rendering: CoreImage converts to YCbCr with the buffer's own matrix
     context.render(image, to: out)
     last = out
     return submit(out, time: time)
@@ -137,6 +138,11 @@ final class VideoEncoder {
     }
     func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(made, key: key, value: value) }
     set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
+    // say BT.709 in the stream (VUI) so SprigCast reads the colours right; the range flag follows the buffers,
+    // which are full range (420f, see attributes above)
+    set(kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2)
+    set(kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2)
+    set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
     set(kVTCompressionPropertyKey_ProfileLevel, hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
     set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
     set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 2 as CFNumber)
@@ -151,6 +157,14 @@ final class VideoEncoder {
     forceKey = true
     ShareLog.write("video encoder: \(hevc ? "HEVC" : "H.264") \(Int(want.width))x\(Int(want.height)), \(bitrate / 1000) kbps")
     return true
+  }
+
+  /// Marks a picture as BT.709 (primaries, transfer, matrix); the encoder carries these into the stream.
+  static func tag709(_ buffer: CVPixelBuffer) {
+    CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+    CVBufferSetAttachment(
+      buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+    CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
   }
 
   /// ReplayKit's orientation tag says which way the phone is turned, not the EXIF way to fix the picture: its

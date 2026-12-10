@@ -15,6 +15,9 @@ for packet in c.demux():
     try:
         for frame in packet.decode():
             if packet.stream.type == "video":
+                if not sizes:
+                    # what the stream says about its colours (BT.709 = 1; full range = 2 / JPEG)
+                    print("colours:", {k: str(getattr(frame, k, "?")) for k in ("colorspace", "color_range", "color_primaries", "color_trc")})
                 sizes.append((round(float(frame.pts * packet.stream.time_base), 2), frame.width, frame.height, frame.key_frame))
             else:
                 audio += frame.samples
