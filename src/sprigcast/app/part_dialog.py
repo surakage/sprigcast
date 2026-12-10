@@ -72,8 +72,9 @@ class ShapeTile(QAbstractButton):
 
 
 class NewPartDialog(CardDialog):
-    def __init__(self, collection: SceneCollection, show: Scene | None, parent: QWidget | None = None):
-        super().__init__(tr("New sprig"), parent, width=460)
+    def __init__(self, collection: SceneCollection, show: Scene | None, parent: QWidget | None = None,
+                 canvas: str | None = None):
+        super().__init__(tt("New sprig"), parent, width=460)
         self.add_close()  # (V1 mockup 45) the red × at the top right; Name and Shape in titled cards
         self.name = self.line_edit(EXAMPLES)
         naming = self.section("Name")
@@ -83,7 +84,10 @@ class NewPartDialog(CardDialog):
         shapes.setSpacing(10)
         self.shape_group = QButtonGroup(self)
         self.shape_group.setExclusive(True)
-        default = show.canvas if show is not None else collection.canvases[0].id
+        # (user 2026-12-09) the shape starts on the canvas tab you're on: Vertical picked makes a vertical sprig,
+        # not Horizontal to switch every time
+        ids = [c.id for c in collection.canvases]
+        default = canvas if canvas in ids else show.canvas if show is not None else ids[0]
         for canvas in collection.canvases:
             tile = ShapeTile(canvas.id.capitalize(), canvas.width, canvas.height)
             tile.setProperty("canvas", canvas.id)
@@ -126,8 +130,9 @@ class NewPartDialog(CardDialog):
                 self.add_row.isVisibleTo(self) and self.add_to_show.isChecked())
 
     @staticmethod
-    def ask(collection: SceneCollection, show: Scene | None, parent: QWidget | None = None) -> tuple[str, str, bool] | None:
-        dialog = NewPartDialog(collection, show, parent)
+    def ask(collection: SceneCollection, show: Scene | None, parent: QWidget | None = None,
+            canvas: str | None = None) -> tuple[str, str, bool] | None:
+        dialog = NewPartDialog(collection, show, parent, canvas)
         if not modal(dialog):
             return None
         name, canvas_id, add = dialog.values()

@@ -67,7 +67,13 @@ def kind_of(look: style.Style) -> str:
 
 
 def wanted(look: style.Style) -> bool:
-    return bool(kind_of(look))
+    """(user 2026-12-09: "i like how the original goal style was before") the plugin cards all draw the glass card
+    (cards.paint) now, in every Look. The Alerts card keeps its own box (alert_wanted)."""
+    return False
+
+
+def alert_wanted(look: style.Style) -> bool:
+    return True  # (the user's OK'd Alerts card, 2026-12-08: one 640x260 box in every look's colours)
 
 
 def _q(colour: str, alpha: float | None = None):

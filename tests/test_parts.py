@@ -263,6 +263,10 @@ def test_main_window_parts(app, tmp_path, monkeypatch):
         w._add_part()
         part = w._scene()
         assert part.kind == "part" and part.name == "Webcam frame"
+        # (user 2026-12-09) made on the vertical side: " (Vertical)" at the end, never twice
+        assert w._tall_name("Starting Soon", "vertical") == "Starting Soon (Vertical)"
+        assert w._tall_name("Starting Soon (Vertical)", "vertical") == "Starting Soon (Vertical)"
+        assert w._tall_name("Starting Soon", "horizontal") == "Starting Soon"
         w._show_part_editor()
         assert w.center.currentIndex() == 1 and w.engine.editing_part == part.id
         shows = [col.active_scenes[c.id] for c in col.canvases]
@@ -441,6 +445,13 @@ def test_new_part_dialog(app):
     dialog = NewPartDialog(col, None)
     dialog.name.setText("x")
     assert dialog.values() == ("x", "h", False) and not dialog.add_row.isVisibleTo(dialog)
+    # (user 2026-12-09) the shape starts on the canvas tab you're on, not the bloom's own shape
+    dialog = NewPartDialog(col, col.scene("show-h") or col.scene("show-v"), canvas="v")
+    dialog.name.setText("x")
+    assert dialog.values()[1] == "v"
+    dialog = NewPartDialog(col, col.scene("show-v"), canvas="h")
+    dialog.name.setText("x")
+    assert dialog.values()[1] == "h"
 
 
 def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
@@ -728,3 +739,39 @@ def _rows(tree):
         item = stack.pop(0)
         yield item
         stack.extend(item.child(i) for i in range(item.childCount()))
+
+
+def test_a_sprigs_add_to_menu_names_it_and_lists_every_bloom(app, tmp_path, monkeypatch):
+    """(user 2026-12-09) right-clicking Starting Soon offered only "Add to “Be Right Back”" (the bloom on air), which
+    read as if it were about Be Right Back: now "Add “Starting Soon” To ›" with every bloom under its canvas."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    from sprigcast.app.main import load_collection
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.app.menu_look import V1Menu
+    from sprigcast.core.scene import Scene
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PartsAddTo")
+    QSettings().clear()
+    col = load_collection(tmp_path / "scenes.json")
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        part = Scene(id=col.new_id("part"), name="Starting Soon", canvas="horizontal", kind="part")
+        col.scenes.append(part)
+        bloom = col.scenes_for("horizontal")[0]
+        w._add_part_source(part.id, bloom.id)
+        menu = V1Menu("", w)
+        w._fill_add_to(menu, part)
+        names = [a.text() for a in menu.actions() if not a.isSeparator()]
+        for canvas in col.canvases:
+            for b in col.scenes_for(canvas.id):
+                assert b.name in names
+        placed = next(a for a in menu.actions() if a.text() == bloom.name)
+        assert not placed.isEnabled()  # already in it
+        others = [a for a in menu.actions() if a.text() not in (bloom.name, "") and a.isEnabled()]
+        assert others
+    finally:
+        w.close()

@@ -264,6 +264,7 @@ def test_the_wave_takes_column_peaks_in_one_step_and_a_slow_paint_slows_the_view
     for _ in range(30):
         view._paced(1.0)  # quick again: back up to the full rate
     assert view.timer.interval() == SoundView.EVERY_MS
+    view.deleteLater()  # (a SoundView left alive was painted during the next test and crashed it)
 
 
 def test_a_picked_listen_button_keeps_its_whole_word():
@@ -280,8 +281,10 @@ def test_a_picked_listen_button_keeps_its_whole_word():
     d.show()
     d.sound_view.listen_buttons["after"].click()
     app.processEvents()
-    for b in d.sound_view.listen_buttons.values():
+    from sprigcast.app.segmented import LIT_WEIGHT, PAD_X
+
+    for b in d.sound_view.listen_buttons.values():  # the brand's Segmented pill (user 2026-12-09), its own padding
         bold = QFont(b.font())
-        bold.setWeight(QFont.Weight(650))
-        assert b.width() >= QFontMetrics(bold).horizontalAdvance(b.text()) + 2 * 16
+        bold.setWeight(LIT_WEIGHT)
+        assert b.width() >= QFontMetrics(bold).horizontalAdvance(b.text()) + 2 * PAD_X
     d.reject()
