@@ -34,6 +34,17 @@ def is_phone(config) -> bool:
     return config.kind == "browser" and bool((config.settings or {}).get("phone"))
 
 
+def on_air_codes(col, sending: bool) -> set[str]:
+    """The codes of Phone leaves showing in a bloom on air now (sprigs too), while live or recording: their
+    phones show On Air (phone.tally, phone.cameras onAir)."""
+    if not sending:
+        return set()
+    from sprigcast.plugin_hooks import on_air_sources
+
+    shown = on_air_sources(col)
+    return {s.settings["phone"] for s in col.sources if is_phone(s) and s.id in shown}
+
+
 def phone_kind(settings: dict[str, Any] | None) -> str:
     """ "screen" for a Phone Screen (Wi-Fi) leaf, "camera" for a Phone Camera (and every leaf made before)."""
     return SCREEN if str((settings or {}).get(KIND_KEY) or "") == SCREEN else "camera"

@@ -4573,5 +4573,17 @@
  "For music or an instrument: stays in stereo, skips the filters made for speech and never lowers other sounds. Recordings keep it at 320 kbps.": "Pour la musique ou un instrument : reste en stéréo, ignore les filtres faits pour la voix et ne baisse jamais les autres sons. Les enregistrements le gardent à 320 kbps.",
  "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.": "Le Mode musique, dans la fenêtre de chaque son, garde la musique ou un instrument en stéréo complète.",
  "Show Transition and Hide Transition there fade or slide a leaf in and out.": "Transition d'apparition et Transition de disparition y font entrer et sortir un leaf en fondu ou en glissé.",
+ "Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.": "Le Sonomètre montre à quel volume sonne votre stream face à un objectif Podcast ou YouTube, et quoi monter ou baisser.",
+ "Loudness Meter": "Sonomètre",
+ "Loudness Meter…": "Sonomètre…",
+ "Target": "Objectif",
+ "Podcast -16": "Podcast -16",
+ "YouTube -14": "YouTube -14",
+ "LUFS, last 3 seconds": "LUFS, 3 dernières secondes",
+ "Start Over": "Recommencer",
+ "Clear the reading since the meter opened, and measure from now": "Efface la mesure depuis l'ouverture du sonomètre et mesure à partir de maintenant",
+ "Now: {value}": "Maintenant : {value}",
+ "Since opened: {value}": "Depuis l'ouverture : {value}",
+ "Nothing heard yet": "Rien d'entendu pour l'instant",
  "Stream Doctor": "Docteur du stream"
 }

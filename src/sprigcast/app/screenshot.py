@@ -249,6 +249,25 @@ def take_one(engine, source_id: str, name: str, folder: Path | None, width: int 
     return shot
 
 
+THUMB_QUALITY = 70
+
+
+def thumb(engine, source_id: str, max_side: int) -> dict | None:
+    """A small JPEG of one source's latest picture (the companion app's leaf cards): its longer side at most
+    max_side. None when it isn't drawing."""
+    image = grab_one(engine, source_id)
+    if image is None:
+        return None
+    if max(image.width(), image.height()) > max_side:
+        image = image.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    on_black(image).convertToFormat(QImage.Format.Format_RGB888).save(buffer, "JPEG", THUMB_QUALITY)
+    return {"width": image.width(), "height": image.height(), "jpeg": base64.b64encode(bytes(data)).decode("ascii")}
+
+
 def shrink(image: QImage, width: int | None) -> QImage:
     if width and 0 < width < image.width():
         return image.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)

@@ -179,7 +179,9 @@ def test_a_player_says_how_much_cpu_its_decoding_used(player_lib, files):
     assert player.cpu_seconds() >= 0.0
     pump(player, 6, until=lambda _: player.info().state_name == "ended")
     spent = player.cpu_seconds()
-    assert 0.0 < spent < 6.0  # two seconds of 320x240 decoded: some, never more than the time it took
+    # two seconds of 320x240 decoded: some, never more than the time it took. Windows counts a thread's time in its
+    # clock ticks (about 15.6 ms), so a thread this light can read 0 there.
+    assert (0.0 <= spent if sys.platform == "win32" else 0.0 < spent) and spent < 6.0
     assert player.cpu_seconds() == spent  # ended: nothing more is used
     player.close()
 
