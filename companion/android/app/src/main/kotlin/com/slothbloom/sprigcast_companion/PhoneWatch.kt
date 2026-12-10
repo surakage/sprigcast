@@ -199,3 +199,32 @@ object PhoneWatch {
         return mapOf("ghz" to ghz, "rssi" to info.rssi)
     }
 }
+
+/**
+ * Why the app closed last time (Android 11+ ApplicationExitInfo): a crash, a freeze (ANR) or Android closing it for
+ * memory. Each one is told once (the newest seen is kept), so the app can say so honestly and offer to send the log.
+ */
+object LastExit {
+    private const val PREFS = "last_exit"
+
+    fun read(context: Context): Map<String, Any>? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val exit = am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return null
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (exit.timestamp <= prefs.getLong("seen", 0L)) return null
+            prefs.edit().putLong("seen", exit.timestamp).apply()
+            val kind = when (exit.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH -> "crash"
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+                android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "memory"
+                else -> return null // closed by the streamer, updated, or Android tidying up: nothing to say
+            }
+            mapOf("kind" to kind, "time" to exit.timestamp, "detail" to (exit.description ?: ""))
+        } catch (e: Exception) {
+            null
+        }
+    }
+}

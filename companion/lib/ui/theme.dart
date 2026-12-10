@@ -276,18 +276,29 @@ class CanopyButton extends StatelessWidget {
     this.ink,
     this.edge,
     this.big = false,
+    this.icon,
   });
 
   /// A button in its job's colour.
-  CanopyButton.job(Job job, {super.key, required this.label, this.sub, required this.onTap, this.big = false})
-    : fill = job.fill,
-      ink = job.ink,
-      edge = job.edge;
+  CanopyButton.job(
+    Job job, {
+    super.key,
+    required this.label,
+    this.sub,
+    required this.onTap,
+    this.big = false,
+    this.icon,
+  }) : fill = job.fill,
+       ink = job.ink,
+       edge = job.edge;
   final String label;
   final String? sub;
   final VoidCallback? onTap;
   final Color? fill, ink, edge;
   final bool big;
+
+  /// A small icon before the label (Petal: Clip scissors, Mark flag).
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +329,22 @@ class CanopyButton extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: ink),
                     ),
+                  )
+                else if (icon != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 18, color: ink),
+                      SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink),
+                        ),
+                      ),
+                    ],
                   )
                 else
                   Text(
@@ -406,15 +433,20 @@ class HeaderDisc extends StatelessWidget {
 
 /// The pink LIVE timer pill, or an outlined pink REC pill while only recording.
 class OnAirPill extends StatelessWidget {
-  const OnAirPill({super.key, required this.label, required this.filled});
+  const OnAirPill({super.key, required this.label, required this.filled, this.small = false});
   final String label;
   final bool filled;
+
+  /// The tally size in a list row.
+  final bool small;
 
   @override
   Widget build(BuildContext context) {
     final ink = filled ? Colors.white : Canopy.live;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: small
+          ? EdgeInsets.symmetric(horizontal: 7, vertical: 2)
+          : EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: filled ? Canopy.live : Colors.transparent,
         borderRadius: BorderRadius.circular(999),
@@ -424,14 +456,14 @@ class OnAirPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 8,
-            height: 8,
+            width: small ? 6 : 8,
+            height: small ? 6 : 8,
             decoration: BoxDecoration(color: ink, shape: BoxShape.circle),
           ),
-          SizedBox(width: 6),
+          SizedBox(width: small ? 4 : 6),
           Text(
             label,
-            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 14),
+            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: small ? 11.5 : 14),
           ),
         ],
       ),
@@ -448,21 +480,26 @@ class Chip2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: on ? Canopy.pick : Canopy.button,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
+    // a switch-like chip: screen readers hear "button, selected" (it was only text before)
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: on ? Canopy.pick : Canopy.button,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
+            ),
           ),
         ),
       ),
@@ -520,6 +557,69 @@ class OneLine extends StatelessWidget {
           softWrap: false,
           overflow: TextOverflow.ellipsis,
           style: style.copyWith(fontSize: size * fit),
+        );
+      },
+    );
+  }
+}
+
+/// Up to two lines, never cut on the word (Petal companion-ui-2: bloom names): a long name steps its size down from
+/// [style]'s size to [least] (half a point at a time) until it fits two lines; past that it ends with "…".
+class TwoLines extends StatelessWidget {
+  const TwoLines(this.text, {super.key, required this.style, this.least = 12.5});
+  final String text;
+  final TextStyle style;
+  final double least;
+
+  /// The font size at which [text] fits two lines of [width] (or [least]).
+  static double fit(String text, TextStyle style, double width, TextScaler scaler, {double least = 12.5}) {
+    var size = style.fontSize ?? 15;
+    while (size > least) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: style.copyWith(fontSize: size),
+        ),
+        maxLines: 2,
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout(maxWidth: width);
+      // a single word wider than the line would break mid-word: count that as not fitting
+      final words = text.split(RegExp(r'\s+'));
+      final widest = words
+          .map((w) {
+            final p = TextPainter(
+              text: TextSpan(
+                text: w,
+                style: style.copyWith(fontSize: size),
+              ),
+              textDirection: TextDirection.ltr,
+              textScaler: scaler,
+            )..layout();
+            final x = p.width;
+            p.dispose();
+            return x;
+          })
+          .fold<double>(0, (a, b) => a > b ? a : b);
+      final fits = !painter.didExceedMaxLines && widest <= width;
+      painter.dispose();
+      if (fits) break;
+      size -= 0.5;
+    }
+    return size < least ? least : size;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final merged = DefaultTextStyle.of(context).style.merge(style);
+        final size = fit(text, merged, box.maxWidth, MediaQuery.textScalerOf(context), least: least);
+        return Text(
+          text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(fontSize: size),
         );
       },
     );

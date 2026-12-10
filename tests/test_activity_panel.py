@@ -153,3 +153,20 @@ def test_a_failing_follows_look_waits_longer_each_time_and_logs_rarely(monkeypat
     watch._take("twitch", [("1", "a")], "")
     assert timer.interval() == follows.EVERY_MS["twitch"]
     watch.watch(set())
+
+
+def test_an_old_twitch_sign_in_gets_a_connect_again_button(monkeypatch):
+    """Mikedog151's export 2026-12-09-1754: follows failed with MissingScope and the note said so, but nothing
+    did it. The button opens Twitch's sign-in over the old one."""
+    QApplication.instance() or QApplication([])
+    panel = activity_panel.ActivityPanel()
+    opened = []
+    monkeypatch.setattr("sprigcast.app.modal.modal", lambda dialog: opened.append(type(dialog).__name__))
+    monkeypatch.setattr("sprigcast.app.twitch_connect.TwitchConnectDialog",
+                        type("TwitchConnectDialog", (), {"__init__": lambda self, parent=None: None}))
+    panel.set_note("twitch", "Connect Twitch again once to see follows.")
+    assert not panel.reconnect.isHidden()
+    panel.reconnect.click()
+    assert opened == ["TwitchConnectDialog"]
+    panel.set_note("twitch", "")
+    assert panel.reconnect.isHidden()

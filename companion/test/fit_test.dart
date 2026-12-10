@@ -126,7 +126,13 @@ FakeSprigCast busyPc() => FakeSprigCast()
   ..answers['record.status'] = {'on': true, 'seconds': 3725}
   ..answers['blooms.list'] = {
     'blooms': [
-      for (final (i, n) in ['Starting Soon', 'Just Chatting With Everyone', 'Gaming', 'BRB', 'Ending'].indexed)
+      for (final (i, n) in [
+        'Starting Soon',
+        'Just Chatting With Everyone',
+        'Gaming With Friends Late Night',
+        'BRB',
+        'Art Stream: Painting the Sloth Village',
+      ].indexed)
         {
           'id': 'b$i',
           'name': n,
@@ -171,8 +177,8 @@ void main() {
   final shots = Platform.environment['SHOTS'];
 
   setUpAll(() async {
-    // What's New already seen, so it doesn't cover the tabs (whats_new_test.dart checks the sheet itself)
-    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id});
+    // What's New and the first-run cards already seen, so it doesn't cover the tabs (whats_new_test.dart checks the sheet itself)
+    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id, 'firstRunSeen': 'yes'});
     await loadFonts();
   });
 
