@@ -348,7 +348,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                          "home network), code (the leaf's code: phone.keyframe and phone.health name it), "
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
                                          "sending now), state, paired, streamCaps (what /stream takes, as /caps)}"),
-                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=); not there with no Phone leaf")],
+                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),

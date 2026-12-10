@@ -1042,7 +1042,7 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 | Answer | Type | About |
 | --- | --- | --- |
 | `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps)} |
-| `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=); not there with no Phone leaf |
+| `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=) |
 
 ```json
 {"id": "1", "do": "phone.cameras"}

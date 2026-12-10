@@ -236,9 +236,14 @@ def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
     assert NativeApi(host).run("phone.cameras", {})["cameras"][0]["kind"] == "screen"
 
 
-def test_phone_cameras_with_none():
+def test_phone_cameras_with_none(tmp_path, monkeypatch):
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
     api = NativeApi(FakeHost(_collection()))
-    assert api.run("phone.cameras", {}) == {"cameras": []}
+    assert api.run("phone.cameras", {}) == {"cameras": [], "pcId": srv.pc_id()}  # (the app keeps it for mDNS)
 
 
 def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
