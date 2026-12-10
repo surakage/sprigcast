@@ -221,6 +221,12 @@ def _menu_button_list(tour: Tour) -> Opens | None:
     return Opens(button, tour.window.menus_popup())
 
 
+def _on_windows() -> bool:
+    import sys
+
+    return sys.platform == "win32"
+
+
 def _on_mac() -> bool:
     import sys
 
@@ -386,7 +392,10 @@ def _stops() -> list[Stop]:
              _settings_tab("General"), settings="General/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
-        Stop(tr("Settings"), tr("Audio"), tr("Pick your mic and the sounds SprigCast hears."),
+        Stop(tr("Settings"), tr("Audio"), tr("Pick your mic and the sounds SprigCast hears.") + (
+             # (Rowan 2026-12-09) ASIO (PR 1555), Windows only: an audio interface's own driver
+             " " + tr("Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.")
+             if _on_windows() else ""),
              _settings_tab("Audio"), settings="Audio"),
         Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
