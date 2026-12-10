@@ -121,36 +121,40 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               children: [
                 for (final i in shown)
                   Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => tab = i),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
-                        decoration: BoxDecoration(
-                          color: i == at ? Canopy.pick : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              tabs[i].$2,
-                              size: short ? 22 : 24,
-                              color: i == at ? Canopy.pickText : Canopy.text,
-                              semanticLabel: short ? tabs[i].$1 : null,
-                            ),
-                            if (!short) ...[
-                              SizedBox(height: 2),
-                              Text(
-                                tabs[i].$1,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: i == at ? Canopy.pickText : Canopy.text,
-                                ),
+                    child: Semantics(
+                      button: true,
+                      selected: i == at,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => tab = i),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
+                          decoration: BoxDecoration(
+                            color: i == at ? Canopy.pick : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                tabs[i].$2,
+                                size: short ? 22 : 24,
+                                color: i == at ? Canopy.pickText : Canopy.text,
+                                semanticLabel: short ? tabs[i].$1 : null,
                               ),
+                              if (!short) ...[
+                                SizedBox(height: 2),
+                                Text(
+                                  tabs[i].$1,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: i == at ? Canopy.pickText : Canopy.text,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
