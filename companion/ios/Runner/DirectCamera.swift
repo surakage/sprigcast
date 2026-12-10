@@ -10,7 +10,8 @@
 //         -> {textureId: Int} (the preview, a Flutter Texture)
 //   flip  -> switches front/back camera while sending
 //   stop  -> ends the stream
-// and calls Dart's "event" {state: "live"|"paused"|"ended", note: String, forget: Bool}.
+// and calls Dart's "event" {state: "live"|"paused"|"ended"|"size", note: String, forget: Bool}; "size" has the
+// preview's "WxH" as its note, sent first and again whenever the phone turns.
 // forget = SprigCast no longer knows the link (401, 404, new certificate): link again.
 //
 // iOS stops the camera while the app is in the background; the stream stays open and the last picture is sent
@@ -95,6 +96,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
   private var preview: CVPixelBuffer?
   private var observers: [NSObjectProtocol] = []
   private var live = false
+  private var shape = ""  // "WxH" last told to Dart
   private var ended = false
 
   private init(link: DirectLink, front: Bool, longSide: CGFloat, fps: Int) {
@@ -275,6 +277,11 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
       return
     }
     guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+    let now = "\(CVPixelBufferGetWidth(pixels))x\(CVPixelBufferGetHeight(pixels))"
+    if now != shape {
+      shape = now
+      Self.event("size", now)  // the preview's shape (it changes when the phone turns)
+    }
     previewLock.lock()
     preview = pixels
     previewLock.unlock()

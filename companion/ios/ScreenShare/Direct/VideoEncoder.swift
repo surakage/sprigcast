@@ -12,7 +12,7 @@ final class VideoEncoder {
   /// Annex B access unit (AUD first, SPS/PPS before keyframes) with its time in seconds.
   var onFrame: ((Data, Double, Bool) -> Void)?
 
-  private let longSide: CGFloat
+  private var longSide: CGFloat
   private var bitrate: Int
   private let context = CIContext(options: [.cacheIntermediates: false])
   private var session: VTCompressionSession?
@@ -38,6 +38,20 @@ final class VideoEncoder {
     }
     session = nil
     last = nil
+  }
+
+  /// New size cap and bitrate (thermal, Low Power or memory step-down). The bitrate applies at once; a new
+  /// long side on the next frame (the encoder is rebuilt at the new size, which SprigCast refits to).
+  func setLimits(longSide: CGFloat, bitrate wanted: Int) {
+    self.longSide = longSide
+    let rate = hevc ? wanted * 6 / 10 : wanted
+    guard rate != bitrate else { return }
+    bitrate = rate
+    if let session {
+      VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: rate as CFNumber)
+      VTSessionSetProperty(
+        session, key: kVTCompressionPropertyKey_DataRateLimits, value: [rate * 3 / 2 / 8, 1] as CFArray)
+    }
   }
 
   /// Ask for a keyframe on the next frame (after frames were dropped, so SprigCast can pick up cleanly).

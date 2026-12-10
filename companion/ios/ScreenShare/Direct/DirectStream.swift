@@ -64,10 +64,22 @@ final class DirectStream {
   // counts for the log
   private var sentFrames = 0, skipped = 0, soundFrames = 0, bytes = 0
   private var summaryAt = ProcessInfo.processInfo.systemUptime
+  // Step-down (on [work]): a hot phone or Low Power Mode sends 720p-ish, 30 fps, 40% less; past 35 MB the
+  // extension sends 1280 long side for the rest of the share (iOS ends a broadcast past ~50 MB without a word).
+  private let baseLongSide: CGFloat
+  private let baseBitrate: Int
+  private let memoryWatched: Bool
+  private var steppedDown = false
+  private var memoryShrunk = false
+  private var checkedAt: Double = 0
+  private var lastFrameTime: Double = 0
 
   /// kind "screen" (the broadcast extension, link re-read from the App Group before a retry) or "camera" (the
   /// app's own camera, DirectCamera.swift: [reload] is the app's to give, or none).
   init(link: DirectLink, kind: String = "screen", longSide: CGFloat = 1920, bitrate: Int = 6_000_000) {
+    baseLongSide = longSide
+    baseBitrate = bitrate
+    memoryWatched = kind == "screen"
     video = VideoEncoder(longSide: longSide, bitrate: bitrate, hevc: link.hevc)
     upload = StreamUploader(link: link, kind: kind)
     audio = link.audio ? AudioEncoder() : nil
@@ -88,6 +100,7 @@ final class DirectStream {
     timer.setEventHandler { [weak self] in
       self?.audio?.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
       self?.resendIfStill()
+      self?.checkLoad()
     }
     timer.resume()
     idle = timer
@@ -102,12 +115,18 @@ final class DirectStream {
 
   /// A screen frame from ReplayKit (already rate-capped and turn-settled by the caller).
   func screen(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
+    // stepped down: 30 frames a second at most (the screen is capped there already; the camera may run 60)
+    if steppedDown, time - lastFrameTime < 1.0 / 30 - 0.002 {
+      skipped += 1
+      return
+    }
     if busyEncoding || upload.busy {
       skipped += 1
       if upload.busy { dropping = true }
       return
     }
     busyEncoding = true
+    lastFrameTime = time
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
@@ -127,6 +146,36 @@ final class DirectStream {
   }
 
   private static let stillGap: TimeInterval = 1.0
+
+  /// On [work], every 5 s: step down while the phone is hot or in Low Power Mode, back up when it's fine again.
+  private func checkLoad() {
+    let now = ProcessInfo.processInfo.systemUptime
+    guard now - checkedAt >= 5 else { return }
+    checkedAt = now
+    let info = ProcessInfo.processInfo
+    let hot = info.thermalState == .serious || info.thermalState == .critical
+    let low = info.isLowPowerModeEnabled
+    if memoryWatched, !memoryShrunk, Self.footprintMB() > 35 {
+      memoryShrunk = true
+      ShareLog.write(String(format: "memory at %.0f MB: sending 1280 long side from now on", Self.footprintMB()))
+    }
+    let step = hot || low
+    if step != steppedDown {
+      steppedDown = step
+      ShareLog.write(
+        step
+          ? "stepping down (\(hot ? "phone hot" : "Low Power Mode")): 1280 long side, 30 fps, 40% less bitrate"
+          : "phone fine again: back to full quality")
+    }
+    var side = baseLongSide
+    var rate = baseBitrate
+    if steppedDown {
+      side = min(side, 1280)
+      rate = rate * 6 / 10
+    }
+    if memoryShrunk { side = min(side, 1280) }
+    video.setLimits(longSide: side, bitrate: rate)
+  }
 
   private func resendIfStill() {
     let now = ProcessInfo.processInfo.systemUptime
