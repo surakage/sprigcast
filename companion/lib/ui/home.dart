@@ -1,4 +1,4 @@
-// The four tabs (phones get tabs, never one long page): Live, Chat, Camera, Screen. The top bar shows the LIVE timer
+// The five tabs (phones get tabs, never one long page): Live, Chat, Deck, Camera, Screen. The top bar shows the LIVE timer
 // (pink) or a REC pill (pink outline) on every tab, and the connection when it isn't steady.
 //
 // Wider screens (a Fold or Flip opened wide, a Surface Duo across both screens, tablets, phones turned sideways at
@@ -8,13 +8,19 @@ import 'dart:async';
 import 'dart:math' show max;
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
+import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_tab.dart';
+import 'deck_tab.dart';
+import 'first_run.dart';
 import 'live_tab.dart';
+import '../whats_new.dart';
 import 'menu_sheet.dart';
 import 'theme.dart';
 import 'tip.dart';
@@ -38,6 +44,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ('Chat', Icons.chat_bubble_outline_rounded),
     ('Camera', Icons.videocam_outlined),
     ('Screen', Icons.smartphone_rounded),
+    ('Deck', Icons.grid_view_rounded), // shown third, after Chat (index 4 keeps Camera 2 and Screen 3)
   ];
 
   @override
@@ -45,6 +52,54 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startTick();
+    _welcome();
+    _lastExit();
+  }
+
+  /// The app closed on its own last time (Android 11+: crash, freeze or low memory): say so once, in the log too, and
+  /// offer to send the log to the PC so the fix can be found.
+  Future<void> _lastExit() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final exit = await const MethodChannel('sprigcast/device').invokeMethod<Map>('lastExit').catchError((_) => null);
+    if (exit == null || !mounted) return;
+    final kind = '${exit['kind']}';
+    await Future.delayed(const Duration(seconds: 3)); // connected by then, so Send Log knows if the PC takes logs
+    if (!mounted) return;
+    PhoneLog.add('last time the app closed by itself: $kind ${PhoneLog.clean('${exit['detail'] ?? ''}')}');
+    final words = switch (kind) {
+      'freeze' => 'The app stopped answering last time and Android closed it.',
+      'memory' => 'Android closed the app last time to free memory.',
+      _ => 'The app closed unexpectedly last time.',
+    };
+    final model = widget.model;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(words),
+        action: model.features.contains('phone.log')
+            ? SnackBarAction(
+                label: 'Send Log',
+                onPressed: () async {
+                  final said = await model.logs.sendNow();
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+                },
+              )
+            : null,
+      ),
+    );
+  }
+
+  /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:
+  /// the new notes once.
+  Future<void> _welcome() async {
+    if (await const FirstRunSeen().unseen()) {
+      await const WhatsNewSeen().seen();
+      if (mounted) showFirstRun(context);
+      return;
+    }
+    if (!await const WhatsNewSeen().unseen() || !mounted) return;
+    const WhatsNewSeen().seen();
+    showWhatsNew(context);
   }
 
   // The timer pill only needs a repaint once a second, only while live or recording, and only while the app is in
@@ -90,8 +145,64 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     0 => LiveTab(model: m),
     1 => ChatTab(model: m),
     2 => CameraTab(key: const ValueKey('camera'), model: m),
-    _ => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
+    3 => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
+    _ => DeckTab(model: m),
   };
+
+  /// The tabs down the left side, for the sideways Deck.
+  Widget _rail(List<int> shown, int at) {
+    return Container(
+      width: 76,
+      decoration: BoxDecoration(
+        color: Canopy.chrome,
+        border: Border(right: BorderSide(color: Canopy.edge)),
+      ),
+      child: SafeArea(
+        right: false,
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+          child: Column(
+            children: [
+              for (final i in shown)
+                Semantics(
+                  button: true,
+                  selected: i == at,
+                  label: tabs[i].$1,
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => tab = i),
+                    child: Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      decoration: BoxDecoration(
+                        color: i == at ? Canopy.pick : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(tabs[i].$2, size: 20, color: i == at ? Canopy.pickText : Canopy.text),
+                          Text(
+                            tabs[i].$1,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: i == at ? Canopy.pickText : Canopy.text,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   /// The tab bar: under the whole screen on a phone, under the left pane when wide.
   Widget _nav(List<int> shown, int at, bool short) {
@@ -114,36 +225,40 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               children: [
                 for (final i in shown)
                   Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => tab = i),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
-                        decoration: BoxDecoration(
-                          color: i == at ? Canopy.pick : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              tabs[i].$2,
-                              size: short ? 22 : 24,
-                              color: i == at ? Canopy.pickText : Canopy.text,
-                              semanticLabel: short ? tabs[i].$1 : null,
-                            ),
-                            if (!short) ...[
-                              SizedBox(height: 2),
-                              Text(
-                                tabs[i].$1,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: i == at ? Canopy.pickText : Canopy.text,
-                                ),
+                    child: Semantics(
+                      button: true,
+                      selected: i == at,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => tab = i),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
+                          decoration: BoxDecoration(
+                            color: i == at ? Canopy.pick : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                tabs[i].$2,
+                                size: short ? 22 : 24,
+                                color: i == at ? Canopy.pickText : Canopy.text,
+                                semanticLabel: short ? tabs[i].$1 : null,
                               ),
+                              if (!short) ...[
+                                SizedBox(height: 2),
+                                Text(
+                                  tabs[i].$1,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: i == at ? Canopy.pickText : Canopy.text,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -161,14 +276,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final m = widget.model;
     final media = MediaQuery.of(context);
     final shape = Shape.of(media);
-    final wide = shape.wide;
+    // the Deck turns the phone sideways and takes the whole width (no Chat pane beside it), unless a hinge splits it
+    final wide = shape.wide && !(tab == 4 && shape.hinge == null);
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
     final shown = [
-      for (var i = 0; i < tabs.length; i++)
+      for (final i in const [0, 1, 4, 2, 3])
         if (!wide || i != 1) i,
     ];
     final at = shown.contains(tab) ? tab : 0;
+    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height
+    final rail = !wide && at == 4 && media.size.width > media.size.height;
     return ListenableBuilder(
       listenable: m,
       builder: (context, _) => Scaffold(
@@ -199,14 +317,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             : FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
-                                child: Text(
-                                  tabs[at].$1,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: short ? 17 : 20,
-                                    color: Canopy.bright,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      tabs[at].$1,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: short ? 17 : 20,
+                                        color: Canopy.bright,
+                                      ),
+                                    ),
+                                    // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
+                                    if (at == 4)
+                                      ValueListenableBuilder<DeckTitle?>(
+                                        valueListenable: deckTitle,
+                                        builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
+                                      ),
+                                  ],
                                 ),
                               ),
                       ),
@@ -235,12 +364,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                         right: _page(m, 1),
                       )
+                    : rail
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _rail(shown, at),
+                          Expanded(child: _page(m, at)),
+                        ],
+                      )
                     : _page(m, at),
               ),
             ],
           ),
         ),
-        bottomNavigationBar: wide ? null : _nav(shown, at, short),
+        bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
       ),
     );
   }
@@ -344,4 +481,38 @@ class _LinkBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DeckTitle extends StatelessWidget {
+  const _DeckTitle(this.t);
+  final DeckTitle t;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: t.onTap,
+    child: Padding(
+      padding: const EdgeInsets.only(left: 14),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            t.text,
+            style: TextStyle(color: Canopy.muted, fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(width: 10),
+          for (var i = 0; i < t.dots; i++)
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2.5),
+              width: i == t.at ? 20 : 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: i == t.at ? Canopy.pick : Canopy.edge,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }
