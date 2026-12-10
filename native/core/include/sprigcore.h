@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 53
+#define SC_INTERFACE_VERSION 54
 
 enum {
     SC_OK = 0,
@@ -1015,6 +1015,22 @@ SC_API int sc_media_look_get(sc_media *media, sc_media_look *out);
 /* Shown at most `shrink` of its size anywhere (1, 1/2, 1/4): the next pictures are made that small. */
 SC_API int sc_media_set_shrink(sc_media *media, float shrink);
 SC_API int sc_media_info_get(sc_media *media, sc_media_info *out);
+/* How a camera's or phone's live pictures and sound are coming, for its health line (version 54). All zero for a
+ * file. Counted from when it opened; nothing for 2 s is not live. */
+typedef struct sc_media_live {
+    int live;                  /* a picture came in the last 2 s */
+    int sound;                 /* sound came in the last 2 s */
+    double fps;                /* pictures coming each second, over about the last second (0 when not live) */
+    uint64_t pictures;         /* pictures that came */
+    uint64_t shown;            /* of those, the ones put on screen (the rest were overtaken by a newer one) */
+    double since_picture_ms;   /* since the last picture came; -1 before the first */
+    double sound_waiting_ms;   /* a phone's sound waiting to play (0 until it starts) */
+    double cushion_ms;         /* the least it waits for before it plays: grows each time it runs dry */
+    uint64_t sound_ran_dry;    /* times its sound ran out while playing */
+    int sync_measured;         /* sound_behind_ms has been measured */
+    double sound_behind_ms;    /* the sound heard this far behind its picture, smoothed (negative: ahead) */
+} sc_media_live;
+SC_API int sc_media_live_get(sc_media *media, sc_media_live *out);
 /* The picture on screen now on the file's clock, if it isn't the one *seen names (start *seen at 0; each taker
  * keeps its own): copied into `out` (`capacity` bytes) and described in *picture, and *seen is updated. Returns
  * SC_MEDIA_NO_PICTURE ... SC_MEDIA_TOO_SMALL, or a negative SC_ERR_*. Never waits for the decoder. */
