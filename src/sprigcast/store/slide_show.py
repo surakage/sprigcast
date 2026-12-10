@@ -26,10 +26,10 @@ import numpy as np
 from sprigcast.core.source import Source, register
 from sprigcast.sources.image import load_rgba
 
-PLUGIN = {"id": "slide_show", "name": "Slide show", "version": 5, "adds": "Source",
+PLUGIN = {"id": "slide_show", "name": "Slide show", "version": 6, "adds": "Source",
           "works_with": "A folder of pictures",
           "about": "Plays every picture in a folder, one after another: seconds per picture, shuffle and loop.",
-          "new": "A Preview in its settings."}
+          "new": "An empty picture folder no longer shows pictures from another folder."}
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,8 @@ OWN_SHOTS = re.compile(r"^(screenshot \S+|snap) \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d
 
 def pictures_in(folder: str) -> list[Path]:
     """The pictures in a folder, by name (case doesn't matter); none if it can't be read."""
+    if not str(folder or "").strip():  # no folder picked: Path("") is the working folder, whose pictures aren't yours
+        return []
     try:
         files = [p for p in Path(folder).iterdir()
                  if p.is_file() and p.suffix.lower() in PICTURES and not OWN_SHOTS.match(p.name)]
