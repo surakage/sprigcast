@@ -3,6 +3,7 @@ sent over Wi-Fi (app/phone_server.py), and its pop-up with the QR code to scan."
 
 from __future__ import annotations
 
+import sys
 import time
 
 import logging
@@ -416,6 +417,25 @@ class PhoneDialog(CardDialog):
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         right.addWidget(self.note)  # until the phone connects: it's for the first time
+        # Windows Firewall keeping phones out (a closed "Allow access?" box, a Public network): said, with the fix
+        self.wall = QLabel()
+        self.wall.setWordWrap(True)
+        self.wall.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
+        self.wall.hide()
+        right.addWidget(self.wall)
+        self.wall_fix = QPushButton()
+        self.wall_fix.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.wall_fix.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.wall_fix.setAutoDefault(False)
+        self.wall_fix.clicked.connect(self._fix_wall)
+        self.wall_fix.hide()
+        right.addWidget(self.wall_fix, 0, Qt.AlignmentFlag.AlignLeft)
+        self._wall = None  # firewall.look's Future, then its Verdict
+        if sys.platform == "win32" and url:
+            from sprigcast.app import firewall
+            from sprigcast.core import workers
+
+            self._wall = workers.run(firewall.look, name="firewall-look")
         right.addStretch(1)
 
         if url:
@@ -438,13 +458,58 @@ class PhoneDialog(CardDialog):
         on = srv.connected(self.code)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
-        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone")))
+        battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
+        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone"))
+                            + (f" · {battery}" if battery else ""))
         pin = srv.pin(self.code)  # a new one after too many wrong tries
         self.pin.setText(_pin_text(pin))
         for box, digit in zip(self.digits, pin.ljust(6)):
             box.setText(digit)
         self.note.setVisible(not on and bool(self.address.text()) and self.qr.isVisibleTo(self))
         self.forget.setVisible(srv.paired(self.code))
+        self._show_wall(on)
+
+    def _show_wall(self, on: bool) -> None:
+        wall = self._wall
+        if wall is not None and hasattr(wall, "done"):
+            if not wall.done():
+                return
+            self._wall = wall = wall.result() if wall.exception() is None else None
+        trouble = wall is not None and wall.trouble and not on  # a phone that connects says enough
+        if trouble and wall.public:
+            self.wall.setText(tr("Windows treats this network as Public, so phones can't reach this PC. Set this "
+                                 "network to Private in Windows' network settings (your home Wi-Fi or cable)."))
+            self.wall_fix.setText(tr("Open network settings"))
+        elif trouble:
+            self.wall.setText(tr("Windows Firewall is keeping phones out of SprigCast (the Allow access box was "
+                                 "probably closed once). Let them in on your home network: Windows asks first."))
+            self.wall_fix.setText(tr("Allow phones"))
+        self.wall.setVisible(trouble)
+        self.wall_fix.setVisible(trouble)
+
+    def _fix_wall(self) -> None:
+        wall = self._wall
+        if wall is None or hasattr(wall, "done"):
+            return
+        if wall.public:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl("ms-settings:network-status"))
+            return
+        from sprigcast.app import firewall
+        from sprigcast.core import workers
+
+        srv = server()
+        ports = [srv.phone_port]
+        mdns = sys.modules.get("sprigcast.app.phone_mdns")  # the Control API port phones are told about, if any
+        advert = getattr(mdns, "_advert", None)
+        if advert is not None and advert.port:
+            ports.append(advert.port)
+        if firewall.allow(ports):
+            self.wall.setText(tr("Asked Windows to let phones in. Scan the code again once it's done."))
+            self.wall_fix.hide()
+            self._wall = workers.run(_look_after, name="firewall-look")
 
     def _forget(self) -> None:
         server().forget(self.code)
@@ -461,3 +526,13 @@ class PhoneDialog(CardDialog):
             return {FOLLOW: True}
         w, h = size
         return {"width": w, "height": h, FOLLOW: False}
+
+
+def _look_after():
+    """Windows' answer again, once the allow had a moment to run."""
+    import time
+
+    from sprigcast.app import firewall
+
+    time.sleep(4.0)
+    return firewall.look()

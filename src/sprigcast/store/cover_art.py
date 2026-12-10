@@ -28,11 +28,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 3, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 4, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch or Kick."}
+          "new": "Reads your category together with Playing Now and the chat bot: one ask a minute for all three."}
 
 KIND = "cover_art"
 W, H = 285, 380  # 3:4, as Twitch and Kick give it
@@ -52,38 +52,18 @@ def allowed(url: str) -> bool:
     return parts.scheme == "https" and any(host == h[1:] or host.endswith(h) for h in HOSTS)
 
 
-def _twitch() -> tuple[str, str, str]:
-    """(category id, name, art address) on Twitch."""
-    from sprigcast.output import twitch_auth
+def _read_category(where: str) -> tuple[str, str, str]:
+    """(category key, name, art address), from the category every plugin shares (sprigcast/channel_info.py: one
+    read a minute for Cover Art, Playing Now and the chat bot together)."""
+    from sprigcast import channel_info
 
-    rows = twitch_auth.helix_get(lambda uid: f"/channels?broadcaster_id={uid}").get("data") or []
-    row = rows[0] if rows else {}
-    game = str(row.get("game_id") or "")
-    if not game.isdigit() or game == "0":
+    found = channel_info.category(where)
+    if not found.key:
         return "", "", ""
-    games = twitch_auth.helix_get(lambda uid: f"/games?id={game}").get("data") or []
-    url = str((games[0] if games else {}).get("box_art_url") or "")
-    url = url.replace("{width}", str(W)).replace("{height}", str(H))
-    return f"twitch-{game}", str(row.get("game_name") or ""), url
+    return found.key, found.name, found.art_url.replace("{width}", str(W)).replace("{height}", str(H))
 
 
-def _kick() -> tuple[str, str, str]:
-    """(category id, name, art address) on Kick."""
-    from sprigcast.output import stream_details as sd
-
-    def call(token: str) -> tuple[str, str, str]:
-        rows = sd._call("GET", f"{sd.KICK_API}/channels", token, who="Kick").get("data") or []
-        row = rows[0] if rows and isinstance(rows[0], dict) else {}
-        category = row.get("category") if isinstance(row.get("category"), dict) else {}
-        name, cid = str(category.get("name") or ""), str(category.get("id") or "")
-        if not name or not cid.isdigit():
-            return "", "", ""  # an id with no name is Kick's offline placeholder
-        return f"kick-{cid}", name, str(category.get("thumbnail") or "")
-
-    return sd._with_token("kick", call)
-
-
-READERS = {"twitch": _twitch, "kick": _kick}
+READERS = {"twitch": lambda: _read_category("twitch"), "kick": lambda: _read_category("kick")}
 
 
 def art_dir() -> Path:
@@ -151,7 +131,7 @@ class Cover:
     def _read(self, where: str) -> None:
         name, path = "", ""
         try:
-            key, name, url = READERS.get(where, _twitch)()
+            key, name, url = READERS.get(where, READERS["twitch"])()
             path = fetch(key, url)
         except Exception as exc:  # noqa: BLE001 (signed out, offline: the art hides, tried again later)
             log.info("cover art: couldn't read the category's art: %s", type(exc).__name__)

@@ -34,6 +34,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "name": {"type": "string"},
     "lines": {"type": "array", "items": "string"},
     "all": {"type": "boolean"},
+    "code": {"type": "string"},
+    "battery": {"type": "object"},
     "kind": {"type": "string"},
     "state": {"type": ["string", "null"]},
     "expression": {"type": "string"},
@@ -95,7 +97,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "service", "sourceId", "sprigId", "step", "text", "title", "was", "from", "at", "event", "raid", "raidLogin",
         "list", "during", "userLogin", "tier", "currency", "amountText", "giftName", "messageId", "redemptionId",
         "status", "choice", "choiceId", "winner", "args", "user_id", "reward_id", "tier", "money", "ref", "picture",
-        "kind", "color", "code")},
+        "kind", "color", "code", "model")},
     **{name: "number" for name in (
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
@@ -103,7 +105,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
-        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice")},
+        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
         "badges", "rewards", "goals")},
@@ -280,6 +282,9 @@ EVENTS: dict[str, dict[str, Any]] = {
     "phone.health": {"group": "phone", "about": "How far behind this PC is taking a phone's stream, about once a "
                      "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
                      "fields": ["code", "behindMs"]},
+    "phone.usb": {"group": "phone", "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb "
+                  "reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app "
+                  "can move over to the cable without waiting for its next look.", "fields": ["usb", "model"]},
     "replay.started": {"group": "plugin", "plugin": "Instant replay", "about": "A replay started playing.",
                        "fields": ["source", "sourceId", "seconds", "speed"]},
     "replay.ended": {"group": "plugin", "plugin": "Instant replay", "about": "A replay ended.",
@@ -347,8 +352,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "phone.cameras": [("cameras", "array", "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a "
                                          "home network), code (the leaf's code: phone.keyframe and phone.health name it), "
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
-                                         "sending now), state, paired, streamCaps (what /stream takes, as /caps)}"),
-                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)")],
+                                         "sending now), state, paired, streamCaps (what /stream takes, as /caps), battery "
+                                         "({pct, charging} as phone.update last said, or null)}"),
+                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"),
+                      ("usb", "boolean", "an Android phone reaches this PC by cable (adb reverse of the page's and the "
+                                         "API's ports): the app can try 127.0.0.1 first")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),
