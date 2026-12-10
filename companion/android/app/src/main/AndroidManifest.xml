@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- the Wi-Fi band and strength for the hint before sharing (no location, no network names) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Hide Pop-ups while sharing the screen (Do Not Disturb, only with the streamer's yes in Settings) -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Screen sharing: Android only allows it from a foreground service (with its notification). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
