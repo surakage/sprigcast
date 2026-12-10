@@ -160,6 +160,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "wifi" -> result.success(PhoneWatch.wifi(applicationContext))
+                "lastExit" -> result.success(LastExit.read(applicationContext))
                 "popupsAllowed" -> result.success(PopupQuiet.allowed(applicationContext))
                 "askPopups" -> {
                     PopupQuiet.ask(this)
