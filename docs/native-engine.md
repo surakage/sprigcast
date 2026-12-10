@@ -70,6 +70,12 @@ frame thread never waits on Python. A source uploaded twice before a frame only 
 that runs long skips the frame times it missed (counted as `late`) instead of queueing them. With no canvases and
 no previews the thread sleeps.
 
+**Small PCs** (`memory_cap.h`): on a PC with at most 6 GB of memory (Mike's E2-7110 has 4 GB, shared with its
+graphics chip) the engine keeps less in hand: 8 spare picture buffers and 32 MB of them (not 16 and 96 MB), two
+pictures decoded ahead of a video (not three), a held-back camera at most 64 MB, and at most 16 pictures kept through
+a look. Nothing shown changes; the log says so once. `SPRIGCAST_SMALL_MEMORY=1` forces it, `SPRIGCAST_NO_MEMORY_CAP=1`
+turns it off.
+
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
 

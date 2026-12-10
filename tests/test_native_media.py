@@ -26,7 +26,8 @@ CORE = ROOT / "native" / "core"
 # the parts of the engine without Direct3D
 MEDIA_SOURCES = ("base.cpp", "ffmpeg.cpp", "media.cpp", "writer.cpp", "mixer.cpp", "capture.cpp", "playback.cpp",
                  "visual.cpp", "camera_reader_v4l2.cpp",  # Linux's own camera reader (empty elsewhere)
-                 "asio_host.cpp")  # ASIO (Windows only; stand-ins elsewhere)
+                 "asio_host.cpp",  # ASIO (Windows only; stand-ins elsewhere)
+                 "memory_cap.cpp")  # the PC's memory (memory_cap.h)
 
 
 @pytest.fixture(scope="session")
@@ -736,3 +737,41 @@ def test_the_size_the_file_gives_is_said_next_to_the_size_it_is_fitted_to(player
     info = player.info()
     assert (info.width, info.height) == (160, 120) and (info.given_width, info.given_height) == (320, 240)
     player.close()
+
+
+SMALL_PC = r"""
+import logging, sys, time
+from sprigcast import sprigcore
+logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(message)s")
+player = sprigcore.MediaPlayer(playing=True)
+player.set_options(False, False, True, 1.0)
+player.set_file(sys.argv[1], True, True)
+player.control(sprigcore.MEDIA_START)
+seen, got, end = 0, 0, time.monotonic() + 8
+while time.monotonic() < end and player.info().state_name != "ended":
+    if player.video_frame() is not None:
+        got += 1
+    player.read_audio(480)
+    time.sleep(0.005)
+info = player.info()
+print("decoded", info.decoded, "shown", got, info.state_name)
+sprigcore.drain_log()
+player.close()
+"""
+
+
+def test_a_small_pc_keeps_less_in_hand_and_plays_the_same(player_lib, files, tmp_path):
+    """Next-level engine item 11: on a PC with little memory (forced here with SPRIGCAST_SMALL_MEMORY=1) a video
+    still plays every picture to its end, and the log says the engine keeps less in hand."""
+    import logging
+
+    script = tmp_path / "small.py"
+    script.write_text(SMALL_PC)
+    env = dict(os.environ, SPRIGCAST_SMALL_MEMORY="1", PYTHONPATH=str(ROOT / "src"))
+    done = subprocess.run([sys.executable, str(script), files["video"]], capture_output=True, text=True, env=env,
+                          timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    out = done.stdout + done.stderr
+    assert "decoded 60" in out and "ended" in out, out[-2000:]
+    assert "keeps less in hand" in out, out[-2000:]
+    logging.getLogger(__name__).info(out)
