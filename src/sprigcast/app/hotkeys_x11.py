@@ -6,7 +6,7 @@ thread of its own; each press and let-go is handed to the caller there (Hotkeys 
 signal). A combo another app already grabbed is left out and said once in the log.
 
 Wayland gives no app the keyboard of another, so there grabs would only work while an X window had focus:
-`supported()` says no and the hotkeys work while SprigCast is focused instead.
+`supported()` says no and the desktop's Global Shortcuts portal is asked instead (app/hotkeys_portal.py).
 """
 
 from __future__ import annotations

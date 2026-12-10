@@ -187,3 +187,19 @@ def test_late_frames_on_a_barely_used_card_name_another_app():
     assert cause == "50 frames drawn late in the last 10 s"
     _, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3)] * 10)
     assert "another app" not in cause
+
+
+def test_struggling_from_drawing_holds_until_clearly_better():
+    """An Ubuntu VM drawing about 25 of 30 a second flipped Busy/Struggling every 20-30 s (Lichen, 0.6 build 5)."""
+    from sprigcast.app.health_word import HealthJudge, Second
+
+    judge = HealthJudge()
+    for _ in range(10):
+        word, _ = judge.feed(Second(fps=24.0, target=30.0))
+    assert word == "Struggling"
+    for _ in range(12):  # 26 a second: past the Struggling bar (25.5) but not clearly better
+        word, why = judge.feed(Second(fps=26.0, target=30.0))
+    assert word == "Struggling" and "drawing 26 of 30" in why
+    for _ in range(12):
+        word, _ = judge.feed(Second(fps=28.0, target=30.0))
+    assert word == "Busy"

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import message as msgbox
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import FIELD_STYLE, SECTION_STYLE, CardWindow, section_title
-from sprigcast.app.hotkeys import sections, taken_by, to_pynput
+from sprigcast.app.hotkeys import heard_everywhere, sections, taken_by, to_pynput
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
 
@@ -100,7 +100,10 @@ class HotkeysPage(QWidget):
         self.count.setStyleSheet(pop_look.NOTE)
         top.addWidget(self.count)
         layout.addLayout(top)
-        intro = pop_look.text("Click a box and press keys. They work in games too.", pop_look.NOTE)
+        # (accurate words: on a Wayland desktop without the system's shortcuts feature they don't reach games)
+        intro = pop_look.text("Click a box and press keys. They work in games too." if heard_everywhere() else
+                              "Click a box and press keys. On this desktop they work only while SprigCast is the "
+                              "focused window.", pop_look.NOTE)
         layout.addWidget(intro)
 
         self.edits: dict[str, QKeySequenceEdit] = {}

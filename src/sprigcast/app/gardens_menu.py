@@ -261,6 +261,40 @@ class GardenControl:
         self.w._redo.clear()
         self.w._undo_current = text if text is not None else self.w.collection.to_text()
 
+    def earlier_versions(self) -> list[tuple[Path, str]]:
+        """The open garden's earlier versions, newest first: (file, words for the menu)."""
+        from sprigcast.core import backups
+
+        return backups.versions(Path(self.w.scenes_path))
+
+    def restore_earlier(self, copy: Path) -> str | None:
+        """Put an earlier version of the open garden back (Gardens > Restore Earlier Version). What it holds now
+        is kept as the last save first, so restoring can be undone the same way. Returns a problem, or None."""
+        from sprigcast.core.scene import SceneCollection
+
+        w = self.w
+        if self.busy():
+            return f"Stop streaming and recording to restore an earlier version of this {COLLECTION}."
+        try:
+            earlier = SceneCollection.load(copy)
+        except (OSError, ValueError) as exc:
+            log.warning("gardens: %s can't be read (%s)", copy.name, exc)
+            return "That copy can't be read."
+        earlier.hotkeys = {**{k: v for k, v in earlier.hotkeys.items() if not k.startswith(SHELF_HOTKEYS)},
+                           **{k: v for k, v in w.collection.hotkeys.items() if k.startswith(SHELF_HOTKEYS)}}
+        w.collection.save(w.scenes_path)  # (the save before this one becomes the last good copy)
+        text = earlier.to_text()
+        w._restore_state(text, saved=False)
+        w.collection.save(w.scenes_path, text)
+        self._forget_undo(text)
+        w._load_thumbs()
+        w.live_panel.show_scenes(w.collection)
+        w.hotkeys.apply(w.collection.hotkeys)
+        w._chat_sources_changed()
+        self._changed()
+        log.info("gardens: restored %s", copy.name)
+        return None
+
     def _switch_path(self, entry_id: str) -> str | None:
         w = self.w
         if self.busy():
@@ -402,6 +436,12 @@ class GardenControl:
         menu.addMenu(exports)
         exports.addAction(tt("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
         exports.addAction(tt("With its files…")).triggered.connect(lambda: self._export_pack())
+        # (upgrade Q4) the backup copies SprigCast already keeps, one click away: read each time the menu opens, as a
+        # save makes a new one
+        earlier = V1Menu(tt("Restore Earlier Version"), menu)
+        earlier.setIcon(line_icon("refresh"))
+        earlier.aboutToShow.connect(lambda: self._fill_earlier(earlier))
+        menu.addMenu(earlier)
         menu.addSeparator()
         menu.addAction(line_icon("search"), tt("Missing files…")).triggered.connect(lambda: self.show_missing())
         menu.addAction(line_icon("folder"), tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
@@ -451,6 +491,25 @@ class GardenControl:
         """OBS and Streamlabs scene collections on this PC (Windows keeps them under %APPDATA%)."""
         appdata = os.environ.get("APPDATA")
         return convert.scene_collection_files(Path(appdata)) if appdata else {}
+
+    def _fill_earlier(self, menu: QMenu) -> None:
+        menu.clear()
+        versions = self.earlier_versions()
+        if not versions:
+            menu.addAction(tr("No earlier versions yet")).setEnabled(False)
+            return
+        for copy, words in versions:
+            menu.addAction(words.replace("&", "&&")).triggered.connect(
+                lambda _on=False, c=copy, w=words: self._ask_restore(c, w))
+
+    def _ask_restore(self, copy: Path, words: str) -> None:
+        if self.busy():
+            return self._report(f"Stop streaming and recording to restore an earlier version of this {COLLECTION}.")
+        answer = msgbox.question(self.w, tr("Restore Earlier Version"), tr(
+            "Put back {when}? What's open now is kept as the version before the last save, so you can come back"
+            " to it.", when=words))
+        if answer == QMessageBox.StandardButton.Yes:
+            self._report(self.restore_earlier(copy))
 
     def _report(self, problem: str | None) -> None:
         if problem:

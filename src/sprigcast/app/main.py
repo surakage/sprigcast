@@ -432,6 +432,9 @@ def run() -> None:
     app.setApplicationVersion(__version__)
     if systems.is_linux():
         linux_desktop.say_desktop(app.platformName())
+        from sprigcast.core import graphics_card
+
+        graphics_card.warm()  # lspci off the window's thread (Settings asks later)
     from sprigcast.core import lang
 
     lang.use_for_qt(app)

@@ -684,3 +684,63 @@ def test_a_long_first_frame_is_told_as_start_up_and_a_later_one_as_stuck(caplog)
         sprigcore.drain_log()
         later = [r for r in caplog.records if "more than 2 s" in r.getMessage()]
         assert later and later[0].levelno == logging.ERROR and "stuck" in later[0].getMessage()
+
+
+SLOW = """
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float elapsed_time;
+sampler_state textureSampler { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+float4 mainImage(VertData v_in) : TARGET
+{
+    float4 c = image.Sample(textureSampler, v_in.uv);
+    float t = elapsed_time + v_in.uv.x;
+    for (int i = 0; i < 20000; i++)
+        t = sin(t * 1.0001 + v_in.uv.y);
+    return float4(c.b, c.g, c.r + t * 0.000001, c.a);
+}
+"""
+
+
+@needs_drawing
+@pytest.mark.skipif(sys.platform == "win32", reason="the guard is the OpenGL engine's (Mac/Linux)")
+def test_a_look_too_slow_for_the_card_is_turned_off_and_a_quick_one_stays(device, tmp_path, caplog):
+    """Engine list item 7: a streamer's look that takes most of a frame on the graphics card would slow the whole
+    stream. After a few dozen frames the engine turns it off (the item drawn as it is) and says so; a quick look
+    stays on."""
+    import logging
+
+    from tests.test_shader_files import SWAP
+
+    caplog.set_level(logging.WARNING)
+    slow, quick = tmp_path / "slow.shader", tmp_path / "quick.shader"
+    slow.write_text(SLOW)
+    quick.write_text(SWAP)
+    pic = np.zeros((128, 128, 4), np.uint8)
+    pic[...] = (200, 40, 10, 255)
+
+    def red_after(path, frames):
+        device.upload("a", pic, "RGBA", None)
+        scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+        resources = native_snapshot.Resources()
+        native_snapshot.hand_over(device, native_snapshot.build(
+            [native_snapshot.SceneDraw("h", scene, (128, 128))], {"a": VideoEffects(shader=str(path))}), resources)
+        assert str(path) not in resources.load_errors
+        reds = []
+        with sprigcore.Canvas(device, 128, 128) as canvas:
+            for _ in range(frames):
+                canvas.render("h", 0.0)
+                reds.append(int(np.frombuffer(canvas.read_bgra(), np.uint8).reshape(128, 128, 4)[64, 64, 2]))
+        device.forget("a")
+        return reds
+
+    reds = red_after(slow, 45)
+    sprigcore.drain_log()
+    assert reds[0] < 20 and reds[-1] > 190, reds  # swapped while on, as it is once off
+    said = [r.getMessage() for r in caplog.records if "it's turned off so the stream stays smooth" in r.getMessage()]
+    assert len(said) == 1, said
+    caplog.clear()
+    reds = red_after(quick, 45)
+    sprigcore.drain_log()
+    assert max(reds) < 20, reds
+    assert not [r for r in caplog.records if "turned off" in r.getMessage()]

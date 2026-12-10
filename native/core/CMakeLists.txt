@@ -32,8 +32,12 @@ if(NOT WIN32)
   target_link_libraries(sprigcore PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   if(APPLE)
     set_target_properties(sprigcore PROPERTIES INSTALL_NAME_DIR "@loader_path")
-    # Microphones through Core Audio (capture.cpp).
-    target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+    # Microphones through Core Audio (capture.cpp); cameras through AVFoundation (camera_reader_mac.mm).
+    enable_language(OBJCXX)
+    target_sources(sprigcore PRIVATE src/camera_reader_mac.mm)
+    set_source_files_properties(src/camera_reader_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
+                          "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation")
   else()
     target_link_options(sprigcore PRIVATE -static-libstdc++ -static-libgcc)
   endif()

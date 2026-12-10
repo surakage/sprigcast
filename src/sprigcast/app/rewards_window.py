@@ -553,6 +553,8 @@ class _FitScroll(QScrollArea):
 class RewardsWindow(CardDialog):
     """Tools → Rewards."""
 
+    GIVES_BACK = True
+
     def __init__(self, parent: QWidget | None = None, run: Callable | None = None):
         self.list_w, self.form_w, self.card_w = _widths(parent)
         super().__init__("Rewards", parent, width=self.list_w + self.form_w + self.card_w + EXTRA_W)

@@ -192,6 +192,53 @@ def test_phone_screen_shows_an_iphone(monkeypatch):
     assert "iPhone" in leaf.sound_note
 
 
+def test_an_iphone_screen_reads_through_nothing_yet_and_backs_off_reopening(monkeypatch):
+    """Hawthorn, 0.6 build 5: Phone Screen (USB) closed and reopened an iPhone's screen every ~2.2 s on
+    "[Errno 35] Resource temporarily unavailable" (no picture yet), holding the phone's USB link busy."""
+    import errno
+
+    from sprigcast.sources import android_screen
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    clock = [0.0]
+    monkeypatch.setattr(avfoundation.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(avfoundation.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 1.0))
+    opened = []
+
+    class Container:
+        streams = type("S", (), {"video": [type("V", (), {"codec_context": type("C", (), {"thread_count": 0})()})()],
+                                 "audio": []})()
+
+        def demux(self, stream):
+            if clock[0] >= 3.0:  # 3 s of "nothing yet", then a picture (which ends the test)
+                yield type("P", (), {"decode": lambda self: leaf._stop.set() or []})()
+                return
+            raise OSError(errno.EAGAIN, "Resource temporarily unavailable")
+            yield
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(avfoundation, "open_camera", lambda name, w, h, fps, errors=None: opened.append(name) or Container())
+    leaf = android_screen.AndroidScreenSource("phone", {**android_screen.DEFAULTS, "serial": "", "longest": 1280,
+                                                        "trim": False})
+    waits = []
+    leaf._stop.wait = lambda t=None: waits.append(t)
+    leaf._run_iphone("Sam's iPhone")
+    assert opened == ["Sam's iPhone"]  # read through the quiet, not closed and opened again
+
+    class Empty(Container):
+        def demux(self, stream):
+            raise OSError(errno.EIO, "gone")
+            yield
+
+    monkeypatch.setattr(avfoundation, "open_camera", lambda name, w, h, fps, errors=None: Empty())
+    leaf._stop.clear()
+    for _ in range(6):
+        leaf._run_iphone("Sam's iPhone")
+    assert waits[-6:] == [4.0, 8.0, 16.0, 30.0, 30.0, 30.0]  # each pictureless open waits longer, up to 30 s
+
+
 def test_a_quiet_mac_mic_is_waited_on_not_reopened(monkeypatch):
     """Mac, V1 build 6: over 5 s with no sound, the mic was closed and opened again ("microphone stopped", Stream
     Doctor's "lost, retrying") though it worked, and the reopen held the window 1.45 s."""

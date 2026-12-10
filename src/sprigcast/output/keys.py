@@ -7,6 +7,7 @@ a key, and saving says so in plain words (core/systems.py)."""
 from __future__ import annotations
 
 import logging
+import sys
 
 log = logging.getLogger(__name__)
 
@@ -150,8 +151,11 @@ def set_key(key_ref: str, key: str) -> None:
 
     if key:
         from sprigcast.core import privacy
+        from sprigcast.core.warm import local_machine
 
         privacy.remember_secret(key)
+        if sys.platform == "win32":  # "Local computer" in Credential Manager, not Enterprise
+            local_machine(keyring.get_keyring())
         try:
             password_store.ask(f"saving {key_ref}", lambda: keyring.set_password(KEYRING_SERVICE, key_ref, key))
         except keyring.errors.NoKeyringError as exc:

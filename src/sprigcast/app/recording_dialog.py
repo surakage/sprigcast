@@ -158,15 +158,15 @@ class RecordingPage(QWidget):
         shapes.addStretch(1)
         if canvases:
             form.addRow(tt("Record"), shapes)
-        self.size = QComboBox()
+        self.size_box = QComboBox()
         for short, label in SIZE_LABELS.items():
-            self.size.addItem(tr(SIZE_SHORT[short]), short)
-            self.size.setItemData(self.size.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
-        if self.size.findData(settings.short_side) < 0:
-            self.size.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
-        self.size.setCurrentIndex(self.size.findData(settings.short_side))
-        snug_combo(self.size)
-        form.addRow(tt("Size"), self.size)
+            self.size_box.addItem(tr(SIZE_SHORT[short]), short)
+            self.size_box.setItemData(self.size_box.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
+        if self.size_box.findData(settings.short_side) < 0:
+            self.size_box.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
+        self.size_box.setCurrentIndex(self.size_box.findData(settings.short_side))
+        snug_combo(self.size_box)
+        form.addRow(tt("Size"), self.size_box)
         self.bitrate = QSpinBox()
         self.bitrate.setRange(1000, 99000)  # five numbers at most (user 2026-12-03)
         self.bitrate.setSingleStep(1000)
@@ -201,6 +201,6 @@ class RecordingPage(QWidget):
         q = QSettings()
         q.setValue(REPOT, self.repot.isChecked())
         q.setValue(REPOT_DELETE, self.repot_delete.isChecked())
-        settings.short_side = self.size.currentData()
+        settings.short_side = self.size_box.currentData()
         if self.canvas_boxes:
             settings.canvases = [cid for cid, box in self.canvas_boxes.items() if box.isChecked()]

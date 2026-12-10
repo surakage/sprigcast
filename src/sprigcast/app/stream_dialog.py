@@ -563,17 +563,17 @@ class StreamPage(QWidget):
         else:
             self.canvas_seg.hide()
         form.addRow(tt("Canvas"), canvas_row)
-        self.size = QComboBox()
-        self.size.currentIndexChanged.connect(self._edited)
+        self.size_box = QComboBox()
+        self.size_box.currentIndexChanged.connect(self._edited)
         self.fps = QComboBox()
         self.fps.currentIndexChanged.connect(self._edited)
         size_row = QWidget()  # V1: size and frame rate side by side
         sl = QHBoxLayout(size_row)
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(8)
-        sl.addWidget(self.size, 4)
+        sl.addWidget(self.size_box, 4)
         sl.addWidget(self.fps, 3)
-        self.size.setAccessibleName(tr("Resolution"))
+        self.size_box.setAccessibleName(tr("Resolution"))
         self.fps.setAccessibleName(tr("Frame rate"))
         form.addRow(tt("Size"), size_row)
         self.bitrate = QSpinBox()
@@ -697,7 +697,7 @@ class StreamPage(QWidget):
             if canvas.height > canvas.width:
                 self.extra_canvas.addItem(tr("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height), canvas.id)
         self.extra_canvas.currentIndexChanged.connect(self._edited)
-        self.size.currentIndexChanged.connect(self._name_extra_canvas)
+        self.size_box.currentIndexChanged.connect(self._name_extra_canvas)
         self.canvas.currentIndexChanged.connect(self._name_extra_canvas)
         form.addRow(tt("Extra canvas"), self.extra_canvas)
         # Twitch's vertical (dual format): hidden when it's switched off (SPRIGCAST_TWITCH_VERTICAL=0).
@@ -957,7 +957,7 @@ class StreamPage(QWidget):
         from sprigcast.output.enhanced import extra_size
 
         main = next((c for c in self.collection.canvases if c.id == self.canvas.currentData()), None)
-        data = self.size.currentData() or ""
+        data = self.size_box.currentData() or ""
         size = tuple(int(n) for n in data.split("x")) if data else None
         for row in range(1, self.extra_canvas.count()):
             canvas = next((c for c in self.collection.canvases if c.id == self.extra_canvas.itemData(row)), None)
@@ -970,12 +970,12 @@ class StreamPage(QWidget):
         """Offer sizes that keep the canvas shape and frame rates up to the canvas's."""
         canvas = self._canvas()
         loading, self._loading = self._loading, True
-        self.size.clear()
+        self.size_box.clear()
         for w, h in sizes_for(canvas):
             native = (w, h) == (canvas.width, canvas.height)
-            self.size.addItem(f"{w}×{h}", "" if native else f"{w}x{h}")  # (no "(canvas)": user 2026-12-02)
-        index = self.size.findData(f"{size[0]}x{size[1]}" if size else "")
-        self.size.setCurrentIndex(max(0, index))
+            self.size_box.addItem(f"{w}×{h}", "" if native else f"{w}x{h}")  # (no "(canvas)": user 2026-12-02)
+        index = self.size_box.findData(f"{size[0]}x{size[1]}" if size else "")
+        self.size_box.setCurrentIndex(max(0, index))
         self.fps.clear()
         for rate in sorted({canvas.fps, 30} if canvas.fps > 30 else {canvas.fps}, reverse=True):
             self.fps.addItem(f"{rate} fps", (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
@@ -1171,7 +1171,7 @@ class StreamPage(QWidget):
         output.service = self.service.currentData() or output.service  # "Pick a service" changes nothing
         output.server = "" if service.server else self.server.text().strip()
         output.canvas = self.canvas.currentData()
-        size = self.size.currentData() or ""
+        size = self.size_box.currentData() or ""
         output.size = tuple(int(n) for n in size.split("x")) if size else None
         output.fps = self.fps.currentData() or None
         output.bitrate_kbps = self.bitrate.value()

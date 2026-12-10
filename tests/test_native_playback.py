@@ -119,3 +119,53 @@ def test_engine_monitor_status_says_what_is_wrong():
     assert m.status == "error: Speakers isn't plugged in"
     m._playback = None
     assert native_mixer.EngineMonitor(None).status == "off"
+
+
+def _pulse_up() -> bool:
+    import shutil
+    import subprocess
+    import sys
+
+    if not sys.platform.startswith("linux") or shutil.which("pactl") is None:
+        return False
+    return subprocess.run(["pactl", "info"], capture_output=True, timeout=5).returncode == 0
+
+
+def test_linux_monitoring_plays_through_pulse_in_the_engine(player_lib):  # noqa: F811
+    """Linux monitoring played by the engine through PulseAudio's simple API, no pacat and no Python in the way (a
+    Mac's goes through AudioQueue the same way). Heard back from a null sink's monitor."""
+    import subprocess
+
+    import pytest
+
+    if not _pulse_up():
+        pytest.skip("a PulseAudio or PipeWire server")
+    module = subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=sc_monitor_check"],
+                            capture_output=True, text=True).stdout.strip()
+    mixer = sprigcore.SoundMixer(clocked=True)
+    try:
+        sound = mixer.add_source(tracks=("stream",), monitor=True)
+        capture = mixer.capture(sound, sprigcore.CAPTURE_TEST_TONE)
+        playback = mixer.play(sprigcore.MIXER_MONITOR, "sc_monitor_check")
+        assert _wait(lambda: playback.stats()["state"] == "playing", 5.0), playback.stats()
+        ear = sprigcore.SoundMixer(clocked=True)  # the sink's monitor, read back by the engine's own capture
+        try:
+            listened = ear.add_source(tracks=("stream",))
+            back = ear.capture(listened, "sc_monitor_check.monitor")
+            loudest = []
+
+            def heard():
+                loudest.append(ear.levels(listened)[0])
+                return loudest[-1] > -30.0
+
+            assert _wait(heard, 5.0), f"nothing heard on the sink (loudest {max(loudest):.1f} dB)"
+            back.close()
+        finally:
+            ear.close()
+        assert _wait(lambda: playback.stats()["frames"] >= 48000 // 2, 5.0), playback.stats()  # paced by the server
+        playback.close()
+        capture.close()
+    finally:
+        mixer.close()
+        if module:
+            subprocess.run(["pactl", "unload-module", module], capture_output=True)

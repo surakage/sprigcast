@@ -1021,10 +1021,14 @@ class OptimizeWizard(CardWindow):
             else:
                 why = tr("Even the lightest setting can't keep your upload in the green. Fewer places at once, or "
                          "a faster connection, brings it back.")
+        lightest = optimize.STAGES[0][1]
         if pc_now > 100:
-            # Row 203 (Ubuntu build 36): "runs smoothly" sat next to a red 225% gauge. Past full, say so.
-            why = tr("This PC is over its limit at this setting: expect missed frames. A lower stage or closing "
-                     "other apps helps.")
+            # Row 203 (Ubuntu build 36): "runs smoothly" sat next to a red 225% gauge. Past full, say so. At the
+            # lightest stage already, "a lower stage helps" isn't there to take (Lichen, Ubuntu VM, 0.6 build 5).
+            why = (tr("This PC is over its limit even at the lightest setting: expect missed frames. Closing other "
+                      "apps helps.") if tuple(quality) == lightest else
+                   tr("This PC is over its limit at this setting: expect missed frames. A lower stage or closing "
+                      "other apps helps."))
         if light:
             why += " " + tr("Kept light: {value}.", value=", ".join(light))
         self.done_why.setText(why)
@@ -1069,8 +1073,12 @@ class OptimizeWizard(CardWindow):
             row.addLayout(words, 1)
             self.done_rows.addLayout(row)
         if not self.chosen:
-            self.done_rows.addWidget(_label(tr("Everything already fits this PC. Nothing to change."),
-                                            f"color: {theme.TEXT};"))
+            # "Everything already fits" sat under "over its limit ... expect missed frames" when the stream was
+            # already at the lightest stage (Lichen, Ubuntu VM, 0.6 build 5): nothing to change isn't "fits".
+            fits = pc_now <= optimize.GREEN_PCT and (upload_now or 0) <= optimize.GREEN_PCT
+            self.done_rows.addWidget(_label(tr("Everything already fits this PC. Nothing to change.") if fits else
+                                            tr("Nothing left for Optimize to lower: these are already the lightest "
+                                               "settings it uses."), f"color: {theme.TEXT};"))
         waits = any(change.fps or change.size for change in self.chosen)
         self.done_note.setText(tr("The canvas changes after a restart.") if waits else "")
         self.done_note.setVisible(waits)

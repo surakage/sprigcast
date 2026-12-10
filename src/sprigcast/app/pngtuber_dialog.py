@@ -109,7 +109,7 @@ class ValueSlider(QWidget):
                  boxed: bool = False):
         """boxed: (V1 mockup 52) the value in its own box, as wide as its widest value."""
         super().__init__()
-        self.step, self.show = step, show
+        self.step, self.shown_as = step, show
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(round(low / step), round(high / step))
         self.slider.setValue(round(float(value) / step))
@@ -138,7 +138,7 @@ class ValueSlider(QWidget):
         self._moved()
 
     def _moved(self, *_) -> None:
-        self.text.setText(self.show(self.value()))
+        self.text.setText(self.shown_as(self.value()))
         self.changed.emit()
 
     def value(self) -> float:

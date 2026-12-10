@@ -142,3 +142,16 @@ def test_a_new_choice_waits_for_a_restart(monkeypatch):
     assert gc.waiting()
     monkeypatch.setattr(gc, "STARTED_WITH", "NVIDIA GeForce GTX 1070")
     assert not gc.waiting()
+
+
+def test_warm_looks_the_cards_up_off_the_window_thread(monkeypatch):
+    """lspci took 402 ms on the window's thread when Settings warmed up (Ubuntu test PC, 0.6 test build 5)."""
+    import threading
+
+    seen = []
+    monkeypatch.setattr(gc, "_found", None)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(gc, "linux_cards", lambda: seen.append(threading.current_thread().name) or [])
+    gc.warm().join(5)
+    assert gc.cards() == []  # waits for the warm-up instead of looking again
+    assert seen == ["graphics-cards"]
