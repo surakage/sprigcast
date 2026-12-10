@@ -125,7 +125,7 @@ def _watch(args: list[str], env: dict, cwd: Path, log: Path):
             if time.monotonic() - started > SCREEN_S:
                 print(f"  | stopped after {SCREEN_S} s", file=sys.stderr, flush=True)
                 if sys.platform == "win32":
-                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True, check=False)
                 else:
                     child.kill()
                 child.wait(timeout=30)
