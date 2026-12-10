@@ -211,6 +211,16 @@ def _ours(target: str) -> bool:
     return any(target == name or target.endswith("@" + name) for name in OUR_SERVICES)
 
 
+def _win32cred():
+    """Windows' Credential Manager calls: pywin32-ctypes's (what keyring uses, and all SprigCast ships), else
+    pywin32's. The build has no pywin32, so `import win32cred` failed at every start (0.6 test build 6)."""
+    try:
+        from win32ctypes.pywin32 import win32cred
+    except ImportError:
+        import win32cred  # type: ignore[import-not-found,no-redef]
+    return win32cred
+
+
 def move_to_local(cred=None) -> int:
     """Rewrite SprigCast's own Credential Manager entries saved as Enterprise as Local computer: same target,
     user name and secret. Returns how many moved. Windows only; never raises."""
@@ -218,7 +228,7 @@ def move_to_local(cred=None) -> int:
         return 0
     try:
         if cred is None:
-            import win32cred as cred
+            cred = _win32cred()
         found = []
         for pattern in ("SprigCast*", "*@SprigCast*"):
             try:

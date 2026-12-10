@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 KIND = "Follow"
 EVERY_MS = {"twitch": 45_000, "youtube": 120_000}  # YouTube costs quota: every 2 minutes is ~720 units a day at most
 KEEP_SEEN = 500
+BACK_OFF_MS = 600_000  # a look that keeps failing (signed out, offline) waits at most 10 minutes
 
 
 def _twitch() -> list[tuple[str, str]]:
@@ -78,6 +79,7 @@ class FollowWatch(QObject):
         self._timers: dict[str, QTimer] = {}
         self._found.connect(self._take)
         self._waiting: set[str] = set()  # platforms paused until Twitch is connected again (the sign-in lacks a scope)
+        self._failed: dict[str, int] = {}  # looks that failed in a row: each waits twice as long (up to BACK_OFF_MS)
         try:
             from sprigcast.output import twitch_auth
 
@@ -102,6 +104,12 @@ class FollowWatch(QObject):
         """Twitch connected again: look again where a missing permission paused it."""
         if not login:
             return
+        for platform in list(self._failed):  # signed in again: back to the usual pace at once
+            self._failed.pop(platform, None)
+            timer = self._timers.get(platform)
+            if timer is not None and platform in self.on and platform not in self._waiting:
+                timer.setInterval(EVERY_MS[platform])
+                self._look(platform)
         for platform in list(self._waiting):
             self._waiting.discard(platform)
             timer = self._timers.get(platform)
@@ -116,7 +124,7 @@ class FollowWatch(QObject):
         threading.Thread(target=self._read, args=(platform,), name=f"follows-{platform}", daemon=True).start()
 
     def _read(self, platform: str) -> None:
-        rows, problem = [], ""
+        rows, problem, failed = [], "", ""
         try:
             rows = READERS[platform]()
         except Exception as exc:  # noqa: BLE001 (offline, signed out, old sign-in: tried again later)
@@ -124,13 +132,15 @@ class FollowWatch(QObject):
 
             if isinstance(exc, twitch_auth.MissingScope):
                 problem = "Connect Twitch again once to see follows."
-            log.info("follows %s: couldn't look: %s", platform, type(exc).__name__)  # no names
-        self._found.emit(platform, rows, problem)
+            failed = type(exc).__name__  # no names
+        self._found.emit(platform, rows, f"{problem}\n{failed}" if failed else problem)
 
     def _take(self, platform: str, rows: list, problem: str) -> None:
         self._busy.discard(platform)
         if platform not in self.on:
             return
+        problem, _, failed = problem.partition("\n")
+        self._pace(platform, failed)
         self.note.emit(platform, problem)
         if problem:
             # Asking again can't help until Twitch is connected again: it was a log line every 45 s (Bramble's Mac,
@@ -151,3 +161,20 @@ class FollowWatch(QObject):
             self.message.emit(ChatMessage(platform=platform, user="", text=f"{name} {'subscribed' if platform == 'youtube' else 'followed'}", notice=True,
                                           kind=KIND, user_id=user_id, count=1))
         self._seen[platform] = (seen + [i for i, _ in new])[-KEEP_SEEN:]
+
+    def _pace(self, platform: str, failed: str) -> None:
+        """A look that failed (signed out, offline) waits twice as long before the next, up to BACK_OFF_MS, and is
+        logged the first time and then once each time it reaches the longest wait: signed out of Twitch it was a
+        line every 45 s (14 in 20 min, PC build 6). One that works goes back to the usual pace."""
+        timer = self._timers.get(platform)
+        if not failed:
+            if self._failed.pop(platform, 0) and timer is not None:
+                timer.setInterval(EVERY_MS[platform])
+                log.info("follows %s: looking again", platform)
+            return
+        count = self._failed[platform] = self._failed.get(platform, 0) + 1
+        wait = min(BACK_OFF_MS, EVERY_MS[platform] * 2 ** min(count, 8))
+        if count == 1 or (wait == BACK_OFF_MS and timer is not None and timer.interval() != BACK_OFF_MS):
+            log.info("follows %s: couldn't look: %s (next look in %d s)", platform, failed, wait // 1000)
+        if timer is not None:
+            timer.setInterval(wait)

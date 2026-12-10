@@ -130,3 +130,26 @@ def test_follows_stop_asking_until_twitch_is_connected_again(monkeypatch):
     assert not watch._timers["twitch"].isActive()
     watch._account_changed("someone")
     assert watch._timers["twitch"].isActive() and looked == ["twitch", "twitch"]
+
+
+def test_a_failing_follows_look_waits_longer_each_time_and_logs_rarely(monkeypatch, caplog):
+    """Signed out of Twitch: a log line every 45 s (14 in 20 min, PC build 6). Now each failed look waits twice as
+    long, up to 10 minutes, and a look that works goes back to every 45 s."""
+    import logging
+
+    from sprigcast.chat import follows
+
+    QApplication.instance() or QApplication([])
+    watch = follows.FollowWatch()
+    monkeypatch.setattr(watch, "_look", lambda p: None)
+    watch.watch({"twitch"})
+    timer = watch._timers["twitch"]
+    with caplog.at_level(logging.INFO, logger="sprigcast.chat.follows"):
+        for _ in range(10):
+            watch._take("twitch", [], "\nTwitchAuthError")
+    assert timer.interval() == follows.BACK_OFF_MS and timer.isActive()
+    lines = [r.getMessage() for r in caplog.records if "couldn't look" in r.getMessage()]
+    assert len(lines) == 2  # the first failure, and reaching the longest wait
+    watch._take("twitch", [("1", "a")], "")
+    assert timer.interval() == follows.EVERY_MS["twitch"]
+    watch.watch(set())

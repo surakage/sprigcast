@@ -79,3 +79,20 @@ def test_moving_never_raises():
 
     assert warm.move_to_local(Broken([_entry("SprigCast", warm.ENTERPRISE)])) == 0
     assert warm.move_to_local() == 0 or sys.platform == "win32"  # nothing to do off Windows
+
+
+def test_the_credential_calls_come_from_pywin32_ctypes_first(monkeypatch):
+    """The build ships pywin32-ctypes (keyring's), not pywin32: `import win32cred` failed at every start."""
+    import sys
+    import types
+
+    from sprigcast.core import warm
+
+    fake = types.ModuleType("win32ctypes.pywin32.win32cred")
+    pkg, sub = types.ModuleType("win32ctypes"), types.ModuleType("win32ctypes.pywin32")
+    sub.win32cred, pkg.pywin32 = fake, sub
+    monkeypatch.setitem(sys.modules, "win32ctypes", pkg)
+    monkeypatch.setitem(sys.modules, "win32ctypes.pywin32", sub)
+    monkeypatch.setitem(sys.modules, "win32ctypes.pywin32.win32cred", fake)
+    monkeypatch.setitem(sys.modules, "win32cred", None)  # no pywin32
+    assert warm._win32cred() is fake

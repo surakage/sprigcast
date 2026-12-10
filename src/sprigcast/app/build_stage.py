@@ -785,14 +785,22 @@ class InsideList(QListWidget):
         if event.source() is self:
             event.accept()
 
-    def _slot_at(self, y: float) -> int:
+    def _slot_at(self, y: float, source: int = -1) -> int:
         """Where a row dragged to this height goes: before the row under it (its top half) or after it.
         Worked out here, not by Qt: a sprig's row is tall (its contents listed under it), and Qt only lets a
         drop land in a few pixels at its very top or bottom, so most drops did nothing (PC, 2026-11-20)."""
         for row in range(self.count()):
             rect = self.visualItemRect(self.item(row))
-            if y < rect.center().y():
-                return row
+            if y >= rect.bottom():
+                continue
+            if source < 0 or row == source:
+                return row if y < rect.center().y() else row + 1
+            # Dragged onto a row: past its first quarter going down (its last quarter going up) it goes beyond it.
+            # With the halfway line, a drop on the upper half of the next row down put it back where it was, so
+            # one-row moves down mostly did nothing (PC build 6).
+            if row > source:
+                return row + 1 if y >= rect.top() + rect.height() / 4 else row
+            return row if y < rect.bottom() - rect.height() / 4 else row + 1
         return self.count()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
@@ -802,7 +810,7 @@ class InsideList(QListWidget):
         if event.source() is not self:
             super().dragMoveEvent(event)
             return
-        slot = self._slot_at(event.position().y())
+        slot = self._slot_at(event.position().y(), self.currentRow())
         if slot != getattr(self, "_drop_slot", None):
             self._drop_slot = slot
             self.viewport().update()
@@ -839,7 +847,7 @@ class InsideList(QListWidget):
             self.sprig_dropped.emit(bytes(event.mimeData().data(SPRIG_MIME)).decode())
             return
         source = self.currentRow()
-        slot = self._slot_at(event.position().y())
+        slot = self._slot_at(event.position().y(), source)
         target = slot - 1 if slot > source else slot  # the slot counts the row being moved
         event.setDropAction(Qt.DropAction.IgnoreAction)
         event.accept()
