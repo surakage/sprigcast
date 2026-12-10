@@ -5513,18 +5513,36 @@ class MainWindow(QMainWindow):
 
     def _refresh_sources(self, keep_row: int | None = None) -> None:
         self._updating = True
-        scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
-        self.source_list.clear()
         scene = self._scene()
-        if scene is not None:
-            for item in reversed(scene.items):  # top-most first, like OBS
+        items = list(reversed(scene.items)) if scene is not None else []  # top-most first, like OBS
+        ids = [(scene.id, item.source) for item in items] if scene is not None else []
+        if ids and ids == getattr(self, "_inside_ids", None) and self.source_list.count() == len(ids):
+            # The same leaves in the same order: each row updated where it is. Rebuilding cleared the list, so a
+            # plugin saving its settings through the Control API (many times a minute) threw the scroll back to
+            # the top and the picked row back into view: the wheel stopped at Text to Speech and the list jumped
+            # (Dew, 0.6 build 7, T Plugins with 15 sprigs).
+            for row, item in zip((self.source_list.item(i) for i in range(len(ids))), items):
+                text = self._source_label(item.source)
+                if row.text() != text:
+                    row.setText(text)
+                self._inside_roles(row, item.source, scene.canvas)
+                check = Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
+                if row.checkState() != check:
+                    row.setCheckState(check)
+                if row.data(ROLE_LOCKED) != bool(item.locked):
+                    row.setData(ROLE_LOCKED, bool(item.locked))
+        else:
+            scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
+            self.source_list.clear()
+            for item in items:
                 row = QListWidgetItem(self._source_label(item.source))
                 self._inside_roles(row, item.source, scene.canvas)
                 row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsDragEnabled)
                 row.setCheckState(Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked)
                 row.setData(ROLE_LOCKED, bool(item.locked))
                 self.source_list.addItem(row)
-        keep_scroll(self.source_list, scrolled)
+            keep_scroll(self.source_list, scrolled)
+        self._inside_ids = ids
         if keep_row is not None and 0 <= keep_row < self.source_list.count():
             self.source_list.setCurrentRow(keep_row)  # scrolls only if that row is out of view
         empty = self.source_list.count() == 0
