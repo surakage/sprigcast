@@ -1054,7 +1054,7 @@ A new phone key for a Phone Camera leaf, as typing its pairing code gives: an ap
 
 #### `phone.cameras`
 
-The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).
+The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).
 
 | Answer | Type | About |
 | --- | --- | --- |
