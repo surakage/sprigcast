@@ -13,7 +13,7 @@ pressed. Closing the window ends the code it showed. Nothing here runs unless th
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
@@ -34,6 +34,12 @@ def page_address(host: str, port: int, code: str = "") -> str:
 def needs_turning_on(settings: dict) -> bool:
     """The API must be on, reachable from the home network and behind a password for phones to connect."""
     return not (settings["enabled"] and settings["lan"] and settings["use_password"])
+
+
+class _Code(QObject):
+    """Carries a worked-out QR code from the worker back to the window: (its text, its modules)."""
+
+    done = Signal(str, list)
 
 
 class PhoneChatWindow(CardDialog):
@@ -215,13 +221,39 @@ class PhoneChatWindow(CardDialog):
             return
         code = pairing.start()
         self._paired = len(pairing.devices)
-        from sprigcast.app.phone_camera import qr_picture
-
-        self.qr.setPixmap(qr_picture(page_address(host, server.port, code), QR_SIZE - 16))
+        self._draw_qr(page_address(host, server.port, code))
         self.address.setText(page_address(host, server.port))
         self.code.setText(f"{code[:3]} {code[3:]}")
         self._timer.start()
         self._tick()
+
+    def _draw_qr(self, text: str) -> None:
+        """The QR code worked out on a worker (1.3 s on the window's thread on an AMD E2 laptop, Beta 0.6 build 5),
+        then drawn here. The code's digits show at once, so it can be typed meanwhile."""
+        from sprigcast.core import workers
+        from sprigcast.core.qr import encode
+
+        self.qr.clear()
+        self._qr_text = text
+        carrier = getattr(self, "_qr_in", None)
+        if carrier is None:
+            carrier = self._qr_in = _Code(self)
+            carrier.done.connect(self._qr_ready, Qt.ConnectionType.QueuedConnection)
+
+        def work() -> None:
+            modules = encode(text)
+            try:
+                carrier.done.emit(text, modules)
+            except RuntimeError:  # the window closed meanwhile
+                pass
+        workers.run(work, name="phone QR code")
+
+    def _qr_ready(self, text: str, modules: list) -> None:
+        if text != getattr(self, "_qr_text", None):
+            return  # a newer code was asked for meanwhile
+        from sprigcast.app.phone_camera import qr_picture
+
+        self.qr.setPixmap(qr_picture(text, QR_SIZE - 16, modules))
 
     def _tick(self) -> None:
         pairing = self.pairing
