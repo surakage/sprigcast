@@ -145,6 +145,10 @@ object DirectCamera {
         openCamera(app, id)
     }
 
+    fun keyframe() = link?.keyframe()
+
+    fun health(behindMs: Int) = link?.health(behindMs)
+
     /** The app is back in front: a camera Android stopped in the background comes back. */
     @Synchronized
     fun resume() {

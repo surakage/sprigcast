@@ -63,7 +63,12 @@ class _CameraTabState extends State<CameraTab> {
   Future<void> _pickFromSprigCast(Map<String, dynamic> camera) async {
     try {
       final got = await widget.model.client.ask('phone.cameraKey', {'source': camera['sourceId'] ?? camera['source']});
-      final l = CameraLink(url: Uri.parse('${got['url']}'), key: '${got['key']}');
+      final fp = '${got['fingerprint'] ?? camera['fingerprint'] ?? ''}'.toLowerCase();
+      final l = CameraLink(
+        url: Uri.parse('${got['url']}'),
+        key: '${got['key']}',
+        fingerprint: RegExp(r'^[0-9a-f]{64}$').hasMatch(fp) ? fp : null, // pinned from the start (newer PCs)
+      );
       if (!isHomeAddress(l.url.host)) throw ApiError('failed', 'SprigCast has no home network address right now.');
       await keeper.save(l);
       _use(l);

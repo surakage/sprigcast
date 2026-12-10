@@ -348,6 +348,36 @@ object DirectScreen {
         } catch (_: Exception) {}
     }
 
+
+    // SprigCast's own word (Root: phone.keyframe / phone.health on the Control API socket) -----------------------
+
+    /** The engine just opened this stream: a keyframe now, so the picture shows at once. */
+    fun keyframe() {
+        try {
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {}
+    }
+
+    @Volatile private var lowTimes = 0
+    @Volatile private var lastCut = 0L
+
+    /** How far behind SprigCast is: past 500 ms the bitrate drops 25% (not below 40%), three calm reads raise 10%. */
+    fun health(behindMs: Int) {
+        val now = System.nanoTime()
+        if (behindMs > 500) {
+            lowTimes = 0
+            if (now - lastCut < 2_000_000_000L) return
+            lastCut = now
+            setBitrate(max(target * 4 / 10, (bitrate * 0.75).toInt()))
+            Log.i(TAG, "SprigCast ${behindMs} ms behind: ${bitrate / 1000} kbps")
+        } else if (behindMs < 100 && bitrate < target) {
+            if (++lowTimes >= 3) {
+                lowTimes = 0
+                setBitrate(min(target, (bitrate * 1.1).toInt()))
+            }
+        }
+    }
+
     // Sound ----------------------------------------------------------------------------------------------------
 
     @SuppressLint("MissingPermission") // RECORD_AUDIO is asked for with the "Start now" prompt (MainActivity)
