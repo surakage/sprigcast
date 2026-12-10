@@ -41,10 +41,12 @@ def _say(hub, text, user="leaf", platform="twitch", id="m1", user_id="u1"):
                                  badges=("vip",), amount="100 bits", kind="Cheer"))
 
 
-def test_nothing_is_read_or_kept_until_an_app_asks(wired):
+def test_nothing_is_read_or_sent_until_an_app_asks_but_lines_read_are_kept(wired):
+    """A phone opened mid-stream starts with the chat so far (user 2026-12-09: "the chat does not show on phone"):
+    lines the Chat panel read are kept for chat.recent, but no app is sent anything and nothing more is read."""
     hub, apps, sent = wired
     _say(hub, "hi")
-    assert not sent and not to_apps.LINES and not hub.reasons
+    assert not sent and not hub.reasons and [k["text"] for k in to_apps.LINES] == ["hi"]
     apps.wanted(True)
     assert hub.reasons == {"apps"}
     _say(hub, "hi")
@@ -52,7 +54,9 @@ def test_nothing_is_read_or_kept_until_an_app_asks(wired):
                                        "text": "hi", "color": "", "badges": ["vip"], "action": False,
                                        "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5})]
     apps.wanted(False)
-    assert not hub.reasons and not to_apps.LINES  # the last app left: reading stops and the lines go
+    assert not hub.reasons and len(to_apps.LINES) == 2  # the last app left: reading stops, the lines stay
+    _say(hub, "later")
+    assert len(sent) == 1  # nobody to send to
 
 
 def test_deletes_and_clears_follow_the_kept_lines(wired):
@@ -259,3 +263,32 @@ def test_phone_log_rolls_over_and_goes_into_reports(tmp_path, monkeypatch):
     assert (tmp_path / "phone-companion.log").read_text() == "c\n"
     picked = tester_report._log_files(tmp_path, datetime.now(), 3)  # noqa: DTZ005 (the reports' own local time)
     assert tmp_path / "phone-companion.log" in picked
+
+
+def test_the_window_sends_chat_to_apps(tmp_path, monkeypatch):
+    """The chat panel is built before the control server: wired then, there was no server, so the phone chat page
+    never got a line (user 2026-12-09: "the chat does not show on phone"). Wired once both are there."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    _qt()
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PhoneChatWireTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        assert w.control is not None and w.chat_to_apps is not None
+        assert w.control.on_chat_wanted == w.chat_to_apps.wanted
+        sent = []
+        monkeypatch.setattr(w.chat_to_apps, "send", lambda name, data: sent.append(name))
+        w.chat_to_apps.wanted(True)
+        assert "apps" in w.chat_panel.hub.reasons
+        w.chat_panel.hub.message.emit(ChatMessage(platform="twitch", user="leaf", text="hi", id="m9", user_id="u9"))
+        assert sent == ["chat.received"]
+        w.chat_to_apps.wanted(False)
+    finally:
+        w.close()
+        QSettings().clear()
