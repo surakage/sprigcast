@@ -4573,5 +4573,11 @@
  "Quick Flash": "Destello rápido",
  "Comes In With": "Entra con",
  "Replay Bar": "Barra de repetición",
- "Look and Sound": "Estilo y sonido"
+ "Look and Sound": "Estilo y sonido",
+ "From the store, Instant Replay plays your last seconds back with one hotkey, and Save This Replay keeps the moment in your Clips folder.": "Desde la tienda, Repetición instantánea vuelve a reproducir tus últimos segundos con un atajo, y Guardar esta repetición guarda el momento en tu carpeta de Clips.",
+ "Replay saved": "Repetición guardada",
+ "Couldn't save the replay": "No se pudo guardar la repetición",
+ "Play Replay": "Reproducir repetición",
+ "Stop Replay": "Detener repetición",
+ "Save This Replay": "Guardar esta repetición"
 }

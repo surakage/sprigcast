@@ -408,7 +408,10 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
              "The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a "
              "card to see everything about it. Brand Kit keeps your colors, fonts and "
-             "pictures so every overlay matches.", where=_menus_at()), _menu(tr("Tools")),
+             "pictures so every overlay matches.", where=_menus_at())
+             # (user 2026-12-09, Instant Replay overhaul + Root's Save This Replay, PRs 1575/1576)
+             + " " + tr("From the store, Instant Replay plays your last seconds back with one hotkey, and Save This "
+                        "Replay keeps the moment in your Clips folder."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
              "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
