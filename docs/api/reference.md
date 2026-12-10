@@ -3342,6 +3342,7 @@ High volume: only when asked for by name.
 | --- | --- | --- |
 | `phone.health` | `code` string, `behindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). |
 | `phone.keyframe` | `code` string | The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf). |
+| `phone.usb` | `usb` boolean, `model` string | A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look. |
 
 ## Error codes
 

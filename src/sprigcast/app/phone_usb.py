@@ -34,12 +34,13 @@ def adb_server_up(timeout: float = 0.2) -> bool:
 class UsbLink:
     """Keeps `adb reverse` set for the given ports on every ready phone, and says which phones have it."""
 
-    def __init__(self, run=None, find_adb=None, server_up=adb_server_up) -> None:
+    def __init__(self, run=None, find_adb=None, server_up=adb_server_up, on_change=None) -> None:
         from sprigcast.sources import android_screen
 
         self._run = run or android_screen._run
         self._find_adb = find_adb or android_screen.find_adb
         self._server_up = server_up
+        self.on_change = on_change  # (usb, model): the phone.usb event (any thread)
         self.ports: tuple[int, ...] = ()
         self.linked: dict[str, tuple[int, ...]] = {}  # phone serial -> ports reversed on it
         self._wake = threading.Event()
@@ -87,6 +88,7 @@ class UsbLink:
         if not self.ports or not self._server_up():
             if self.linked:
                 log.info("phone by USB: adb stopped; %d phone(s) no longer linked by cable", len(self.linked))
+                self._tell(False, "")
             self.linked = {}
             return
         adb = self._find_adb()
@@ -100,6 +102,7 @@ class UsbLink:
             if serial not in ready:
                 del self.linked[serial]
                 log.info("phone by USB: a phone was unplugged")
+                self._tell(False, "")
         for serial, model in ready.items():
             if self.linked.get(serial) == self.ports:
                 continue
@@ -110,6 +113,14 @@ class UsbLink:
                 self.linked[serial] = self.ports
                 log.info("phone by USB: %s reaches SprigCast over the cable (ports %s)", model or "a phone",
                          ", ".join(map(str, self.ports)))
+                self._tell(True, model)
+
+    def _tell(self, usb: bool, model: str) -> None:
+        if self.on_change is not None:
+            try:
+                self.on_change(usb, model)
+            except Exception:  # noqa: BLE001 (the window is closing)
+                pass
 
     def _let_go(self) -> None:
         linked, self.linked = self.linked, {}
@@ -133,8 +144,17 @@ def sync(ports) -> None:
     if not ports and _link is None:
         return
     if _link is None:
-        _link = UsbLink()
+        _link = UsbLink(on_change=_tell_apps)
     _link.use(ports)
+
+
+def _tell_apps(usb: bool, model: str) -> None:
+    """phone.usb to the apps, through the phone server's event hook (queued to the window's thread)."""
+    from sprigcast.app import phone_camera
+
+    srv = getattr(phone_camera, "_server", None)
+    if srv is not None:
+        srv.tell("phone.usb", {"usb": usb, "model": model})
 
 
 def usb() -> bool:

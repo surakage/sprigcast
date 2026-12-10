@@ -24,8 +24,9 @@ class FakeAdb:
 
 
 def test_a_ready_phone_gets_both_ports_once_and_lets_go_after():
-    adb, up = FakeAdb(), [True]
-    link = phone_usb.UsbLink(run=adb.run, find_adb=lambda: "adb", server_up=lambda: up[0])
+    adb, up, told = FakeAdb(), [True], []
+    link = phone_usb.UsbLink(run=adb.run, find_adb=lambda: "adb", server_up=lambda: up[0],
+                             on_change=lambda usb, model: told.append((usb, model)))
     link.ports = (4455, 8443)
     link.look()
     assert adb.reversed == {"R5CX": {4455, 8443}} and link.usb()  # the unauthorized phone is left alone
@@ -39,6 +40,7 @@ def test_a_ready_phone_gets_both_ports_once_and_lets_go_after():
     link.look()
     link._let_go()
     assert adb.reversed["R5CX"] == set() and not link.usb()
+    assert told == [(True, "SM S938U"), (False, ""), (True, "SM S938U")]  # phone.usb: once each change
 
 
 def test_nothing_runs_adb_while_no_adb_server_is_up():
