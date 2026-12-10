@@ -29,8 +29,15 @@ class FrameBudget {
     static constexpr double BOUNCE_S = 60.0;
 
     FrameBudget() {
+#ifdef _MSC_VER  // getenv is a C4996 warning there (an error in our build)
+        char *off = nullptr;
+        size_t n = 0;
+        on_ = !(_dupenv_s(&off, &n, "SPRIGCAST_NO_FRAME_BUDGET") == 0 && off && *off && *off != '0');
+        std::free(off);
+#else
         const char *off = std::getenv("SPRIGCAST_NO_FRAME_BUDGET");
         on_ = !(off && *off && *off != '0');
+#endif
     }
 
     // One frame drawn: how long it took (ms), the time a frame has (ms), frames late with it, the engine's clock
