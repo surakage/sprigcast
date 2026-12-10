@@ -13,9 +13,17 @@ the speed, its length and how far it has played, at normal speed or in slow moti
 follow the plugin's Look (Style). When it ends it fades back to your stream. Apps hear replay.started and
 replay.ended.
 
+Save This Replay (right-click, its hotkey, or {"do": "replay.save"}) keeps the replay that just played
+(or, with none, the last Seconds) as a file in the recordings folder's Clips; Save Every Replay does it
+by itself. On a vertical canvas it shows through a vertical twin of its own (made when it's added): Vertical
+picks whether that records the vertical canvas (Its Own, one more encoder while both shapes are on air) or
+shows the same replay fitted. More Angles plays up to two more picks (a camera) after the first, each one
+more graphics-card encoder while on air (left out on a PC with none). Chat can ask for it too (!replay by
+default, mods unless you pick otherwise), with a Cooldown that only chat waits for.
+
 Light by design: nothing is kept while the replay's bloom is off air or its eye is off, only what you
 picked is encoded (720p unless you pick Sharp), and the replay is played from a temporary file that's
-deleted when it ends.
+deleted a little after it ends (kept two minutes so Save This Replay can keep it).
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -24,10 +32,12 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import tempfile
 import threading
 import time
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +48,20 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 6, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 7, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "A new look: Glass Drop comes in over your stream, and the replay bar follows your Look."}
+          "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
+                 "vertical replay of its own, more angles, and a chat command with a cooldown."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
 SIZES = {"light": (1280, 720), "sharp": (1920, 1080)}
+TALL_W, TALL_H = 1080, 1920  # the vertical twin's box (its pictures are 720x1280 or 1080x1920)
+KEEP_LAST_S = 120.0  # a played replay's file is kept this long after it ends, for Save This Replay
+ANGLE_KEYS = ("angle_2", "angle_3")
+VERTICALS = (("fit", "Fit (Free)"), ("own", "Own Picture (One More Encoder)"))
+CHAT_WHO = (("mods", "Mods"), ("vips", "VIPs and mods"), ("subs", "Subs, VIPs and mods"), ("everyone", "Everyone"))
 BITRATES = {"light": 5000, "sharp": 9000}  # kbps: replays are often slowed down, so a little extra
 IN_S, OUT_S = 0.9, 0.8  # the wipe in and out
 COVER_AT = 0.5  # how far into a wipe the screen is fully covered
@@ -702,10 +718,10 @@ def pick_ref(col, value: Any) -> str:
     raise ValueError(f"There's no sprig or source called {ident!r}.")
 
 
-def resolve(col, ref: str) -> tuple[str, str] | None:
+def resolve(col, ref: str, tall: bool = False) -> tuple[str, str] | None:
     """A capture choice ("sprig:<id>" or "source:<id>", or a name: see pick_ref) as (source id to draw,
     canvas it sits on), or None when it's gone or not placed. A landscape canvas is picked first: replays
-    are mostly gameplay."""
+    are mostly gameplay. tall (a vertical twin's own replay): a portrait canvas first."""
     try:
         ref = pick_ref(col, ref)
     except ValueError:
@@ -728,25 +744,26 @@ def resolve(col, ref: str) -> tuple[str, str] | None:
     pairs = [(s, c) for s, c in pairs if c in canvases]
     if not pairs:
         return None
-    pairs.sort(key=lambda sc: canvases[sc[1]].width < canvases[sc[1]].height)
+    pairs.sort(key=lambda sc: (canvases[sc[1]].width < canvases[sc[1]].height) != tall)
     return pairs[0]
 
 
-def view_scene(col, settings: dict[str, Any], name: str):
+def view_scene(col, settings: dict[str, Any], name: str, tall: bool = False):
     """(canvas, Scene) the replay records: what was picked, filling the canvas, and the corner pick small
-    in its corner. Raises ValueError with a short reason when it can't."""
+    in its corner. Raises ValueError with a short reason when it can't. tall: from a portrait canvas when the
+    pick is placed on one (see resolve)."""
     from sprigcast.core.scene import Scene, SceneItem
 
     if not settings.get("capture"):
         raise ValueError("pick what to replay")
     pick_ref(col, settings.get("capture"))  # says what's wrong, by name
-    main = resolve(col, str(settings.get("capture") or ""))
+    main = resolve(col, str(settings.get("capture") or ""), tall)
     if main is None:
         raise ValueError(f"can't show {settings.get('capture')!r}")
     source_id, canvas_id = main
     canvas = col.canvas(canvas_id)
     items = [SceneItem(source=source_id, bounds="fit", bounds_size=(canvas.width, canvas.height))]
-    corner = resolve(col, str(settings.get("corner") or ""))
+    corner = resolve(col, str(settings.get("corner") or ""), tall)
     if corner is not None and corner[0] != source_id:
         share = min(60, max(10, int(settings.get("corner_size", 30) or 30))) / 100
         at = str(settings.get("corner_at") or "bottom_right")
@@ -1039,7 +1056,15 @@ class _Show:
         self.last: np.ndarray | None = None  # the newest picture shown (held under the wipe out)
         self.out_at = 0.0
         self.reason = "ended"
-        self.path: Path | None = None  # the saved replay, deleted when the show ends
+        self.angle = 1  # which angle it is (More Angles: 2, 3 follow the first)
+        self.path: Path | None = None  # the saved replay, deleted a little after the show ends (KEEP_LAST_S)
+
+
+_LEAVES: dict[str, Any] = {}  # source id -> its InstantReplaySource (twins find their leader, chat finds them all)
+
+
+def _angle_choices():
+    return [("", "Nothing")] + capture_options(_main_collection())
 
 
 INTRO_KEYS = {key for key, _ in INTROS}
@@ -1096,15 +1121,26 @@ class InstantReplaySource(Source):
                 "quality": "light",
                 # (user 2026-12-09) the replay's bar and cards follow the plugin Looks
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "corners": "round", "custom_look": ""}
+                "corners": "round", "custom_look": "",
+                "auto_save": False, "vertical": "fit", "angle_2": "", "angle_3": "",
+                "chat_on": False, "chat_command": "!replay", "chat_who": "mods", "cooldown": 30}
     choices = {"capture": _capture_choices, "corner": _corner_choices, "corner_at": CORNERS, "speed": SPEEDS,
-               "intro": INTROS, "badge": BADGES, "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)"))}
-    labels = {"intro": "Comes In With", "badge": "Replay Bar"}
+               "intro": INTROS, "badge": BADGES, "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)")),
+               "vertical": VERTICALS, "angle_2": _angle_choices, "angle_3": _angle_choices, "chat_who": CHAT_WHO}
+    labels = {"intro": "Comes In With", "badge": "Replay Bar",
+              "auto_save": "Save Every Replay", "vertical": "Vertical", "angle_2": "Then", "angle_3": "And Then",
+              "chat_on": "Chat Can Play It", "chat_command": "Chat Command", "chat_who": "Who", "cooldown": "Cooldown"}
+    ranges = {"cooldown": (0, 600, 5, "s")}
+    shows_when = {"chat_command": ("chat_on", (True,)), "chat_who": ("chat_on", (True,)),
+                  "cooldown": ("chat_on", (True,))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Replay", ("capture", "seconds", "speed", "quality")),
         ("Corner", ("corner", "corner_at", "corner_size")),
         ("Look and Sound", ("intro", "badge", "replay_sound", "sound_level")),
+        ("Save and Vertical Screen", ("auto_save", "vertical")),
+        ("More Angles", ANGLE_KEYS),
+        ("Chat", ("chat_on", "chat_command", "chat_who", "cooldown")),
     )
     units = {"seconds": "s"}
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
@@ -1113,12 +1149,13 @@ class InstantReplaySource(Source):
     def check_settings(col, settings: dict[str, Any]) -> dict[str, Any]:
         """For apps (source.set / source.new): Replay and In the corner take a name or id and are kept as
         the choice they match; anything unknown is refused, saying why."""
-        for key in ("capture", "corner"):
+        for key in ("capture", "corner", *ANGLE_KEYS):
             if key in settings:
                 settings[key] = pick_ref(col, settings[key])
         return settings
     wants_engine = True  # the engine hands itself over, for the frame and sound taps
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+    tall_twin = (TALL_W, TALL_H)  # on a portrait canvas, a twin of its own shows the replay (settings: follows)
     channel_order = "pBGRA"
 
     @classmethod
@@ -1156,22 +1193,58 @@ class InstantReplaySource(Source):
         self._clear = True
         self._hidden = False
         self._held: np.ndarray | None = None  # the frame handed over last: alive until the next
-        self.outbox: deque[tuple[str, dict]] = deque()  # ("started" | "ended", details) for apps
+        self.outbox: deque[tuple[str, dict]] = deque()  # ("started" | "ended" | "saved", details) for apps
         self.status = "ok"
+        self._angles: list = []  # (tap name, buffer, frame callback, audio callback) for More Angles
+        self._next: deque[_Show] = deque()  # the angles still to play after the one on screen
+        self._kept: tuple[Path, float] | None = None  # the last played replay's file and when it ended
+        self._chat_at = float("-inf")  # when chat last played it (Cooldown)
+        self._saving = 0  # saves being written (apps hear replay.saved when each is)
+        _LEAVES[source_id] = self
+        _chat_readers()
+
+    # A vertical twin (made by own_sprig on a portrait canvas) keeps only {"follows": its leader's id} and
+    # uses its leader's settings.
+
+    @property
+    def follows(self) -> str:
+        return str(self.settings.get("follows") or "")
+
+    @property
+    def leader(self):
+        return _LEAVES.get(self.follows) if self.follows else None
+
+    @property
+    def look(self) -> dict[str, Any]:
+        """The settings it runs by: its own, or a twin's leader's (the defaults while the leader isn't made yet)."""
+        if not self.follows:
+            return self.settings
+        leader = self.leader
+        return leader.settings if leader is not None else self.defaults
+
+    @property
+    def tall(self) -> bool:
+        return bool(self.follows)
+
+    @property
+    def fitted(self) -> bool:
+        """A twin showing its leader's replay, fitted (Vertical: the same replay): it keeps nothing itself."""
+        return self.tall and str(self.look.get("vertical") or "fit") == "fit"
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.tall else (W, H)
 
     @property
     def gain(self) -> float:
-        if not self.settings.get("replay_sound", True):
+        if not self.look.get("replay_sound", True):
             return 0.0
-        return max(0.0, min(2.0, float(self.settings.get("sound_level", 100) or 0) / 100))
+        return max(0.0, min(2.0, float(self.look.get("sound_level", 100) or 0) / 100))
 
     @property
     def out_size(self) -> tuple[int, int]:
-        return SIZES.get(str(self.settings.get("quality")), SIZES["light"])
+        w, h = SIZES.get(str(self.look.get("quality")), SIZES["light"])
+        return (h, w) if self.tall else (w, h)
 
     # Keeping the last seconds ------------------------------------------------------------------------
 
@@ -1190,6 +1263,12 @@ class InstantReplaySource(Source):
     def stop(self) -> None:
         self._disarm(at_once=True)
         self._end_now()
+        if _LEAVES.get(self.id) is self:
+            del _LEAVES[self.id]
+        _chat_readers()
+        kept, self._kept = self._kept, None
+        if kept is not None:
+            _remove_later(kept[0])
 
     def set_hidden(self, hidden: bool) -> None:
         self._hidden = hidden
@@ -1202,22 +1281,42 @@ class InstantReplaySource(Source):
 
     def _end_now(self) -> None:
         """Off air: a replay that was playing ends at once (nothing would draw its wipe out)."""
+        self._next.clear()
         show = self._show
         if show is not None:
             show.reason = "stopped"
             self._finish(show)
 
+    ARM_KEYS = ("capture", "corner", "corner_at", "corner_size", "seconds", "quality", "vertical", *ANGLE_KEYS)
+
     def update(self, settings: dict[str, Any]) -> None:
-        keys = ("capture", "corner", "corner_at", "corner_size", "seconds", "quality")
-        again = any(settings.get(k) != self.settings.get(k) for k in keys)
+        again = any(settings.get(k) != self.settings.get(k) for k in (*self.ARM_KEYS, "follows"))
         super().update(settings)
+        _chat_readers()
         if again and self._want:
             self._arm()
+        if again:  # its vertical twin runs by these settings too
+            for twin in list(_LEAVES.values()):
+                if twin is not self and twin.follows == self.id and twin._want:
+                    twin._arm()
 
     @property
     def ready_seconds(self) -> float:
-        buf = self._buffer
+        buf = self._kept_by()._buffer if self._kept_by() is not None else None
         return buf.buffered_seconds if buf is not None and buf.running else 0.0
+
+    def _kept_by(self):
+        """Whose buffers it plays: its own, or (Vertical: the same replay, fitted) its leader's (None if gone)."""
+        return self.leader if self.fitted else self
+
+    @property
+    def cooldown_left(self) -> float:
+        return self.cooldown_left_at(time.monotonic())
+
+    def cooldown_left_at(self, now: float) -> float:
+        """Seconds until chat may play it again (Cooldown; the streamer's own hotkey and apps never wait)."""
+        wait = max(0.0, min(600.0, float(self.look.get("cooldown", 30) or 0)))
+        return max(0.0, round(wait - (now - self._chat_at), 1))
 
     def _arm(self) -> None:
         from sprigcast.core import workers
@@ -1263,9 +1362,14 @@ class InstantReplaySource(Source):
                 self._detach_locked()
                 self.status = "not running"
                 return
+            look = self.look
+            if self.fitted:  # Vertical: the same replay, fitted: it plays its leader's, so keeps nothing itself
+                self._detach_locked()
+                self.status = "ok"
+                return
             name = TAP_NAME.format(id=self.id)
             try:
-                canvas, scene = view_scene(engine._collection, self.settings, name)
+                canvas, scene = view_scene(engine._collection, look, name, self.tall)
             except ValueError as exc:
                 self._detach_locked()
                 if self.status != str(exc):  # once, not again at every bloom switch (Hemlock soak: 40 lines in 12 min)
@@ -1273,37 +1377,61 @@ class InstantReplaySource(Source):
                 self.status = str(exc)
                 return
             from sprigcast.output.recorder import resolve_codec, shrink_to
-            from sprigcast.output.replay import ReplayBuffer
 
             codec = resolve_codec(None)
-            quality = str(self.settings.get("quality") or "light")
+            quality = str(look.get("quality") or "light")
             light = codec == "libx264"  # no graphics-card encoder: keep it light whatever was picked
             short = SIZES["light" if light else quality if quality in SIZES else "light"][1]
             out = shrink_to(canvas.width, canvas.height, short) or (canvas.width // 2 * 2, canvas.height // 2 * 2)
             fps = min(canvas.fps, 30) if light else canvas.fps
-            seconds = float(min(120, max(3, int(self.settings.get("seconds", 20) or 20))))
+            seconds = float(min(120, max(3, int(look.get("seconds", 20) or 20))))
             rate = BITRATES["light" if light or quality not in BITRATES else quality]
-            config = (canvas.id, out, fps, codec, rate, seconds)
+            # More Angles: each is one more encoder, so only with a graphics-card one, and not for a twin
+            angles = () if light or self.tall else tuple(str(look.get(k) or "") for k in ANGLE_KEYS if look.get(k))
+            config = (canvas.id, out, fps, codec, rate, seconds, angles)
             kept = self._buffer
             if kept is not None and kept.running and self._attached is not None and self._config == config:
                 # Back on air, or another bloom showing it: the encoder already running goes on (no new
                 # session on the card); only what its view shows is updated.
                 engine.set_view(name, canvas.id, "scene", scene)
+                for (angle_name, _buf, _f, _a), ref in zip(self._angles, angles):
+                    try:
+                        _c, angle_scene = view_scene(engine._collection, {"capture": ref}, angle_name)
+                        engine.set_view(angle_name, canvas.id, "scene", angle_scene)
+                    except ValueError:
+                        pass
                 self.status = "ok"
                 return
             self._detach_locked()
-            buf = ReplayBuffer(f"replay {self.id}", canvas.width, canvas.height, fps,
-                               rate, codec,
-                               time.perf_counter(), seconds, "mkv", out_size=out, tracks=("clips",))
-            buf.start()
-            tap = f"view:{name}"
-            engine.set_view(name, canvas.id, "scene", scene)
-            engine.add_frame_tap(tap, buf.push_frame, buf.gpu_size)
-            engine.mixer.add_tap(buf.push_audio, buf.tracks)
+            buf = self._keep(engine, name, canvas, scene, out, fps, rate, codec, seconds)
             self._buffer, self._attached, self._config = buf, (name, buf.push_frame, buf.push_audio), config
-            self.status = "ok"
-            log.info("instant replay %s: keeping the last %g s of %s (%dx%d, %s)", self.id, seconds,
-                     self.settings.get("capture"), out[0], out[1], codec)
+            for n, ref in enumerate(angles, start=2):
+                angle_name = f"{name}-{n}"
+                try:
+                    angle_canvas, angle_scene = view_scene(engine._collection, {"capture": ref}, angle_name)
+                except ValueError as exc:
+                    log.info("instant replay %s: angle %d left out: %s", self.id, n, exc)
+                    continue
+                angle_out = shrink_to(angle_canvas.width, angle_canvas.height, short) or out
+                angle = self._keep(engine, angle_name, angle_canvas, angle_scene, angle_out, fps, rate, codec, seconds)
+                self._angles.append((angle_name, angle, angle.push_frame, angle.push_audio))
+            self.status = "ok" if angles or not any(look.get(k) for k in ANGLE_KEYS) or self.tall else \
+                "More Angles needs a graphics-card encoder: only the first plays"
+            log.info("instant replay %s: keeping the last %g s of %s (%dx%d, %s)%s", self.id, seconds,
+                     look.get("capture"), out[0], out[1], codec,
+                     f", and {len(self._angles)} more angle(s)" if self._angles else "")
+
+    def _keep(self, engine, name: str, canvas, scene, out, fps: int, rate: int, codec: str, seconds: float):
+        """A running buffer keeping the last seconds of one view (`scene`, drawn on `canvas` as `name`)."""
+        from sprigcast.output.replay import ReplayBuffer
+
+        buf = ReplayBuffer(f"replay {name}", canvas.width, canvas.height, fps, rate, codec,
+                           time.perf_counter(), seconds, "mkv", out_size=out, tracks=("clips",))
+        buf.start()
+        engine.set_view(name, canvas.id, "scene", scene)
+        engine.add_frame_tap(f"view:{name}", buf.push_frame, buf.gpu_size)
+        engine.mixer.add_tap(buf.push_audio, buf.tracks)
+        return buf
 
     def _detach(self) -> None:
         with self._arm_lock:
@@ -1312,12 +1440,16 @@ class InstantReplaySource(Source):
 
     def _detach_locked(self) -> None:
         buf, attached = self._buffer, self._attached
+        angles, self._angles = self._angles, []
         self._buffer = self._attached = None
-        if attached is not None and self.engine is not None:
-            name, frame_cb, audio_cb = attached
-            self.engine.remove_frame_tap(f"view:{name}", frame_cb)
-            self.engine.mixer.remove_tap(audio_cb)
-            self.engine.set_view(name, None)
+        parts = ([(attached[0], buf, attached[1], attached[2])] if attached is not None else []) + angles
+        for name, kept, frame_cb, audio_cb in parts:
+            if self.engine is not None:
+                self.engine.remove_frame_tap(f"view:{name}", frame_cb)
+                self.engine.mixer.remove_tap(audio_cb)
+                self.engine.set_view(name, None)
+            if kept is not None and kept is not buf:
+                kept.stop()
         if buf is not None:
             buf.stop()
             log.info("instant replay %s: stopped keeping replays", self.id)
@@ -1332,24 +1464,30 @@ class InstantReplaySource(Source):
         """Play the last seconds back. Returns why it can't (a short note), or None when it starts."""
         if self._busy:
             return "A replay is already playing."
-        buf = self._buffer
+        keeper = self._kept_by()
+        buf = keeper._buffer if keeper is not None else None
         if buf is None or not buf.running or not self._want:  # (kept running a while off air: KEEP_WARM_S)
-            return "Instant replay isn't on air." if self.status == "ok" else f"Instant replay: {self.status.rstrip('.')}."
+            status = keeper.status if keeper is not None else self.status
+            return "Instant replay isn't on air." if status == "ok" else f"Instant replay: {status.rstrip('.')}."
         have = buf.buffered_seconds
         if have < 1.0:
             return "The replay isn't ready yet."
-        wanted = float(seconds if seconds is not None else self.settings.get("seconds", 20) or 20)
+        look = self.look
+        wanted = float(seconds if seconds is not None else look.get("seconds", 20) or 20)
         wanted = max(1.0, min(wanted, have))
-        pace = float(speed if speed is not None else self.settings.get("speed", "1") or 1)
+        pace = float(speed if speed is not None else look.get("speed", "1") or 1)
         pace = min(1.0, max(0.25, pace))
+        angles = [a[1] for a in keeper._angles if a[1].running]
         self._busy = True
+        self._next.clear()
         from sprigcast.core import workers
 
-        workers.run(self._prepare, buf, have, wanted, pace, name="replay-prepare")
+        workers.run(self._prepare, buf, have, wanted, pace, angles, name="replay-prepare")
         return None
 
     def cancel(self, reason: str = "stopped") -> bool:
         """End the replay now: the wipe out runs (straight away off air). True if one was playing."""
+        self._next.clear()  # the angles still to come are left out
         show = self._show
         if show is None:
             return False
@@ -1359,41 +1497,156 @@ class InstantReplaySource(Source):
             show.out_at = time.monotonic()
         return True
 
-    def _prepare(self, buf, have: float, seconds: float, speed: float) -> None:
-        folder = Path(tempfile.gettempdir()) / "SprigCast"
-        path = folder / f"replay-{self.id}-{int(time.time() * 1000)}.mkv"
+    def _prepare(self, buf, have: float, seconds: float, speed: float, angles=()) -> None:
+        look = self.look
         try:
-            folder.mkdir(parents=True, exist_ok=True)
-            buf.save(path)
-            player = open_player(path, self.out_size, speed, bool(self.settings.get("replay_sound", True)),
-                                 skip_to=max(0.0, have - seconds)).start()
-            if not player.wait_first(5.0):
-                player.stop()
-                raise RuntimeError(player.error or "nothing to play")
+            show, path = self._made_ready(buf, have, seconds, speed, 1)
         except Exception as exc:
             log.warning("instant replay %s: couldn't make the replay: %s", self.id, exc)
-            _remove_later(path)
             self._busy = False
             self.outbox.append(("ended", {"reason": "failed", "error": str(exc)}))
             return
-        h = self.out_size[1]
-        at = str(self.settings.get("badge") or "bottom")
-        look = look_of(self.settings)
-        colours = glass_colours(look)
-        badge = None if at == "off" else image_array(bar_image(h, speed, seconds, colours))
-        show = _Show(player, seconds, speed, self.out_size, badge, at, str(self.settings.get("intro") or "glass"),
-                     colours)
-        if show.intro == "glass":
-            show.card = image_array(glass_title(h, speed < 0.999, colours))
-        elif show.intro == "leaf":
-            show.palette = wipe_palette(look)
-        show.path = path
         self._show = show
         if not self._want:  # went off air while it was being made ready: nothing would draw it
             show.reason = "stopped"
             self._finish(show)
             return
         self.outbox.append(("started", {"seconds": round(seconds, 2), "speed": speed}))
+        if look.get("auto_save") and not self.tall:  # Save Every Replay (the leader's; its twin's is the same)
+            self._copy_to_clips(path, self._clip_path(self.id))
+        for n, angle in enumerate(angles, start=2):  # More Angles: made ready while the first plays
+            if self._show is None or show.reason != "ended":
+                break
+            try:
+                more, _path = self._made_ready(angle, angle.buffered_seconds, seconds, speed, n)
+            except Exception as exc:  # noqa: BLE001 (that angle is left out)
+                log.info("instant replay %s: angle %d left out: %s", self.id, n, exc)
+                continue
+            if self._show is None:
+                more.player.stop()
+                _remove_later(more.path)
+                break
+            self._next.append(more)
+
+    def _made_ready(self, buf, have: float, seconds: float, speed: float, angle: int):
+        """(_Show, its file): one buffer's last seconds saved to a temporary file and its first picture decoded."""
+        folder = Path(tempfile.gettempdir()) / "SprigCast"
+        path = folder / f"replay-{self.id}-{angle}-{int(time.time() * 1000)}.mkv"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            buf.save(path)
+            player = open_player(path, self.out_size, speed, bool(self.look.get("replay_sound", True)),
+                                 skip_to=max(0.0, have - seconds)).start()
+            if not player.wait_first(5.0):
+                player.stop()
+                raise RuntimeError(player.error or "nothing to play")
+        except Exception:
+            _remove_later(path)
+            raise
+        settings = self.look
+        h = self.out_size[1]
+        at = str(settings.get("badge") or "bottom")
+        style = look_of(settings)
+        colours = glass_colours(style)
+        badge = None if at == "off" else image_array(bar_image(h, speed, seconds, colours))
+        show = _Show(player, seconds, speed, self.out_size, badge, at, str(settings.get("intro") or "glass"), colours)
+        if show.intro == "glass":
+            show.card = image_array(glass_title(h, speed < 0.999, colours))
+        elif show.intro == "leaf":
+            show.palette = wipe_palette(style)
+        show.path, show.angle = path, angle
+        return show, path
+
+    # Save This Replay ------------------------------------------------------------------------------------------
+
+    def _clips_folder(self) -> Path:
+        from sprigcast.app.lowend import recordings_folder
+
+        col = getattr(self.engine, "_collection", None) or _main_collection()
+        if col is None:
+            raise RuntimeError("no blooms open")
+        return recordings_folder(col) / "Clips"
+
+    def _clip_path(self, name: str) -> Path:
+        safe = re.sub(r'[\\/:*?"<>|]+', " ", name).strip() or "Instant replay"
+        return self._clips_folder() / f"Replay {safe} {datetime.now():%Y-%m-%d %H-%M-%S}.mkv"
+
+    def save_replay(self, name: str = "Instant replay") -> Path | str:
+        """Save This Replay: the replay playing (its first angle), or the one that ended in the last KEEP_LAST_S;
+        with none, the last Seconds kept now. Returns the file it's being written to (written on a worker: apps
+        hear replay.saved), or why it can't (a short note)."""
+        try:
+            dest = self._clip_path(name)
+        except Exception as exc:  # noqa: BLE001
+            return f"Instant replay can't save: {exc}."
+        show, kept = self._show, self._kept
+        if show is not None and getattr(show, "angle", 1) == 1 and show.path is not None:
+            self._copy_to_clips(show.path, dest)
+            return dest
+        if kept is not None and time.monotonic() - kept[1] < KEEP_LAST_S and kept[0].exists():
+            self._copy_to_clips(kept[0], dest)
+            return dest
+        keeper = self._kept_by()
+        buf = keeper._buffer if keeper is not None else None
+        if buf is None or not buf.running or not self._want:
+            return "Instant replay isn't on air."
+        if buf.buffered_seconds < 1.0:
+            return "The replay isn't ready yet."
+        from sprigcast.core import workers
+
+        def write() -> None:
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                buf.save(dest)
+                log.info("instant replay %s: saved %s", self.id, dest.name)
+                self.outbox.append(("saved", {"file": str(dest)}))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("instant replay %s: couldn't save the replay: %s", self.id, exc)
+                self.outbox.append(("saved", {"file": "", "error": str(exc)}))
+            finally:
+                self._saving -= 1  # after its event is queued: the apps' timer looks at both
+
+        self._saving += 1
+        workers.run(write, name="replay-save")
+        return dest
+
+    def _copy_to_clips(self, path: Path, dest: Path) -> None:
+        from sprigcast.core import workers
+
+        def copy() -> None:
+            import shutil
+
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+                log.info("instant replay %s: saved %s", self.id, dest.name)
+                self.outbox.append(("saved", {"file": str(dest)}))
+            except OSError as exc:
+                log.warning("instant replay %s: couldn't save the replay: %s", self.id, exc)
+                self.outbox.append(("saved", {"file": "", "error": str(exc)}))
+            finally:
+                self._saving -= 1  # after its event is queued: the apps' timer looks at both
+
+        self._saving += 1
+        workers.run(copy, name="replay-save")
+
+    def _keep_file(self, path: Path | None) -> None:
+        """The replay that just ended stays KEEP_LAST_S for Save This Replay; the one kept before it goes."""
+        if path is None:
+            return
+        old, self._kept = self._kept, (path, time.monotonic())
+        if old is not None and old[0] != path:
+            _remove_later(old[0])
+
+        def drop() -> None:
+            kept = self._kept
+            if kept is not None and kept[0] == path:
+                self._kept = None
+                _remove_later(path)
+
+        timer = threading.Timer(KEEP_LAST_S, drop)
+        timer.daemon = True
+        timer.start()
 
     # The picture (render thread) ------------------------------------------------------------------------
 
@@ -1477,9 +1730,21 @@ class InstantReplaySource(Source):
     def _finish(self, show: _Show) -> None:
         if self._show is not show:
             return
-        self._show = None
         show.player.stop()
-        _remove_later(show.path)
+        if getattr(show, "angle", 1) == 1:
+            self._keep_file(show.path)
+        else:
+            _remove_later(show.path)
+        if show.reason == "ended" and self._want and self._next:  # More Angles: the next one wipes in
+            following = self._next.popleft()
+            following.started = time.monotonic()
+            self._show = following
+            return
+        self._show = None
+        while self._next:  # made ready but not played (stopped, or off air)
+            left = self._next.popleft()
+            left.player.stop()
+            _remove_later(left.path)
         self._busy = False
         self.outbox.append(("ended", {"reason": show.reason}))
 
@@ -1487,7 +1752,7 @@ class InstantReplaySource(Source):
 
     def read_block(self, count: int) -> np.ndarray:
         show = self._show
-        if show is None or show.clock is None or show.phase == "done" or not self.settings.get("replay_sound", True):
+        if show is None or show.clock is None or show.phase == "done" or not self.look.get("replay_sound", True):
             return np.zeros((count, 2), dtype=np.float32)
         return show.player.read(count)
 
@@ -1550,16 +1815,24 @@ def _tell_apps() -> None:
                 send_event(api, f"replay.{what}", {"source": config.name, "sourceId": config.id, **details})
             except Exception:
                 log.exception("instant replay: telling apps failed")
-        going = going or instance.busy
+        going = going or instance.busy or getattr(instance, "_saving", 0) > 0
     if not going:
         _WATCH["timer"].stop()
+
+
+def _with_twins(api, configs) -> list:
+    """These replays and the vertical twins that follow them (a twin plays when its leader does)."""
+    ids = {c.id for c in configs}
+    twins = [s for s in api.col.sources if s.kind == KIND and s.id not in ids
+             and str((s.settings or {}).get("follows") or "") in ids]
+    return [*configs, *twins]
 
 
 def play(api, configs, seconds: float | None = None, speed: float | None = None) -> dict:
     if not configs:
         raise ApiError("not_allowed", "Add Instant replay to a bloom first (+ → Plugins → Instant replay).")
     started, notes = [], []
-    for config in configs:
+    for config in _with_twins(api, configs):
         instance = api.host.source_instance(config.id)
         note = instance.play(seconds, speed) if instance is not None and hasattr(instance, "play") \
             else "Instant replay isn't on air."
@@ -1573,13 +1846,34 @@ def play(api, configs, seconds: float | None = None, speed: float | None = None)
     return {"playing": started}
 
 
+def save(api, configs) -> dict:
+    """Save This Replay for each (a twin's is its leader's, so twins aren't saved again)."""
+    if not configs:
+        raise ApiError("not_allowed", "Add Instant replay to a bloom first (+ → Plugins → Instant replay).")
+    files, notes = [], []
+    for config in configs:
+        if (config.settings or {}).get("follows"):
+            continue
+        instance = api.host.source_instance(config.id)
+        got = instance.save_replay(config.name) if instance is not None and hasattr(instance, "save_replay") \
+            else "Instant replay isn't on air."
+        if isinstance(got, Path):
+            files.append(str(got))
+        else:
+            notes.append(got)
+    if not files:
+        raise ApiError("not_allowed", notes[0] if notes else "Instant replay isn't on air.")
+    _watch(api)
+    return {"files": files}
+
+
 def _pick(api, data) -> list:
     if data.get("source") is not None:
         config = api._source(data, "source")
         if config.kind != KIND:
             raise ApiError("bad_request", f"{config.name} isn't an Instant replay.")
         return [config]
-    return _replays(api)
+    return [c for c in _replays(api) if not (c.settings or {}).get("follows")]
 
 
 def _play_action(api, data):
@@ -1596,11 +1890,28 @@ def _play_action(api, data):
 
 def _stop_action(api, data):
     stopped = []
-    for config in _pick(api, data):
+    for config in _with_twins(api, _pick(api, data)):
         instance = api.host.source_instance(config.id)
         if instance is not None and hasattr(instance, "cancel") and instance.cancel("stopped"):
             stopped.append(config.name)
     return {"stopped": stopped}
+
+
+def _save_action(api, data):
+    return save(api, _pick(api, data))
+
+
+def _status_action(api, data):
+    out = []
+    for config in _pick(api, data):
+        instance = api.host.source_instance(config.id)
+        on = instance is not None and getattr(instance, "_want", False)
+        out.append({"source": config.name, "sourceId": config.id, "onAir": bool(on),
+                    "ready": round(instance.ready_seconds, 1) if instance is not None else 0.0,
+                    "playing": bool(instance is not None and instance.busy),
+                    "cooldownLeft": instance.cooldown_left if instance is not None else 0.0,
+                    "status": instance.status if instance is not None else "not running"})
+    return {"replays": out}
 
 
 register_action("replay.play", "Play the last seconds back on stream (every Instant replay, or one).",
@@ -1608,22 +1919,31 @@ register_action("replay.play", "Play the last seconds back on stream (every Inst
                  "speed": "?1 normal, 0.5 slow motion (0.25-1)"}, _play_action)
 register_action("replay.stop", "End a replay that's playing (it wipes out).",
                 {"source": "?name or id of an Instant replay (default: all)"}, _stop_action)
+register_action("replay.save", "Save This Replay: the replay that just played (or the last seconds) as a file in "
+                "the recordings folder's Clips. Answers with the file names; replay.saved says when each is written.",
+                {"source": "?name or id of an Instant replay (default: all)"}, _save_action)
+register_action("replay.status", "Each Instant replay: on air, seconds ready, playing, and chat's cooldown left.",
+                {"source": "?name or id of an Instant replay (default: all)"}, _status_action)
 
 
 def _hotkeys(collection):
-    found = [s for s in collection.sources if s.kind == KIND]
+    found = [s for s in collection.sources if s.kind == KIND and not (s.settings or {}).get("follows")]
     if len(found) == 1:
-        return [(f"replay:{found[0].id}", "Instant replay")]
-    return [(f"replay:{s.id}", f"Instant replay: {s.name}") for s in found]
+        return [(f"replay:{found[0].id}", "Instant replay"), (f"replay-save:{found[0].id}", "Save This Replay")]
+    return [hk for s in found for hk in ((f"replay:{s.id}", f"Instant replay: {s.name}"),
+                                         (f"replay-save:{s.id}", f"Save This Replay: {s.name}"))]
 
 
 def _run_hotkey(api, hid):
-    source_id = hid.split(":", 1)[1]
+    what, _, source_id = hid.partition(":")
     config = next((s for s in api.col.sources if s.id == source_id), None)
     if config is None:
         return "That Instant replay is gone."
     try:
-        play(api, [config])
+        if what == "replay-save":
+            save(api, [config])
+        else:
+            play(api, [config])
     except ApiError as exc:
         return exc.message
     return None
@@ -1635,8 +1955,106 @@ register_hotkeys(_hotkeys, _run_hotkey)
 def _menu(api, source, add):
     if source is None or source.kind != KIND:
         return
-    add("Play replay", lambda: _run_hotkey(api, f"replay:{source.id}"))
-    add("Stop replay", lambda: _stop_action(api, {"source": source.id}))
+    leader = str((source.settings or {}).get("follows") or "") or source.id
+    add("Play replay", lambda: _run_hotkey(api, f"replay:{leader}"))
+    add("Stop replay", lambda: _stop_action(api, {"source": leader}))
+    add("Save this replay", lambda: _run_hotkey(api, f"replay-save:{leader}"))
 
 
 register_item_menu(_menu)
+
+
+# Chat can play it (UI thread) ---------------------------------------------------------------------------------
+
+def allowed(badges, who: str) -> bool:
+    """Whether a chatter with these badges may play it: "everyone", "subs", "vips" or "mods" (and those above)."""
+    badges = set(badges or ())
+    if "broadcaster" in badges or who == "everyone":
+        return True
+    ranks = {"mods": {"moderator"}, "vips": {"moderator", "vip"},
+             "subs": {"moderator", "vip", "subscriber", "founder"}}
+    return bool(badges & ranks.get(who, {"moderator"}))
+
+
+def command_of(settings: dict[str, Any]) -> str:
+    return "!" + str(settings.get("chat_command") or "replay").strip().lstrip("!").lower()
+
+
+def _chat_readers() -> None:
+    """Your chats are read for it only while a replay has Chat Can Play It on."""
+    from sprigcast.chat.feed import CHAT_READERS
+
+    if any(not leaf.follows and leaf.settings.get("chat_on") for leaf in list(_LEAVES.values())):
+        CHAT_READERS.add(KIND)
+    else:
+        CHAT_READERS.discard(KIND)
+
+
+_CHAT_SEEN: list = [None, None]  # (the feed's version looked at, the newest line's time read)
+
+
+def read_chat(api=None, now: float | None = None) -> list[str]:
+    """Chat lines since the last look that ask a replay on air to play (its command, from someone allowed, after
+    its Cooldown). Returns the ids of the replays it started. Lines from before a replay could hear are skipped."""
+    from sprigcast.chat.feed import FEED
+
+    version = FEED.version
+    if version == _CHAT_SEEN[0]:
+        return []
+    _CHAT_SEEN[0], lines = FEED.snapshot()
+    newest = max((line.at for line in lines), default=0.0)
+    leaders = [leaf for leaf in list(_LEAVES.values())
+               if not leaf.follows and leaf.settings.get("chat_on") and leaf._want]
+    if _CHAT_SEEN[1] is None or not leaders:
+        _CHAT_SEEN[1] = max(newest, _CHAT_SEEN[1] or 0.0)
+        return []
+    now = time.monotonic() if now is None else now
+    started: list[str] = []
+    for line in lines:
+        if line.at <= _CHAT_SEEN[1]:
+            continue
+        message = line.message
+        if message.notice or message.reward or getattr(message, "ignored", ""):
+            continue
+        first = (str(message.text or "").strip().split() or [""])[0].lower()
+        for leaf in leaders:
+            if first != command_of(leaf.settings) or not allowed(message.badges, str(leaf.settings.get("chat_who"))):
+                continue
+            if leaf.cooldown_left_at(now) > 0 or leaf.busy:
+                continue
+            if leaf.play() is None:
+                leaf._chat_at = now
+                started.append(leaf.id)
+                for twin in list(_LEAVES.values()):
+                    if twin.follows == leaf.id:
+                        twin.play()
+    _CHAT_SEEN[1] = max(newest, _CHAT_SEEN[1])
+    if started and api is not None:
+        _watch(api)
+    return started
+
+
+def _chat_tick(api=None) -> None:
+    if KIND in _chat_kinds():
+        read_chat(api)
+
+
+def _chat_kinds() -> set[str]:
+    from sprigcast.chat.feed import CHAT_READERS
+
+    return CHAT_READERS
+
+
+_CHAT_TIMER: list = [None]
+
+
+def _start_chat_timer() -> None:
+    try:
+        from sprigcast import community
+
+        _CHAT_TIMER[0] = community.every(500, _chat_tick)  # kept here: a QTimer nothing holds is collected
+    except Exception:  # noqa: BLE001 (no app: tests call read_chat themselves)
+        log.debug("instant replay: no chat timer", exc_info=True)
+
+
+_start_chat_timer()
