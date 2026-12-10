@@ -4849,9 +4849,9 @@ class MainWindow(QMainWindow):
                 self._on_sound_changed(source.id, {"muted": False})  # (the Sound card catches up by itself)
                 return
 
-    def _send_whole(self) -> None:
+    def _send_whole(self, another_garden: bool = False) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
-        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot())))
+        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
 
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
@@ -5054,9 +5054,10 @@ class MainWindow(QMainWindow):
         self._undo.append(self._undo_current)
         self._restore_state(self._redo.pop())
 
-    def _restore_state(self, text: str, saved: bool = True) -> None:
+    def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
-        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file)."""
+        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file).
+        another_garden: a garden switch (the engine cuts to it)."""
         restored = SceneCollection.model_validate_json(text)
         for name in type(self.collection).model_fields:
             setattr(self.collection, name, getattr(restored, name))
@@ -5071,7 +5072,7 @@ class MainWindow(QMainWindow):
         self._undo_at = 0.0
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
-        self._send_whole()
+        self._send_whole(another_garden)
         ids = {s.id for s in self.collection.scenes}
         if self.selected_scene_id not in ids:
             self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
