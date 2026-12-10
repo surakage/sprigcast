@@ -478,6 +478,42 @@ def _check_load(p: PcProfile) -> str:
     return " · ".join(said) or "Couldn't tell"
 
 
+SPEED = "speed_test"  # PcProfile.extra: sprigcore.speed_test(1920, 1080), the engine's own drawing test, in ms
+
+
+def _speed_test():
+    """The engine's drawing speed test (Oak's sc_speed_test_run), or None on an engine from before it."""
+    try:
+        from sprigcast import sprigcore
+    except Exception:  # noqa: BLE001
+        return None
+    return getattr(sprigcore, "speed_test", None)
+
+
+def _check_drawing(p: PcProfile) -> str:
+    """How fast this PC draws a typical bloom (a full-size background, a 720p camera, two overlays) at 1080p and
+    makes it ready for the encoder, on a device of its own. Optimize is never open while live, so nothing on air
+    waits for it. A garden that's empty or very light still gets a fair answer from it."""
+    test = _speed_test()
+    try:
+        found = test(1920, 1080) if test is not None else None
+    except Exception:  # noqa: BLE001
+        found = None
+    if not found or not found.get("draw_ms"):
+        return "Couldn't tell"
+    p.extra[SPEED] = dict(found)
+    return f"{found['draw_ms']:.1f} ms a 1080p frame"
+
+
+def test_draw_ms(p: PcProfile, short: int = 1080) -> float | None:
+    """A typical frame at this height, from the speed test: drawn and made ready for the encoder (NV12)."""
+    found = p.extra.get(SPEED)
+    if not found or not found.get("draw_ms"):
+        return None
+    share = (short / 1080) ** 2  # it scales with the pixels drawn
+    return (float(found["draw_ms"]) + float(found.get("nv12_ms") or 0)) * share
+
+
 def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
     """What the PC's load right now allows at most: (short side, fps, why). (1080, 60, []) when it has room."""
     short, fps, why = 1080, 60, []
@@ -494,15 +530,24 @@ def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
             fps = 30
         why.append(f"the graphics card is already {gpu:.0f}% busy")
     draw = p.extra.get(DRAW_MS)
+    tested = False
+    if not draw:  # nothing drawn to read yet (no garden open): the speed test's typical bloom
+        draw = test_draw_ms(p)
+        tested = draw is not None
     slow = bool(draw and draw > DRAW_SHARE * 1000 / 60)
     kept = p.extra.get(DRAWN)
     behind = kept is not None and kept < DRAWN_ENOUGH
     if slow or behind:
         fps = 30
         # most of a 30 fps slot too, or already behind at 30: smaller as well
-        if (draw and draw > DRAW_SHARE * 1000 / 30) or (behind and (p.extra.get("drawn_target") or 60) <= 30):
+        if tested:  # sized from the test: the tallest that fits a 30 fps slot, 720 or 480
+            fits = [h for h in (720, 480) if (test_draw_ms(p, h) or 0) <= DRAW_SHARE * 1000 / 30]
+            if (draw or 0) > DRAW_SHARE * 1000 / 30:
+                short = min(short, fits[0] if fits else 480)
+        elif (draw and draw > DRAW_SHARE * 1000 / 30) or (behind and (p.extra.get("drawn_target") or 60) <= 30):
             short = 720
-        why.append(f"drawing a frame takes {draw:.0f} ms" if slow else
+        why.append(f"the drawing test took {draw:.0f} ms a frame" if slow and tested else
+                   f"drawing a frame takes {draw:.0f} ms" if slow else
                    f"only {kept * 100:.0f}% of frames are drawn on time")
     return short, fps, why
 
@@ -554,6 +599,7 @@ for _check in (
     Check("encoder", tr("Video encoder"), tr(_check_encoder), background=False),
     Check("x264", tr("CPU encoding speed"), tr(_check_x264), when=lambda p: not p.hardware),
     Check("load", tr("How busy this PC is"), tr(_check_load)),
+    Check("drawing", tr("Drawing speed"), tr(_check_drawing), when=lambda p: _speed_test() is not None),
     Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
 ):
     register_check(_check)
@@ -624,6 +670,10 @@ def network_trouble(streamers, started: float) -> list[str]:
             shared = "" if own is not None else " (its shared encoder)"
             bits.append(f"auto-pilot lowered{shared} {pilot.steps_down} time{'s' if pilot.steps_down != 1 else ''}"
                         + (f", first at {first}" if first else ""))
+        if pilot is not None and getattr(pilot, "pc_busy", 0):
+            when = ", ".join(at(t) for t in getattr(pilot, "pc_busy_at", [])[:3])
+            bits.append("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
+                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize")
         if bits:
             lines.append(f"{getattr(st, 'name', '?')}: " + "; ".join(bits))
     return lines

@@ -962,14 +962,16 @@
     {
       "name": "phone.health",
       "group": "phone",
-      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
+      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way.",
       "fields": [
         "code",
-        "behindMs"
+        "behindMs",
+        "soundBehindMs"
       ],
       "fieldTypes": {
         "code": "string",
-        "behindMs": "integer"
+        "behindMs": "integer",
+        "soundBehindMs": "integer"
       }
     },
     {
@@ -994,6 +996,19 @@
       "fieldTypes": {
         "code": "string",
         "onAir": "boolean"
+      }
+    },
+    {
+      "name": "phone.usb",
+      "group": "phone",
+      "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look.",
+      "fields": [
+        "usb",
+        "model"
+      ],
+      "fieldTypes": {
+        "usb": "boolean",
+        "model": "string"
       }
     },
     {
@@ -1443,8 +1458,11 @@
     "app.checkUpdates",
     "sound.ducking",
     "phone.log",
+    "sound.musicMode",
+    "item.transition",
     "phone.cameras",
     "phone.link",
+    "phone.usb",
     "phone.update",
     "phone.tally",
     "phone.thumb",
@@ -4293,6 +4311,60 @@
       "oneStep": true
     },
     {
+      "name": "item.transition",
+      "group": "item",
+      "about": "How something inside a bloom or sprig shows or hides: none (it pops), fade, slide or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        },
+        {
+          "name": "onShow",
+          "required": false,
+          "about": "{kind: none/fade/slide/swipe, direction: left/right/up/down, ms}",
+          "type": "object"
+        },
+        {
+          "name": "onHide",
+          "required": false,
+          "about": "the same, for hiding",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "items.list",
       "group": "item",
       "about": "What's inside a bloom or sprig, per shape.",
@@ -4903,12 +4975,17 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
         },
         {
           "name": "pcId",
           "type": "string",
           "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
+        },
+        {
+          "name": "usb",
+          "type": "boolean",
+          "about": "an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first"
         }
       ]
     },
@@ -5879,6 +5956,28 @@
             "on",
             "only"
           ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sound.musicMode",
+      "group": "sound",
+      "about": "Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": true,
+          "about": "true or false",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,

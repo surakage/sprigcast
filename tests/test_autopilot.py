@@ -24,6 +24,38 @@ def test_steps_down_when_behind_and_stops_at_the_floor():
     assert ap.steps_down == 4 and ap.lowest_kbps == 2100 and ap.lowered
 
 
+
+def test_behind_while_the_network_waits_little_keeps_the_bitrate():
+    """Mikedog151's E2 (export 2026-12-09-1754): at 99% CPU the sender wasn't scheduled, the buffer filled with the
+    network waited on 1% of the time, and Twitch fell to 800 kbps. That's the PC, not the upload: the bitrate stays."""
+    from sprigcast.app.optimize import network_trouble
+    from types import SimpleNamespace
+
+    ap = Autopilot(2500)
+    for t in range(1, 30):
+        assert ap.update(t, 2.0, sending=0.01) is None
+    assert ap.current_kbps == 2500 and not ap.steps_down and ap.pc_busy == 28 and ap.pc_busy_at == [2]
+    assert ap.update(30, 2.0, sending=0.9) == 1500  # a slow upload still steps down
+    st = SimpleNamespace(name="Twitch", frames=1000, dropped=0, reconnects=0, autopilot=ap)
+    line = network_trouble([st], started=0.0)[0]
+    assert "PC was too busy to send, not the network" in line and "0:00:02" in line and "Optimize" in line
+
+
+def test_the_busy_pc_hold_needs_the_whole_pc_busy(monkeypatch):
+    """A stalled upload on a quiet PC adds no sending time until its write returns: only a busy PC holds."""
+    from sprigcast.output import autopilot
+
+    owner = type("O", (), {})()
+    assert autopilot.sending_share(owner, 1.0, 0.0, busy=True) is None  # first look
+    assert autopilot.sending_share(owner, 2.0, 0.01, busy=True) == pytest.approx(0.01)
+    assert autopilot.sending_share(owner, 3.0, 0.02, busy=False) is None
+    monkeypatch.setattr(autopilot, "BUSY_CPU", 0.9)
+    cpu = iter([(10, 90), (20, 90.5)])  # (user, idle) seconds: 10 of 10.5 busy
+    monkeypatch.setattr("psutil.cpu_times", lambda: (lambda u, i: type("T", (tuple,), {"idle": i})((u, i)))(*next(cpu)))
+    assert autopilot.pc_busy(owner) is False  # first look
+    assert autopilot.pc_busy(owner) is True
+
+
 def test_one_reading_after_a_switch_never_cuts():
     """PC live 2026-11-21: a 3 s reading right after a bloom switch, empty again within 5 s, cut 5400 -> 2592."""
     ap = Autopilot(5400)

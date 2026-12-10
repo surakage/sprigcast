@@ -3,6 +3,7 @@ sent over Wi-Fi (app/phone_server.py), and its pop-up with the QR code to scan."
 
 from __future__ import annotations
 
+import sys
 import time
 
 import logging
@@ -26,6 +27,7 @@ _server = None
 
 KIND_KEY = "phone_kind"  # settings: "camera" (or missing: leaves made before) or "screen" (user 2026-12-09, Briar)
 SCREEN = "screen"
+TEST_S = 8.0  # Test Phone: how long it watches the phone
 
 
 def is_phone(config) -> bool:
@@ -458,6 +460,44 @@ class PhoneDialog(CardDialog):
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         right.addWidget(self.note)  # until the phone connects: it's for the first time
+        # Windows Firewall keeping phones out (a closed "Allow access?" box, a Public network): said, with the fix
+        self.wall = QLabel()
+        self.wall.setWordWrap(True)
+        self.wall.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
+        self.wall.hide()
+        right.addWidget(self.wall)
+        self.wall_fix = QPushButton()
+        self.wall_fix.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.wall_fix.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.wall_fix.setAutoDefault(False)
+        self.wall_fix.clicked.connect(self._fix_wall)
+        self.wall_fix.hide()
+        right.addWidget(self.wall_fix, 0, Qt.AlignmentFlag.AlignLeft)
+        self._wall = None  # firewall.look's Future, then its Verdict
+        if sys.platform == "win32" and url:
+            from sprigcast.app import firewall
+            from sprigcast.core import workers
+
+            self._wall = workers.run(firewall.look, name="firewall-look")
+        # Test Phone: picture, sound, sync and turning in one go (a phone streaming to the engine)
+        self.test = QPushButton(tt("Test Phone"))
+        self.test.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.test.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test.setAutoDefault(False)
+        self.test.setToolTip(tr("Watches the phone for {s} seconds. Turn it once while it does.", s=int(TEST_S)))
+        self.test.clicked.connect(self._start_test)
+        self.test.hide()
+        right.addWidget(self.test, 0, Qt.AlignmentFlag.AlignLeft)
+        self.result = QLabel()
+        self.result.setWordWrap(True)
+        self.result.setTextFormat(Qt.TextFormat.RichText)
+        self.result.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
+        self.result.hide()
+        right.addWidget(self.result)
+        self._test = None  # a PhoneTest running, and when it ends
+        self._test_ends = 0.0
+        self._test_timer = QTimer(self, interval=500)
+        self._test_timer.timeout.connect(self._test_tick)
         right.addStretch(1)
 
         if url:
@@ -481,7 +521,9 @@ class PhoneDialog(CardDialog):
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
-        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone"))
+        words = tr("Waiting for your phone") if not on else tr("Connected, camera paused on the phone") \
+            if srv.paused(self.code) else tr("Connected and sending")
+        self.status.setText(words
                             + (f" · {battery}" if battery else ""))
         pin = srv.pin(self.code)  # a new one after too many wrong tries
         self.pin.setText(_pin_text(pin))
@@ -489,6 +531,93 @@ class PhoneDialog(CardDialog):
             box.setText(digit)
         self.note.setVisible(not on and bool(self.address.text()) and self.qr.isVisibleTo(self))
         self.forget.setVisible(srv.paired(self.code))
+        from sprigcast.sources import phone_stream
+
+        h = phone_stream.health(self.view.source_id) if on else None
+        if h is not None:  # the engine reads the phone's own stream: how it's coming, measured
+            self.status.setText(phone_stream.health_words(h))
+            self.status.setToolTip(tr("The ms is how long SprigCast holds the phone's pictures before showing them."))
+        self.test.setVisible(h is not None and self._test is None)
+        self._show_wall(on)
+
+    def _show_wall(self, on: bool) -> None:
+        wall = self._wall
+        if wall is not None and hasattr(wall, "done"):
+            if not wall.done():
+                return
+            self._wall = wall = wall.result() if wall.exception() is None else None
+        trouble = wall is not None and wall.trouble and not on  # a phone that connects says enough
+        if trouble and wall.public:
+            self.wall.setText(tr("Windows treats this network as Public, so phones can't reach this PC. Set this "
+                                 "network to Private in Windows' network settings (your home Wi-Fi or cable)."))
+            self.wall_fix.setText(tr("Open network settings"))
+        elif trouble:
+            self.wall.setText(tr("Windows Firewall is keeping phones out of SprigCast (the Allow access box was "
+                                 "probably closed once). Let them in on your home network: Windows asks first."))
+            self.wall_fix.setText(tr("Allow phones"))
+        self.wall.setVisible(trouble)
+        self.wall_fix.setVisible(trouble)
+
+    def _fix_wall(self) -> None:
+        wall = self._wall
+        if wall is None or hasattr(wall, "done"):
+            return
+        if wall.public:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl("ms-settings:network-status"))
+            return
+        from sprigcast.app import firewall
+        from sprigcast.core import workers
+
+        srv = server()
+        ports = [srv.phone_port]
+        mdns = sys.modules.get("sprigcast.app.phone_mdns")  # the Control API port phones are told about, if any
+        advert = getattr(mdns, "_advert", None)
+        if advert is not None and advert.port:
+            ports.append(advert.port)
+        if firewall.allow(ports):
+            self.wall.setText(tr("Asked Windows to let phones in. Scan the code again once it's done."))
+            self.wall_fix.hide()
+            self._wall = workers.run(_look_after, name="firewall-look")
+
+    def _start_test(self) -> None:
+        from sprigcast.sources import phone_stream
+
+        self._test = phone_stream.PhoneTest()
+        self._test_ends = time.monotonic() + TEST_S
+        self.test.hide()
+        self.result.setText(tr("Testing for {s} seconds. Turn your phone once now.", s=int(TEST_S)))
+        self.result.show()
+        self._test_timer.start()
+
+    def _test_tick(self) -> None:
+        from sprigcast.sources import phone_stream
+
+        test = self._test
+        if test is None:
+            self._test_timer.stop()
+            return
+        stream = phone_stream.for_source(self.view.source_id)
+        test.take(phone_stream.health(self.view.source_id), stream.size if stream is not None else None)
+        if time.monotonic() < self._test_ends:
+            return
+        self._test_timer.stop()
+        self._test = None
+        self._show_test(test.lines())
+        self._look()
+
+    def _show_test(self, lines: list[tuple[bool | None, str]]) -> None:
+        from html import escape
+
+        def mark(fine):
+            colour, sign = (theme.ACCENT, "●") if fine else (theme.MUTED, "○") if fine is None else (theme.WARN, "▲")
+            return f'<span style="color: {colour};">{sign}</span>'
+
+        rows = "".join(f"<div>{mark(fine)}&nbsp; {escape(words)}</div>" for fine, words in lines)
+        self.result.setText(rows)
+        self.result.show()
 
     def _forget(self) -> None:
         server().forget(self.code)
@@ -505,3 +634,13 @@ class PhoneDialog(CardDialog):
             return {FOLLOW: True}
         w, h = size
         return {"width": w, "height": h, FOLLOW: False}
+
+
+def _look_after():
+    """Windows' answer again, once the allow had a moment to run."""
+    import time
+
+    from sprigcast.app import firewall
+
+    time.sleep(4.0)
+    return firewall.look()

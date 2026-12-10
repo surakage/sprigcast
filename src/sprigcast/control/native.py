@@ -102,9 +102,12 @@ FEATURES = (
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
+    "sound.musicMode",     # sound.musicMode {sound, on}; sounds.list musicMode
+    "item.transition",     # item.transition {item, onShow, onHide}: a leaf's Show / Hide transitions
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
     "phone.link",          # phone.cameras: code, fingerprint, pcId, streamCaps; event group "phone" by name:
                            # phone.keyframe, phone.health; mDNS _sprigcast._tcp (phone-link-protocol.md)
+    "phone.usb",           # phone.cameras usb: a phone plugged in by cable reaches the page and API on 127.0.0.1
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
     "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
@@ -752,7 +755,8 @@ class NativeApi:
         st = source.settings
         return {"id": source.id, "name": source.name, "kind": source.kind, "muted": bool(st.get("muted", False)),
                 "volumeDb": float(st.get("volume_db", 0.0)), "balance": float(st.get("balance", 0.0) or 0.0),
-                "monitor": monitor_word(st.get("monitor")), "vodSafe": _vod_safe(source)}
+                "monitor": monitor_word(st.get("monitor")), "vodSafe": _vod_safe(source),
+                "musicMode": bool(st.get("music_mode", False))}
 
     def _filter_info(self, f: Filter) -> dict[str, Any]:
         from sprigcast.core.filters import settings_for
@@ -1165,6 +1169,42 @@ class NativeApi:
         self.host.commit("items")
         return {"locked": locked}
 
+    @action("item.transition", "How something inside a bloom or sprig shows or hides: none (it pops), fade, slide "
+            "or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state "
+            "shows or hides it. Only the fields you give change.", item="name or id", bloom="?bloom it's in",
+            sprig="?sprig it's in", shape="?both (default), horizontal or vertical",
+            onShow="?{kind: none/fade/slide/swipe, direction: left/right/up/down, ms}", onHide="?the same, for hiding")
+    def item_transition(self, data):
+        from pydantic import ValidationError
+
+        from sprigcast.core.scene import LeafTransition
+
+        _, items = self._items(data)
+        changes = {}
+        for key, field in (("onShow", "show_transition"), ("onHide", "hide_transition")):
+            given = _get(data, key, dict, optional=True)
+            if given is None:
+                continue
+            was = getattr(items[0], field) or LeafTransition()
+            spec = {"kind": given.get("kind", was.kind), "direction": given.get("direction", was.direction),
+                    "duration_ms": given.get("ms", was.duration_ms)}
+            try:
+                changes[field] = LeafTransition(**spec)
+            except ValidationError:
+                raise _bad(f"{key}: kind must be none, fade, slide or swipe, direction left, right, up or down, "
+                           "and ms a number.", field=key) from None
+        if not changes:
+            raise _bad("Give onShow, onHide or both.")
+        for item in items:
+            for field, value in changes.items():
+                setattr(item, field, value.model_copy())
+        self.host.commit("items")
+        out = {}
+        for key, field in (("onShow", "show_transition"), ("onHide", "hide_transition")):
+            value = getattr(items[0], field) or LeafTransition()
+            out[key] = {"kind": value.kind, "direction": value.direction, "ms": value.duration_ms}
+        return out
+
     @action("item.toggleLock", "Lock it if unlocked, unlock it if locked.", item="name or id",
             bloom="?bloom it's in", sprig="?sprig it's in", shape="?both (default), horizontal or vertical")
     def item_toggle_lock(self, data):
@@ -1321,6 +1361,15 @@ class NativeApi:
         if mode != "off" and source.kind == "audio_output":
             raise ApiError("not_allowed", f"{source.name!r} already plays on your speakers: it can only be off.")
         return self._set_sound(source, {"monitor": MONITOR_WORDS[mode]})
+
+    @action("sound.musicMode", "Music Mode for one sound (music, instruments): it stays stereo, skips the filters "
+            "made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.",
+            sound="name or id", on="true or false")
+    def sound_music_mode(self, data):
+        source = self._sound(data)
+        on = _get(data, "on", bool)
+        self._set_sound(source, {"music_mode": on})
+        return {"on": on}
 
     @action("sound.micFirst", "Lower everything else while your mic talks (ducking).", on="true or false")
     def sound_mic_first(self, data):
@@ -1758,9 +1807,10 @@ class NativeApi:
             "one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).")
     def phone_cameras(self, data):
         from sprigcast.app import phone_camera
-        from sprigcast.app.phone_server import STREAM_CAPS
+        from sprigcast.app.phone_server import stream_caps
 
         phones = self._phone_cameras()
+        caps = stream_caps()
         srv = phone_camera.server() if phones else None
         sending = phones and (self.host.stream_status() is not None or self.host.record_status() is not None)
         on_air = phone_camera.on_air_codes(self.col, bool(sending))
@@ -1772,12 +1822,16 @@ class NativeApi:
             kind = "screen" if source.settings.get("phone_kind") == "screen" else "camera"  # a Phone Screen leaf
             out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
                         "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
-                        "live": srv.connected(code), "state": session.state if session is not None else "",
-                        "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
+                        "live": srv.connected(code),
+                        "state": "paused" if srv.paused(code) else session.state if session is not None else "",
+                        "paired": srv.paired(code), "streamCaps": caps,
                         "battery": _battery(session), "onAir": code in on_air})
             if source.id in blooms:  # the bloom on air showing it, else the first holding it (none: left out)
                 out[-1]["bloom"] = blooms[source.id]
-        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
+        from sprigcast.app import phone_usb
+
+        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
+                "usb": phone_usb.usb()}  # a phone reaches this PC by cable (adb reverse): try 127.0.0.1 first
 
     @action("phone.thumb", "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf "
             "cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
