@@ -692,6 +692,51 @@ def test_a_still_items_look_is_kept_and_drawn_again_when_its_picture_or_settings
         assert not eng.stats()["faulted"]
 
 
+@needs_engine
+def test_a_sprigs_picture_is_drawn_again_only_when_something_in_it_changes():
+    """Next-level engine items 3 and 5: a sprig's picture is kept from the frame before (and shared by both
+    canvases) while nothing in it changes, even as something else on the canvas moves; a new picture inside it,
+    in a sprig inside it too, shows at once."""
+    dot = SceneItem(source="c", x=14, y=14, scale=0.1, align="top_left")  # two items: a sprig with a picture of its own
+    inner = Scene(id="inner", name="inner", canvas="h", items=[SceneItem(source="a", align="top_left"), dot])
+    outer = Scene(id="outer", name="outer", canvas="h", items=[SceneItem(source="pi", align="top_left"), dot])
+    main = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="po", x=4, y=4, scale=0.5, align="top_left"),
+                                                      SceneItem(source="b", x=16, align="top_left")])
+    draws = [native_snapshot.SceneDraw("inner", inner, (16, 16)), native_snapshot.SceneDraw("outer", outer, (16, 16)),
+             native_snapshot.SceneDraw("h", main, (32, 16))]
+    parts = {("pi", "outer"): "inner", ("po", "h"): "outer"}
+
+    def solid(rgb):
+        pic = np.zeros((16, 16, 4), np.uint8)
+        pic[...] = (*rgb, 255)
+        return pic
+
+    def shows(eng, want, seconds=3.0):
+        deadline = time.monotonic() + seconds
+        while True:
+            eng.upload("b", solid((int(time.monotonic() * 1000) % 200, 0, 0)))  # something else moves
+            got = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(16, 32, 4)[8, 8, [2, 1, 0]].astype(int)
+            if np.abs(got - np.array(want)).max() <= 2:
+                return True
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{got} not {want}")
+            time.sleep(0.02)
+
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", solid((200, 40, 10)), keep=True)
+        eng.upload("c", solid((0, 0, 0)), keep=True)
+        native_snapshot.hand_over(eng, native_snapshot.build(draws, {}, parts), native_snapshot.Resources())
+        eng.set_canvas(0, 32, 16)
+        eng.show(0, "h")
+        assert shows(eng, (200, 40, 10))
+        for _ in range(10):  # frames where only "b" changes: the sprigs' pictures are kept, and still right
+            assert shows(eng, (200, 40, 10))
+        for rgb in ((30, 90, 220), (90, 220, 30)):  # a new picture two sprigs deep: drawn again at once
+            eng.upload("a", solid(rgb), keep=True)
+            assert shows(eng, rgb)
+        assert not eng.stats()["faulted"]
+
+
 @needs_drawing
 @pytest.mark.skipif(sys.platform == "win32", reason="the switch is the OpenGL engine's")
 def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path):

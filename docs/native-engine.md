@@ -79,6 +79,9 @@ game over a background picture and its frames costs one picture's drawing, not t
 everything. An item's look (its shader) that reads no time or random numbers is drawn again only when its picture
 changes or something changes for every item (a new snapshot, look, shape or shader); otherwise the last frame's
 shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_REUSE=1` draws it every frame.
+A sprig's own picture is drawn once a frame whichever canvases show it, and kept from frame to frame while nothing
+in it (its sprigs too) changed or moves by itself (`sc::part_still`). `SPRIGCAST_NO_PART_REUSE=1` draws it for each
+canvas every frame.
 
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
