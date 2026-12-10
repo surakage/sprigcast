@@ -79,7 +79,8 @@ class CompanionModel extends ChangeNotifier {
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
-  static const wanted = ['chat', 'output', 'bloom', 'sound'];
+  // phone.keyframe / phone.health (Root 2026-12-10, by name) for the leaves this phone sends to; older PCs skip them
+  static const wanted = ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health'];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -118,6 +119,21 @@ class CompanionModel extends ChangeNotifier {
         loadSounds(),
       ].map((f) => f.catchError((_) {})),
     );
+    await _refreshPins().catchError((_) {});
+  }
+
+  /// Newer PCs list each phone leaf's certificate fingerprint; a renewed one is pinned for the saved links.
+  Future<void> _refreshPins() async {
+    if (!features.contains('phone.cameras') || _slots.isEmpty) return;
+    final got = await client.ask('phone.cameras');
+    for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
+      if (code.isEmpty || !RegExp(r'^[0-9a-f]{64}$').hasMatch(fp)) continue;
+      for (final slot in _slots.values) {
+        if (slot.link?.url.pathSegments.lastOrNull == code) slot.repin(fp);
+      }
+    }
   }
 
   Future<void> _loadInfo() async {
@@ -207,6 +223,19 @@ class CompanionModel extends ChangeNotifier {
         if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
+        return;
+      case 'phone.keyframe' || 'phone.health':
+        // for whichever of this phone's shares goes to that leaf (the leaf's code ends its link address)
+        final code = '${e.data['code'] ?? ''}';
+        for (final slot in _slots.values) {
+          final sender = slot.sender;
+          if (sender == null || code.isEmpty || slot.link?.url.pathSegments.lastOrNull != code) continue;
+          if (e.name == 'phone.keyframe') {
+            sender.keyframe();
+          } else {
+            sender.health(((e.data['behindMs'] as num?) ?? 0).toInt());
+          }
+        }
         return;
       default:
         return;

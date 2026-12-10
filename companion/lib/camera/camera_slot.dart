@@ -81,6 +81,15 @@ class CameraSlot extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// SprigCast renewed its certificate (Root: under 398 days, iOS refuses longer) and said so over the paired,
+  /// password-checked Control API (phone.cameras): pin the new one, so the link doesn't need linking again.
+  void repin(String fingerprint) {
+    final l = link;
+    if (l == null || l.fingerprint == fingerprint) return;
+    l.fingerprint = fingerprint;
+    keeper.save(l);
+  }
+
   Future<void> forget() async {
     await sender?.stop();
     sender?.dispose();

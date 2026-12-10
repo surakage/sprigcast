@@ -578,6 +578,23 @@ class CameraSender extends ChangeNotifier {
     await _set(Sending.off, 'Not sending');
   }
 
+  /// SprigCast's engine just opened this leaf's stream: a keyframe now (direct shares only; WebRTC asks by itself).
+  void keyframe() => _toDirect('keyframe');
+
+  /// How far behind SprigCast is with this share; the phone steers its bitrate by it (direct shares only).
+  void health(int behindMs) => _toDirect('health', {'behindMs': behindMs});
+
+  void _toDirect(String method, [Map<String, dynamic> args = const {}]) {
+    final channel = cameraDirect
+        ? _camera
+        : androidDirect
+        ? _direct
+        : direct
+        ? _share
+        : null;
+    channel?.invokeMethod(method, args).catchError((_) => null);
+  }
+
   /// Back/front while sending: swaps the camera in place, without a new connection.
   Future<void> flip() async {
     back = !back;

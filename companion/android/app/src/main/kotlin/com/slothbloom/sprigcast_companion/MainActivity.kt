@@ -67,6 +67,14 @@ class MainActivity : FlutterActivity() {
                     DirectScreen.stop()
                     result.success(null)
                 }
+                "keyframe" -> {
+                    DirectScreen.keyframe()
+                    result.success(null)
+                }
+                "health" -> {
+                    DirectScreen.health(call.argument<Int>("behindMs") ?: 0)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -132,6 +140,14 @@ class MainActivity : FlutterActivity() {
                 "start" -> startCamera(call, result)
                 "flip" -> {
                     DirectCamera.flip()
+                    result.success(null)
+                }
+                "keyframe" -> {
+                    DirectCamera.keyframe()
+                    result.success(null)
+                }
+                "health" -> {
+                    DirectCamera.health(call.argument<Int>("behindMs") ?: 0)
                     result.success(null)
                 }
                 "stop" -> {
