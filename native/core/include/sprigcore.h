@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 52
+#define SC_INTERFACE_VERSION 53
 
 enum {
     SC_OK = 0,
@@ -495,6 +495,15 @@ SC_API int sc_engine_source_visual(sc_engine *engine, uint64_t id, struct sc_vis
  * with the pictures it uses uploaded with SC_UPLOAD_KEEP). A picture uploaded for `id` replaces it. */
 SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
                                   int count);
+/* As sc_engine_source_draws, with part of the list sliding left on its own (Ticker's words; native/core/src/marquee.h):
+ * items[0 .. moving_from) stay still, items[moving_from ..) slide left at px_per_s from t0 (Python's
+ * time.perf_counter() seconds) as a group repeating every `period` pixels (0: no repeat), each copy drawn where it
+ * shows inside [clip_x0, clip_x1) and cropped at those edges. widths[i]: item i's drawn box width (canvas pixels).
+ * Moving items are drawn unturned. The frame thread draws the source again each time the slide has moved half a
+ * pixel; Python sends a list again only when the words, look or size change. count < 0 drops it. */
+SC_API int sc_engine_source_marquee(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
+                                    const float *widths, int count, int moving_from, float px_per_s, float clip_x0,
+                                    float clip_x1, float period, double t0);
 /* A browser page drawn on the card by the browser helper (page_texture.cpp): the helper makes a device on the
  * engine's card (its LUID, from sc_d3d_device_luid) and a texture shared as "<block>-tex<n>" with a keyed mutex
  * (key 0: the helper may draw, between sc_page_target_begin and _end; key 1: a picture waits for the engine). In the
