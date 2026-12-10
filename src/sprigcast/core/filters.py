@@ -19,6 +19,7 @@ Plugins can add audio filters:
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import sys
@@ -1150,8 +1151,11 @@ class UpwardCompressor(FFmpegAudioFilter):
 NOISE_METHODS = (("standard", "Standard"), ("rnnoise", "RNNoise"))
 
 
+@functools.cache
 def rnnoise_model() -> str:
-    """The voice model RNNoise runs with (data/rnnoise), or "" when this FFmpeg can't run RNNoise."""
+    """The voice model RNNoise runs with (data/rnnoise), or "" when this FFmpeg can't run RNNoise. Looked up once:
+    it was asked on the sound thread, and the file check waited on a busy hard drive (AMD E2 laptop, 0.6 build 5:
+    the sound thread was caught in it 17 times in one session)."""
     from importlib import resources
 
     try:
