@@ -395,3 +395,21 @@ def test_a_linked_extension_shows_a_connected_chip_and_no_code_box(monkeypatch):
     assert "Connected" in dialog.link_chips[title].text()
     monkeypatch.setattr(link, "status", "not connected")  # Disconnect: the code box comes back
     assert shown(dialog)[0] and shown(dialog)[3] == {"Connect"}
+
+
+def test_the_canvas_sample_draws_walkers_true_to_size(cw, monkeypatch):
+    """(user 2026-12-10 "do they actually look like this live so big?") Build's canvas fitted the pop-up's close-up
+    strip to the whole leaf: walkers about 3x too big. The canvas sample is the whole leaf, walkers at live size."""
+    from sprigcast.app import main_window
+    from sprigcast.app.main_window import sample_image
+
+    monkeypatch.setattr(main_window, "source_class", lambda kind: cw.ChatWalkersSource)
+    picture = sample_image(cw.KIND, {})
+    assert (picture.width(), picture.height()) == (cw.W, cw.H)
+    tall = sample_image(cw.KIND, {"follows": "cwl"})
+    assert (tall.width(), tall.height()) == (cw.TALL_W, cw.TALL_H)
+    # nothing drawn above the walkers' strip: a 72 px walker plus its name and bubble
+    alpha = [picture.pixelColor(x, y).alpha() for y in range(0, cw.H - 200, 8) for x in range(0, cw.W, 16)]
+    assert not any(alpha)
+    strip = cw.ChatWalkersSource.sample({})  # the pop-up's Preview keeps its close-up
+    assert strip.height() < cw.H / 2

@@ -283,7 +283,10 @@ def sample_image(kind: str, settings: dict):
     """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
     try:
         cls = source_class(kind)
-        frame = cls.sample(dict(getattr(cls, "defaults", {}) or {}) | dict(settings)) if cls is not None else None
+        full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
+        # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
+        make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
+        frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
