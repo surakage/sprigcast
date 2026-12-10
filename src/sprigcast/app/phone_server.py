@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -52,6 +53,7 @@ STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxL
 # A phone that finds no "camera" in kinds (an older SprigCast) keeps sending its camera by WebRTC to the leaf's page.
 STREAM_KINDS = ("screen", "camera")
 # Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
+
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 # A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
 # REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
@@ -82,6 +84,15 @@ SOUND_GAP_SAY_MS = 200  # phone.health also goes out while sound and picture arr
 PAUSED_AFTER_S = 1.5  # a phone camera stream (cameras always send) quiet this long while open: paused on the phone
 LOW_BATTERY = 15  # percent: said once in the log (not charging), so a report shows why a phone stopped
 KEYS_KEPT = 8  # phones paired with one leaf
+
+
+def stream_caps() -> dict:
+    """STREAM_CAPS, plus "rotation": the engine reads the phone's turn notes (native/core/src/phone_turn.h), so the
+    phone sends its pictures as its screen makes them and only says which way it is turned (no new size, so no
+    encoder restart, on a turn). SPRIGCAST_NO_PHONE_TURN_NOTES=1 leaves it out: the phone turns them itself."""
+    if os.environ.get("SPRIGCAST_NO_PHONE_TURN_NOTES", "") not in ("", "0"):
+        return dict(STREAM_CAPS)
+    return {**STREAM_CAPS, "rotation": ["sprg1"]}
 
 
 def new_pin() -> str:
@@ -1132,7 +1143,7 @@ def _handler(server: PhoneServer, phone: bool):
                         session.seen = time.monotonic()
                     ready = known and what == "answer" and session.answer_id == after and session.answer
                 if known and what == "caps":  # what this SprigCast takes at /stream (Hawthorn, Briar)
-                    self._send(200, json.dumps(STREAM_CAPS).encode(), "application/json")
+                    self._send(200, json.dumps(stream_caps()).encode(), "application/json")
                     return
                 if known and what == "health":  # how far behind the engine side is, so the phone can ease off
                     with server.lock:

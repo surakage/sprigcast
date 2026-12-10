@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <set>
 #include <unordered_set>
 
@@ -197,6 +198,56 @@ inline float shape_reach(int mode, int width, int height, float progress) {
         }
     }
     return static_cast<float>(best * 1.02);
+}
+
+// Hidden under an opaque picture (next-level engine item 3, draw only what shows): the items below one that covers
+// the whole target with no see-through pixel aren't drawn at all (a game or camera full screen over a background
+// picture and its frames). Only a picture with no alpha of its own (a camera's, a capture card's or a video's YUV,
+// RGB, BGRX) and only filters that change colours count; anything that cuts, keys, fades, moves, blurs at the edge
+// or reshapes it, and the item is drawn over the others as before. SPRIGCAST_NO_HIDDEN_SKIP=1 draws everything.
+inline bool hidden_skip_on() {
+    static const bool on = [] {
+#ifdef _MSC_VER  // getenv is a C4996 warning there (an error in our build)
+        char *off = nullptr;
+        size_t n = 0;
+        const bool said = _dupenv_s(&off, &n, "SPRIGCAST_NO_HIDDEN_SKIP") == 0 && off && *off && *off != '0';
+        std::free(off);
+        return !said;
+#else
+        const char *off = std::getenv("SPRIGCAST_NO_HIDDEN_SKIP");
+        return !(off && *off && *off != '0');
+#endif
+    }();
+    return on;
+}
+
+// A picture format with no see-through pixels (an I420 source, RGB, BGR, BGRX).
+inline bool opaque_format(int format, int planar) {
+    return planar == 1 || format == SC_FMT_RGB || format == SC_FMT_BGR || format == SC_FMT_BGRX;
+}
+
+// Filters that leave every pixel of an opaque picture opaque and in place: colour changes only (sharpen, gamma,
+// contrast, brightness, saturation, hue, tint, a look).
+inline bool keeps_opaque(const sc_effects &fx) {
+    const sc_effects d = default_effects();
+    return fx.scroll[0] == 0.0f && fx.scroll[1] == 0.0f && fx.key_mode == 0 && fx.luma[0] == d.luma[0] &&
+           fx.luma[1] == d.luma[1] && fx.luma[2] == d.luma[2] && fx.opacity >= 1.0f && fx.shape == 0 &&
+           fx.roundness == 0.0f && fx.feather == 0.0f && fx.border == 0.0f && fx.mask == 0 && fx.blur == 0.0f &&
+           fx.pixelate == 0.0f && fx.blackout == 0.0f && fx.spin_turns == 0.0f && fx.halo_count == 0 &&
+           fx.bg_mode == 0 && fx.move_seconds == 0.0f && fx.shader == 0 && fx.tilt[0] == 0.0f &&
+           fx.tilt[1] == 0.0f && fx.tilt[2] == 0.0f && fx.tilt_spin == 0.0f;
+}
+
+// The quad, straight and upright, over all of a width x height target (a pixel's slack for rounding).
+inline bool covers_target(const Corner q[4], int width, int height) {
+    // item_quad's order: top left, top right, bottom left, bottom right
+    const double slack = 0.01;
+    if (std::abs(q[0].y - q[1].y) > 1e-6 || std::abs(q[2].y - q[3].y) > 1e-6 ||
+        std::abs(q[0].x - q[2].x) > 1e-6 || std::abs(q[1].x - q[3].x) > 1e-6)
+        return false;  // turned
+    const double left = std::min(q[0].x, q[1].x), right = std::max(q[0].x, q[1].x);
+    const double top = std::min(q[0].y, q[2].y), bottom = std::max(q[0].y, q[2].y);
+    return left <= slack && top <= slack && right >= width - slack && bottom >= height - slack;
 }
 
 // Whether nothing snapshot scene `scene_id` shows (its sprigs too) is in `changed` or moves by itself: its last

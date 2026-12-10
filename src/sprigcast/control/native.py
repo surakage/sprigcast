@@ -1756,9 +1756,10 @@ class NativeApi:
             "one has paired (paired).")
     def phone_cameras(self, data):
         from sprigcast.app import phone_camera
-        from sprigcast.app.phone_server import STREAM_CAPS
+        from sprigcast.app.phone_server import stream_caps
 
         phones = self._phone_cameras()
+        caps = stream_caps()
         srv = phone_camera.server() if phones else None
         out = []
         for source in phones:
@@ -1769,7 +1770,7 @@ class NativeApi:
                         "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
                         "live": srv.connected(code),
                         "state": "paused" if srv.paused(code) else session.state if session is not None else "",
-                        "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
+                        "paired": srv.paired(code), "streamCaps": caps,
                         "battery": _battery(session)})
         from sprigcast.app import phone_usb
 

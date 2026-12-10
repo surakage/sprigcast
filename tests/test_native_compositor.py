@@ -744,3 +744,36 @@ def test_a_look_too_slow_for_the_card_is_turned_off_and_a_quick_one_stays(device
     sprigcore.drain_log()
     assert max(reds) < 20, reds
     assert not [r for r in caplog.records if "turned off" in r.getMessage()]
+
+
+@needs_drawing
+def test_what_a_full_canvas_camera_hides_isnt_drawn_and_the_picture_is_the_same(device, caplog):
+    """Next-level engine item 3: items under an opaque picture that covers the whole canvas (a camera or capture
+    card full screen) aren't drawn. The canvas comes out exactly as the same bloom without them; a faded, cut or
+    keyed cover, or one with see-through pixels, still lets them show."""
+    w, h = nc.W, nc.H
+    cam = nc.i420(nc.picture(w, h, seed=5))
+    uploads = [("bg", nc.picture(w, h, seed=9), "RGBA", None),
+               ("frame", nc.picture(64, 48, seed=1, alpha=True), "RGBA", None),
+               ("cam", cam, "I420/709/tv", None),
+               ("glass", nc.picture(w, h, seed=6, alpha=True), "RGBA", None),
+               ("chat", nc.picture(48, 32, seed=2, alpha=True), "RGBA", None)]
+    bg = SceneItem(source="bg", align="top_left")
+    frame = SceneItem(source="frame", x=10, y=10, align="top_left")
+    full = SceneItem(source="cam", align="top_left")
+    chat = SceneItem(source="chat", x=40, y=20, align="top_left")
+    caplog.set_level("INFO", logger="sprigcast.native")
+    got = nc.draw_native(device, nc.Case("hidden_all", uploads, [nc.bloom([bg, frame, full, chat])]))
+    want = nc.draw_native(device, nc.Case("hidden_none", uploads, [nc.bloom([full, chat])]))
+    assert np.array_equal(got, want)
+    sprigcore.drain_log()
+    assert any("covers the whole canvas" in r.getMessage() for r in caplog.records)
+    # what still lets the items under it show: it fades, it is cut, it is keyed, or its picture has see-through
+    for name, item, fx in (
+            ("faded", full, {"cam": VideoEffects(opacity=0.6)}),
+            ("cut", SceneItem(source="cam", align="top_left", crop=(0, 0, 40, 0)), {}),
+            ("keyed", full, {"cam": VideoEffects(key_mode=1)}),
+            ("glass", SceneItem(source="glass", align="top_left"), {})):
+        with_under = nc.draw_native(device, nc.Case(f"shows_{name}", uploads, [nc.bloom([bg, frame, item, chat])], fx))
+        alone = nc.draw_native(device, nc.Case(f"alone_{name}", uploads, [nc.bloom([item, chat])], fx))
+        assert nc.compare(with_under, alone)["mean"] > 0.5, name  # the background shows through
