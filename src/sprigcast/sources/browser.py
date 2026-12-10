@@ -122,7 +122,7 @@ def page_name(settings: dict[str, Any]) -> str:
         parts = [p for p in host.split(".") if p not in ("www", "dashboard", "widgets", "app")]
         word = parts[0] if parts else ""
     word = word.replace("_", " ").replace("-", " ").strip()
-    return (word[:1].upper() + word[1:])[:24] if word else "Browser"
+    return (word[:1].upper() + word[1:])[:24] if word else "Web Pages"  # (user 2026-12-09) was "Browser"
 
 
 # Statuses that come from the page itself (they change back to "ok" on their own).
