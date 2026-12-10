@@ -101,6 +101,10 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "chat.parts",          # chat.received parts (words and emote pictures), badgeInfo, first
+    "chat.moderate",       # chat.delete, chat.timeout, chat.ban
+    "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
+    "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
     "phone.link",          # phone.cameras: code, fingerprint, pcId, streamCaps; event group "phone" by name:
@@ -1839,6 +1843,141 @@ class NativeApi:
         if not 1 <= count <= to_apps.KEEP:
             raise _bad(f"count must be 1 to {to_apps.KEEP}.")
         return {"lines": to_apps.recent(count), "reading": dict(to_apps.STATES)}
+
+    @action("chat.status", "How reading each chat is going: connected, connecting, failed (why) or off.")
+    def chat_status(self, data):
+        from sprigcast.chat import to_apps
+
+        return {"places": to_apps.status()}
+
+    def _moderate(self, platform: str, action: str, message: Any, user_id: str, seconds: int = 0) -> Any:
+        """Delete, time out or ban as the Chat panel does (chat/moderation.py, on a worker), where the place lets
+        you: never on the channel's owner or an announced event."""
+        from sprigcast.chat import moderation, to_apps
+
+        if platform not in to_apps.PLACES:
+            raise _bad("platform must be one of twitch, youtube, kick.")
+        if action not in moderation.POWERS.get(platform, ()):
+            raise ApiError("not_allowed", f"{platform.title()} doesn't let SprigCast {action} there yet.",
+                           reason="platform")
+        if message is not None and ("broadcaster" in message.badges or message.notice):
+            raise ApiError("not_allowed", "That's the channel's owner (or an announcement): nothing to do.",
+                           reason="owner")
+        hub = to_apps.HUB
+        channel = hub.names().get(platform) if hub is not None else ""
+        if platform == "youtube":  # YouTube works on the live video's chat, not the channel name
+            channel = getattr(getattr(hub, "readers", {}).get("youtube"), "video", "") or ""
+        if not channel:
+            raise ApiError("not_allowed", f"SprigCast isn't reading {platform.title()} chat right now.",
+                           reason="not_reading")
+        message_id = message.id if message is not None else ""
+        text = message.text if message is not None else ""
+
+        def job():
+            moderation.act(platform, channel, action, user_id=user_id, message_id=message_id, seconds=seconds,
+                           text=text)
+
+        def done(future):
+            try:
+                future.result()
+            except moderation.NeedsAllow as exc:
+                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
+            except moderation.ModerationError as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            if hub is not None:  # at once here, as the Chat panel does (the platform says so too)
+                (hub._deleted(platform, message_id) if action == "delete" else hub._cleared(platform, user_id))
+            return {"done": action}
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="chat-moderate")
+        return {"queued": action}
+
+    def _chat_line(self, data: dict[str, Any]) -> Any:
+        from sprigcast.chat import to_apps
+
+        platform, message_id = _get(data, "platform", str), _get(data, "id", str)
+        message = to_apps.find(platform, message_id)
+        if message is None:
+            raise _missing("That chat line is gone or too old (the last 200 are kept).", "id", message_id)
+        return message
+
+    @action("chat.delete", "Delete a chat line, where the place lets SprigCast (Twitch, YouTube).",
+            platform="twitch, youtube or kick", id="the line's id (chat.received)")
+    def chat_delete(self, data):
+        message = self._chat_line(data)
+        return self._moderate(message.platform, "delete", message, message.user_id)
+
+    @action("chat.timeout", "Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.",
+            platform="twitch, youtube or kick", userId="the chatter's id (chat.received)",
+            seconds="how long, 1 to 1209600 (two weeks)")
+    def chat_timeout(self, data):
+        from sprigcast.chat import to_apps
+
+        platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
+        seconds = _get(data, "seconds", int)
+        if not 1 <= seconds <= 1209600:
+            raise _bad("seconds must be 1 to 1209600.")
+        return self._moderate(platform, "timeout", to_apps.by_user(platform, user_id), user_id, seconds)
+
+    @action("chat.ban", "Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.",
+            platform="twitch, youtube or kick", userId="the chatter's id (chat.received)")
+    def chat_ban(self, data):
+        from sprigcast.chat import to_apps
+
+        platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
+        return self._moderate(platform, "ban", to_apps.by_user(platform, user_id), user_id)
+
+    _pin_until: dict[str, Any] = {}  # noqa: RUF012 (one pin at a time, shared by every app)
+
+    @action("chat.pin", "Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for "
+            "some seconds or until chat.unpin.", platform="twitch, youtube or kick", id="the line's id",
+            seconds="?how long, 1 to 3600 (default: until unpinned or the plugin's own Unpin after)")
+    def chat_pin(self, data):
+        message = self._chat_line(data)
+        seconds = _get(data, "seconds", int, optional=True, default=0)
+        if seconds and not 1 <= seconds <= 3600:
+            raise _bad("seconds must be 1 to 3600.")
+        pin = _PLUGIN_ACTIONS.get("pin.set")
+        if pin is None:
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+        if message.notice or not message.text:
+            raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
+        pin.run(self, {"text": message.text, "user": message.user})
+        import time as _time
+
+        token = object()
+        until = _time.time() + seconds if seconds else None
+        NativeApi._pin_until.update(token=token, platform=message.platform, id=message.id)
+        out = {"platform": message.platform, "id": message.id, "until": until}
+        send_event(self, "chat.pinned", out, group="chat")
+        if seconds:
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(seconds * 1000, lambda: self._unpin_if(token))
+        return out
+
+    def _unpin_if(self, token: object) -> None:
+        if NativeApi._pin_until.get("token") is token:
+            self._unpin()
+
+    def _unpin(self) -> dict[str, Any]:
+        was = dict(NativeApi._pin_until)
+        NativeApi._pin_until.clear()
+        clear = _PLUGIN_ACTIONS.get("pin.clear")
+        if clear is not None:
+            clear.run(self, {})
+        out = {"platform": was.get("platform", ""), "id": was.get("id", "")}
+        send_event(self, "chat.unpinned", out, group="chat")
+        return out
+
+    @action("chat.unpin", "Take the pinned chat line down.")
+    def chat_unpin(self, data):
+        if "pin.clear" not in _PLUGIN_ACTIONS:
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+        return self._unpin()
 
     def _rewards(self, platform: str, then: Callable[[list[Any]], Any]) -> Any:
         """then(the platform's rewards), read fresh when this answer may wait, else the last ones read."""
