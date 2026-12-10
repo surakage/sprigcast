@@ -70,6 +70,10 @@ PAUSE_S = 30.0  # and pairing waits this long
 VIEW_QUIET_S = 5.0  # the leaf's page asks every half second: this long without, it isn't running
 WRONG_S = 1.0  # each wrong code is answered this late
 TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this often per leaf code
+# Phone link (user "All" 2026-12-10, /mnt/project-files/root/phone-link-protocol.md): the apps hear these over the
+# Control API socket they already hold (event group "phone"), instead of asking.
+KEYFRAME_EVERY_S = 1.0  # phone.keyframe: at most this often per leaf (sent when the engine opens a phone's stream)
+HEALTH_EVERY_S = 1.0  # phone.health: while a stream is open and behind (and once more when it has caught up)
 KEYS_KEPT = 8  # phones paired with one leaf
 
 
@@ -261,7 +265,8 @@ class StreamRelay:
     piece with no client to take it, or that the client doesn't take within STREAM_SEND_S, is dropped (Oak, 0.6:
     the phone's video decoded in the native engine, not a browser page)."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_open=None) -> None:
+        self.on_open = on_open  # called (relay thread) each time the engine opens the stream: it wants a keyframe
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port = self._listener.getsockname()[1]
         self._client: socket.socket | None = None
@@ -291,6 +296,11 @@ class StreamRelay:
                 old, self._client = self._client, client  # one reader: the newest
             if old is not None:
                 old.close()
+            if self.on_open is not None:
+                try:
+                    self.on_open()
+                except Exception:  # noqa: BLE001 (asking for a keyframe is a nicety)
+                    log.debug("phone camera: asking for a keyframe failed", exc_info=True)
 
     def begin(self) -> int:
         with self._lock:
@@ -423,6 +433,11 @@ class PhoneServer:
         # that same first frame. Waiting for its 250 ms look and then a whole save left an iPhone's turned picture in
         # the old box for 0.5-0.7 s (Hawthorn/user, 0.6 build 5: "vertical for a second holds horizontal").
         self.on_new_size = None
+        # on_event(name, data): a phone-link event for the apps (phone.keyframe, phone.health), from any thread; the
+        # window queues it to the Control API. None: nobody is told (the phones fall back to asking).
+        self.on_event = None
+        self._keyframe_at: dict[str, float] = {}
+        self._fingerprint = ""
         self.phone_port = 0
         self.view_port = 0
         self.address = None
@@ -477,9 +492,10 @@ class PhoneServer:
         self.address = lan_address()
         cert, key = self._certificate()
         context.load_cert_chain(cert, key)
-        phone = self._listen("0.0.0.0", PHONE_PORT, context)
+        phone = self._listen("0.0.0.0", self._kept_port(), context)
         view = self._listen("127.0.0.1", VIEW_PORT, None)
         self.phone_port, self.view_port = phone.server_address[1], view.server_address[1]
+        self._keep(port=self.phone_port)
         for server, name in ((phone, "phone page"), (view, "phone view")):
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, name=name,
                              daemon=True).start()
@@ -503,6 +519,12 @@ class PhoneServer:
     def phone_url(self, code: str) -> str:
         """What the QR code says: this PC's page for the phone (empty without a home network)."""
         return f"https://{self.address}:{self.phone_port}/phone/{code}" if self.address and self.phone_port else ""
+
+    def qr_url(self, code: str) -> str:
+        """phone_url with the certificate's fingerprint after # (never sent over the network: an app scanning it
+        pins it, a browser ignores it). Apps given url by the Control API get fingerprint beside it instead."""
+        url, fp = self.phone_url(code), self.fingerprint()
+        return f"{url}#fp={fp}" if url and fp else url
 
     def view_url(self, code: str, screen: bool = False) -> str:
         """The leaf's page. screen: a Phone Screen leaf, whose page keeps the last picture while the link holds."""
@@ -631,23 +653,64 @@ class PhoneServer:
             return server
         raise last or OSError("no free port")
 
+    def _note(self) -> dict:
+        """phone.json: the certificate's end, the port it last had, this PC's id for the apps."""
+        try:
+            about = json.loads((self.folder / "phone.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return about if isinstance(about, dict) else {}
+
+    def _keep(self, **values) -> None:
+        about = {**self._note(), **values}
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / "phone.json").write_text(json.dumps(about), "utf-8")
+        except OSError as exc:
+            log.warning("phone camera: couldn't keep %s: %s", ", ".join(values), exc)
+
+    def _kept_port(self) -> int:
+        """The phone page's port from last time (a linked phone finds it there), else PHONE_PORT."""
+        port = self._note().get("port")
+        return port if isinstance(port, int) and 1024 <= port <= 65535 else PHONE_PORT
+
+    def pc_id(self) -> str:
+        """This PC's id for the apps (pcId, mDNS id=): 16 hex, made once and kept."""
+        kept = self._note().get("pcId")
+        if isinstance(kept, str) and re.fullmatch(r"[0-9a-f]{16}", kept):
+            return kept
+        made = secrets.token_hex(8)
+        self._keep(pcId=made)
+        return made
+
+    def fingerprint(self) -> str:
+        """SHA-256 of the page's certificate (DER) as lowercase hex: the apps pin it. "" before the first start."""
+        if self._fingerprint:
+            return self._fingerprint
+        try:
+            pem = (self.folder / "phone.crt").read_text("ascii")
+        except OSError:
+            return ""
+        self._fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+        return self._fingerprint
+
     def _certificate(self) -> tuple[Path, Path]:
-        """The kept certificate, made again when it's missing, near its end, or for another home address."""
+        """The kept certificate, made again only when it's missing or near its end: not when the home address
+        changes, since the apps pin it (phone-link-protocol.md) and a new one meant linking the phone again. It
+        stays under 398 days (phones refuse longer ones), and the apps learn a renewed one from phone.cameras."""
         from sprigcast.core import selfsigned
 
         self.folder.mkdir(parents=True, exist_ok=True)
-        cert, key, note = self.folder / "phone.crt", self.folder / "phone.key", self.folder / "phone.json"
+        cert, key = self.folder / "phone.crt", self.folder / "phone.key"
         want = self.address or ""
-        try:
-            about = json.loads(note.read_text("utf-8"))
-            fresh = about.get("address") == want and about.get("until", 0) > time.time() + 7 * 86400
-        except (OSError, ValueError):
-            fresh = False
+        until = self._note().get("until", 0)
+        fresh = isinstance(until, (int, float)) and until > time.time() + 7 * 86400
         if not (fresh and cert.is_file() and key.is_file()):
             pem, private = selfsigned.make([want] if want else [])
             cert.write_text(pem, "ascii")
             key.write_text(private, "ascii")
-            note.write_text(json.dumps({"address": want, "until": time.time() + 390 * 86400}), "utf-8")
+            self._keep(address=want, until=time.time() + 390 * 86400)
+            self._fingerprint = ""
             log.info("phone camera: made the page's certificate")
         return cert, key
 
@@ -663,8 +726,27 @@ class PhoneServer:
         """This leaf's stream relay, made the first time its phone streams (call with self.lock held)."""
         relay = self.relays.get(code)
         if relay is None:
-            relay = self.relays[code] = StreamRelay()
+            relay = self.relays[code] = StreamRelay(on_open=lambda: self.ask_keyframe(code))
         return relay
+
+    def tell(self, name: str, data: dict) -> None:
+        """A phone-link event to the apps (any thread)."""
+        send = self.on_event
+        if send is not None:
+            try:
+                send(name, data)
+            except Exception:  # noqa: BLE001 (the window is closing)
+                pass
+
+    def ask_keyframe(self, code: str) -> None:
+        """The engine just opened this leaf's stream: its phone sends a keyframe now, so the picture shows at once
+        instead of at the phone's next one (up to 2 s). At most once every KEYFRAME_EVERY_S per leaf."""
+        now = time.monotonic()
+        with self.lock:
+            if now - self._keyframe_at.get(code, -KEYFRAME_EVERY_S) < KEYFRAME_EVERY_S:
+                return
+            self._keyframe_at[code] = now
+        self.tell("phone.keyframe", {"code": code})
 
     def turned_away(self, code: str, status: int, what: str) -> None:
         """Log a phone's request turned away (an unknown leaf code, 404, or a key this computer didn't pair, 401),
@@ -804,13 +886,19 @@ def _handler(server: PhoneServer, phone: bool):
             log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
             sent = 0
             began = time.monotonic()
+            told, told_at = 0, began
             try:
                 for piece in self._pieces():
                     if not relay.send(mine, piece):
                         log.info("phone camera: a newer stream from the phone took over")
                         break
                     sent += len(piece)
-                    session.seen = time.monotonic()
+                    session.seen = now = time.monotonic()
+                    if now - told_at >= HEALTH_EVERY_S:  # phone.health: pushed, so the phone needn't ask
+                        told_at, behind = now, relay.behind_ms()
+                        if behind or told:
+                            server.tell("phone.health", {"code": code, "behindMs": behind})
+                        told = behind
             except (OSError, ValueError) as exc:
                 log.info("phone camera: the phone's stream ended after %.1f s (%s: %s)", time.monotonic() - began,
                          type(exc).__name__, str(exc)[:120])
