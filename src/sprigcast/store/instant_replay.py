@@ -48,11 +48,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 8, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 9, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
-                 "vertical replay of its own, more angles, and a chat command with a cooldown."}
+          "new": "The Replay Saved note shows on the SprigCast window that's open."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
