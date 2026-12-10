@@ -71,3 +71,23 @@ def test_the_margins_round_the_canvas_are_still_filled(app):
     picture = view.grab().toImage()
     assert r.x() > 4
     assert picture.pixelColor(1, 150).name() == QColor(theme.PANEL).name()
+
+
+def test_a_reused_buffer_is_copied_into_the_picture_the_preview_keeps(app):
+    """E2-7110 PC in Build: 30-36k page faults a second. A new picture for every frame was fresh memory each time;
+    a frame in a reused buffer now goes into the same picture, and bytes shown in place are never written to."""
+    view = _preview(640, 360)
+    buffer = bytearray(bytes(QColor("#ff0000").getRgb()) * (64 * 36))
+    view.set_frame(buffer, 64, 36, (1920, 1080))
+    first = view._image
+    buffer[:4] = bytes(QColor("#00ff00").getRgb())
+    view.set_frame(buffer, 64, 36, (1920, 1080))
+    assert view._image is first
+    assert QColor(view._image.pixel(0, 0)).green() == 255 and QColor(view._image.pixel(1, 0)).red() == 255
+    shown = bytes(QColor("#0000ff").getRgb()) * (64 * 36)
+    view.set_frame(shown, 64, 36, (1920, 1080))  # bytes: shown in place
+    view.set_frame(buffer, 64, 36, (1920, 1080))  # then a buffer again: a picture of its own, not the bytes
+    assert shown == bytes(QColor("#0000ff").getRgb()) * (64 * 36)
+    assert view._image is not first and QColor(view._image.pixel(0, 0)).green() == 255
+    view.set_frame(bytearray(4 * 32 * 18), 32, 18, (1920, 1080))  # another size: a new picture
+    assert view._image.width() == 32

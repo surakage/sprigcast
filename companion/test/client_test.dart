@@ -23,7 +23,7 @@ void main() {
     await settle();
     expect(pc.got.first['pair'], '123456');
     expect(pc.got.first['api'], 1);
-    expect(pc.got.first['events'], ['chat', 'output', 'bloom', 'sound']);
+    expect(pc.got.first['events'], ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health']);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
 
@@ -167,4 +167,38 @@ void main() {
     expect(model.live, isFalse);
     model.dispose();
   });
+
+  test('finds the PC again at its new address after the saved one fails twice', () async {
+    final pc = FakeSprigCast();
+    String? movedTo;
+    final client = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) => uri.host == '192.168.1.20' ? DeadSocket(pc) : pc.connect(uri),
+    );
+    var looked = 0;
+    client.refind = () async {
+      looked++;
+      return (host: '192.168.1.44', port: 4455, phonePort: 4466);
+    };
+    client.onMoved = (host, port, phone) => movedTo = '$host:$port:$phone';
+    client.connect();
+    await Future.delayed(const Duration(milliseconds: 1600));
+    expect(looked, 1, reason: 'looks only after two failures');
+    expect(movedTo, '192.168.1.44:4455:4466');
+    expect(client.host, '192.168.1.44');
+    expect(client.state, Link.connected);
+    client.close();
+  });
+}
+
+/// A PC that isn't at this address any more: the connection drops at once.
+class DeadSocket extends FakeSocket {
+  DeadSocket(super.server) {
+    hangUp(1006);
+  }
+  @override
+  void push(Map<String, dynamic> message) {}
 }
