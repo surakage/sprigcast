@@ -54,13 +54,20 @@ enum StorefrontChannel {
 ///   clearDirectLink -> back to the old way (frames handed to the app for WebRTC)
 ///   showPicker     -> opens iOS's Start Broadcast sheet with SprigCast picked
 ///   status         -> {sharing: Bool (iOS is capturing the screen now), state: "live"|"ended"|"", note: String,
-///                      forget: Bool (SprigCast refused the link: 401, 404 or a new certificate; link again)}
+///                      forget: Bool (SprigCast refused the link: 401, 404 or a new certificate; link again),
+///                      cancelled: Bool (the Start Broadcast sheet was closed without starting; state "ended")}
 ///                     state/note come from the extension: why it ended, in words for the user
 ///   stop           -> asks the running broadcast to end (no-op if none)
 enum ShareChannel {
   static let group = "group.com.slothbloom.sprigcastCompanion"
   static let key = "directScreenLink"  // must match DirectLink.defaultsKey in the extension
   private static var picker: RPSystemBroadcastPickerView?
+  // iOS says nothing when the Start Broadcast sheet is closed without starting. While a share is being started,
+  // each status check looks whether the sheet is still up; once it was seen and has been gone 3 s with no
+  // broadcast (its countdown ends before it closes), the share counts as not started.
+  private static var startingSince: Date?
+  private static var sheetSeen = false
+  private static var sheetGoneAt: Date?
 
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/share", binaryMessenger: messenger)
@@ -96,9 +103,21 @@ enum ShareChannel {
         // A finished share leaves {state: "ended"} behind; cleared here, or the app's first status check (before
         // Start Broadcast is tapped) reads it as this new share ending and stops watching.
         defaults?.removeObject(forKey: "screenShareState")
+        startingSince = Date()
+        sheetSeen = false
+        sheetGoneAt = nil
         showPicker()
         result(nil)
       case "status":
+        if UIScreen.main.isCaptured || defaults?.dictionary(forKey: "screenShareState") != nil {
+          startingSince = nil
+        } else if startingSince != nil, sheetClosedUnused() {
+          startingSince = nil
+          PhoneLog.write("the Start Broadcast sheet was closed without starting")
+          defaults?.set(
+            ["state": "ended", "note": "Screen sharing didn't start.", "cancelled": true,
+             "at": Date().timeIntervalSince1970], forKey: "screenShareState")
+        }
         let saved = defaults?.dictionary(forKey: "screenShareState") ?? [:]
         result([
           "sharing": UIScreen.main.isCaptured,
@@ -106,6 +125,8 @@ enum ShareChannel {
           "note": saved["note"] as? String ?? "",
           // the share ended because SprigCast no longer knows the link (the extension already removed it)
           "forget": saved["forget"] as? Bool ?? false,
+          // the Start Broadcast sheet was closed without starting: nothing to report as a failure
+          "cancelled": saved["cancelled"] as? Bool ?? false,
         ])
       case "stop":
         CFNotificationCenterPostNotification(
@@ -116,6 +137,20 @@ enum ShareChannel {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// True once the Start Broadcast sheet was seen up and has been gone for 3 s.
+  private static func sheetClosedUnused() -> Bool {
+    let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+    if window?.rootViewController?.presentedViewController != nil {
+      sheetSeen = true
+      sheetGoneAt = nil
+      return false
+    }
+    guard sheetSeen else { return false }  // not up yet (or never seen): don't guess
+    let gone = sheetGoneAt ?? Date()
+    sheetGoneAt = gone
+    return Date().timeIntervalSince(gone) > 3
   }
 
   /// iOS has no call to start a broadcast; tapping the system picker's own button is the supported way.
