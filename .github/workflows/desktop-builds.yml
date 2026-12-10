@@ -240,17 +240,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       # The soak test (user, 2026-12-09, S1; Hemlock's .github/sanity/soak.py): before a test build or release goes
-      # out, the built app runs 25 minutes of plugins, recording and bloom switches, and this system's download is held
+      # out, the built app runs 25 minutes of plugins, recording and bloom switches. A public version (v* tag) is held
       # back (never uploaded, so never added to the release) when the app or a helper keeps climbing or crashes.
+      # A test build only gets a warning and still ships (user, 2026-12-10: the Linux and Intel Mac runners draw on
+      # the CPU and kept failing it, which held their downloads back for builds 6-8).
       # Its numbers go with the download (soak-<system>.json); each run is compared with the last build's.
       - name: Soak test (the app and its helpers must not keep climbing)
         if: ${{ inputs.tester_tag != '' }}
+        continue-on-error: ${{ !startsWith(inputs.tester_tag, 'v') }}
         timeout-minutes: 40
         env:
           QT_QPA_PLATFORM: offscreen
           QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ matrix.system == 'linux' && 'soak-linux' || (matrix.runner == 'macos-15-intel' && 'soak-mac-x86_64' || 'soak-mac-arm64') }}
+          TESTER_TAG: ${{ inputs.tester_tag }}
         run: |
           out="$RUNNER_TEMP/soak"; mkdir -p "$out"
           baseline=()
@@ -258,8 +262,13 @@ jobs:
           if [ -n "$tag" ] && gh release download "$tag" --repo "${{ github.repository }}" --pattern "$NAME.json" --output "$RUNNER_TEMP/$NAME-before.json" 2>/dev/null; then
             echo "Comparing with $tag"; baseline=(--baseline "$RUNNER_TEMP/$NAME-before.json")
           fi
-          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 "${baseline[@]}" --launch "$LAUNCHER"
-          cp "$out/results.json" "packaging/out/$NAME.json"
+          status=0
+          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 "${baseline[@]}" --launch "$LAUNCHER" || status=$?
+          [ -f "$out/results.json" ] && cp "$out/results.json" "packaging/out/$NAME.json"
+          if [ "$status" != 0 ] && [[ "$TESTER_TAG" != v* ]]; then
+            echo "::warning::The soak test failed on ${{ matrix.runner }}; this test build's download still goes out"
+          fi
+          exit $status
       - name: Keep the soak test's numbers and chart
         if: ${{ !cancelled() && inputs.tester_tag != '' }}
         uses: actions/upload-artifact@v4
