@@ -1204,3 +1204,44 @@ def test_gear_opens_the_place_pop_up_and_saves_or_removes(app, monkeypatch):
     assert [o.id for o in col.outputs] == ["tw", "tt"] and dialog.page.remove_button.text() == "Remove?"
     dialog.page.remove_button.click()
     assert dialog.removed and [o.id for o in col.outputs] == ["tw"]
+
+
+def test_the_place_pop_up_fits_again_after_signing_in(app, monkeypatch):
+    """(user 2026-12-10) Signing in to YouTube with the pop-up open put the account chip and Sign Out on the
+    Connection line, and Picture and Save were cut off at the right: the card fits again, and a long account name
+    is shortened in its chip."""
+    import keyring
+    from PySide6.QtCore import QPoint
+
+    from sprigcast.app import place_dialog, stream_dialog
+    from sprigcast.app.place_dialog import PlaceDialog
+    from sprigcast.output import stream_details
+
+    monkeypatch.setattr(place_dialog, "_room", lambda: 1600)
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PlaceFitTest")
+    QSettings().clear()
+    name = {"v": ""}
+    monkeypatch.setattr(stream_details, "account", lambda service: name["v"])
+    for service, letters in (("youtube", 26), ("kick", 26), ("youtube", 80)):  # 80: the whole name, a wider card
+        monkeypatch.setattr(stream_dialog, "ACCOUNT_LETTERS", letters)
+        col = _collection()
+        col.outputs.append(Output(id="p", type="stream", service=service, canvas="horizontal", key_ref="k/p"))
+        name["v"] = ""
+        dialog = PlaceDialog(col, "p")
+        dialog.show()
+        for _ in range(4):
+            QApplication.processEvents()
+        name["v"] = "The Hidden Sloth Village Plays Games Daily"
+        dialog.page._show_service(dialog.page._current())
+        for _ in range(4):
+            QApplication.processEvents()
+        assert ("…" in dialog.page.signin_state.text()) == (letters == 26)
+        assert name["v"] in dialog.page.signin_state.toolTip()
+        edge = dialog._card.mapTo(dialog, QPoint(dialog._card.width(), dialog._card.height()))
+        for part in (dialog.page.video_box, dialog.save_button, dialog.page.sign_out_button):
+            corner = part.mapTo(dialog, QPoint(part.width(), part.height()))
+            assert corner.x() <= edge.x() and corner.y() <= edge.y(), (service, part)
+        dialog.reject()
+    assert stream_dialog._short_name("Short") == "Short"
