@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <set>
 #include <unordered_set>
+#include <vector>
 
 namespace sc {
 
@@ -337,6 +338,75 @@ bool part_still(const Snap &snap, uint64_t part, const Map &changed_at, uint64_t
         auto found = changed_at.find(id);
         return found != changed_at.end() && found->second > drawn;
     }, seen, 0, why);
+}
+
+inline bool moving_regions_on() {
+    static const bool on = !env_says_off("SPRIGCAST_NO_MOVING_REGIONS");
+    return on;
+}
+
+constexpr int MOVED_BOXES_MAX = 32;   // more than this: no hint (writer.h writer_regions takes at most 32)
+constexpr double MOVED_PAD_PX = 16;   // round each box out a little: edges, smoothing
+constexpr double MOVED_HALO_PX = 64;  // and more for an item with a shadow or glow around it
+
+// Next-level item 7: where the canvas changed since engine frame `since`, as boxes (x0, y0, x1, y1, shares 0..1 of
+// the canvas) added to `out`, for the encoder (sc::writer_regions): it spends its bits there and fewer on what stood
+// still. Walks the canvas's own items (and sprigs laid straight over it): one whose source or sprig has a new
+// picture after `since` (changed_at), or that moves by itself (Scroll, a live shader, the Background filter), adds
+// the box around its picture. False = no hint: a change it can't place (a turn, a spin, a move, a tilt, a picture
+// whose size isn't known yet) or too many boxes. The caller says no hint too when everything changed after `since`.
+// R: the compositor's Renderer (snap, laid_over, shown_by, piece_for, first_shown); P: its Piece.
+template <typename P, typename R, typename Map>
+bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, const Map &changed_at, uint64_t since,
+                 std::vector<float> &out, int depth = 0) {
+    if (depth > 16 || width < 1 || height < 1) return false;
+    auto after = [&](uint64_t id) {
+        auto found = changed_at.find(id);
+        return found != changed_at.end() && found->second > since;
+    };
+    for (int i = r.first_shown(items, count, width, height); i < count; ++i) {
+        const sc_item &it = items[i];
+        if (const sc_scene *inner = r.laid_over(it, width, height)) {
+            if (after(it.part)) return false;
+            if (!moved_boxes<P>(r, r.snap.items.data() + inner->first_item, inner->item_count, width, height,
+                                changed_at, since, out, depth + 1))
+                return false;
+            continue;
+        }
+        const sc_effects *fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < r.snap.effects.size())
+                                   ? &r.snap.effects[static_cast<size_t>(it.effects)] : nullptr;
+        if (fx && (fx->spin_turns != 0.0f || fx->move_seconds != 0.0f || fx->tilt_spin != 0.0f)) return false;
+        bool moved = after(it.source) || (fx && (fx->scroll[0] != 0.0f || fx->scroll[1] != 0.0f ||
+                                                 fx->bg_mode != 0 || (fx->shader && fx->shader_live)));
+        if (!moved && it.part) {
+            std::set<uint64_t> seen;
+            uint64_t why = 0;
+            moved = after(it.part) || !still_walk_if(r.snap, it.part, after, seen, 0, why);
+        }
+        if (!moved) continue;
+        if (fx && (fx->tilt[0] != 0.0f || fx->tilt[1] != 0.0f || fx->tilt[2] != 0.0f)) return false;
+        P p;
+        if (!r.piece_for(r.shown_by(it), p) || p.size_w < 1 || p.size_h < 1) return false;
+        Corner q[4];
+        if (!item_quad(it, p.size_w, p.size_h, q)) continue;  // nothing of it shows
+        const double pad = MOVED_PAD_PX + (fx && fx->halo_count > 0 ? MOVED_HALO_PX : 0.0);
+        double x0 = q[0].x, y0 = q[0].y, x1 = q[0].x, y1 = q[0].y;
+        for (int k = 1; k < 4; ++k) {
+            x0 = std::min(x0, q[k].x);
+            y0 = std::min(y0, q[k].y);
+            x1 = std::max(x1, q[k].x);
+            y1 = std::max(y1, q[k].y);
+        }
+        x0 = std::max(0.0, x0 - pad) / width;
+        y0 = std::max(0.0, y0 - pad) / height;
+        x1 = std::min(static_cast<double>(width), x1 + pad) / width;
+        y1 = std::min(static_cast<double>(height), y1 + pad) / height;
+        if (x1 <= x0 || y1 <= y0) continue;  // off the canvas
+        if (out.size() / 4 >= static_cast<size_t>(MOVED_BOXES_MAX)) return false;
+        out.insert(out.end(), {static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1),
+                               static_cast<float>(y1)});
+    }
+    return true;
 }
 
 }  // namespace sc
