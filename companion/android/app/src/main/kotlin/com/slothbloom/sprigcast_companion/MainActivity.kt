@@ -35,6 +35,14 @@ class MainActivity : FlutterActivity() {
         // service runs (Android 14+ wants the service after the "Start now" yes and before the capture).
         cameraChannel(flutterEngine)
         deviceChannel(flutterEngine)
+        // SprigCast PCs on the home network (PcFinder.kt), same call as the iPhone's (Hawthorn)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find").setMethodCallHandler { call, result ->
+            if (call.method == "browse") {
+                PcFinder.browse(applicationContext, (call.argument<Int>("timeoutMs") ?: 3000).toLong()) { result.success(it) }
+            } else {
+                result.notImplemented()
+            }
+        }
         PhoneWatch.onStepDown = { on, why ->
             DirectScreen.lighter(on, why)
             DirectCamera.lighter(on, why)
