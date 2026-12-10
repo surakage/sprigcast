@@ -206,8 +206,9 @@ def test_closing_the_device_closes_its_canvases():
 
 
 def test_engine_stats_match_the_header():
-    """sc_engine_stats: four 64-bit counts, four doubles, eight ints (include/sprigcore.h)."""
-    assert ctypes.sizeof(sprigcore.EngineStats) == 4 * 8 + 4 * 8 + 8 * 4
+    """sc_engine_stats: four 64-bit counts, four doubles, ten ints (include/sprigcore.h; the last two are the frame
+    budget keeper's step and preview cap)."""
+    assert ctypes.sizeof(sprigcore.EngineStats) == 4 * 8 + 4 * 8 + 10 * 4
 
 
 @needs_engine

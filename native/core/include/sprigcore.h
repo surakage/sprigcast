@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 51
+#define SC_INTERFACE_VERSION 52
 
 enum {
     SC_OK = 0,
@@ -389,6 +389,9 @@ typedef struct sc_engine_stats {
     int32_t sources;
     int32_t canvas_draws;    /* canvases drawn so far, over all frames (one nobody takes a picture of isn't drawn);
                                 starts again from 0 past 2^31 */
+    int32_t budget_step;     /* the frame budget keeper's step (frame_budget.h): 0 = nothing lowered, 1-3 = previews
+                                held to preview_cap_fps so the stream and recording keep every frame */
+    int32_t preview_cap_fps; /* previews' most pictures a second at that step (0 = not held) */
 } sc_engine_stats;
 
 /* sc_engine_source_upload flags. */

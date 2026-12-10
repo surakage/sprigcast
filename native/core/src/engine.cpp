@@ -6,6 +6,7 @@
 // Crash gates: a fault inside a frame, or a lost graphics card, ends that device, not the engine. The engine
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
+#include "frame_budget.h"
 #include "internal.h"
 #include "media.h"
 #include "visual.h"
@@ -562,6 +563,8 @@ struct sc_engine {
     ComPtr<ID3D11Device> device_out;  // the device as encoders get it (sc_engine_device); none while rebuilding
     uint64_t detach_asked = 0, detach_done = 0;
     sc_engine_stats stats{};
+    sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -840,7 +843,7 @@ void show_preview(sc_engine &e, const PreviewCfg &cfg, PreviewGpu &pg, int64_t n
         pg.retry_at = now + qpf();
         return;
     }
-    if (!picture_due(cfg.max_fps, pg.last, now)) return;
+    if (!picture_due(e.budget.cap(cfg.max_fps), pg.last, now)) return;
     RECT rc;
     if (!GetClientRect(cfg.hwnd, &rc)) return;
     const int w = rc.right - rc.left, h = rc.bottom - rc.top;
@@ -1029,7 +1032,7 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         out.drawn = r.drawn[s];
         ++out.seq;
     }
-    if (hold || !picture_due(want.max_fps, r.last, now)) return;
+    if (hold || !picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
     if (r.target.width != want.width || r.target.height != want.height) {
         r = Reader();
         check(make_target(dev.device.Get(), want.width, want.height, r.target));
@@ -1367,12 +1370,12 @@ bool canvas_taken(sc_engine &e, int index, const Watch &watch, const bool *due,
     for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o) {
         if (due[o]) return true;
     }
-    if (watch.width > 0 && picture_due(watch.max_fps, e.readers[index].last, now)) return true;
+    if (watch.width > 0 && picture_due(e.budget.cap(watch.max_fps), e.readers[index].last, now)) return true;
     for (const PreviewCfg &cfg : previews) {
         if (cfg.canvas != index) continue;
         const auto found = e.shown.find(cfg.id);
         if (found == e.shown.end()) return true;
-        if (now >= found->second.retry_at && picture_due(cfg.max_fps, found->second.last, now)) return true;
+        if (now >= found->second.retry_at && picture_due(e.budget.cap(cfg.max_fps), found->second.last, now)) return true;
     }
     return false;
 }
@@ -1988,6 +1991,11 @@ void tick(sc_engine &e) {
             s.render_ms_max = std::max(s.render_ms_max, ms);
         }
         if (drew && e.frame_held) ++s.late;  // a frame time nothing was drawn for
+        if (drew && e.budget.feed(ms, 1000.0 * e.rate_den / std::max(1, e.rate_num), s.late - e.budget_late, seconds))
+            log_line(SC_LOG_INFO, e.budget.what());
+        e.budget_late = s.late;
+        s.budget_step = e.budget.step();
+        s.preview_cap_fps = e.budget.cap_fps();
         s.presented += presented;
         s.preview_skips += skipped;
         s.canvases = static_cast<int>(std::count_if(std::begin(e.gpu), std::end(e.gpu), [](sc_canvas *c) { return c != nullptr; }));
