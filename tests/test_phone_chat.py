@@ -160,6 +160,16 @@ def test_window_shows_a_code_and_ends_it_on_close():
     code = Server.pairing.code
     assert len(code) == 6 and card.code.text() == f"{code[:3]} {code[3:]}"
     assert card.address.text() == "http://192.168.1.4:4455/phone" and not card.on_card.isHidden()
+    # The QR code is worked out on a worker (1.3 s on the window's thread on an AMD E2 laptop), then drawn
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.time() + 5
+    while (card.qr.pixmap() is None or card.qr.pixmap().isNull()) and time.time() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert not card.qr.pixmap().isNull()
     # A phone uses the code: the QR card gives way to Connected and the code ends
     Server.pairing.redeem(code, "Galaxy S25 Ultra")
     card._tick()
