@@ -59,6 +59,7 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
+from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -66,7 +67,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 14, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 15, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
@@ -1913,9 +1914,10 @@ class CritterCatchSource(Source):
             return painted.clear_frame(W, TALL)
         self._hidden = False
         move = self._sim_move() if self._trial.now() else moving()
-        step = (move[0], int(move[1] * MOVE_FPS), *move[2:]) if move else ()  # a new picture 30 times a second
+        rate = motion.fps(MOVE_FPS)  # a new picture 30 times a second (Light plug-in motion: fewer)
+        step = (move[0], int(move[1] * rate), *move[2:]) if move else ()
         if move:
-            move = (move[0], step[1] / MOVE_FPS, *move[2:])
+            move = (move[0], step[1] / rate, *move[2:])
         # breathing and blinking: a new picture IDLE_FPS times a second, on one clock for every leaf
         now = int(time.monotonic() * IDLE_FPS) / IDLE_FPS if (len(card) < 7 or card[6] or move) else 0.0
         key = (card, self.detail, step, now)

@@ -127,3 +127,38 @@ def test_read_buffer_into_matches_read_buffer_and_reuses_the_ring():
         buffer.release()
     finally:
         comp.release()
+
+
+def test_the_engine_takes_previews_into_reused_memory():
+    """E2-7110 PC in Build: a new block for each preview picture. The engine's preview takes go into a ring now,
+    and a buffer still held by whoever shows it is never filled again."""
+    from sprigcast.render.engine import Engine
+
+    class Native:
+        n = 0
+
+        def watched_size(self, key):
+            return (4, 2)
+
+        def take_into(self, key, buffer):
+            Native.n += 1
+            buffer[:] = bytes([Native.n]) * len(buffer)
+            return (4, 2, Native.n)
+
+        def take(self, key):
+            raise AssertionError("take_into is there")
+
+    engine = Engine.__new__(Engine)
+    data, w, h = engine._take_preview(Native(), "horizontal")
+    assert (w, h, len(data), data[0]) == (4, 2, 32, 1)
+    again, _w, _h = engine._take_preview(Native(), "horizontal")
+    assert again is not data and data[0] == 1 and again[0] == 2  # data still held: another buffer
+    del data
+    third, _w, _h = engine._take_preview(Native(), "horizontal")
+    assert third[0] == 3 and engine._preview_ring.made == 2  # the first one, let go, filled again
+
+    class Old:
+        def take(self, key):
+            return b"x" * 32, 4, 2
+
+    assert engine._take_preview(Old(), "horizontal") == (b"x" * 32, 4, 2)
