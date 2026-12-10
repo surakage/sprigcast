@@ -36,6 +36,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "all": {"type": "boolean"},
     "code": {"type": "string"},
     "battery": {"type": "object"},
+    "onShow": {"type": "object"},
+    "onHide": {"type": "object"},
     "kind": {"type": "string"},
     "state": {"type": ["string", "null"]},
     "expression": {"type": "string"},

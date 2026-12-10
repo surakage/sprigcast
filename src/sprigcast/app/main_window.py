@@ -5651,7 +5651,10 @@ class MainWindow(QMainWindow):
         for action in (getattr(self, "screen_record_action", None),
                        getattr(getattr(self, "tray", None), "screen_action", None)):
             if action is not None:
-                action.setText(text)
+                try:
+                    action.setText(text)
+                except RuntimeError:  # its menu was made again (Dew, 0.6 build 7: "already deleted")
+                    pass
 
     def _end_screen_recording(self) -> None:
         """Record My Screen stopped: its blooms and leaves go, and the blooms on screen before come back."""

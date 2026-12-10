@@ -266,6 +266,14 @@ def test_leaves_drops_land_anywhere_on_a_tall_sprig_row():
     view.setCurrentRow(2)  # Chat, going up onto the sprig's lower half: above it
     view.dropEvent(Drop(tall.top() + tall.height() * 0.7))
     assert moved == [(0, 1), (2, 1)]
+    # The row dragged is the row pressed, whatever is current (Dew, build 7: after a move the list is made again
+    # and the press didn't always make its row current, so 2 of 5 one-row drops did nothing)
+    moved.clear()
+    view.setCurrentRow(2)
+    view._drag_row = 0  # (as startDrag sets it from the press)
+    view.dropEvent(Drop(tall.top() + tall.height() * 0.3))
+    assert moved == [(0, 1)]
+    view._drag_row = -1
 
 
 def test_live_never_shows_the_empty_card_of_a_bloom_picked_in_build(tmp_path, monkeypatch):

@@ -772,10 +772,24 @@ class InsideList(QListWidget):
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
         return super().event(event) if handled is None else handled
 
+    def mousePressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        # The row pressed is the row dragged. currentRow() wasn't always it: after a move the list is made again
+        # and a press doesn't always make its row current, so 2 of 5 one-row drops down did nothing (Dew, build 7).
+        self._press_row = self.indexAt(event.position().toPoint()).row()
+        super().mousePressEvent(event)
+
+    def _dragged_row(self) -> int:
+        row = getattr(self, "_drag_row", -1)
+        return row if 0 <= row < self.count() else self.currentRow()
+
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
-        start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag (app/drag.py)
+        self._drag_row = getattr(self, "_press_row", -1)
+        try:
+            start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag (app/drag.py)
+        finally:
+            self._drag_row = -1
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.mimeData().hasFormat(SPRIG_MIME):
@@ -810,7 +824,7 @@ class InsideList(QListWidget):
         if event.source() is not self:
             super().dragMoveEvent(event)
             return
-        slot = self._slot_at(event.position().y(), self.currentRow())
+        slot = self._slot_at(event.position().y(), self._dragged_row())
         if slot != getattr(self, "_drop_slot", None):
             self._drop_slot = slot
             self.viewport().update()
@@ -846,7 +860,7 @@ class InsideList(QListWidget):
             event.accept()
             self.sprig_dropped.emit(bytes(event.mimeData().data(SPRIG_MIME)).decode())
             return
-        source = self.currentRow()
+        source = self._dragged_row()
         slot = self._slot_at(event.position().y(), source)
         target = slot - 1 if slot > source else slot  # the slot counts the row being moved
         event.setDropAction(Qt.DropAction.IgnoreAction)

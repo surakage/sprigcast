@@ -453,6 +453,18 @@ class NativeCanvases:
         for art_id, *_rest in self._arts.pop(source_id, {}).values():
             self._guard("forget", self.engine.forget, art_id)
 
+    def forget_asleep(self, source_id: str) -> None:
+        """A source put to sleep (off screen a while): the engine lets go of its pictures, as the Python compositor
+        does (compositor.forget). A drawn source's art and a still picture stayed on the card until the source was
+        removed, so a garden switch or a plugin's bloom left them held (Dew, 0.6 build 7: Emote Wall +62 MB, Chat
+        Walkers +74 MB, Main 820 MB after switching back). It sends them again when it wakes. A source whose
+        pictures the engine takes itself (a player, a page's or capture's block) keeps its link."""
+        if self.failed or source_id in self._media:
+            return
+        self._forget_arts(source_id)
+        if self._last_upload.pop(source_id, None) is not None:
+            self._guard("forget", self.engine.forget, source_id)
+
     def forget_gone(self, source_ids) -> None:
         for gone in (set(self._last_upload) | set(self._media) | set(self._arts)) - set(source_ids):
             self._last_upload.pop(gone, None)
