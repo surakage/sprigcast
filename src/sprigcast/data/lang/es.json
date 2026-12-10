@@ -4581,5 +4581,6 @@
  "Stop Replay": "Detener repetición",
  "Save This Replay": "Guardar esta repetición",
  "Plugin motion": "Movimiento de plugins",
- "Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC.": "Ligero: los plugins que se mueven (Muro de emotes, Ticker, Critter Catch, Now playing, Visualizador de audio)\ndibujan menos imágenes por segundo. Más ligero en un PC lento."
+ "Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC.": "Ligero: los plugins que se mueven (Muro de emotes, Ticker, Critter Catch, Now playing, Visualizador de audio)\ndibujan menos imágenes por segundo. Más ligero en un PC lento.",
+ "Show Transition and Hide Transition there fade or slide a leaf in and out.": "Mostrar transición y Ocultar transición ahí hacen que un leaf aparezca y desaparezca con fundido o deslizado."
 }
