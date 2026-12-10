@@ -52,12 +52,13 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
+from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 15, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 16, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -115,12 +116,22 @@ def village() -> list[Kind]:
     return _VILLAGE
 
 
+_FOUND: dict[str, Kind] = {}  # every critter by its name (lower case) and its number
+
+
 def find(text: str) -> Kind | None:
+    """A critter by name or number. Looked up, not searched: each frame asks for every walker's (151 names
+    lowered and compared each time was most of Chat Walkers' frame)."""
+    kinds = village()
+    if len(_FOUND) < len(kinds):
+        for kind in reversed(kinds):  # (the first one wins a name two share, as the search did)
+            _FOUND[kind.name.lower()] = kind
+        for kind in reversed(kinds):
+            _FOUND[str(kind.num)] = kind
     wanted = str(text or "").strip().lower().lstrip("#")
-    for kind in village():
-        if kind.name.lower() == wanted or (wanted.isdigit() and kind.num == int(wanted)):
-            return kind
-    return None
+    if wanted.isdigit():
+        return _FOUND.get(str(int(wanted))) or _FOUND.get(wanted)
+    return _FOUND.get(wanted)
 
 
 def _has(mask: str, num: int) -> bool:
@@ -724,8 +735,8 @@ class ChatWalkersSource(Source):
         settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
         walkers = list(self.crowd.walkers.values())
-        _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),
-                      "glimmer": w.glimmer} for w in walkers]
+        _SHOWN[:] = [{"name": w.name, "critter": getattr(find(str(w.num)), "name", ""), "glimmer": w.glimmer}
+                     for w in walkers]
         if not walkers:
             self.status = "waiting for chat (while you're live)" if live else _off_air_words()
             if self._empty_sent:

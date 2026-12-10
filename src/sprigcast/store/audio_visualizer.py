@@ -33,9 +33,10 @@ import numpy as np
 from sprigcast.audio import listen
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import workers
+from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "audio_visualizer", "name": "Audio visualizer", "version": 4, "adds": "Source",
+PLUGIN = {"id": "audio_visualizer", "name": "Audio visualizer", "version": 5, "adds": "Source",
           "works_with": "Any mic or sound in SprigCast",
           "about": "Bars, a wave, a circle or a line that move with your mic, music or the whole stream.",
           "new": "Lighter: drawn by SprigCast's engine."}
@@ -596,7 +597,7 @@ class AudioVisualizerSource(Source):
         ready, self._ready = self._ready, None
         now = time.monotonic() if now is None else now
         dt = now - self._last
-        if not self._busy and dt >= 1.0 / FPS - 0.002:  # 30 drawings a second is plenty for this
+        if not self._busy and dt >= 1.0 / motion.fps(FPS) - 0.002:  # 30 drawings a second is plenty for this
             self._last = now
             self._busy = True
             try:

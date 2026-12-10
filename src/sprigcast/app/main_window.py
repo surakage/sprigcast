@@ -851,6 +851,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.settings_window import apply_naming, sleep_policy
 
         self.engine.sleep_policy = sleep_policy()
+        from sprigcast.core import motion
+
+        motion.load()  # Plug-in motion: Smooth or Light (Settings → General)
         self._apply_preview_settings()
         apply_naming()  # file-name patterns from Settings → Recording
         # Nothing is on screen yet: don't copy full-size frames back until _poll_engine says which
