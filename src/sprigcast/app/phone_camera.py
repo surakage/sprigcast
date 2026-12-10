@@ -419,7 +419,7 @@ class PhoneDialog(CardDialog):
         right.addStretch(1)
 
         if url:
-            self.qr.setPixmap(qr_picture(url, 132))
+            self.qr.setPixmap(qr_picture(srv.qr_url(self.code) or url, 132))  # (with the fingerprint, for the apps)
             self.address.setText(tr("Same Wi-Fi as this PC"))
         else:
             self.qr.hide()
