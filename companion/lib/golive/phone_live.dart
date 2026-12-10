@@ -61,8 +61,11 @@ class GoSetup extends ChangeNotifier {
   @visibleForTesting
   static bool? testAndroid;
 
-  /// The phone side is built for Android; the iPhone's comes from the iPhone office.
-  static bool get supported => testAndroid ?? (!kIsWeb && Platform.isAndroid);
+  /// Android and iPhone (the iPhone office's PhoneLive.swift); the iPhone has Camera and Screen only.
+  static bool get supported => testAndroid != null || (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
+
+  /// iPhone: Screen goes through the system broadcast sheet, where the mic starts off.
+  static bool get iPhone => testAndroid == false || (testAndroid == null && !kIsWeb && Platform.isIOS);
 
   Future<void> load() async {
     try {
@@ -197,6 +200,9 @@ class PhoneLive extends ChangeNotifier {
   /// Set when the stream ends (by the streamer or by the phone): what the Stream Ended screen shows.
   Map<String, dynamic>? summary;
   String? endedWhy;
+
+  /// The iPhone's broadcast sheet was closed without starting: nothing went live.
+  bool cancelled = false;
   final _ended = StreamController<void>.broadcast();
   Stream<void> get ended => _ended.stream;
 
@@ -233,6 +239,7 @@ class PhoneLive extends ChangeNotifier {
         _say('Lowered to ${(targetKbps / 1000).toStringAsFixed(1)} Mbps Until It Recovers');
       case 'ended':
         endedWhy = e['why'] as String?;
+        cancelled = e['cancelled'] == true;
         _finish(Map<String, dynamic>.from(e)..remove('type'));
     }
     notifyListeners();
@@ -281,7 +288,7 @@ class PhoneLive extends ChangeNotifier {
     try {
       final q = goQuality(setup.quality);
       source = setup.source;
-      if (source != 'camera') {
+      if (source != 'camera' && !GoSetup.iPhone) {
         // Android's own "Start now" for the screen; the phone's sound comes with it
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
         if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
@@ -310,6 +317,7 @@ class PhoneLive extends ChangeNotifier {
       targetKbps = q.kbps;
       summary = null;
       endedWhy = null;
+      cancelled = false;
       bubbleOn = true;
       if (hidePopups && !kIsWeb && Platform.isAndroid) {
         popupsHidden = await _device.invokeMethod<bool>('popups', {'hide': true}).catchError((_) => false) == true;
