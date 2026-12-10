@@ -157,6 +157,13 @@ class DirectLink(
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) // no B-frames
                 setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                // say the colours in the stream (Oak PR 1611): HD BT.709, TV (limited) range, so the PC reads them
+                // exactly instead of guessing (washed-out or crushed pictures)
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // the engine's player wants pictures in order
                 setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
@@ -214,10 +221,27 @@ class DirectLink(
 
     private fun ticks(us: Long): Long = max(0L, us - baseUs) * 9 / 100 + 90_000 // 90 kHz, one second in hand
 
+    /** Turn notes (engine reads "SPRG", caps "rotation": ["sprg1"]): pictures keep one shape, the PC turns them. */
+    val turnNotes: Boolean get() = mux.turnNotes
+
+    fun useTurnNotes(on: Boolean) = synchronized(muxLock) { mux.turnNotes = on }
+
+    @Volatile private var turn = 0
+    @Volatile private var turnChanged = true
+
+    /** Quarter turns clockwise that stand the pictures upright from now on. */
+    fun turn(q: Int) {
+        if (q == turn && !turnChanged) return
+        turn = q
+        turnChanged = true
+    }
+
     private fun sendVideo(unit: ByteArray, us: Long, key: Boolean) {
         if (!connected || (waitKey && !key)) return
         if (key) waitKey = false
-        val bytes = synchronized(muxLock) { mux.video(unit, ticks(us), key) }
+        val note = if (key || turnChanged) turn else null
+        turnChanged = false
+        val bytes = synchronized(muxLock) { mux.video(unit, ticks(us), key, note) }
         queue.add(Chunk(bytes, video = true, key = key))
     }
 

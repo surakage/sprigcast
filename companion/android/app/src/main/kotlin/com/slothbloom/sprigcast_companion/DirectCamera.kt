@@ -70,7 +70,7 @@ object DirectCamera {
     @Synchronized
     fun start(
         context: Context, textures: TextureRegistry, url: String, key: String, fingerprint: String?, front: Boolean,
-        mic: Boolean, maxLongSide: Int, fps: Int, hevc: Boolean,
+        mic: Boolean, maxLongSide: Int, fps: Int, hevc: Boolean, turnNotes: Boolean = false,
     ): Long {
         stop()
         val app = context.applicationContext
@@ -90,6 +90,7 @@ object DirectCamera {
         preview = textures.createSurfaceProducer()
         val direct = DirectLink(TAG, "camera", hevc, { s, n, st, f -> tell(s, n, st, f) }, { main.post { stop() } })
         link = direct
+        direct.useTurnNotes(turnNotes)
         openVideo(app)
         direct.start(url, key, fingerprint)
         if (mic) startMic(direct)
@@ -304,13 +305,28 @@ object DirectCamera {
         val short = min(cameraSize.width, cameraSize.height)
         val sideways = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
         val (w, h) = if (sideways) long to short else short to long
-        drawing.encoder(null, 0, 0)
-        val old = encoderSurface
-        val surface = direct.openVideo(w, h, fps, 1_000_000L) // a still or paused camera: once a second
-        encoderSurface = surface
-        old?.release()
-        drawing.look(rotation * 90, front)
-        drawing.encoder(surface, direct.width, direct.height)
+        if (direct.turnNotes) {
+            // SprigCast turns the pictures itself (turn notes): they keep the phone's upright shape, the encoder never
+            // restarts on a turn, and the note says how many quarter turns clockwise stand them up
+            if (encoderSurface == null || direct.width != short / 2 * 2 || direct.height != long / 2 * 2) {
+                drawing.encoder(null, 0, 0)
+                val old = encoderSurface
+                val surface = direct.openVideo(short, long, fps, 1_000_000L)
+                encoderSurface = surface
+                old?.release()
+                drawing.encoder(surface, direct.width, direct.height)
+            }
+            direct.turn((4 - rotation) % 4)
+            drawing.look(0, front, rotation * 90)
+        } else {
+            drawing.encoder(null, 0, 0)
+            val old = encoderSurface
+            val surface = direct.openVideo(w, h, fps, 1_000_000L) // a still or paused camera: once a second
+            encoderSurface = surface
+            old?.release()
+            drawing.look(rotation * 90, front)
+            drawing.encoder(surface, direct.width, direct.height)
+        }
         // the preview: same shape, smaller (it's only for the phone's own screen)
         val scale = min(1.0, 640.0 / max(w, h))
         previewWidth = (w * scale).toInt() / 2 * 2
