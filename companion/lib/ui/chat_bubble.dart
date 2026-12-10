@@ -109,7 +109,7 @@ class ChatBubbleFeed extends ChangeNotifier {
   }
 
   void _send(int added) {
-    final last = model.chat.where((l) => l.text.isNotEmpty).toList();
+    final last = model.chat.where((l) => !l.isEvent && l.text.isNotEmpty).toList();
     _ch
         .invokeMethod('lines', {
           'added': added,

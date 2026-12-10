@@ -355,7 +355,9 @@ def _stops() -> list[Stop]:
              "it's made."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
-             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more."), _named("leavesCard"),
+             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(
+             # (tour rule) leaf Show/Hide transitions, PR 1656
+             "Show Transition and Hide Transition there fade or slide a leaf in and out."), _named("leavesCard"),
              mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
