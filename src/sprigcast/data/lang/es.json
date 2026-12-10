@@ -4584,5 +4584,6 @@
  "Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC.": "Ligero: los plugins que se mueven (Muro de emotes, Ticker, Critter Catch, Now playing, Visualizador de audio)\ndibujan menos imágenes por segundo. Más ligero en un PC lento.",
  "Music Mode": "Modo música",
  "Off while Music Mode is on": "Desactivado mientras el Modo música está activo",
- "For music or an instrument: stays in stereo, skips the filters made for speech and never lowers other sounds. Recordings keep it at 320 kbps.": "Para música o un instrumento: se queda en estéreo, omite los filtros hechos para la voz y nunca baja otros sonidos. Las grabaciones lo guardan a 320 kbps."
+ "For music or an instrument: stays in stereo, skips the filters made for speech and never lowers other sounds. Recordings keep it at 320 kbps.": "Para música o un instrumento: se queda en estéreo, omite los filtros hechos para la voz y nunca baja otros sonidos. Las grabaciones lo guardan a 320 kbps.",
+ "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.": "El Modo música, en la ventana de cada sonido, mantiene la música o un instrumento en estéreo completo."
 }
