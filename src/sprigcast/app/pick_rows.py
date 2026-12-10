@@ -285,17 +285,17 @@ class ComboSegments(QFrame):
 
     def __init__(self, combo: QComboBox, texts: Callable[[int], str] | None = None, parent: QWidget | None = None):
         """texts(index): a button's shorter text (Frame Rate: "60" for "60 fps"); default: the item's text."""
+        from sprigcast.app.segmented import room_for_bold
+
         super().__init__(parent)
         self.combo = combo
         combo.hide()
-        self.setObjectName("comboSegs")
-        self.setStyleSheet(
-            f"#comboSegs {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 17px; }}"
-            f"#comboSegs QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1px solid transparent;"
-            " border-radius: 13px; padding: 3px 12px; min-height: 20px; font-weight: 700; }"
-            f"#comboSegs QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
-            f"#comboSegs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-            f" border-color: {theme.SELECT_EDGE}; }}")
+        # (user 2026-12-10: Phone Screen's Shape "does not follow the brand style") the brand's quick picks: the
+        # same field and silver pick as Segmented (segmented.py), so every pill of choices looks alike
+        from sprigcast.app.segmented import segmented_style
+
+        self.setObjectName("segmented")
+        self.setStyleSheet(segmented_style())
         row = QHBoxLayout(self)
         row.setContentsMargins(3, 3, 3, 3)
         row.setSpacing(2)
@@ -306,6 +306,7 @@ class ComboSegments(QFrame):
             b.setCheckable(True)
             b.setAutoDefault(False)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
+            room_for_bold(b)  # (the picked one is bolder: its words never lose their edges)
             b.clicked.connect(lambda _=False, i=i: combo.setCurrentIndex(i))
             self.buttons.append(b)
             row.addWidget(b)

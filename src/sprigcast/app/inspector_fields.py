@@ -225,7 +225,7 @@ class InspectorTabs(QWidget):
             f"#inspTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 14px;"
             f" padding: 7px 0; color: {theme.TEXT}; font-weight: 600; }}"
             f"#inspTabs QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
-            f"#inspTabs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}")
+            + theme.pick_checked("#inspTabs QPushButton"))  # the brand's silver pick (user 2026-12-10)
         row = QHBoxLayout(bar)
         row.setContentsMargins(4, 4, 4, 4)
         row.setSpacing(2)
