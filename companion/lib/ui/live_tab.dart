@@ -21,6 +21,23 @@ class _LiveTabState extends State<LiveTab> {
 
   CompanionModel get m => widget.model;
 
+  Future<void> _mark() async {
+    HapticFeedback.lightImpact();
+    try {
+      if (m.features.contains('stream.marker')) {
+        final r = await m.client.ask('stream.marker');
+        final where = ((r['where'] as List?) ?? const []).map((w) => '$w').toList();
+        final on = [if (where.contains('twitch')) 'Twitch', if (where.contains('recording')) 'the recording'];
+        _say(on.isEmpty ? 'Marked.' : 'Marked on ${on.join(' and ')}.');
+      } else {
+        await m.client.ask('record.chapter');
+        _say('Marker added to the recording.');
+      }
+    } catch (e) {
+      _say('$e');
+    }
+  }
+
   void _say(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
 
@@ -146,6 +163,7 @@ class _LiveTabState extends State<LiveTab> {
                   Expanded(
                     child: CanopyButton.job(
                       Canopy.clip,
+                      icon: Icons.content_cut_rounded,
                       label: 'Clip',
                       onTap: connected
                           ? () => m.client.ask('clip.save').then((r) {
@@ -156,12 +174,13 @@ class _LiveTabState extends State<LiveTab> {
                   ),
                   SizedBox(width: 9),
                   Expanded(
+                    // Mark: a Twitch stream marker and a recording chapter in one tap (Root PR 1636,
+                    // stream.marker); older PCs only mark the recording. Neutral like other actions.
                     child: CanopyButton(
-                      label: 'Marker',
-                      onTap: connected && m.recording
-                          ? () => m.client
-                                .ask('record.chapter')
-                                .then((_) => _say('Marker added to the recording.'), onError: (Object e) => _say('$e'))
+                      icon: Icons.flag_rounded,
+                      label: 'Mark',
+                      onTap: connected && (m.recording || (m.live && m.features.contains('stream.marker')))
+                          ? _mark
                           : null,
                     ),
                   ),
