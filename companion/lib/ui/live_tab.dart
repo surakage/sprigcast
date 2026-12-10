@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
+import '../golive/live_screens.dart';
+import '../golive/phone_live.dart';
+import '../golive/setup.dart';
 import 'my_buttons.dart';
 import 'theme.dart';
 
@@ -117,81 +120,99 @@ class _LiveTabState extends State<LiveTab> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: m,
+      listenable: Listenable.merge([m, goSetup]),
       builder: (context, _) {
         final connected = m.link == Link.connected;
         final gap = snug(context) ? 8.0 : 12.0;
+        // Go Live On Phone (Petal companion-ui-4): the phone streams on its own, with the streamer's keys
+        final phone = GoSetup.supported && goSetup.mode == 'phone';
         return ListView(
           padding: snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(16, 14, 16, 20),
           children: [
-            Row(
-              children: [
-                // V1's header buttons, phone sized: always "Go Live" and "Record" (fixed labels); only the colour says
-                // it's on. Waves turn pink with a pink edge while live; the dot turns red while recording.
-                Expanded(
-                  child: _OnAirButton(
-                    label: 'Go Live',
-                    icon: Icons.sensors_rounded,
-                    on: m.live,
-                    onColor: Canopy.live,
-                    onTap: connected && !busy ? _streamButton : null,
-                  ),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: _OnAirButton(
-                    label: m.recordPaused ? 'Paused' : 'Record',
-                    icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
-                    on: m.recording,
-                    onColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
-                    onTap: connected && !busy ? _recordButton : null,
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: gap),
-            _health(),
-            SizedBox(height: gap),
-            _blooms(connected),
-            SizedBox(height: gap),
-            MyButtons(model: m),
-            SizedBox(height: gap),
-            Section(
-              title: 'Quick',
-              child: Row(
-                children: [
-                  Expanded(
-                    child: CanopyButton.job(
-                      Canopy.clip,
-                      icon: Icons.content_cut_rounded,
-                      label: 'Clip',
-                      onTap: connected
-                          ? () => m.client.ask('clip.save').then((r) {
-                              _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
-                            }, onError: (Object e) => _say('$e'))
-                          : null,
-                    ),
-                  ),
-                  SizedBox(width: 9),
-                  Expanded(
-                    // Mark: a Twitch stream marker and a recording chapter in one tap (Root PR 1636,
-                    // stream.marker); older PCs only mark the recording. Neutral like other actions.
-                    child: CanopyButton(
-                      icon: Icons.flag_rounded,
-                      label: 'Mark',
-                      onTap: connected && (m.recording || (m.live && m.features.contains('stream.marker')))
-                          ? _mark
-                          : null,
-                    ),
-                  ),
-                ],
+            if (GoSetup.supported) ...[
+              GoPick(
+                options: const [('pc', 'With My PC'), ('phone', 'Phone Only')],
+                value: goSetup.mode,
+                onChanged: goSetup.setMode,
               ),
-            ),
+              SizedBox(height: gap),
+            ],
+            if (phone)
+              GoLiveSetup(
+                setup: goSetup,
+                onNext: () => openReadyCheck(context, model: m),
+              )
+            else
+              ..._pcLive(connected, gap),
           ],
         );
       },
     );
   }
+
+  List<Widget> _pcLive(bool connected, double gap) => [
+    Row(
+      children: [
+        // V1's header buttons, phone sized: always "Go Live" and "Record" (fixed labels); only the colour says
+        // it's on. Waves turn pink with a pink edge while live; the dot turns red while recording.
+        Expanded(
+          child: _OnAirButton(
+            label: 'Go Live',
+            icon: Icons.sensors_rounded,
+            on: m.live,
+            onColor: Canopy.live,
+            onTap: connected && !busy ? _streamButton : null,
+          ),
+        ),
+        SizedBox(width: 12),
+        Expanded(
+          child: _OnAirButton(
+            label: m.recordPaused ? 'Paused' : 'Record',
+            icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
+            on: m.recording,
+            onColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
+            onTap: connected && !busy ? _recordButton : null,
+          ),
+        ),
+      ],
+    ),
+    SizedBox(height: gap),
+    _health(),
+    SizedBox(height: gap),
+    _blooms(connected),
+    SizedBox(height: gap),
+    MyButtons(model: m),
+    SizedBox(height: gap),
+    Section(
+      title: 'Quick',
+      child: Row(
+        children: [
+          Expanded(
+            child: CanopyButton.job(
+              Canopy.clip,
+              icon: Icons.content_cut_rounded,
+              label: 'Clip',
+              onTap: connected
+                  ? () => m.client.ask('clip.save').then((r) {
+                      _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
+                    }, onError: (Object e) => _say('$e'))
+                  : null,
+            ),
+          ),
+          SizedBox(width: 9),
+          Expanded(
+            // Mark: a Twitch stream marker and a recording chapter in one tap (Root PR 1636,
+            // stream.marker); older PCs only mark the recording. Neutral like other actions.
+            child: CanopyButton(
+              icon: Icons.flag_rounded,
+              label: 'Mark',
+              onTap: connected && (m.recording || (m.live && m.features.contains('stream.marker'))) ? _mark : null,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ];
 
   Widget _health() {
     final places = m.health.places;

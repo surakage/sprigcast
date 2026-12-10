@@ -4,6 +4,7 @@
 #include "move.h"
 #include "segmenter.h"
 #include "compose_math.h"
+#include "memory_cap.h"
 #include "shader_compositor.h"
 #include "shader_cache.h"
 
@@ -301,7 +302,7 @@ struct Renderer {
             w = std::min(p.size_w, SHADER_ROOM_MAX);
             h = std::min(p.size_h, SHADER_ROOM_MAX);
         }
-        if (comp.shaded.size() > 256) comp.shaded.clear();
+        if (comp.shaded.size() > (sc::small_memory() ? 16u : 256u)) comp.shaded.clear();  // memory_cap.h
         Shaded &s = comp.shaded[std::make_pair(source, fx.shader)];
         if (s.started < 0) s.started = time;
         s.used = steady_s();

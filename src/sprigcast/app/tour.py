@@ -333,7 +333,9 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream. When it's saved, "
                                        "a note has {reveal} to jump straight to the file. Settings → Recording can save just the sound, and each "
                                        "mic as its own WAV.",
-             computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())),
+             computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())
+             # (C1) File > Trim and Export
+             ) + " " + tr("File → Trim and Export cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok."),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
@@ -431,10 +433,14 @@ def _stops() -> list[Stop]:
              where=_menus_at()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
         Stop(tr("Menus"), tr("Help"), tr("{where} Help has shortcuts, help on Discord, reporting a problem, and this tour "
-             "again.", where=_menus_at()), _menu(tr("Help")),
+             "again.", where=_menus_at())
+             # (A3) Help > Search Help
+             + " " + tr("Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about."),
+             _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
-             "with Pip shows it again."), pip="pip-live"),
+             "with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them."),
+             pip="pip-live"),
     ]
 
 

@@ -35,9 +35,13 @@ import kotlin.math.abs
  *
  * Only the streamer may see it (user 2026-12-10): it shows ONLY while the screen is shared as "a single app"
  * (Android 14+ app screen sharing captures just that app's window, so this overlay never reaches the stream). With
- * "Entire screen" it stays hidden, because Android would record it. Which one was picked: the share starts from this
- * app, so with a single app the captured app isn't in sight at first and MediaProjection says
- * onCapturedContentVisibilityChanged(false); the entire screen is always "visible" (DirectScreen tells us).
+ * "Entire screen" it stays hidden, because Android would record it. Android doesn't say which one was picked, so:
+ *  - With a single app, Android brings the picked app to the front right after "Start" and this app leaves the screen;
+ *    with the entire screen, this app stays in front. So "this app is not in front 1.5 s after the share began" =
+ *    single app (S25 test 2026-12-10: the old way only knew once the game was hidden, so the bubble came too late).
+ *  - MediaProjection's onCapturedContentVisibilityChanged(false) only ever comes for a single app: that proves it too.
+ *  - Safety net: if this app comes back in front and the capture still says "visible" a second later, it is the
+ *    entire screen (a single app would be hidden behind us), so the bubble goes for the rest of that share.
  */
 object ChatBubble {
     private const val TAG = "ChatBubble"
@@ -47,6 +51,10 @@ object ChatBubble {
     private var wanted = false
     private var sharing = false
     private var oneApp = false
+    private var entire = false // proven entire screen for this share: never show
+    private var front = true // this app's window is in front (MainActivity)
+    private var visible = true // MediaProjection's last word on the captured region
+    private var shareId = 0
     private var lines: List<Triple<String, String, Int?>> = emptyList()
     private var unread = 0
 
@@ -85,19 +93,52 @@ object ChatBubble {
         app = context.applicationContext
         sharing = on
         oneApp = false
+        entire = false
+        visible = true
+        val id = ++shareId
         refresh()
+        if (on) main.postDelayed({
+            if (id == shareId && sharing && !front && !entire && !oneApp) {
+                oneApp = true
+                Log.i(TAG, "the picked app came to the front: a single app, the bubble may show")
+                refresh()
+            }
+        }, 1500)
     }
+
+    /** This app's window came to the front or left it (MainActivity onResume/onPause). */
+    fun front(on: Boolean) = main.post {
+        front = on
+        if (on && sharing && oneApp) {
+            val id = shareId
+            main.postDelayed({
+                // Still "visible" with this app on top: the capture is the whole screen, not the app behind us
+                if (id == shareId && sharing && front && visible && oneApp) {
+                    oneApp = false
+                    entire = true
+                    Log.i(TAG, "the capture stays visible with this app on top: entire screen, the bubble stays hidden")
+                    refresh()
+                }
+            }, 1000)
+        }
+    }
+
+    /** True once this share is known to be a single app (DirectScreen's stop note). */
+    val singleApp: Boolean get() = oneApp
 
     /** The share ended (DirectScreen.stop): the bubble goes. */
     fun ended() = main.post {
         sharing = false
         oneApp = false
+        shareId++
         refresh()
     }
 
     /** MediaProjection's visibility news for the captured region (Android 14+). */
-    fun captured(visible: Boolean) = main.post {
-        if (!visible && sharing && !oneApp) {
+    fun captured(isVisible: Boolean) = main.post {
+        visible = isVisible
+        if (!isVisible && sharing && !oneApp) {
+            entire = false
             oneApp = true
             Log.i(TAG, "the share is a single app: the bubble may show")
             refresh()

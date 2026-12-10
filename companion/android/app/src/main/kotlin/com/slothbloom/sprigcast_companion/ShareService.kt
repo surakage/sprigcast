@@ -45,6 +45,13 @@ class ShareService : Service() {
         @Volatile var sound = false
         @Volatile var muted = false
 
+        // Go Live On Phone (PhoneLive) runs in this service too: what it uses decides the service's types (Android
+        // 14+ checks each: the screen needs the "Start now" yes, the camera and mic need the app in front at start)
+        @Volatile var withScreen = true
+        @Volatile var withCamera = false
+        @Volatile var withMic = false
+        @Volatile var title = "Sharing Your Screen"
+
         private var waiting: ((Boolean) -> Unit)? = null
         private val main = Handler(Looper.getMainLooper())
 
@@ -84,6 +91,7 @@ class ShareService : Service() {
                 app(what)
             } else if (what == "stop") {
                 DirectScreen.stop()
+                PhoneLive.stop()
                 stop(context)
             }
         }
@@ -102,7 +110,7 @@ class ShareService : Service() {
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             b.setSmallIcon(R.drawable.ic_share_screen)
-                .setContentTitle("Sharing Your Screen")
+                .setContentTitle(title)
                 .setContentText(line)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -155,7 +163,13 @@ class ShareService : Service() {
             )
         }
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                var types = 0
+                if (withScreen) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (withCamera) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                if (withMic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                startForeground(ID, build(this), if (types == 0) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else types)
+            } else if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(ID, build(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             } else {
                 startForeground(ID, build(this))

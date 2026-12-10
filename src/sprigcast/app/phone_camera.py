@@ -362,10 +362,46 @@ class PhoneDialog(CardDialog):
         columns.addLayout(right, 1)
         self.body.addLayout(columns)
 
+        # (user 2026-12-10: "since we have a companion app that does not need qr or code rework the page") the
+        # Companion app first: it finds this PC and lists this leaf on its own; the browser's QR and code fold away
+        self.screen = phone_kind(settings) == "screen"
+        frame, app = section(tt("Your Phone"))
+        frame.setFixedWidth(326)
+        left.addWidget(frame)
+        self.phones_box = QVBoxLayout()
+        self.phones_box.setSpacing(8)
+        app.addLayout(self.phones_box)
+        self.app_step = QLabel()
+        self.app_step.setWordWrap(True)
+        self.app_step.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        app.addWidget(self.app_step)
+        self.link_app = QPushButton(tt("Link a Phone…"))
+        self.link_app.setStyleSheet(theme.button_style(12, "6px 16px") + theme.SAVE_COLORS)  # a link made: green
+        self.link_app.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link_app.setAutoDefault(False)
+        self.link_app.setToolTip(tr("Tools → Phone Companion: link the SprigCast Companion app once"))
+        self.link_app.clicked.connect(self._open_companion)
+        app.addWidget(self.link_app, 0, Qt.AlignmentFlag.AlignLeft)
+        self.fold = QPushButton()
+        self.fold.setCheckable(True)
+        self.fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fold.setAutoDefault(False)
+        self.fold.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.LABEL};"
+                                f" font-weight: 700; text-align: left; padding: 2px 4px; }}"
+                                f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        self.fold.toggled.connect(self._show_browser)
+        left.addWidget(self.fold, 0, Qt.AlignmentFlag.AlignLeft)
+        self.browser = QWidget()
+        self.browser.setStyleSheet("background: transparent;")
+        browser = QVBoxLayout(self.browser)
+        browser.setContentsMargins(0, 0, 0, 0)
+        browser.setSpacing(14)
+        left.addWidget(self.browser)
+
         # (mockup 47) the code left, "Same Wi-Fi as this PC" and Copy Address beside it
         frame, scan = section(tt("Scan with your phone"))
         frame.setFixedWidth(326)
-        left.addWidget(frame)
+        browser.addWidget(frame)
         holder = QHBoxLayout()
         holder.setSpacing(14)
         self.qr = QLabel()
@@ -393,7 +429,7 @@ class PhoneDialog(CardDialog):
 
         frame, pair = section(tt("Then enter this code"))
         frame.setFixedWidth(326)
-        left.addWidget(frame)
+        browser.addWidget(frame)
         # (mockup 47) each digit in its own box; self.pin keeps the whole code for copying and screen readers
         self.pin = QLabel()
         self.pin.setAccessibleName(tr("Pairing code"))
@@ -433,15 +469,16 @@ class PhoneDialog(CardDialog):
         self.dot.setFixedSize(12, 12)
         self.status = QLabel()
         self.status.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        self.status.setWordWrap(True)  # (health words and the battery: never wider than the card)
         row.addWidget(self.dot)
         row.addSpacing(8)
         row.addWidget(self.status, 1)
         self.forget = QPushButton(tt("Forget phones"))
-        self.forget.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.forget.setStyleSheet(theme.REMOVE_PILL)  # a link undone: red (colour per job), on its own line
         self.forget.setCursor(Qt.CursorShape.PointingHandCursor)
         self.forget.setAutoDefault(False)
+        self.forget.setToolTip(tr("Unlink every phone from this leaf: they need linking again to send"))
         self.forget.clicked.connect(self._forget)
-        row.addWidget(self.forget)
         state.addLayout(row)
         label = field_label(tr("Shape"))
         self.shape = combo(10)
@@ -453,8 +490,12 @@ class PhoneDialog(CardDialog):
         state.addWidget(label)
         # (mockup 47) the three shapes side by side in one pill
         self.shape_segments = ComboSegments(self.shape, lambda i: tt(("Follow phone", "Landscape", "Portrait")[i]))
-        state.addWidget(self.shape_segments)
+        shapes = QHBoxLayout()
+        shapes.addWidget(self.shape_segments)
+        shapes.addStretch(1)
+        state.addLayout(shapes)
         state.addWidget(self.shape)
+        state.addWidget(self.forget, 0, Qt.AlignmentFlag.AlignLeft)
         self.note = QLabel(tr("Use the same Wi-Fi as this PC. The first time, your phone warns that the connection "
                            "isn't private: tap Show details (or Advanced), then visit the page."))
         self.note.setWordWrap(True)
@@ -510,14 +551,67 @@ class PhoneDialog(CardDialog):
             self.address.setText(tr("Connect this PC to your home network (Wi-Fi or a cable) to use a phone."))
 
         self.add_buttons(tr("Done"))
+        self._show_browser(False)
         self._look()
         self._timer = QTimer(self, interval=1000)
         self._timer.timeout.connect(self._look)
         self._timer.start()
 
+    def _companions(self) -> list:
+        """The Companion apps linked to this PC (Tools → Phone Companion), newest first."""
+        from sprigcast.app.phone_chat_window import PHONE_NAMES
+
+        pairing = getattr(getattr(self.parent(), "control", None), "pairing", None)
+        devices = list(getattr(pairing, "devices", None) or [])
+        return [d for d in reversed(devices) if d.name in PHONE_NAMES and PHONE_NAMES[d.name] == "Companion App"]
+
+    def _fill_app(self, on: bool) -> None:
+        """Your Phone: each linked Companion app as a green chip and what to tap in it; none, Link a Phone."""
+        from html import escape
+
+        from sprigcast.app.stream_dialog import CONNECTED_CHIP
+
+        apps = self._companions()
+        names = ([tr("Companion App linked")] if len(apps) == 1 else
+                 [tr("{n} Companion Apps linked", n=len(apps))] if apps else [])
+        if names != getattr(self, "_shown_apps", None):
+            self._shown_apps = names
+            while self.phones_box.count():
+                item = self.phones_box.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            for name in names:
+                chip = QLabel(f"✓&nbsp; <b>{escape(name)}</b>")
+                chip.setTextFormat(Qt.TextFormat.RichText)
+                chip.setStyleSheet(CONNECTED_CHIP)
+                self.phones_box.addWidget(chip, 0, Qt.AlignmentFlag.AlignLeft)
+        tab = tr("Screen") if self.screen else tr("Camera")
+        if on:
+            words = tr("Your phone is sending to this leaf.")
+        elif apps:
+            words = tr("In the app, open the {tab} tab and tap “{leaf}”.", tab=tab, leaf=self.windowTitle())
+        else:
+            words = tr("Get the free SprigCast Companion app, then link it once: it finds this PC on your Wi-Fi, "
+                       "no code to type here.")
+        self.app_step.setText(words)
+        self.link_app.setVisible(not apps)
+
+    def _open_companion(self) -> None:
+        opener = getattr(self.parent(), "open_phone_chat", None)
+        if opener is not None:
+            opener()
+
+    def _show_browser(self, on: bool) -> None:
+        """No app: the phone's browser page, by its QR and code (folded away until asked for)."""
+        self.browser.setVisible(bool(on))
+        self.fold.setText(("▾  " if on else "▸  ") + tr("No app? Use your phone's browser"))
+        if self.isVisible():
+            self.adjustSize()
+
     def _look(self) -> None:
         srv = server()
         on = srv.connected(self.code)
+        self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)

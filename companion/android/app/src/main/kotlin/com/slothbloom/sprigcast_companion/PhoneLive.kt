@@ -1,0 +1,611 @@
+package com.slothbloom.sprigcast_companion
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.util.Log
+import android.util.Range
+import android.util.Size
+import android.view.Surface
+import android.view.WindowManager
+import io.flutter.view.TextureRegistry
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Go Live On Phone (user 2026-12-09/10): the phone streams by itself to up to 3 places (Twitch, YouTube, Kick, or a
+ * custom server) with the streamer's own keys. No SprigCast PC, no relay server, no accounts.
+ *
+ * One H.264 encode and one AAC encode, shared by every place (RtmpOut each). The picture comes from LiveGl:
+ * Camera, Screen, or Both (screen with a round face bubble, Android only). Sound: the mic for Camera; the phone's
+ * own sound mixed with the mic for Screen and Both.
+ *
+ * Accurate words (project rule): the live screen says "Weak" and the quality steps down only when a place really
+ * drops frames; it steps back up after 30 calm seconds.
+ */
+object PhoneLive {
+    private const val TAG = "PhoneLive"
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Events for Dart: ("stats", map), ("place", map), ("stepdown", map), ("ended", map). */
+    var onEvent: ((String, Map<String, Any?>) -> Unit)? = null
+
+    @Volatile var running = false; private set
+    private var appContext: Context? = null
+    private var gl: LiveGl? = null
+    private var video: MediaCodec? = null
+    private var videoSurface: Surface? = null
+    private var audio: MediaCodec? = null
+    private var outs: List<RtmpOut> = emptyList()
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var camera: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var cameraThread: HandlerThread? = null
+    private var preview: TextureRegistry.SurfaceProducer? = null
+    private var mic: AudioRecord? = null
+    private var phoneSound: AudioRecord? = null
+    private var soundThread: Thread? = null
+    private var videoThread: Thread? = null
+    private var statsTimer: Runnable? = null
+
+    private var source = "camera"
+    private var width = 1280
+    private var height = 720
+    private var fps = 30
+    private var targetKbps = 4500
+    private var kbps = 4500
+    private var front = true
+    @Volatile var micOn = true
+    private var baseNs = 0L
+    private var startedAt = 0L
+    private var lastStepNs = 0L
+    private var calmSinceNs = 0L
+    private var lastDropped = 0L
+    private var weak = false
+    private var mostKbps = 0
+    private var sumKbps = 0L
+    private var kbpsSamples = 0
+    private var lastSent = 0L
+    private var lastFrames = 0L
+    private var hottest = 0.0
+
+    /**
+     * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
+     * need the "Start now" yes first: DirectScreen.consentData). Answers the preview's Flutter texture id (camera
+     * and both), or -1. Throws with plain words when something can't start.
+     */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun start(
+        context: Context, textures: TextureRegistry, places: List<Map<String, String>>, source: String,
+        width: Int, height: Int, fps: Int, kbps: Int, front: Boolean, mic: Boolean,
+    ): Long {
+        stop()
+        val app = context.applicationContext
+        appContext = app
+        this.source = source
+        this.fps = fps
+        this.front = front
+        targetKbps = kbps
+        this.kbps = kbps
+        micOn = mic
+        bubbleWanted = true
+        // the stream keeps the shape the phone is held in when it starts (upright = tall, sideways = wide)
+        val sideways = rotation(app) % 2 == 1
+        val long = max(width, height)
+        val short = min(width, height)
+        this.width = if (sideways) long else short
+        this.height = if (sideways) short else long
+        baseNs = System.nanoTime()
+        startedAt = System.currentTimeMillis()
+        lastStepNs = baseNs
+        calmSinceNs = baseNs
+        lastDropped = 0
+        weak = false
+        mostKbps = 0
+        sumKbps = 0
+        kbpsSamples = 0
+        lastSent = 0
+        lastFrames = 0
+        hottest = 0.0
+        running = true
+        try {
+            val drawing = LiveGl(this.width, this.height, fps)
+            gl = drawing
+            outs = places.map { p ->
+                RtmpOut(p["name"] ?: "Place", p["server"] ?: "", p["key"] ?: "") { o, state, words ->
+                    main.post { onEvent?.invoke("place", mapOf("name" to o.name, "state" to state, "words" to words)) }
+                }
+            }
+            openVideo()
+            if (source != "camera") openScreen(app)
+            var textureId = -1L
+            if (source != "screen") {
+                openCamera(app)
+                val p = textures.createSurfaceProducer()
+                preview = p
+                val scale = min(1.0, 640.0 / max(this.width, this.height))
+                val pw = (this.width * scale).toInt() / 2 * 2
+                val ph = (this.height * scale).toInt() / 2 * 2
+                p.setSize(pw, ph)
+                // Both: the preview shows the bubble's camera alone (the screen is the phone itself)
+                drawing.preview(p.surface, pw, ph)
+                textureId = p.id()
+            }
+            openSound(app)
+            for (o in outs) {
+                o.header(18, Flv.metadata(this.width, this.height, fps, kbps, 128))
+                o.start()
+            }
+            PhoneWatch.sharing(app, true)
+            stats()
+            Log.i(TAG, "live: $source ${this.width}x${this.height} at $fps fps, $kbps kbps, ${outs.size} places")
+            return textureId
+        } catch (e: Exception) {
+            Log.w(TAG, "didn't start: $e")
+            stop()
+            throw e
+        }
+    }
+
+    @Synchronized
+    fun stop(): Map<String, Any?> {
+        val summary = summary()
+        if (!running && gl == null) return summary
+        running = false
+        statsTimer?.let { main.removeCallbacks(it) }
+        statsTimer = null
+        for (o in outs) o.stop()
+        outs = emptyList()
+        try { session?.close() } catch (_: Exception) {}
+        session = null
+        try { camera?.close() } catch (_: Exception) {}
+        camera = null
+        cameraThread?.quitSafely()
+        cameraThread = null
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        virtualDisplay = null
+        try { projection?.stop() } catch (_: Exception) {}
+        projection = null
+        for (r in listOfNotNull(mic, phoneSound)) {
+            try { r.stop() } catch (_: Exception) {}
+            r.release()
+        }
+        mic = null
+        phoneSound = null
+        soundThread?.interrupt()
+        soundThread = null
+        for (c in listOfNotNull(video, audio)) {
+            try { c.stop() } catch (_: Exception) {}
+            try { c.release() } catch (_: Exception) {}
+        }
+        video = null
+        audio = null
+        gl?.encoder(null)
+        gl?.release()
+        gl = null
+        videoSurface?.release()
+        videoSurface = null
+        preview?.release()
+        preview = null
+        appContext?.let { PhoneWatch.sharing(it, false) }
+        Log.i(TAG, "stopped")
+        return summary
+    }
+
+    fun summary(): Map<String, Any?> = mapOf(
+        "seconds" to if (startedAt > 0) ((System.currentTimeMillis() - startedAt) / 1000).toInt() else 0,
+        "dropped" to outs.sumOf { it.dropped },
+        "averageKbps" to if (kbpsSamples > 0) (sumKbps / kbpsSamples).toInt() else 0,
+        "hottest" to hottest,
+        "places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) },
+    )
+
+    fun mute(on: Boolean) {
+        micOn = !on
+    }
+
+    fun bubble(x: Double?, y: Double?, show: Boolean?) {
+        val g = gl ?: return
+        x?.let { g.bubbleX = it.toFloat() }
+        y?.let { g.bubbleY = it.toFloat() }
+        show?.let { bubbleWanted = it; g.bubbleOn = it }
+    }
+
+    fun pause(on: Boolean) {
+        gl?.paused = on
+    }
+
+    @Synchronized
+    fun flip() {
+        val app = appContext ?: return
+        if (!running || source == "screen") return
+        front = !front
+        try { session?.close() } catch (_: Exception) {}
+        session = null
+        try { camera?.close() } catch (_: Exception) {}
+        camera = null
+        openCamera(app)
+    }
+
+    /** Battery Saver or heat (PhoneWatch): a lighter stream while it lasts. */
+    fun lighter(on: Boolean) {
+        if (!running) return
+        setKbps(if (on) max(targetKbps * 6 / 10, 1200) else targetKbps)
+        gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
+    }
+
+    private var bubbleWanted = true
+
+    /** The battery's temperature (°C), the closest thing to "how hot is the phone" every Android has. */
+    private fun batteryTemp(): Double {
+        val i = appContext?.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        return (i?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+    }
+
+    private fun batteryPct(): Int {
+        val bm = appContext?.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager ?: return -1
+        return bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    }
+
+    // Video ----------------------------------------------------------------------------------------------------
+
+    private fun openVideo() {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2) // every place asks for 2 s keyframes
+            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps * 2) // a still screen keeps ticking
+            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
+            setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+            if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (e: Exception) {
+            // some encoders refuse High: Main is fine everywhere
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileMain)
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
+        val surface = codec.createInputSurface()
+        codec.start()
+        video = codec
+        videoSurface = surface
+        gl?.encoder(surface)
+        videoThread = Thread({ drainVideo(codec) }, "SprigCastLiveVideo").apply { start() }
+    }
+
+    private fun drainVideo(codec: MediaCodec) {
+        val info = MediaCodec.BufferInfo()
+        while (running) {
+            val index = try { codec.dequeueOutputBuffer(info, 100_000) } catch (_: IllegalStateException) { return }
+            if (index < 0) continue
+            val buffer = codec.getOutputBuffer(index)
+            if (buffer != null && info.size > 0) {
+                val bytes = ByteArray(info.size)
+                buffer.position(info.offset)
+                buffer.get(bytes)
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                    Flv.avcHeader(bytes)?.let { h -> for (o in outs) o.header(9, h) }
+                } else {
+                    val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                    val ms = ms(info.presentationTimeUs)
+                    val tag = Flv.avcFrame(bytes, key)
+                    for (o in outs) o.add(9, ms, tag, key)
+                }
+            }
+            try { codec.releaseOutputBuffer(index, false) } catch (_: IllegalStateException) { return }
+        }
+    }
+
+    private fun ms(us: Long): Int = max(0L, (us * 1000 - baseNs) / 1_000_000).toInt()
+
+    private fun setKbps(next: Int) {
+        kbps = next
+        try {
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next * 1000) })
+        } catch (_: Exception) {}
+    }
+
+    // Screen ---------------------------------------------------------------------------------------------------
+
+    private fun openScreen(context: Context) {
+        val data = DirectScreen.consentData ?: throw IllegalStateException("Android didn't allow screen sharing.")
+        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val p = manager.getMediaProjection(DirectScreen.consentCode, data)
+            ?: throw IllegalStateException("Android didn't allow screen sharing.")
+        DirectScreen.consentData = null // each yes is good for one share
+        projection = p
+        p.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                if (running) main.post {
+                    val s = stop()
+                    onEvent?.invoke("ended", s + mapOf("why" to "Android stopped the screen share."))
+                }
+            }
+        }, main)
+        val surface = gl!!.screenSurface()
+        val dpi = context.resources.displayMetrics.densityDpi
+        virtualDisplay = p.createVirtualDisplay(
+            "SprigCastLive", width, height, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null,
+        )
+    }
+
+    // Camera ---------------------------------------------------------------------------------------------------
+
+    @SuppressLint("MissingPermission")
+    private fun openCamera(context: Context) {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+        val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
+            ?: manager.cameraIdList.firstOrNull() ?: throw IllegalStateException("No camera found.")
+        val info = manager.getCameraCharacteristics(id)
+        val sensor = info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        // Both: a small bubble needs only a small picture (lighter, cooler); Camera: up to the stream's size
+        val maxLong = if (source == "both") 640 else max(width, height)
+        val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
+        fun long(s: Size) = max(s.width, s.height)
+        fun wide(s: Size) = abs(long(s).toDouble() / min(s.width, s.height) - 16.0 / 9) < 0.02
+        val fits = sizes.filter { long(it) <= maxLong }
+        val size = fits.filter(::wide).maxByOrNull { it.width * it.height }
+            ?: fits.maxByOrNull { it.width * it.height } ?: sizes.minByOrNull { it.width * it.height } ?: Size(1280, 720)
+        val camFps = min(fps, 30)
+        val ranges = info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+        val range: Range<Int>? = ranges.firstOrNull { it.lower == camFps && it.upper == camFps }
+            ?: ranges.filter { it.upper == camFps }.maxByOrNull { it.lower }
+        val drawing = gl ?: return
+        drawing.cameraSensorSideways = sensor % 180 != 0
+        drawing.cameraTurn = rotation(context) * 90
+        drawing.cameraMirror = front
+        val target = drawing.cameraSurface(size.width, size.height)
+        val thread = cameraThread ?: HandlerThread("SprigCastLiveCamera").apply { start() }.also { cameraThread = it }
+        val handler = Handler(thread.looper)
+        manager.openCamera(id, object : CameraDevice.StateCallback() {
+            override fun onOpened(device: CameraDevice) {
+                if (!running) {
+                    device.close()
+                    return
+                }
+                camera = device
+                @Suppress("DEPRECATION")
+                device.createCaptureSession(listOf(target), object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {
+                        if (camera !== device) return
+                        session = s
+                        try {
+                            val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                addTarget(target)
+                                range?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                                set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                            }
+                            s.setRepeatingRequest(request.build(), null, handler)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "camera request failed: $e")
+                        }
+                    }
+
+                    override fun onConfigureFailed(s: CameraCaptureSession) {
+                        Log.w(TAG, "camera session refused")
+                    }
+                }, handler)
+            }
+
+            override fun onDisconnected(device: CameraDevice) {
+                device.close()
+                if (camera === device) camera = null
+            }
+
+            override fun onError(device: CameraDevice, error: Int) {
+                Log.w(TAG, "camera error $error")
+                device.close()
+                if (camera === device) camera = null
+            }
+        }, handler)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun rotation(context: Context): Int =
+        (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+
+    // Sound ----------------------------------------------------------------------------------------------------
+
+    private const val RATE = 48_000
+    private const val BLOCK = 1024 // AAC frame size
+
+    @SuppressLint("MissingPermission")
+    private fun openSound(context: Context) {
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, BLOCK * 4 * 2)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        audio = codec
+        val minMono = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        mic = try {
+            AudioRecord(MediaRecorder.AudioSource.CAMCORDER, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minMono, RATE))
+                .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+        } catch (e: Exception) {
+            Log.w(TAG, "no mic: $e"); null
+        }
+        val p = projection
+        if (p != null && Build.VERSION.SDK_INT >= 29) {
+            phoneSound = try {
+                val config = AudioPlaybackCaptureConfiguration.Builder(p)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .build()
+                AudioRecord.Builder()
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build())
+                    .setBufferSizeInBytes(RATE * 4)
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build()
+                    .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+            } catch (e: Exception) {
+                Log.w(TAG, "no phone sound: $e"); null
+            }
+        }
+        mic?.startRecording()
+        phoneSound?.startRecording()
+        soundThread = Thread({ soundLoop(codec) }, "SprigCastLiveSound").apply { start() }
+    }
+
+    /** Mixes mic (mono, doubled) and phone sound (stereo) into AAC blocks; the mic is the clock when there is one. */
+    private fun soundLoop(codec: MediaCodec) {
+        val micBuf = ShortArray(BLOCK)
+        val phoneBuf = ShortArray(BLOCK * 2)
+        val out = ByteArray(BLOCK * 4)
+        val info = MediaCodec.BufferInfo()
+        var samples = 0L
+        var firstNs = 0L
+        var headerSent = false
+        while (running) {
+            val m = mic
+            val ph = phoneSound
+            var gotMic = 0
+            var gotPhone = 0
+            try {
+                if (m != null) gotMic = m.read(micBuf, 0, BLOCK)
+                if (ph != null) {
+                    gotPhone = ph.read(phoneBuf, 0, BLOCK * 2, if (m != null) AudioRecord.READ_NON_BLOCKING else AudioRecord.READ_BLOCKING)
+                }
+            } catch (_: Exception) {
+                break
+            }
+            if (m == null && ph == null) {
+                try { Thread.sleep(BLOCK * 1000L / RATE) } catch (_: InterruptedException) { break } // silence keeps places happy
+            }
+            if (firstNs == 0L) firstNs = System.nanoTime() - BLOCK * 1_000_000_000L / RATE
+            for (i in 0 until BLOCK) {
+                val v = if (micOn && i < gotMic) micBuf[i].toInt() else 0
+                val l = v + (if (i * 2 < gotPhone) phoneBuf[i * 2].toInt() else 0)
+                val r = v + (if (i * 2 + 1 < gotPhone) phoneBuf[i * 2 + 1].toInt() else 0)
+                val cl = l.coerceIn(-32768, 32767)
+                val cr = r.coerceIn(-32768, 32767)
+                out[i * 4] = cl.toByte(); out[i * 4 + 1] = (cl shr 8).toByte()
+                out[i * 4 + 2] = cr.toByte(); out[i * 4 + 3] = (cr shr 8).toByte()
+            }
+            val ptsUs = (firstNs + samples * 1_000_000_000L / RATE) / 1000
+            samples += BLOCK
+            try {
+                val inIndex = codec.dequeueInputBuffer(10_000)
+                if (inIndex >= 0) {
+                    codec.getInputBuffer(inIndex)?.apply { clear(); put(out) }
+                    codec.queueInputBuffer(inIndex, 0, out.size, ptsUs, 0)
+                }
+                while (true) {
+                    val o = codec.dequeueOutputBuffer(info, 0)
+                    if (o < 0) break
+                    val b = codec.getOutputBuffer(o)
+                    if (b != null && info.size > 0) {
+                        val bytes = ByteArray(info.size)
+                        b.position(info.offset)
+                        b.get(bytes)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                            if (!headerSent) for (x in outs) x.header(8, Flv.aacHeader(bytes))
+                            headerSent = true
+                        } else {
+                            val tag = Flv.aacFrame(bytes)
+                            val ms = ms(info.presentationTimeUs)
+                            for (x in outs) x.add(8, ms, tag, false)
+                        }
+                    }
+                    codec.releaseOutputBuffer(o, false)
+                }
+            } catch (_: IllegalStateException) {
+                break
+            }
+        }
+    }
+
+    // Numbers --------------------------------------------------------------------------------------------------
+
+    /** Once a second: numbers for the live screen; steps quality down only when a place really drops frames. */
+    private fun stats() {
+        val tick = object : Runnable {
+            override fun run() {
+                if (!running) return
+                val now = System.nanoTime()
+                val sent = outs.sumOf { it.sentBytes }
+                val placeKbps = if (outs.isEmpty()) 0 else ((sent - lastSent) * 8 / 1000 / outs.size).toInt()
+                lastSent = sent
+                val frames = gl?.frames ?: 0
+                val shownFps = (frames - lastFrames).toInt()
+                lastFrames = frames
+                val dropped = outs.sumOf { it.dropped }
+                val behind = outs.maxOfOrNull { it.behindMs() } ?: 0
+                if (dropped > lastDropped) {
+                    calmSinceNs = now
+                    if (now - lastStepNs > 4_000_000_000L && kbps > targetKbps * 4 / 10) {
+                        val next = max(kbps * 3 / 4, targetKbps * 4 / 10)
+                        setKbps(next)
+                        lastStepNs = now
+                        onEvent?.invoke("stepdown", mapOf(
+                            "kbps" to next,
+                            "words" to "Upload is slow: quality lowered to ${"%.1f".format(next / 1000.0)} Mbps.",
+                        ))
+                    }
+                } else if (kbps < targetKbps && now - calmSinceNs > 30_000_000_000L && now - lastStepNs > 30_000_000_000L) {
+                    setKbps(min(targetKbps, kbps * 11 / 10))
+                    lastStepNs = now
+                }
+                weak = now - calmSinceNs < 10_000_000_000L || behind > 1000
+                lastDropped = dropped
+                if (placeKbps > 0) {
+                    sumKbps += placeKbps
+                    kbpsSamples++
+                    mostKbps = max(mostKbps, placeKbps)
+                }
+                val heat = batteryTemp()
+                if (heat > hottest) hottest = heat
+                onEvent?.invoke("stats", mapOf(
+                    "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
+                    "fps" to shownFps,
+                    "kbps" to placeKbps,
+                    "targetKbps" to kbps,
+                    "dropped" to dropped,
+                    "behindMs" to behind,
+                    "health" to if (weak) "weak" else "good",
+                    "heat" to heat,
+                    "battery" to batteryPct(),
+                    "places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) },
+                ))
+                main.postDelayed(this, 1000)
+            }
+        }
+        statsTimer = tick
+        main.postDelayed(tick, 1000)
+    }
+}

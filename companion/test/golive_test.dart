@@ -1,0 +1,468 @@
+// Go Live On Phone: the setup, keys, Ready Check, live screen, Hold to End and Stream Ended (Petal companion-ui-4).
+// To also save pictures:  SHOTS=/some/folder flutter test test/golive_test.dart
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/golive/live_screens.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/setup.dart';
+import 'package:sprigcast_companion/ui/theme.dart';
+
+import 'fake_sprigcast.dart';
+import 'fit_test.dart' show loadFonts;
+
+void main() {
+  final shots = Platform.environment['SHOTS'];
+  setUpAll(loadFonts);
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    GoSetup.testAndroid = true;
+  });
+  tearDown(() => GoSetup.testAndroid = null);
+
+  test('upload needed counts each place', () {
+    expect(needsMbps(4500, 1), 6);
+    expect(needsMbps(4500, 2), 12);
+    expect(needsMbps(3000, 0), 4);
+  });
+
+  test('keys stay on the phone; a saved key turns its place on', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'golive.mode': 'phone',
+      'golive.key.twitch': 'live_123',
+      'golive.on.twitch': 'on',
+      'golive.on.kick': 'on', // no key: stays off
+      'golive.source': 'both',
+    });
+    final s = GoSetup();
+    await s.load();
+    expect(s.mode, 'phone');
+    expect(s.picked.map((p) => p.id), ['twitch']);
+    expect(s.source, 'both');
+    s.saveKey('youtube', ' abcd-efgh ', null);
+    expect(s.keys['youtube'], 'abcd-efgh');
+    expect(s.picked.map((p) => p.id), ['twitch', 'youtube']);
+    expect(s.serverFor('youtube'), 'rtmps://a.rtmps.youtube.com:443/live2');
+    s.saveKey('kick', 'sk_1', 'rtmps://my.server/app');
+    expect(s.serverFor('kick'), 'rtmps://my.server/app');
+    s.saveKey('twitch', '', null);
+    expect(s.picked.map((p) => p.id), ['youtube', 'kick']);
+    final kept = await const FlutterSecureStorage().readAll();
+    expect(kept['golive.key.youtube'], 'abcd-efgh');
+    expect(kept.containsKey('golive.key.twitch'), isFalse);
+
+    GoSetup.testAndroid = false; // iPhone: no Both
+    final again = GoSetup();
+    await again.load();
+    expect(again.source, 'camera');
+  });
+
+  test('the live numbers follow the phone', () {
+    final live = PhoneLive();
+    live.live = true;
+    live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
+    live.onEvent({
+      'type': 'stats',
+      'seconds': 768,
+      'kbps': 4400,
+      'targetKbps': 4500,
+      'health': 'good',
+      'heat': 36.5,
+      'battery': 64,
+      'places': [
+        {'name': 'Twitch', 'state': 'live', 'dropped': 3},
+      ],
+    });
+    expect(live.places['Twitch']!.state, 'live');
+    expect(live.places['Twitch']!.dropped, 3);
+    expect(live.seconds, 768);
+    live.onEvent({'type': 'stepdown', 'kbps': 3400, 'words': 'Upload is slow: quality lowered to 3.4 Mbps.'});
+    expect(live.toast, contains('3.4 Mbps'));
+    live.onEvent({'type': 'ended', 'why': 'Android stopped the screen share.', 'seconds': 770});
+    expect(live.live, isFalse);
+    expect(live.endedWhy, 'Android stopped the screen share.');
+    live.dispose();
+  });
+
+  // A stand-in camera picture: a warm room and a head and shoulders, like Petal's mockups.
+  Widget person() => Container(
+    decoration: const BoxDecoration(
+      gradient: RadialGradient(
+        center: Alignment(0, -0.5),
+        radius: 1.2,
+        colors: [Color(0xFFB98A5C), Color(0xFF4A3526), Color(0xFF1B1511)],
+      ),
+    ),
+    child: Align(
+      alignment: const Alignment(0, 1),
+      child: SizedBox(
+        width: 260,
+        height: 380,
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            Positioned(
+              top: 0,
+              child: Container(
+                width: 110,
+                height: 110,
+                decoration: const BoxDecoration(color: Color(0xFF3A2A20), shape: BoxShape.circle),
+              ),
+            ),
+            Positioned(
+              top: 120,
+              child: Container(
+                width: 240,
+                height: 280,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF3F6656),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(120)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  for (final (w, h) in [(412.0, 915.0), (320.0, 568.0)]) {
+    for (final dark in [true, false]) {
+      final name = '${dark ? 'dark' : 'light'}-${w.round()}';
+
+      Future<void> size(WidgetTester tester, {bool sideways = false}) async {
+        final s = sideways ? Size(h, w) : Size(w, h);
+        tester.view.physicalSize = s * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        Canopy.use(dark);
+      }
+
+      Future<void> show(WidgetTester tester, Widget page) async {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: page,
+            ),
+          ),
+        );
+        // the logos load before the picture
+        await tester.runAsync(() async {
+          final at = tester.element(find.byType(Scaffold).first);
+          for (final a in [Canopy.logo, for (final p in goPlaces) 'assets/brand/${p.id}.png']) {
+            await precacheImage(AssetImage(a), at);
+          }
+        });
+        await tester.pump();
+      }
+
+      // a linked PC that isn't connected: enough for the violet menu
+      CompanionModel pcModel() => CompanionModel(
+        SprigCastClient(
+          host: 'pc',
+          port: 4455,
+          key: 'k',
+          events: CompanionModel.wanted,
+          socket: FakeSprigCast().connect,
+        ),
+      );
+
+      Future<void> shot(WidgetTester tester, String what, {String? as}) async {
+        if (shots == null) return;
+        final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 2);
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          await File('$shots/$what-${as ?? name}.png').writeAsBytes(png!.buffer.asUint8List());
+        });
+      }
+
+      Future<GoSetup> setup({String source = 'camera'}) async {
+        FlutterSecureStorage.setMockInitialValues({
+          'golive.mode': 'phone',
+          'golive.key.twitch': 'live_123456789',
+          'golive.on.twitch': 'on',
+          'golive.source': source,
+        });
+        final s = GoSetup();
+        await s.load();
+        return s;
+      }
+
+      testWidgets('setup and the key sheet, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        lastUploadMbps = 12.4;
+        var next = 0;
+        await show(
+          tester,
+          Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  GoHeader('Go Live On Phone', model: pcModel()),
+                  Expanded(
+                    child: ListView(
+                      padding: w < 340
+                          ? const EdgeInsets.fromLTRB(10, 10, 10, 16)
+                          : const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                      children: [
+                        ListenableBuilder(
+                          listenable: s!,
+                          builder: (context, _) => GoPick(
+                            options: const [('pc', 'With My PC'), ('phone', 'Phone Only')],
+                            value: s.mode,
+                            onChanged: s.setMode,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        GoLiveSetup(setup: s, onNext: () => next++),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Both'), findsOneWidget);
+        expect(find.text('Add Key'), findsNWidgets(2));
+        expect(find.text('4,500 kbps · Needs 6 Mbps Upload'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golsetup');
+
+        await tester.tap(find.byKey(const Key('source-both')));
+        await tester.pump();
+        expect(s.source, 'both');
+        await shot(tester, 'golboth');
+        await tester.tap(find.byKey(const Key('source-camera')));
+
+        await tester.tap(find.byKey(const Key('goNext')));
+        expect(next, 1);
+
+        await tester.tap(find.byKey(const Key('add-youtube')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('keyField')), 'abcd-efgh-ijkl-mnop');
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golkey');
+        await tester.tap(find.byKey(const Key('saveKey')));
+        await tester.pumpAndSettle();
+        expect(s.picked.map((p) => p.id), ['twitch', 'youtube']);
+        expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
+      });
+
+      testWidgets('Ready Check, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        final live = PhoneLive();
+        await show(tester, ReadyCheck(setup: s!, live: live, check: false, model: pcModel()));
+        tester
+            .state<ReadyCheckState>(find.byType(ReadyCheck))
+            .show(upload: 12.4, status: const PhoneStatus(battery: 64, heatC: 33));
+        await tester.pump();
+        expect(find.text('12.4 Mbps'), findsOneWidget);
+        expect(find.text('Twitch Key'), findsOneWidget);
+        expect(find.text('64% · Not Charging'), findsOneWidget);
+        expect(find.text('Go Live on Twitch'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golcheck');
+        live.dispose();
+      });
+
+      for (final (what, source, weak, holding) in [
+        ('gollive', 'camera', false, false),
+        ('golweak', 'camera', true, false),
+        ('golhold', 'camera', false, true),
+        ('golbothlive', 'both', false, false),
+        ('golscreen', 'screen', false, false),
+      ]) {
+        testWidgets('$what, $name', (tester) async {
+          await size(tester);
+          final s = await tester.runAsync(() => setup(source: source));
+          final pc = FakeSprigCast()
+            ..answers['app.info'] = {
+              'features': ['chat.parts'],
+            }
+            ..answers['chat.recent'] = {
+              'lines': [
+                for (final (i, (u, t)) in [
+                  ('pip_fan', 'lets goooo'),
+                  ('cozy_newbie', 'hi from the phone!'),
+                  ('night_owl', 'audio sounds great'),
+                ].indexed)
+                  {'platform': 'twitch', 'id': '$i', 'user': u, 'userId': 'u$i', 'text': t, 'color': '#C79BFF'},
+              ],
+            };
+          final model = CompanionModel(
+            SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+          );
+          await tester.runAsync(() async => model.client.connect());
+          for (var i = 0; i < 40 && model.chat.length < 3; i++) {
+            await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          final live = PhoneLive()
+            ..live = true
+            ..source = source
+            ..muted = weak;
+          live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
+          live.onEvent({'type': 'stats', 'seconds': 768, 'kbps': weak ? 1800 : 4400, 'health': weak ? 'weak' : 'good'});
+          if (weak) live.onEvent({'type': 'stepdown', 'kbps': 1800, 'words': 'Lowered to 1.8 Mbps Until It Recovers'});
+          await show(
+            tester,
+            LiveScreen(
+              live: live,
+              setup: s!,
+              model: model,
+              stand: source == 'screen'
+                  ? null
+                  : source == 'both'
+                  ? LayoutBuilder(
+                      builder: (context, box) {
+                        final c = bubbleCorners(box.biggest, sideways: false, chat: true).first;
+                        final side = 0.30 * box.maxWidth;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Container(color: const Color(0xFF203A5A)),
+                            Positioned(
+                              left: c.dx * box.maxWidth - side / 2,
+                              top: c.dy * box.maxHeight - side / 2,
+                              width: side,
+                              height: side,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 3),
+                                  boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 8)],
+                                ),
+                                child: ClipOval(
+                                  child: FittedBox(
+                                    fit: BoxFit.cover,
+                                    child: SizedBox(width: 300, height: 420, child: person()),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    )
+                  : person(),
+            ),
+          );
+          await tester.pump();
+          if (holding) {
+            final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('holdToEnd'))));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 900));
+            expect(find.textContaining('Keep Holding'), findsOneWidget);
+            await shot(tester, what);
+            await g.up();
+            await tester.pumpAndSettle();
+            expect(live.live, isTrue, reason: 'let go early: still live');
+          } else {
+            expect(find.text('Chat'), findsOneWidget);
+            expect(find.textContaining('night_owl'), findsOneWidget);
+            if (source == 'both') expect(find.text('Bubble'), findsOneWidget);
+            if (source == 'screen') expect(find.text('Flip'), findsNothing);
+            expect(tester.takeException(), isNull);
+            await shot(tester, what);
+          }
+          live.dispose();
+          model.dispose();
+        });
+      }
+
+      testWidgets('Stream Ended, $name', (tester) async {
+        await size(tester);
+        await show(
+          tester,
+          StreamEnded(
+            summary: const {'seconds': 5051, 'dropped': 450, 'averageKbps': 4400, 'hottest': 38.2},
+            places: {'Twitch': PlaceNow('Twitch', state: 'stopped', words: 'Stopped')},
+            fps: 60,
+            mostViewers: 52,
+            chatLines: 318,
+            model: pcModel(),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Ended Cleanly'), findsOneWidget);
+        expect(find.text('1:24:11'), findsOneWidget);
+        expect(find.text('0.1%'), findsOneWidget);
+        expect(find.text('38°C'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golend');
+      });
+
+      if (w > 400) {
+        testWidgets('sideways live, $name', (tester) async {
+          await size(tester, sideways: true);
+          final s = await tester.runAsync(setup);
+          final live = PhoneLive()..live = true;
+          live.onEvent({'type': 'stats', 'seconds': 768, 'kbps': 4400, 'health': 'good'});
+          await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await shot(tester, 'golland', as: '${dark ? 'dark' : 'light'}-915');
+          live.dispose();
+        });
+      }
+    }
+  }
+
+  testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), (
+      call,
+    ) async {
+      calls.add(call);
+      return switch (call.method) {
+        'allow' => {'camera': true, 'mic': true},
+        'start' => {'textureId': 7},
+        _ => null,
+      };
+    });
+    final live = PhoneLive();
+    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
+    await tester.tap(find.byKey(const Key('goLive')));
+    await tester.pumpAndSettle();
+    expect(calls.map((c) => c.method), ['allow', 'start']);
+    final start = calls[1].arguments as Map;
+    expect(start['places'], [
+      {'name': 'Kick', 'server': goPlace('kick').server, 'key': 'sk_9'},
+    ]);
+    expect(start['fps'], 60);
+    expect(live.live, isTrue);
+    expect(find.byType(LiveScreen), findsOneWidget);
+    // the phone ends it (e.g. Android stopped it): Stream Ended shows
+    live.onEvent({'type': 'ended', 'why': 'Android stopped the screen share.'});
+    await tester.pumpAndSettle();
+    expect(find.text('Stream Ended'), findsOneWidget);
+    expect(find.text('Android stopped the screen share.'), findsOneWidget);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
+  });
+}
+
+Future<void> show2(WidgetTester tester, Widget page) =>
+    tester.pumpWidget(MaterialApp(theme: Canopy.theme(), builder: fitTextToScreen, home: page));

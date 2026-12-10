@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import os
+import sys
+
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -42,6 +45,53 @@ ACCENT = QColor(theme.ACCENT)
 
 _NATIVE_GESTURE = QEvent.Type.NativeGesture
 
+
+
+_memcmp = None
+
+
+def _compare():
+    """libc's memcmp, or False when it can't be had (then every frame repaints, as before)."""
+    global _memcmp
+    if _memcmp is None:
+        try:
+            import ctypes
+
+            lib = ctypes.cdll.msvcrt if sys.platform == "win32" else ctypes.CDLL(None)
+            _memcmp = lib.memcmp
+            _memcmp.restype = ctypes.c_int
+            _memcmp.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)
+        except (OSError, AttributeError):
+            _memcmp = False
+    return _memcmp
+
+
+def same_picture(shown: QImage | None, shown_bytes, data, width: int, height: int, fmt) -> bool:
+    """True when `data` is the very picture already shown (same size, format and pixels): an idle canvas hands the
+    preview the same picture 15-30 times a second, and each one was copied and repainted (U2, quiet when idle).
+    A C compare: ~0.1-0.4 ms for a preview-sized picture, stopping at the first pixel that differs.
+    SPRIGCAST_REPAINT_EVERY_FRAME=1 turns it off."""
+    if shown is None or shown.isNull() or os.environ.get("SPRIGCAST_REPAINT_EVERY_FRAME", "0") not in ("", "0"):
+        return False
+    if shown.width() != width or shown.height() != height or shown.format() != fmt:
+        return False
+    size = width * height * 4
+    if isinstance(data, bytes) and isinstance(shown_bytes, bytes):
+        return len(data) == len(shown_bytes) == size and data == shown_bytes
+    memcmp = _compare()
+    if not memcmp or shown_bytes is not None or shown.bytesPerLine() != width * 4:
+        return False  # (shown over someone's bytes: its bits() would copy them first)
+    try:
+        import ctypes
+
+        view = memoryview(data).cast("B")
+        if view.readonly or view.nbytes < size:
+            return False  # (no pointer to read-only memory without a copy: repaint as before)
+        theirs = (ctypes.c_char * size).from_buffer(view)
+        mine = (ctypes.c_char * size).from_buffer(shown.bits())  # this preview's own picture (kept_copy)
+        return memcmp(mine, theirs, size) == 0
+    except (TypeError, ValueError, BufferError):
+        return False
 
 
 def kept_copy(kept: QImage | None, data, width: int, height: int, fmt) -> QImage:
@@ -181,6 +231,8 @@ class Preview(QWidget):
         # paintEvent fills every pixel, so Qt needn't paint what's behind: without this each frame (30-60 a second)
         # also repainted the main window, the stage card and both splitters under it (6 paints a frame, 2026-12-03)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self._held = False  # the picture shown was kept but not painted yet (a pop-up was being made)
+        self.same_frames = 0  # pictures skipped because nothing on the canvas changed (U2)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         # paintEvent fills the whole widget, so the cards and pages behind it needn't repaint with every frame: they
         # did, 30 times a second each, about 165 MP/s at 1080p with the window idle (Dew, build 38, 2026-12-03).
@@ -191,6 +243,12 @@ class Preview(QWidget):
     def set_frame(self, data: bytes, width: int, height: int, canvas_size: tuple[int, int] | None = None) -> None:
         """An image of the canvas; it may be smaller than the canvas (shrunk to fit on screen)."""
         fmt = QImage.Format.Format_RGBA8888_Premultiplied if self.transparent else QImage.Format.Format_RGBA8888
+        if not self._held and same_picture(self._image, self._image_data, data, width, height, fmt):
+            # Nothing on the canvas moved (U2, quiet when idle): no copy, no repaint. Overlays (selection, guides,
+            # zoom bar) ask for their own repaint.
+            self.aspect = canvas_size or (width, height)
+            self.same_frames += 1
+            return
         if isinstance(data, bytes):
             # bytes never change, so the image can use them in place while we hold them: no copy per frame.
             self._image_data = data
@@ -201,7 +259,8 @@ class Preview(QWidget):
             self._image_data = None
             self._image = kept_copy(own, data, width, height, fmt)
         self.aspect = canvas_size or (width, height)  # editing works in canvas pixels, whatever the image size
-        if not theme.bursting():  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC)
+        self._held = theme.bursting()  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC),
+        if not self._held:  # even when it's the same picture (it was never painted)
             self.update()
 
     def set_inner_frame(self, data: bytes, width: int, height: int) -> None:

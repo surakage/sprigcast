@@ -18,6 +18,9 @@
     <!-- Screen sharing: Android only allows it from a foreground service (with its notification). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Go Live On Phone: the camera and mic keep going while the streamer is in a game (Both) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <application
         android:label="SprigCast"
         android:usesCleartextTraffic="true"
@@ -55,7 +58,7 @@
         <service
             android:name=".ShareService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|camera|microphone" />
         <!-- Quick Settings tile "SprigCast Share" (ShareTile.kt) -->
         <service
             android:name=".ShareTile"

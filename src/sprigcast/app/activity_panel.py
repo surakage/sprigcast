@@ -37,7 +37,7 @@ PILL_STYLE = (
     f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 12px;"
     f" padding: 4px 10px; font-weight: 600; }}"
     f"QPushButton:hover {{ background: {theme.RAISED}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    + theme.pick_checked("QPushButton")  # the brand's silver pick (user 2026-12-10)
 )
 
 
