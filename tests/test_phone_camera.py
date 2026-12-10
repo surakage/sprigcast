@@ -581,19 +581,20 @@ def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
     key = _pair(server)
     caps = json.loads(_get(phone + "/caps", key=key)[1])
     assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert caps["kinds"] == ["screen", "camera"]  # a camera may stream straight to the engine too (Hemlock idea 1)
     assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
     assert _status(phone + "/health") == 401
     assert _status(phone + "/stream", b"x") == 401
     assert server.stream_port("code1") is None
 
 
-def _stream_to(server, key, pieces):
+def _stream_to(server, key, pieces, kind=""):
     """POST a chunked stream the way the phone app does, one chunk per piece."""
     context = ssl.create_default_context()
     context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
     raw = context.wrap_socket(socket.create_connection(("127.0.0.1", server.phone_port), timeout=5))
     raw.sendall(b"POST /phone/code1/stream HTTP/1.1\r\nHost: x\r\nX-Key: " + key.encode()
-                + b"\r\nTransfer-Encoding: chunked\r\n\r\n")
+                + (b"\r\nX-Stream: " + kind.encode() if kind else b"") + b"\r\nTransfer-Encoding: chunked\r\n\r\n")
     for piece in pieces:
         if callable(piece):
             piece()
@@ -627,7 +628,7 @@ def test_the_phones_stream_reaches_the_engine_as_it_comes(server, caplog):
     assert reply.startswith(b"HTTP/1.1 200") or reply.startswith(b"HTTP/1.0 200")
     assert bytes(got[:3 * 188]) == b"\x47" * 188 * 3  # the piece sent before the engine joined was dropped
     assert server.connected("code1")
-    assert "a phone is streaming to the engine" in caplog.text and "stopped streaming" in caplog.text
+    assert "a phone is streaming its picture to the engine" in caplog.text and "stopped streaming" in caplog.text
     engine[0].close()
 
 
@@ -868,6 +869,19 @@ def test_a_phone_turned_away_on_signalling_is_logged_once_a_minute(server, caplo
     assert any("(code gone…) was turned away (404)" in line for line in lines)
     assert any("offer (code code…) was turned away (401)" in line for line in lines)
     assert not any("gonecode" in line for line in lines)  # only the code's start
+
+
+def test_a_phones_camera_streams_to_the_engine_like_its_screen(server, caplog):
+    """Hemlock idea 1 (user 2026-12-10): the companion sends its camera as MPEG-TS too (X-Stream: camera), and the
+    Phone Camera leaf's player reads it the same way, before any WebRTC page."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    key = _pair(server)
+    reply = _stream_to(server, key, [b"\x47" * 188], kind="Camera")
+    assert reply.startswith(b"HTTP/1.1 200") or reply.startswith(b"HTTP/1.0 200")
+    assert server.relays["code1"].kind == "camera" and server.stream_port("code1")
+    assert "streaming its camera to the engine" in caplog.text
+    _stream_to(server, key, [b"\x47" * 188], kind="hologram")  # anything else: said plainly
+    assert server.relays["code1"].kind == "picture"
 
 
 # Phone link (user "All" 2026-12-10, /mnt/project-files/root/phone-link-protocol.md) ------------------------------
