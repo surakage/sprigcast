@@ -30,13 +30,13 @@ inline bool env_set(const char *name) {
 
 // Whether the engine keeps less in hand (decided once).
 inline bool small_memory() {
-    static const bool small = [] {
+    static const bool on = [] {
         if (env_set("SPRIGCAST_NO_MEMORY_CAP")) return false;
         if (env_set("SPRIGCAST_SMALL_MEMORY")) return true;
         const uint64_t total = memory_total();
         return total > 0 && static_cast<double>(total) <= SMALL_MEMORY_GB * 1024.0 * 1024.0 * 1024.0;
     }();
-    return small;
+    return on;
 }
 
 }  // namespace sc

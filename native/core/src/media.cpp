@@ -260,7 +260,7 @@ constexpr size_t SPARE_AT_LEAST = size_t(256) << 10;  // smaller ones the heap r
 // A small PC (memory_cap.h) keeps half as many spares, and a third of the bytes; the log says so once.
 size_t spare_pictures() { return sc::small_memory() ? SPARE_PICTURES / 2 : SPARE_PICTURES; }
 size_t spare_bytes_cap() {
-    static const bool small = [] {
+    static const bool held = [] {  // not "small": Windows headers #define small as char
         const bool on = sc::small_memory();
         if (on) {
             char text[200];
@@ -272,7 +272,7 @@ size_t spare_bytes_cap() {
         }
         return on;
     }();
-    return small ? SPARE_BYTES / 3 : SPARE_BYTES;
+    return held ? SPARE_BYTES / 3 : SPARE_BYTES;
 }
 
 struct Spares {
