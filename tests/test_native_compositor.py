@@ -644,6 +644,54 @@ def test_a_streamers_shader_file_is_drawn_by_the_engine_with_its_settings(device
     device.forget("a")
 
 
+@needs_engine
+def test_a_still_items_look_is_kept_and_drawn_again_when_its_picture_or_settings_change(tmp_path):
+    """Next-level engine item 3: a look that reads no time on an item whose picture didn't change is kept from the
+    frame before while something else on the canvas moves; a new picture, or new settings, draws it again."""
+    from tests.test_shader_files import SWAP
+
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left"),
+                                                       SceneItem(source="b", x=16, align="top_left")])
+
+    def hand(eng, mode):
+        fx = VideoEffects(shader=str(path), shader_values=(("strength", (1.0,)), ("mode", (mode,))))
+        built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (32, 16))], {"a": fx})
+        assert not built.struct.effects[0].shader_live
+        native_snapshot.hand_over(eng, built, native_snapshot.Resources())
+
+    def solid(rgb):
+        pic = np.zeros((16, 16, 4), np.uint8)
+        pic[...] = (*rgb, 255)
+        return pic
+
+    def a_shows(eng, want, seconds=3.0):
+        deadline = time.monotonic() + seconds
+        while True:
+            eng.upload("b", solid((int(time.monotonic() * 1000) % 200, 0, 0)))  # something moves on the canvas
+            got = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(16, 32, 4)[8, 8, [2, 1, 0]].astype(int)
+            if np.abs(got - np.array(want)).max() <= 2:
+                return True
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{got} not {want}")
+            time.sleep(0.02)
+
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", solid((200, 40, 10)), keep=True)
+        hand(eng, 0)
+        eng.set_canvas(0, 32, 16)
+        eng.show(0, "h")
+        assert a_shows(eng, (10, 40, 200))  # swapped by the look
+        for _ in range(10):  # frames with only "b" changing: "a"'s look is kept, and still right
+            assert a_shows(eng, (10, 40, 200))
+        eng.upload("a", solid((30, 90, 220)), keep=True)  # a new picture: drawn through the look again
+        assert a_shows(eng, (220, 90, 30))
+        hand(eng, 1)  # new settings: drawn again (mode 1 leaves it as it is)
+        assert a_shows(eng, (30, 90, 220))
+        assert not eng.stats()["faulted"]
+
+
 @needs_drawing
 @pytest.mark.skipif(sys.platform == "win32", reason="the switch is the OpenGL engine's")
 def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path):

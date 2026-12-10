@@ -205,19 +205,27 @@ inline float shape_reach(int mode, int width, int height, float progress) {
 // picture and its frames). Only a picture with no alpha of its own (a camera's, a capture card's or a video's YUV,
 // RGB, BGRX) and only filters that change colours count; anything that cuts, keys, fades, moves, blurs at the edge
 // or reshapes it, and the item is drawn over the others as before. SPRIGCAST_NO_HIDDEN_SKIP=1 draws everything.
-inline bool hidden_skip_on() {
-    static const bool on = [] {
+// An off switch in the environment: set and not "0".
+inline bool env_says_off(const char *name) {
 #ifdef _MSC_VER  // getenv is a C4996 warning there (an error in our build)
-        char *off = nullptr;
-        size_t n = 0;
-        const bool said = _dupenv_s(&off, &n, "SPRIGCAST_NO_HIDDEN_SKIP") == 0 && off && *off && *off != '0';
-        std::free(off);
-        return !said;
+    char *off = nullptr;
+    size_t n = 0;
+    const bool said = _dupenv_s(&off, &n, name) == 0 && off && *off && *off != '0';
+    std::free(off);
+    return said;
 #else
-        const char *off = std::getenv("SPRIGCAST_NO_HIDDEN_SKIP");
-        return !(off && *off && *off != '0');
+    const char *off = std::getenv(name);
+    return off && *off && *off != '0';
 #endif
-    }();
+}
+
+inline bool hidden_skip_on() {
+    static const bool on = !env_says_off("SPRIGCAST_NO_HIDDEN_SKIP");
+    return on;
+}
+
+inline bool shade_reuse_on() {
+    static const bool on = !env_says_off("SPRIGCAST_NO_SHADE_REUSE");
     return on;
 }
 
@@ -248,6 +256,27 @@ inline bool covers_target(const Corner q[4], int width, int height) {
     const double left = std::min(q[0].x, q[1].x), right = std::max(q[0].x, q[1].x);
     const double top = std::min(q[0].y, q[2].y), bottom = std::max(q[0].y, q[2].y);
     return left <= slack && top <= slack && right >= width - slack && bottom >= height - slack;
+}
+
+// Next-level item 3: a picture drawn through a shader in engine frame `drawn` still stands in frame `now` when the
+// shader reads no time or random numbers, its source has no new picture since (changed_at, filled by the engine
+// from the frame's changes) and nothing changed for everyone (all_changed_at). Off: SPRIGCAST_NO_SHADE_REUSE=1.
+template <typename Map>
+bool shade_still(const Map &changed_at, uint64_t all_changed_at, uint64_t source, uint64_t drawn, uint64_t now,
+                 bool live) {
+    if (live || !drawn || !now || drawn > now || all_changed_at > drawn || !shade_reuse_on()) return false;
+    auto found = changed_at.find(source);
+    return found == changed_at.end() || found->second <= drawn;
+}
+
+// The engine's frame `frame` changed these sources (or everything): kept for shade_still.
+template <typename Map, typename Set>
+void note_changes(Map &changed_at, uint64_t &all_changed_at, uint64_t frame, const Set &changed, bool all) {
+    if (all || changed_at.size() > 4096) {
+        changed_at.clear();
+        all_changed_at = frame;
+    }
+    for (uint64_t id : changed) changed_at[id] = frame;
 }
 
 // Whether nothing snapshot scene `scene_id` shows (its sprigs too) is in `changed` or moves by itself: its last
