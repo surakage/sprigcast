@@ -1,7 +1,7 @@
 // SprigCast Companion: a small MPEG-TS packer for the direct stream to SprigCast's engine.
 //
 // One program: H.264 or HEVC video (PID 0x100, carries the clock) and, when there is sound, AAC in ADTS (PID 0x101).
-// PAT and PMT go before every keyframe, so SprigCast can join or rejoin within one keyframe gap (2 s).
+// PAT and PMT go before every keyframe and at least once a second, so SprigCast can join or rejoin quickly.
 // Times are in 90 kHz ticks. Nothing here touches the network; it only turns frames into 188-byte packets.
 import Foundation
 
@@ -27,6 +27,7 @@ struct TSMuxer {
     didSet { if rotationTrack != oldValue { pmtVersion = (pmtVersion + 1) & 0x1F } }
   }
   private var counters: [UInt16: UInt8] = [:]
+  private var tablesAt: UInt64?  // pts of the last PAT/PMT
   private var pmtVersion: UInt8 = 0
 
   init(hasAudio: Bool) { self.hasAudio = hasAudio }
@@ -37,7 +38,10 @@ struct TSMuxer {
     _ annexB: Data, pts: UInt64, keyframe: Bool, rotation: (quarterTurns: UInt8, sequence: UInt32)? = nil
   ) -> Data {
     var out = Data()
-    if keyframe {
+    // PAT/PMT before every keyframe and at least once a second (90 000 ticks), so a reader that lost its
+    // place (SprigCast's relay after a gap) finds the tables again soon
+    if keyframe || tablesAt.map({ pts < $0 || pts - $0 >= 90_000 }) ?? true {
+      tablesAt = pts
       out.append(table(pid: Self.patPID, section: patSection()))
       out.append(table(pid: Self.pmtPID, section: pmtSection()))
     }
