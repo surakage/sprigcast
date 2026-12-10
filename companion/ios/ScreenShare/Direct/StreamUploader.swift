@@ -26,7 +26,13 @@ final class StreamUploader {
   private var ended = false
   private let limit = 750_000  // about 1 s of video at 6 Mbps
 
-  init(link: DirectLink) { self.link = link }
+  /// "screen" or "camera": told to SprigCast in X-Stream.
+  private let kind: String
+
+  init(link: DirectLink, kind: String = "screen") {
+    self.link = link
+    self.kind = kind
+  }
 
   /// True while the network is behind: skip frames.
   var busy: Bool { queue.sync { inFlight > limit } }
@@ -111,7 +117,7 @@ final class StreamUploader {
     let path = link.url.path.hasSuffix("/") ? "\(link.url.path)stream" : "\(link.url.path)/stream"
     let head =
       "POST \(path) HTTP/1.1\r\nHost: \(link.url.host ?? ""):\(link.url.port ?? 0)\r\nX-Key: \(link.key)\r\n"
-      + "X-Stream: screen\r\nContent-Type: video/mp2t\r\nTransfer-Encoding: chunked\r\n\r\n"
+      + "X-Stream: \(kind)\r\nContent-Type: video/mp2t\r\nTransfer-Encoding: chunked\r\n\r\n"
     connection?.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
   }
 

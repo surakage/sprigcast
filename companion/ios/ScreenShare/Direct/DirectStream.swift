@@ -65,16 +65,18 @@ final class DirectStream {
   private var sentFrames = 0, skipped = 0, soundFrames = 0, bytes = 0
   private var summaryAt = ProcessInfo.processInfo.systemUptime
 
-  init(link: DirectLink) {
-    video = VideoEncoder(hevc: link.hevc)
-    upload = StreamUploader(link: link)
+  /// kind "screen" (the broadcast extension, link re-read from the App Group before a retry) or "camera" (the
+  /// app's own camera, DirectCamera.swift: [reload] is the app's to give, or none).
+  init(link: DirectLink, kind: String = "screen", longSide: CGFloat = 1920, bitrate: Int = 6_000_000) {
+    video = VideoEncoder(longSide: longSide, bitrate: bitrate, hevc: link.hevc)
+    upload = StreamUploader(link: link, kind: kind)
     audio = link.audio ? AudioEncoder() : nil
     muxer = TSMuxer(hasAudio: link.audio)
     video.onFrame = { [weak self] data, time, key in self?.packVideo(data, time: time, keyframe: key) }
     audio?.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
     upload.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
     upload.onReconnect = { [weak self] in self?.video.keyframeNext() }
-    upload.reload = { DirectLink.load(group: DirectLink.group) }
+    if kind == "screen" { upload.reload = { DirectLink.load(group: DirectLink.group) } }
   }
 
   func start() {
