@@ -4597,5 +4597,11 @@
  "Stay": "Quedarme",
  "Stop streaming and recording first, then go back.": "Primero deja de transmitir y grabar, luego vuelve.",
  "Couldn't go back: the earlier version isn't there any more.": "No se pudo volver: la versión anterior ya no está.",
- "After an update, Updates on this page has Go Back, to return to the version before.": "Tras una actualización, Actualizaciones en esta página tiene Volver, para regresar a la versión anterior."
+ "After an update, Updates on this page has Go Back, to return to the version before.": "Tras una actualización, Actualizaciones en esta página tiene Volver, para regresar a la versión anterior.",
+ "Go Back to Stable": "Volver a la estable",
+ "Install the newest stable version over this test build. Your gardens and settings stay, and updates follow Stable from then on.": "Instala la versión estable más nueva sobre esta versión de prueba. Tus gardens y ajustes se quedan, y las actualizaciones siguen la estable desde entonces.",
+ "Looking for the newest stable version…": "Buscando la versión estable más nueva…",
+ "Couldn't go back to stable": "No se pudo volver a la estable",
+ "No stable version was found.": "No se encontró ninguna versión estable.",
+ "Go back to SprigCast {label}": "Volver a SprigCast {label}"
 }

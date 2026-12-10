@@ -650,6 +650,7 @@ class SettingsWindow(QDialog):
     applied = Signal()
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
+    back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
     go_back_requested = Signal()  # (S3) Go Back to the version kept by the last update: the window closes SprigCast
 
     def __init__(
@@ -1269,7 +1270,12 @@ class SettingsWindow(QDialog):
                 channel_row = QHBoxLayout()
                 channel_row.setSpacing(12)
                 channel_row.addWidget(QLabel(tr("Get")))
-                channel_row.addWidget(self.update_channel, 1)
+                # (user 2026-12-10, "is the length needed") as wide as its longest choice, not the whole card
+                from sprigcast.app.card import snug_combo
+
+                snug_combo(self.update_channel)
+                channel_row.addWidget(self.update_channel)
+                channel_row.addStretch(1)
                 up_box.addLayout(channel_row)
             up_row = QHBoxLayout()
             up_row.setSpacing(12)
@@ -2388,9 +2394,30 @@ class SettingsWindow(QDialog):
             log.debug("go back: couldn't look at the kept version", exc_info=True)
             kept = None
         self.go_back_button = None
-        if kept is None:
-            return
+        self.stable_button = None
         row = QHBoxLayout()
+        row.setSpacing(12)
+        from sprigcast import update
+
+        if update.is_test_copy() and not update.private_copy():
+            # (user 2026-12-10 "add rollback to stable build") a test build can go back to the newest stable
+            # version: the update pop-up offers it, and updates follow Stable after
+            stable = self.stable_button = QPushButton(tt("Go Back to Stable"))
+            stable.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)
+            stable.setCursor(Qt.CursorShape.PointingHandCursor)
+            stable.setAutoDefault(False)
+            busy = self.streaming or self.recording
+            stable.setEnabled(not busy and self.check_updates is not None)
+            stable.setToolTip(tr("Stop streaming and recording first") if busy else
+                              tr("Install the newest stable version over this test build. Your gardens and settings "
+                                 "stay, and updates follow Stable from then on."))
+            stable.clicked.connect(self._back_to_stable)
+            row.addWidget(stable)
+        if kept is None:
+            if self.stable_button is not None:
+                row.addStretch(1)
+                box.addLayout(row)
+            return
         row.setSpacing(12)
         button = self.go_back_button = QPushButton(tt("Go Back to {label}", label=kept.label))
         button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)  # amber: "put it back", like Defaults
@@ -2407,6 +2434,12 @@ class SettingsWindow(QDialog):
             row.addWidget(_hint(tr("Kept {when}", when=kept.kept_on[:10])))
         row.addStretch(1)
         box.addLayout(row)
+
+    def _back_to_stable(self) -> None:
+        if self.streaming or self.recording:
+            return
+        self.back_to_stable_requested.emit()
+        self.reject()
 
     def _go_back(self, label: str) -> None:
         from sprigcast.app.message import confirm
