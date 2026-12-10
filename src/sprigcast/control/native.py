@@ -1759,7 +1759,7 @@ class NativeApi:
                         "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
                         "live": srv.connected(code), "state": session.state if session is not None else "",
                         "paired": srv.paired(code), "streamCaps": STREAM_CAPS})
-        return {"cameras": out, **({"pcId": srv.pc_id()} if srv is not None else {})}
+        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "

@@ -92,3 +92,40 @@ def test_a_phone_asking_gets_an_answer_back():
         assert ("_sprigcast._tcp.local", m.PTR) in _parse(got) and a.answered >= 1
     finally:
         a.stop()
+
+
+def test_it_runs_only_while_the_api_listens_on_the_home_network(monkeypatch):
+    started = []
+
+    class Fake(m.Advert):
+        def start(self):
+            started.append((self.address, self.port, self.pc_id))
+            return True
+
+        def stop(self):
+            started.append("stopped")
+
+    class Srv:
+        phone_port = 0
+
+        def pc_id(self):
+            return "0123456789abcdef"
+
+        def fingerprint(self):
+            return ""
+
+    from sprigcast.app import phone_camera, phone_server
+
+    monkeypatch.delenv("SPRIGCAST_NO_MDNS", raising=False)
+    monkeypatch.setattr(m, "Advert", Fake)
+    monkeypatch.setattr(m, "_advert", None)
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    monkeypatch.setattr(phone_camera, "server", lambda: Srv())
+    m.sync(True, 4455)
+    m.sync(True, 4455)  # the same: nothing new
+    assert started == [("192.168.1.20", 4455, "0123456789abcdef")]
+    m.sync(False, 0)
+    assert started[-1] == "stopped" and m._advert is None
+    monkeypatch.setattr(phone_server, "lan_address", lambda: None)  # no home network: nothing to say
+    m.sync(True, 4455)
+    assert m._advert is None

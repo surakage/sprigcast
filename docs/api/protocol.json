@@ -4890,7 +4890,7 @@
         {
           "name": "pcId",
           "type": "string",
-          "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=); not there with no Phone leaf"
+          "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
         }
       ]
     },

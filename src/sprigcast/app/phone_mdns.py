@@ -191,8 +191,12 @@ _advert: Advert | None = None
 def sync(listening_on_lan: bool, port: int) -> None:
     """Advertise while the Control API listens on the home network (on `port`), stop otherwise. Window thread."""
     global _advert
+    import os
+
     from sprigcast.app.phone_server import lan_address
 
+    if os.environ.get("SPRIGCAST_NO_MDNS"):  # (tests: no answering on the machine's network)
+        listening_on_lan = False
     address = lan_address() if listening_on_lan else None
     want = (address, int(port)) if address and port else None
     have = (_advert.address, _advert.port) if _advert is not None else None
