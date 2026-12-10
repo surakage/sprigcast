@@ -132,6 +132,7 @@ class MainActivity : FlutterActivity() {
                 maxLongSide = call.argument<Int>("maxLongSide") ?: 1920,
                 fps = call.argument<Int>("fps") ?: 30,
                 hevc = call.argument<String>("video") == "hevc",
+                turnNotes = call.argument<Boolean>("rotation") == true,
             )
             result.success(mapOf("textureId" to id))
         } catch (e: Exception) {

@@ -140,6 +140,7 @@ struct ItemShader {
     bool plain_timing = false;
     double plain_ms = 0;  // eased average
     int timed = 0;
+    int warming = 0;  // timings left out of the averages so far (gl_compositor.cpp SHADER_WARMING)
     bool too_slow = false;
 };
 

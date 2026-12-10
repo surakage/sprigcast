@@ -189,6 +189,7 @@ class CameraSender extends ChangeNotifier {
         'audio': true,
         // lighter on the PC and Wi-Fi when SprigCast plays HEVC; the extension falls back to H.264 by itself
         if (formats.contains('mpegts-hevc')) 'video': 'hevc',
+        'rotation': _turnNotes(caps),
       });
       await _share.invokeMethod('showPicker');
     } on MissingPluginException {
@@ -243,6 +244,9 @@ class CameraSender extends ChangeNotifier {
   int? previewTexture;
   double previewAspect = 9 / 16;
 
+  /// SprigCast's engine reads turn notes ("SPRG" in the stream, caps "rotation": ["sprg1"]).
+  static bool _turnNotes(Map<String, dynamic>? caps) => ((caps?['rotation'] as List?) ?? const []).contains('sprg1');
+
   Future<bool> _cameraDirect() async {
     cameraDirect = false;
     final caps = await signal.caps();
@@ -260,6 +264,8 @@ class CameraSender extends ChangeNotifier {
         'maxLongSide': min((caps!['maxLongSide'] as num?)?.toInt() ?? 1920, height >= 1080 ? 1920 : 1280),
         'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
         if (formats.contains('mpegts-hevc')) 'video': 'hevc',
+        // the engine turns the pictures itself (Oak PR 1609): the phone never restarts its encoder on a turn
+        'rotation': _turnNotes(caps),
       });
       previewTexture = (answer?['textureId'] as num?)?.toInt();
     } on MissingPluginException {

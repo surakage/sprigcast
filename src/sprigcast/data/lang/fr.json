@@ -4565,5 +4565,7 @@
  "Couldn't save the replay": "Impossible d'enregistrer le ralenti",
  "Play Replay": "Lire le ralenti",
  "Stop Replay": "Arrêter le ralenti",
- "Save This Replay": "Enregistrer ce ralenti"
+ "Save This Replay": "Enregistrer ce ralenti",
+ "Plugin motion": "Mouvement des plugins",
+ "Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC.": "Léger : les plugins qui bougent (Mur d'emotes, Ticker, Critter Catch, Now playing, Visualiseur audio)\ndessinent moins d'images par seconde. Plus léger sur un PC lent."
 }

@@ -27,6 +27,12 @@ from dataclasses import dataclass
 import numpy as np
 
 ENGINE = False  # the native engine draws lists (render/native_bridge.py sets it): plugins may hand one over
+MARQUEE = False  # ...and slides a list's moving part itself (Engine.source_marquee, Oak PR 1595): see Marquee
+
+
+def slides() -> bool:
+    """Whether a source may hand over a Marquee: the engine slides it, so Python sends it only when it changes."""
+    return ENGINE and MARQUEE
 
 
 def wanted() -> bool:
@@ -284,6 +290,58 @@ class Drawn:
                 continue
             out.append((place.key, place.image, x, y, width, height, rotation, tuple(whole), place.opacity))
         return out
+
+
+class Marquee(Drawn):
+    """A Drawn whose places from `moving_from` on slide left on their own: px_per_s box units a second from t0
+    (time.perf_counter()), repeating every `period` units (0: once), shown only between clip_x0 and clip_x1. The
+    engine slides it itself (Engine.source_marquee): a source hands one over when its words or look change, not
+    every frame (Hemlock idea 2, user 2026-12-10: News ticker first). Moving places are upright and unclipped;
+    the engine crops them at the clip edges."""
+
+    def __init__(self, width: int, height: int):
+        super().__init__(width, height)
+        self.moving_from = 0
+        self.px_per_s = 0.0
+        self.clip_x0, self.clip_x1 = 0.0, float(width)
+        self.period = 0.0
+        self.t0 = 0.0
+
+    def start_sliding(self, px_per_s: float, clip_x0: float, clip_x1: float, period: float, t0: float) -> None:
+        """Places added from here on slide."""
+        self.moving_from = len(self.places)
+        self.px_per_s, self.clip_x0, self.clip_x1, self.period, self.t0 = (
+            float(px_per_s), float(clip_x0), float(clip_x1), float(period), float(t0))
+
+    def at(self, now: float) -> Drawn:
+        """The same picture as a plain list at `now` (Python's compositor, tests): where the engine draws it."""
+        out = Drawn(self.width, self.height)
+        out.places = self.places[: self.moving_from]
+        moved = self.px_per_s * max(0.0, now - self.t0)
+        if self.period > 0:
+            moved %= self.period
+        clip = (self.clip_x0, 0.0, self.clip_x1 - self.clip_x0, float(self.height))
+        for place in self.places[self.moving_from:]:
+            x = place.x - moved
+            copies = [x]
+            if self.period > 0:
+                while x - self.period + place.w > self.clip_x0:
+                    x -= self.period
+                    copies.append(x)
+                x = place.x - moved
+                while x + self.period < self.clip_x1:
+                    x += self.period
+                    copies.append(x)
+            for cx in copies:
+                out.places.append(Place(place.key, place.image, cx, place.y, place.w, place.h, place.src,
+                                        place.transform, place.opacity, clip))
+        return out
+
+    def picture(self) -> np.ndarray:
+        """Painted where it is now (never kept: it moves)."""
+        import time
+
+        return self.at(time.perf_counter()).picture()
 
 
 def _intersect(a, b) -> tuple[float, float, float, float]:

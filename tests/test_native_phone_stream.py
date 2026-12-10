@@ -382,6 +382,43 @@ def test_the_report_says_how_far_behind_its_picture_the_phones_sound_plays(devic
                 s.close()
 
 
+def _first_kind(player, seconds=6.0) -> str | None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        picture = player.video_frame()
+        if isinstance(picture, tuple):
+            return picture[1]
+        time.sleep(0.02)
+    return None
+
+
+@pytest.mark.parametrize(("size", "off", "want"), [((720, 1280), False, "I420/709/tv"),  # a tall HD screen
+                                                   ((320, 176), False, "I420/601/tv"),  # small: as before
+                                                   ((720, 1280), True, "I420/601/tv")])  # the off switch
+def test_a_phones_untagged_hd_pictures_are_read_as_hd_colours(devices, monkeypatch, caplog, size, off, want):
+    """Next-level phone item 4: Android's encoder often leaves the colours out of its stream. An untagged HD picture
+    is read as BT.709 (as players read one), not BT.601, which turned reds and greens a little off on the PC."""
+    if off:
+        monkeypatch.setenv("SPRIGCAST_NO_PHONE_HD_COLOURS", "1")
+    else:
+        monkeypatch.delenv("SPRIGCAST_NO_PHONE_HD_COLOURS", raising=False)
+    caplog.set_level("INFO", logger="sprigcast.native")
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(size[0], size[1], 45, 90, sound=False))
+        assert _first_kind(player) == want
+        sprigcore.drain_log()
+        said = "don't say their colours; read as HD (BT.709, TV range)" in caplog.text
+        assert said == want.startswith("I420/709")
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
 def _crc32_mpeg(data: bytes) -> int:
     crc = 0xFFFFFFFF
     for b in data:

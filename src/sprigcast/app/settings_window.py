@@ -106,6 +106,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Priority", "General", False), ("Graphics card", "General", False),
     ("Hidden sources", "General", False),
     ("Preview", "General", False), ("Preview while live", "General", False), ("Preview speed", "General", False),
+    ("Plugin motion", "General", False),
     ("Places to stream", "Stream/Destinations", False), ("Stream key", "Stream/Destinations", False),
     ("Server", "Stream/Destinations", False), ("Resolution", "Stream/Destinations", False),
     ("Frame rate (stream)", "Stream/Destinations", False), ("Bitrate (stream)", "Stream/Destinations", False),
@@ -1700,6 +1701,12 @@ class SettingsWindow(QDialog):
         speed_row = form.rowCount() - 1
         self.preview_live_on.toggled.connect(lambda on: form.setRowVisible(speed_row, on))
         form.setRowVisible(speed_row, now != "off")
+        from sprigcast.core import motion
+
+        self.plugin_motion = _Picks([(k, tr(v)) for k, v in motion.PICKS.items()], motion.chosen())
+        self.plugin_motion.setToolTip(tr("Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, "
+                                         "Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC."))
+        form.addRow(tt("Plugin motion"), self.plugin_motion)
         from sprigcast.app.preview import show_overflow_setting
 
         self.show_overflow = Switch()
@@ -2274,6 +2281,9 @@ class SettingsWindow(QDialog):
                 msgbox.warning(self, tr("Startup"), tr("That couldn't be changed: {exc}", exc=exc))
         settings.setValue(SLEEP_SETTING, self.sleep_sources.currentData())
         settings.setValue(PREVIEW_LIVE, self.preview_live.currentData() if self.preview_live_on.isChecked() else "off")
+        from sprigcast.core import motion
+
+        motion.save(self.plugin_motion.currentData())
         from sprigcast.app import features
 
         features.set_off({name for name, tick in self.feature_ticks.items() if not tick.isChecked()}, settings)

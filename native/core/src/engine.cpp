@@ -6,7 +6,9 @@
 // Crash gates: a fault inside a frame, or a lost graphics card, ends that device, not the engine. The engine
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
+#include "frame_budget.h"
 #include "internal.h"
+#include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "media.h"
@@ -116,7 +118,20 @@ bool same_ask(const sc::CaptureAsk &a, const sc::CaptureAsk &b) {
 struct DrawList {  // sc_engine_source_draws: count < 0 drops it
     int width = 0, height = 0, count = -1;
     std::vector<sc_item> items;
+    bool moving = false;      // sc_engine_source_marquee: the frame thread slides part of it (marquee.h)
+    sc::Marquee marquee;
+    double shift_drawn = std::nan("");  // how far it had slid when last drawn (not a number before that)
 };
+
+// A list as it is drawn at `clock` (Python's perf_counter() seconds): a marquee's moving part slid there.
+int draw_list_now(sc_device *dev, uint64_t id, DrawList &d, double clock) {
+    if (!d.moving || d.count < 0) return sc_source_draws(dev, id, d.width, d.height, d.items.data(), d.count);
+    const double shift = sc::marquee_shift(d.marquee, clock);
+    std::vector<sc_item> drawn;
+    sc::marquee_items(d.items, d.marquee, shift, drawn);
+    d.shift_drawn = shift;
+    return sc_source_draws(dev, id, d.width, d.height, drawn.data(), static_cast<int>(drawn.size()));
+}
 
 // A browser page's pictures in the browser helper's shared memory (sc_engine_source_shared; the writer is
 // app/browser_helper.py FrameSlot): a 64-byte header, u64 counter then u32 width, height and slot, and two slots
@@ -567,6 +582,8 @@ struct sc_engine {
     ComPtr<ID3D11Device> device_out;  // the device as encoders get it (sc_engine_device); none while rebuilding
     uint64_t detach_asked = 0, detach_done = 0;
     sc_engine_stats stats{};
+    sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -772,7 +789,7 @@ bool build(sc_engine &e) {
         e.lost = false;
         for (auto &[id, pic] : e.kept_sources) check(sc_source_upload(e.dev, id, pic.data.data(), &pic.how));
         for (auto &[id, d] : e.kept_draws)
-            check(sc_source_draws(e.dev, id, d.width, d.height, d.items.data(), d.count));
+            check(draw_list_now(e.dev, id, d, static_cast<double>(qpc()) / static_cast<double>(qpf())));
         for (auto &[id, look] : e.kept_looks) check(sc_look_set(e.dev, id, look.table.data(), look.n));
         for (auto &[id, m] : e.kept_masks)
             check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
@@ -846,7 +863,7 @@ void show_preview(sc_engine &e, const PreviewCfg &cfg, PreviewGpu &pg, int64_t n
         pg.retry_at = now + qpf();
         return;
     }
-    if (!picture_due(cfg.max_fps, pg.last, now)) return;
+    if (!picture_due(e.budget.cap(cfg.max_fps), pg.last, now)) return;
     RECT rc;
     if (!GetClientRect(cfg.hwnd, &rc)) return;
     const int w = rc.right - rc.left, h = rc.bottom - rc.top;
@@ -1035,7 +1052,7 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         out.drawn = r.drawn[s];
         ++out.seq;
     }
-    if (hold || !picture_due(want.max_fps, r.last, now)) return;
+    if (hold || !picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
     if (r.target.width != want.width || r.target.height != want.height) {
         r = Reader();
         check(make_target(dev.device.Get(), want.width, want.height, r.target));
@@ -1373,12 +1390,12 @@ bool canvas_taken(sc_engine &e, int index, const Watch &watch, const bool *due,
     for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o) {
         if (due[o]) return true;
     }
-    if (watch.width > 0 && picture_due(watch.max_fps, e.readers[index].last, now)) return true;
+    if (watch.width > 0 && picture_due(e.budget.cap(watch.max_fps), e.readers[index].last, now)) return true;
     for (const PreviewCfg &cfg : previews) {
         if (cfg.canvas != index) continue;
         const auto found = e.shown.find(cfg.id);
         if (found == e.shown.end()) return true;
-        if (now >= found->second.retry_at && picture_due(cfg.max_fps, found->second.last, now)) return true;
+        if (now >= found->second.retry_at && picture_due(e.budget.cap(cfg.max_fps), found->second.last, now)) return true;
     }
     return false;
 }
@@ -1822,9 +1839,10 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         }
     }
     // Sources drawn from a list (after the pictures above, which the lists use).
+    const double list_clock = static_cast<double>(now) / static_cast<double>(qpf());  // Python's perf_counter()
     for (auto &[id, d] : draws) {
         at(e, "drawing a source's list", id);
-        check(sc_source_draws(e.dev, id, d.width, d.height, d.items.data(), d.count));
+        check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
         if (d.count < 0) {
             e.kept_draws.erase(id);
@@ -1832,6 +1850,17 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
             e.kept_sources.erase(id);
             e.kept_draws[id] = std::move(d);
         }
+    }
+    // Marquees slide on their own (Ticker's words): drawn again once they have moved half a pixel, and only then,
+    // so a slow one doesn't redraw its canvas every frame. Lazily: the list is drawn for the next canvas needing it.
+    for (auto &[id, d] : e.kept_draws) {
+        if (!d.moving || d.count < 0) continue;
+        double moved = std::fabs(sc::marquee_shift(d.marquee, list_clock) - d.shift_drawn);
+        if (d.marquee.period > 0.0f) moved = std::min(moved, static_cast<double>(d.marquee.period) - moved);
+        if (!std::isnan(d.shift_drawn) && moved < sc::MARQUEE_STEP_PX) continue;
+        at(e, "sliding a source's list", id);
+        check(draw_list_now(e.dev, id, d, list_clock));
+        changed.insert(id);
     }
     for (auto &[id, look] : looks) {
         check(sc_look_set(e.dev, id, look.table.data(), look.n));
@@ -2059,6 +2088,11 @@ void tick(sc_engine &e) {
             s.render_ms_max = std::max(s.render_ms_max, ms);
         }
         if (drew && e.frame_held) ++s.late;  // a frame time nothing was drawn for
+        if (drew && e.budget.feed(ms, 1000.0 * e.rate_den / std::max(1, e.rate_num), s.late - e.budget_late, seconds))
+            log_line(SC_LOG_INFO, e.budget.what());
+        e.budget_late = s.late;
+        s.budget_step = e.budget.step();
+        s.preview_cap_fps = e.budget.cap_fps();
         s.presented += presented;
         s.preview_skips += skipped;
         s.canvases = static_cast<int>(std::count_if(std::begin(e.gpu), std::end(e.gpu), [](sc_canvas *c) { return c != nullptr; }));
@@ -2437,6 +2471,40 @@ SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int
         d.height = height;
         d.count = width > 0 && height > 0 ? count : -1;
         if (d.count > 0) d.items.assign(items, items + count);
+        std::lock_guard<std::mutex> lock(engine->state);
+        engine->uploads.erase(id);  // the list is newer than a picture sent before it
+        engine->forgets.erase(id);
+        engine->draws[id] = std::move(d);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_engine_source_marquee(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
+                                    const float *widths, int count, int moving_from, float px_per_s, float clip_x0,
+                                    float clip_x1, float period, double t0) {
+    return engine_call(engine, "sc_engine_source_marquee", [&]() -> int {
+        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_marquee: no id");
+        if (count > 4096 || (count > 0 && (!items || !widths)) || width > 8192 || height > 8192)
+            return fail(SC_ERR_ARGUMENT, "sc_engine_source_marquee: too big, or no items");
+        if (moving_from < 0 || moving_from > std::max(0, count) || !std::isfinite(px_per_s) ||
+            !std::isfinite(clip_x0) || !std::isfinite(clip_x1) || !std::isfinite(period) || period < 0.0f ||
+            !std::isfinite(t0))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_source_marquee: bad slide");
+        DrawList d;
+        d.width = width;
+        d.height = height;
+        d.count = width > 0 && height > 0 ? count : -1;
+        if (d.count > 0) {
+            d.items.assign(items, items + count);
+            d.moving = true;
+            d.marquee.moving_from = moving_from;
+            d.marquee.px_per_s = px_per_s;
+            d.marquee.clip_x0 = clip_x0;
+            d.marquee.clip_x1 = clip_x1;
+            d.marquee.period = period;
+            d.marquee.t0 = t0;
+            d.marquee.widths.assign(widths, widths + count);
+        }
         std::lock_guard<std::mutex> lock(engine->state);
         engine->uploads.erase(id);  // the list is newer than a picture sent before it
         engine->forgets.erase(id);

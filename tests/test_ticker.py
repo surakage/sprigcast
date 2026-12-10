@@ -90,6 +90,7 @@ def test_slides_round_and_round(tk):
 
 def test_engine_gets_a_list(tk, monkeypatch):
     monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "MARQUEE", False)  # (an engine that can't slide: a list every frame)
     source = create_source("ticker", "t", {"messages": "Hello"})
     d = source.video_frame()
     assert isinstance(d, drawn.Drawn)
@@ -170,3 +171,34 @@ def test_starts_along_the_bottom_edge(tk):
     assert (wide.x, wide.y, wide.scale) == (0, 1080 - 56, 1.0)
     tall = _free_spot(Canvas(id="v", width=1080, height=1920), (tk.W, 56), "bottom_edge", None, None, [], "t")
     assert tall.scale == 1080 / tk.W and tall.y + 56 * tall.scale < 1920  # above a phone app's buttons
+
+
+def test_an_engine_that_slides_gets_the_words_once(tk, monkeypatch):
+    """Hemlock idea 2 (user 2026-12-10): the engine slides the words itself (Engine.source_marquee), so the ticker
+    hands over one list when its words or look change, not one up to 60 times a second; and it shows the same as
+    the list it made before, wherever the words have got to."""
+    import time as clock
+
+    now = [100.0]
+    monkeypatch.setattr(tk.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "MARQUEE", True)
+    source = create_source("ticker", "t", {"messages": "Hello\nThere", "speed": 6})
+    d = source.video_frame()
+    assert isinstance(d, drawn.Marquee) and d.moving_from == 1 and d.items()[0][0] == "ticker:t:bar"
+    for _ in range(5):
+        now[0] += 0.3
+        assert source.video_frame() is None  # the engine slides it: nothing more from Python
+    bar = source._bar
+    k = bar.width / tk.W
+    assert d.px_per_s == pytest.approx(tk.speed(source.settings) * bar.detail / k)
+    assert (d.clip_x0, d.clip_x1, d.period) == pytest.approx((bar.room[0] / k, bar.room[1] / k, bar.period / k))
+    assert d.t0 == pytest.approx(clock.perf_counter(), abs=0.5)  # (the slide's start, on perf_counter's clock)
+    for slid in (0, 37, bar.period + 5):  # where the old list had each piece, the slid one has it too
+        moving = d.at(d.t0 + slid / (d.px_per_s * k)).items()[1:]
+        expected = tk.listed(bar, slid, "ticker:t").items()[1:]
+        assert len(moving) == len(expected)
+        for got, want in zip(sorted(moving, key=lambda i: i[2]), sorted(expected, key=lambda i: i[2])):
+            assert got[0] == want[0] and got[2] == pytest.approx(want[2], abs=1 / k + 0.01)
+    source.update({**source.settings, "messages": "Three"})
+    assert isinstance(source.video_frame(), drawn.Marquee)  # new words: a new list
