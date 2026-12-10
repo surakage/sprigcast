@@ -278,6 +278,7 @@ class NativeCanvases:
         self._card_told = False
         self._tell_card()
         drawn.ENGINE = True  # store plugins may hand over lists of pictures (core/drawn.py)
+        drawn.MARQUEE = hasattr(self.engine, "source_marquee")  # ...and sliding ones (the News ticker)
 
     def _tell_card(self) -> None:
         """Browser pages are drawn on the engine's card (sources/browser.use_card), once it has a device."""
@@ -440,6 +441,12 @@ class NativeCanvases:
             kept, held = kept + 1, held + arts[art_key][2]
             if kept > self.SPARE_ARTS or held > self.SPARE_BYTES:
                 self._guard("art", self.engine.forget, arts.pop(art_key)[0])
+        if isinstance(picture, drawn.Marquee) and drawn.MARQUEE:
+            # (items() keeps the places' order and leaves none out here: still ones first, moving ones unclipped)
+            self._guard("marquee", self.engine.source_marquee, source_id, picture.width, picture.height, items,
+                        picture.moving_from, picture.px_per_s, picture.clip_x0, picture.clip_x1, picture.period,
+                        picture.t0)
+            return
         self._guard("draws", self.engine.draws, source_id, picture.width, picture.height, items)
 
     def _forget_arts(self, source_id: str) -> None:

@@ -161,6 +161,43 @@ def test_art_goes_to_the_card_once(monkeypatch):
     assert not bridge._arts and ("forget", "s") in calls
 
 
+
+def test_a_sliding_list_goes_to_the_engine_once_to_slide_itself(monkeypatch):
+    """Hemlock idea 2 (2026-12-10): a Marquee goes to Engine.source_marquee (Oak PR 1595), still places first."""
+    from sprigcast.render import native_bridge
+
+    calls = []
+
+    class Engine:
+        def upload(self, source_id, frame, order, size, keep=False):
+            calls.append(("upload", source_id))
+
+        def draws(self, source_id, w, h, items):
+            calls.append(("draws", source_id))
+
+        def source_marquee(self, source_id, w, h, items, moving_from, px_per_s, x0, x1, period, t0):
+            calls.append(("marquee", source_id, [i[0] for i in items], moving_from, px_per_s, x0, x1, period, t0))
+
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.engine, bridge.failed = Engine(), False
+    bridge._arts, bridge._last_upload, bridge._media, bridge._lists = {}, {}, {}, 0
+    d = drawn.Marquee(400, 40)
+    d.image("bar", _picture(400, 40), 0, 0, 400, 40)
+    d.start_sliding(30.0, 50.0, 390.0, 220.0, 12.5)
+    d.image("a", _picture(100, 40), 390, 0, 100, 40)
+    d.image("b", _picture(120, 40), 490, 0, 120, 40)
+    monkeypatch.setattr(drawn, "MARQUEE", True)
+    bridge.draw_list("t", d)
+    assert calls[-1] == ("marquee", "t", ["t/art/bar", "t/art/a", "t/art/b"], 1, 30.0, 50.0, 390.0, 220.0, 12.5)
+    monkeypatch.setattr(drawn, "MARQUEE", False)  # an engine without it: drawn as a list where the words are now
+    bridge.draw_list("t", d)
+    assert calls[-1] == ("draws", "t")
+    seen = d.at(12.5 + 2.0)  # 60 units on: every copy inside the room, none past it
+    shown = [p for p in seen.items() if p[0] != "bar"]
+    assert shown and all(50.0 - 0.01 <= x and x + w <= 390.0 + 0.01 for _key, _img, x, _y, w, *_ in shown)
+    assert sum(w for _key, _img, _x, _y, w, *_ in shown) == pytest.approx(340.0, abs=1.0)  # the room stays full
+
+
 @needs_engine
 def test_the_engine_draws_a_list_like_python_paints_it(snap):
     from sprigcast.core.scene import Scene, SceneItem

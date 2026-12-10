@@ -47,7 +47,7 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ticker", "name": "News ticker", "version": 2, "adds": "Source",
+PLUGIN = {"id": "ticker", "name": "News ticker", "version": 3, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A thin bar along the bottom that scrolls your own news: schedule changes, socials, "
                    "shout-outs.",
@@ -311,6 +311,24 @@ def frame(drawn_bar: Pieces, slid: int) -> np.ndarray:
     return out
 
 
+def sliding(drawn_bar: Pieces, px_per_s: float, t0: float, key: str) -> drawn.Marquee:
+    """The bar for an engine that slides it itself (Engine.source_marquee): the bar once, then each piece once,
+    one after another from the right of the room at t0 (perf_counter), sliding left px_per_s box units a second and
+    coming round every period, as places() would put them. Handed over only when the words or look change."""
+    k = drawn_bar.width / W
+    H = drawn_bar.height / k
+    d = drawn.Marquee(W, round(H))
+    d.image(f"{key}:bar", drawn_bar.base_image, 0, 0, W, H)
+    r0, r1 = drawn_bar.room
+    d.start_sliding(px_per_s / k, r0 / k, r1 / k, drawn_bar.period / k, t0)
+    at = r1
+    for i, piece in enumerate(drawn_bar.pieces):
+        pw = piece.shape[1]
+        d.image(f"{key}:{i}", drawn_bar.images[i], at / k, 0, pw / k, H)
+        at += pw
+    return d
+
+
 def listed(drawn_bar: Pieces, slid: int, key: str) -> drawn.Drawn:
     """The same as a list for the engine: the bar once, then each piece where it shows (nothing is painted)."""
     k = drawn_bar.width / W
@@ -338,8 +356,10 @@ def _run(job, *args):
 
 @register(KIND)
 class TickerSource(Source):
-    """The words are drawn on the pictures lane when they change; video_frame only slides them along, and hands
-    over a new frame only when they've moved a whole pixel (at most MOST_FPS a second)."""
+    """The words are drawn on the pictures lane when they change. With the native engine they're handed over once
+    and the engine slides them itself (Hemlock idea 2, user 2026-12-10: Python did that up to 60 times a second);
+    otherwise video_frame slides them along and hands over a new frame only when they've moved a whole pixel (at
+    most MOST_FPS a second)."""
 
     label = "News ticker"
     defaults = {"messages": DEFAULT_MESSAGES, "label": "News", "speed": 4, "bar_height": BAR_H, "separator": "dot",
@@ -430,6 +450,13 @@ class TickerSource(Source):
         if bar is None:
             return None  # being drawn: what's on screen stays a tick or two
         now = time.monotonic()
+        if drawn.slides():  # the engine slides the words itself: a new list only when they or the look change
+            key = ("sliding", id(bar), speed(self.settings), self._since)
+            if key == self._shown:
+                return None
+            self._shown = key
+            t0 = time.perf_counter() - (now - self._since)  # (the slide's start on the engine's clock)
+            return sliding(bar, speed(self.settings) * bar.detail, t0, f"ticker:{self.id}")
         if now - self._last < 1.0 / MOST_FPS - 0.002 and self._shown is not None:
             return None
         slid = int((now - self._since) * speed(self.settings) * bar.detail)
