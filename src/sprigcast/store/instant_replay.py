@@ -58,7 +58,7 @@ SIZES = {"light": (1280, 720), "sharp": (1920, 1080)}
 TALL_W, TALL_H = 1080, 1920  # the vertical twin's box (its pictures are 720x1280 or 1080x1920)
 KEEP_LAST_S = 120.0  # a played replay's file is kept this long after it ends, for Save This Replay
 ANGLE_KEYS = ("angle_2", "angle_3")
-VERTICALS = (("own", "Its own (records the vertical canvas)"), ("fit", "The same replay, fitted"))
+VERTICALS = (("fit", "Fit (Free)"), ("own", "Own Picture (One More Encoder)"))
 CHAT_WHO = (("mods", "Mods"), ("vips", "VIPs and mods"), ("subs", "Subs, VIPs and mods"), ("everyone", "Everyone"))
 BITRATES = {"light": 5000, "sharp": 9000}  # kbps: replays are often slowed down, so a little extra
 IN_S, OUT_S = 0.9, 0.8  # the wipe in and out
@@ -852,7 +852,7 @@ class InstantReplaySource(Source):
         ("Replay", ("capture", "seconds", "speed", "quality")),
         ("Corner", ("corner", "corner_at", "corner_size")),
         ("Badge and Sound", ("badge", "replay_sound", "sound_level")),
-        ("Save and Vertical", ("auto_save", "vertical")),
+        ("Save and Vertical Screen", ("auto_save", "vertical")),
         ("More Angles", ANGLE_KEYS),
         ("Chat", ("chat_on", "chat_command", "chat_who", "cooldown")),
     )
