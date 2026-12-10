@@ -258,7 +258,9 @@ class CameraSender extends ChangeNotifier {
               'key': signal.link.key,
               'fingerprint': signal.link.fingerprint,
               'sound': mic,
-              'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
+              // the size picked for this share (720p = long side 1280), never more than SprigCast takes: a 720p
+              // share no longer encodes at 1920 (less heat and battery on the phone, less decoding on the PC)
+              'maxLongSide': min((caps!['maxLongSide'] as num?)?.toInt() ?? 1920, height >= 1080 ? 1920 : 1280),
               'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
               // HEVC when SprigCast plays it and the phone has a hardware encoder (else H.264, decided on the phone)
               'hevc': formats.contains('mpegts-hevc'),
