@@ -8,6 +8,7 @@ import 'api/client.dart';
 import 'api/model.dart';
 import 'api/pairing.dart';
 import 'log.dart';
+import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
@@ -198,6 +199,7 @@ class _RootState extends State<Root> {
     if (m == null) {
       return PairScreen(
         problem: problem,
+        onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
         onPair: (host, port, code) => setState(() {
           problem = null;
           _start(host, port, code: code);

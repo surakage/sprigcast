@@ -1,0 +1,287 @@
+// Join As A Guest: paste or scan the streamer's guest link, check the camera and mic, join. One guest per link.
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../guest/guest_call.dart';
+import 'scanner_error.dart';
+import 'theme.dart';
+
+class GuestScreen extends StatefulWidget {
+  const GuestScreen({super.key, this.room, this.makeCall, this.camera = true});
+
+  /// A room already known (a link the app was opened with); null asks for the link.
+  final String? room;
+
+  /// Tests hand in their own call.
+  final GuestCall Function(String room)? makeCall;
+  final bool camera;
+
+  @override
+  State<GuestScreen> createState() => _GuestScreenState();
+}
+
+class _GuestScreenState extends State<GuestScreen> {
+  final link = TextEditingController();
+  final name = TextEditingController();
+  final renderer = RTCVideoRenderer();
+  bool rendererReady = false;
+  bool scanning = false;
+  String? linkNote;
+  GuestCall? call;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.room;
+    if (r != null) _open(r);
+  }
+
+  Future<void> _open(String room) async {
+    final c = widget.makeCall?.call(room) ?? GuestCall(room);
+    c.addListener(_changed);
+    setState(() {
+      call = c;
+      scanning = false;
+      linkNote = null;
+    });
+    if (widget.makeCall == null && !kIsWeb) {
+      await renderer.initialize();
+      rendererReady = true;
+      if (await c.preview() && mounted) setState(() => renderer.srcObject = c.stream);
+    }
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    if (rendererReady && call?.stream != null && renderer.srcObject != call!.stream) renderer.srcObject = call!.stream;
+    setState(() {});
+  }
+
+  void _useLink(String text) {
+    final room = guestRoom(text);
+    if (room == null) {
+      setState(() => linkNote = "That isn't a SprigCast guest link. It looks like guest.slothbloom.com/g/…");
+      return;
+    }
+    _open(room);
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    link.text = text;
+    _useLink(text);
+  }
+
+  void _scanned(BarcodeCapture capture) {
+    for (final b in capture.barcodes) {
+      final room = guestRoom(b.rawValue ?? '');
+      if (room != null) {
+        _open(room);
+        return;
+      }
+    }
+    setState(() => linkNote = "That code isn't a SprigCast guest link.");
+  }
+
+  @override
+  void dispose() {
+    call?.removeListener(_changed);
+    call?.dispose();
+    if (rendererReady) {
+      renderer.srcObject = null;
+      renderer.dispose();
+    }
+    link.dispose();
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = call;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Canopy.chrome,
+        foregroundColor: Canopy.bright,
+        title: Text(
+          'Join As A Guest',
+          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+        ),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24),
+          children: c == null ? _askLink() : _greenRoom(c),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _askLink() => [
+    Text(
+      "Paste the guest link the streamer sent you, or scan its code. Your camera and mic go straight to the "
+      "streamer's SprigCast.",
+      style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
+    ),
+    SizedBox(height: 14),
+    TextField(
+      key: const Key('guestLink'),
+      controller: link,
+      keyboardType: TextInputType.url,
+      onSubmitted: _useLink,
+      style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+      decoration: _box('guest.slothbloom.com/g/…'),
+    ),
+    SizedBox(height: 10),
+    Row(
+      children: [
+        Expanded(
+          child: CanopyButton.job(Canopy.apply, label: 'Paste', icon: Icons.content_paste_rounded, onTap: _paste),
+        ),
+        SizedBox(width: 10),
+        Expanded(
+          child: CanopyButton.job(Canopy.save, label: 'Next', onTap: () => _useLink(link.text)),
+        ),
+      ],
+    ),
+    if (widget.camera && !kIsWeb) ...[
+      SizedBox(height: 10),
+      if (scanning)
+        Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: SizedBox(
+              width: 240,
+              height: 240,
+              child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError),
+            ),
+          ),
+        ),
+      TextButton(
+        onPressed: () => setState(() => scanning = !scanning),
+        child: Text(
+          scanning ? 'Stop Scanning' : 'Scan A Code Instead',
+          style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+        ),
+      ),
+    ],
+    if (linkNote != null) ...[
+      SizedBox(height: 8),
+      Text(
+        linkNote!,
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Canopy.warn, fontSize: 15),
+      ),
+    ],
+  ];
+
+  List<Widget> _greenRoom(GuestCall c) {
+    final joined = c.inCall;
+    final live = c.state == GuestState.live;
+    final bad = c.state == GuestState.failed;
+    return [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Container(
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (rendererReady && c.stream != null)
+                  RTCVideoView(renderer, mirror: !c.back, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+                else
+                  Center(child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 40)),
+                if (live)
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
+                      child: Text(
+                        'ON WITH THE STREAMER',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      SizedBox(height: 10),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          Chip2(label: c.back ? 'Back Camera' : 'Front Camera', on: true, onTap: c.flip),
+          Chip2(label: c.mic ? 'Mic On' : 'Mic Off', on: c.mic, onTap: c.toggleMic),
+        ],
+      ),
+      SizedBox(height: 12),
+      if (!joined) ...[
+        TextField(
+          key: const Key('guestName'),
+          controller: name,
+          maxLength: 40,
+          textCapitalization: TextCapitalization.words,
+          style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
+          decoration: _box('Your Name'),
+        ),
+        SizedBox(height: 6),
+      ],
+      Text(
+        c.note,
+        key: const Key('guestNote'),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: bad ? Canopy.bad : Canopy.bright, fontSize: 15.5, fontWeight: FontWeight.w700),
+      ),
+      if (c.tips) ...[
+        SizedBox(height: 6),
+        for (final t in guestTips)
+          Padding(
+            padding: EdgeInsets.only(top: 3),
+            child: Text('• $t', style: TextStyle(color: Canopy.muted, fontSize: 14.5)),
+          ),
+      ],
+      SizedBox(height: 12),
+      if (joined)
+        CanopyButton.job(Canopy.remove, label: 'Leave', big: true, onTap: c.leave)
+      else
+        CanopyButton.job(
+          Canopy.save,
+          label: c.state == GuestState.idle ? 'Join' : 'Join Again',
+          big: true,
+          onTap: c.state == GuestState.starting ? null : () => c.join(name.text),
+        ),
+      SizedBox(height: 10),
+      Text(
+        'One guest per link. The streamer sees and hears you; you watch their stream to see them.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Canopy.muted, fontSize: 13.5),
+      ),
+    ];
+  }
+
+  InputDecoration _box(String hint) => InputDecoration(
+    hintText: hint,
+    counterText: '',
+    hintStyle: TextStyle(color: Canopy.muted),
+    filled: true,
+    fillColor: Canopy.chrome,
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
+    ),
+  );
+}
