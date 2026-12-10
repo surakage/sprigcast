@@ -35,6 +35,8 @@ final class AudioEncoder {
   private var failed = false
   /// Loudest sample since the last read (0...1), for the log's level line.
   var peak: Float = 0
+  /// Loudest sample since the meter last read it (0...1), for the app's sound meter (about 10 a second).
+  var meter: Float = 0
 
   func encode(_ sample: CMSampleBuffer) {
     guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
@@ -119,13 +121,16 @@ final class AudioEncoder {
     }
     if error != nil || out.frameLength == 0 { return }
     // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
+    var loudest: Float = 0
     for ch in 0..<Int(pcm.channelCount) {
       let p = out.floatChannelData![ch]
       for i in 0..<Int(out.frameLength) {
         p[i] = max(-1, min(1, p[i] * Self.headroom))
-        peak = max(peak, abs(p[i]))
+        loudest = max(loudest, abs(p[i]))
       }
     }
+    peak = max(peak, loudest)
+    meter = max(meter, loudest)
     if overlap > 0 {
       guard overlap < Int(out.frameLength) else { return }  // all of it already covered: still silent
       let left = Int(out.frameLength) - overlap

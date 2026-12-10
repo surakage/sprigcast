@@ -132,6 +132,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
     if let link = DirectLink.load(group: appGroup) {
       let stream = DirectStream(link: link)
       stream.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
+      // the phone's sound level for the app's meter: App Group value + a Darwin note (the app passes it to Dart)
+      stream.onLevel = { level in
+        UserDefaults(suiteName: appGroup)?.set(level, forKey: "screenLevel")
+        CFNotificationCenterPostNotification(
+          CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("com.slothbloom.sprigcast.level" as CFString),
+          nil, nil, true)
+      }
       direct = stream
       stream.start()
       return

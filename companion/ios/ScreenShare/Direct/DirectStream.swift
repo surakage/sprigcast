@@ -52,6 +52,9 @@ struct DirectLink {
 
 final class DirectStream {
   var onEnd: ((String, Bool) -> Void)?  // why, forget the link (see StreamUploader.onEnd)
+  /// The sound's loudest sample (0...1) about 10 times a second, for the app's meter (0 while paused or silent).
+  var onLevel: ((Float) -> Void)?
+  private var meterTicks = 0
 
   private let video: VideoEncoder
   private let audio: AudioEncoder?
@@ -137,6 +140,7 @@ final class DirectStream {
       self?.audio?.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
       self?.resendIfStill()
       self?.checkLoad()
+      self?.reportLevel()
     }
     timer.resume()
     idle = timer
@@ -230,6 +234,16 @@ final class DirectStream {
     case .right, .rightMirrored: return 3
     default: return 0
     }
+  }
+
+  /// On [work], every other 50 ms tick: the meter's level since the last report.
+  private func reportLevel() {
+    guard let onLevel, let audio else { return }
+    meterTicks += 1
+    guard meterTicks % 2 == 0 else { return }
+    let level = paused ? 0 : audio.meter
+    audio.meter = 0
+    onLevel(level)
   }
 
   /// SprigCast asked for a keyframe (phone.keyframe: its player lost the picture or just opened).

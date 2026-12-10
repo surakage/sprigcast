@@ -64,6 +64,8 @@ enum StorefrontChannel {
 ///                      cancelled: Bool (the Start Broadcast sheet was closed without starting; state "ended")}
 ///                     state/note come from the extension: why it ended, in words for the user
 ///   stop           -> asks the running broadcast to end (no-op if none)
+///   and calls Dart's "event" {state: "level", note: "0.412"} about 10 times a second while a direct share sends
+///   sound (the loudest sample of the last 0.1 s, for the meter)
 ///   pause {on}     -> Privacy Pause (direct share): SprigCast gets a dark "Screen paused" picture and silence
 ///   keyframe       -> SprigCast asked for a keyframe (phone.keyframe): passed to the extension
 ///   health {behindMs} -> SprigCast's lag (phone.health): passed to the extension, which steers its bitrate
@@ -78,8 +80,21 @@ enum ShareChannel {
   private static var sheetSeen = false
   private static var sheetGoneAt: Date?
 
+  private static var levelChannel: FlutterMethodChannel?
+
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/share", binaryMessenger: messenger)
+    levelChannel = channel
+    // the extension's sound level (about 10 a second while a direct share has sound) -> Dart "event" level
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), nil,
+      { _, _, _, _, _ in
+        let level = UserDefaults(suiteName: ShareChannel.group)?.float(forKey: "screenLevel") ?? 0
+        DispatchQueue.main.async {
+          ShareChannel.levelChannel?.invokeMethod(
+            "event", arguments: ["state": "level", "note": String(format: "%.3f", level)])
+        }
+      }, "com.slothbloom.sprigcast.level" as CFString, nil, .deliverImmediately)
     channel.setMethodCallHandler { call, result in
       let defaults = UserDefaults(suiteName: group)
       switch call.method {
