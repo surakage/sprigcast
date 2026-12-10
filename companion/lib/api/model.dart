@@ -84,7 +84,7 @@ class CompanionModel extends ChangeNotifier {
 
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
-      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper);
+      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb);
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
@@ -213,6 +213,8 @@ class CompanionModel extends ChangeNotifier {
     if (!features.contains('phone.cameras')) return;
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
+    // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
+    if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
       final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
