@@ -8,6 +8,7 @@
 #include "packet_times.h"
 #include "ffmpeg.h"
 #include "writer.h"
+#include "big_file.h"
 
 #if defined(_WIN32)
 #  include <d3d11.h>
@@ -66,6 +67,12 @@ std::string env_text(const char *name) {
     const char *value = std::getenv(name);
     return value ? std::string(value) : std::string();
 #endif
+}
+
+// Recordings written in big steps (big_file.h) unless SPRIGCAST_NO_BIG_WRITES=1.
+bool big_writes() {
+    const std::string off = env_text("SPRIGCAST_NO_BIG_WRITES");
+    return off.empty() || off == "0";
 }
 
 struct Error : std::runtime_error {
@@ -326,7 +333,9 @@ void Core::open() {
     }
     if (!(out->oformat->flags & AVFMT_NOFILE)) {
         AVIOInterruptCB stop{interrupted, this};
-        must(ff.avio_open2(&out->pb, target.c_str(), AVIO_FLAG_WRITE, &stop, nullptr), "opening it");
+        must(packets ? ff.avio_open2(&out->pb, target.c_str(), AVIO_FLAG_WRITE, &stop, nullptr)
+                     : sc::open_output(&out->pb, target, &stop, big_writes()),
+             "opening it");
     }
     AVDictionary *muxing = nullptr;
     if (!format_options.empty()) ff.av_dict_parse_string(&muxing, format_options.c_str(), "=", "\n", 0);
@@ -1604,7 +1613,7 @@ void File::open_part(double seconds) {
         if (title && from.size() > 2) ff.av_dict_set(&st->metadata, "title", title->value, 0);
     }
     if (!(out->oformat->flags & AVFMT_NOFILE))
-        must(ff.avio_open2(&out->pb, target.c_str(), AVIO_FLAG_WRITE, nullptr, nullptr), "opening the file");
+        must(sc::open_output(&out->pb, target, nullptr, big_writes()), "opening the file");
     AVDictionary *muxing = nullptr;
     if (!options.empty()) ff.av_dict_parse_string(&muxing, options.c_str(), "=", "\n", 0);
     const int header = ff.avformat_write_header(out, &muxing);
@@ -1668,9 +1677,10 @@ void File::finish_part() {
     AVFormatContext *ctx = out;
     out = nullptr;
     const int r = ff.av_write_trailer(ctx);
-    if (!(ctx->oformat->flags & AVFMT_NOFILE) && ctx->pb) ff.avio_closep(&ctx->pb);
+    const int closed = (!(ctx->oformat->flags & AVFMT_NOFILE) && ctx->pb) ? sc::close_output(&ctx->pb) : 0;
     ff.avformat_free_context(ctx);
     if (r < 0) throw WriteError("writing the file's ending: " + av_text(r));
+    if (closed < 0) throw WriteError("closing the file: " + av_text(closed));
 }
 
 void File::write(const Link::Packet &p) {
@@ -1776,7 +1786,7 @@ void File::run() {
     if (!faulted) {
         try {
             if (out) {  // it failed part way: what's on the disk stays as it is
-                if (!(out->oformat->flags & AVFMT_NOFILE) && out->pb) ff.avio_closep(&out->pb);
+                if (!(out->oformat->flags & AVFMT_NOFILE) && out->pb) sc::close_output(&out->pb);
                 ff.avformat_free_context(out);
                 out = nullptr;
             }
@@ -1806,7 +1816,7 @@ void Core::close_all(bool trailer) {
         const int r = ff.av_write_trailer(out);
         if (r < 0) set_failed("writing the file's ending: " + av_text(r));
     }
-    if (out && !(out->oformat->flags & AVFMT_NOFILE) && out->pb) ff.avio_closep(&out->pb);
+    if (out && !(out->oformat->flags & AVFMT_NOFILE) && out->pb) sc::close_output(&out->pb);
     if (out) ff.avformat_free_context(out);
     out = nullptr;
     if (venc) ff.avcodec_free_context(&venc);
@@ -2968,7 +2978,7 @@ SC_API int sc_clip_write(sc_clip *clip, const char *path, const char *format, co
             why = e.what();
         }
         if (f.out) {
-            if (!(f.out->oformat->flags & AVFMT_NOFILE) && f.out->pb) ff.avio_closep(&f.out->pb);
+            if (!(f.out->oformat->flags & AVFMT_NOFILE) && f.out->pb) sc::close_output(&f.out->pb);
             ff.avformat_free_context(f.out);
             f.out = nullptr;
         }
