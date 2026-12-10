@@ -67,10 +67,14 @@ void main() {
 
     await event({'state': 'size', 'note': '720x1280'});
     expect(sender.previewAspect, closeTo(0.5625, 0.001));
+    expect(sender.liveSince, isNull);
     await event({'state': 'live', 'note': ''});
     expect(sender.state, Sending.live);
+    final since = sender.liveSince;
+    expect(since, isNotNull);
     await event({'state': 'paused', 'note': ''});
     expect(sender.state, Sending.waiting);
+    expect(sender.liveSince, since); // the share timer runs on through a pause
 
     await sender.flip();
     expect(calls.last.method, 'flip');
@@ -78,6 +82,7 @@ void main() {
     await sender.stop();
     expect(calls.last.method, 'stop');
     expect(sender.state, Sending.off);
+    expect(sender.liveSince, isNull);
     expect(sender.previewTexture, isNull);
   });
 

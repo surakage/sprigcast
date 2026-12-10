@@ -1,6 +1,8 @@
 // Camera and Screen: the phone's camera (and mic), or its screen, into a Phone Camera leaf in SprigCast. Connect the
 // leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
 // Camera and Screen each keep their own leaf, so both can go at once to two leaves.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -70,6 +72,7 @@ class _CameraTabState extends State<CameraTab> {
   void dispose() {
     // the sender stays with the slot: turning the phone or picking another tab never stops a share
     slot.removeListener(_changed);
+    _clock?.cancel();
     pin.dispose();
     super.dispose();
   }
@@ -78,6 +81,18 @@ class _CameraTabState extends State<CameraTab> {
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  /// Repaints the share timer once a second, only while a share is live and this tab is on screen.
+  Timer? _clock;
+
+  void _keepClock(bool on) {
+    if (on && _clock == null) {
+      _clock = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+    } else if (!on) {
+      _clock?.cancel();
+      _clock = null;
+    }
   }
 
   Future<void> _forget() async {
@@ -150,6 +165,9 @@ class _CameraTabState extends State<CameraTab> {
     final s = sender;
     if (s == null) return _connect();
     final sending = s.state != Sending.off && s.state != Sending.failed;
+    final since = s.liveSince;
+    _keepClock(since != null && TickerMode.valuesOf(context).enabled);
+    final time = since == null ? null : shareTime(DateTime.now().difference(since));
     final shown = MediaQuery.of(context);
     s.screenLongSide = (shown.size.longestSide * shown.devicePixelRatio).round();
     return ListView(
@@ -208,7 +226,11 @@ class _CameraTabState extends State<CameraTab> {
                         ),
                 ),
                 if (s.state == Sending.live)
-                  const Positioned(top: 12, left: 12, child: OnAirPill(label: 'IN SPRIGCAST', filled: true)),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: OnAirPill(label: time == null ? 'IN SPRIGCAST' : 'IN SPRIGCAST · $time', filled: true),
+                  ),
               ],
             ),
           ),
@@ -245,6 +267,8 @@ class _CameraTabState extends State<CameraTab> {
         Text(
           screen && s.phoneSound == false && sending && s.mic
               ? "${s.note}\nPhone sound didn't start (it needs Android 10 or later)."
+              : s.state == Sending.live && s.note == 'Live in SprigCast' && time != null
+              ? 'Live in SprigCast for $time'
               : s.note,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -286,7 +310,10 @@ class _CameraTabState extends State<CameraTab> {
         CanopyButton.job(
           sending ? Canopy.remove : Canopy.save,
           big: true,
-          label: screen ? (sending ? 'Stop Sharing' : 'Share My Screen') : (sending ? 'Stop Sending' : 'Start Sending'),
+          // after a share that ended on its own (Wi-Fi, PC gone, Android stopped it): one tap starts it again
+          label: screen
+              ? (sending ? 'Stop Sharing' : (s.state == Sending.failed ? 'Share Again' : 'Share My Screen'))
+              : (sending ? 'Stop Sending' : (s.state == Sending.failed ? 'Send Again' : 'Start Sending')),
           onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
         ),
         const SizedBox(height: 8),
@@ -504,4 +531,10 @@ class _LeafRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "0:42", "12:05", "1:02:05": how long a share has been live.
+String shareTime(Duration d) {
+  final h = d.inHours, m = d.inMinutes % 60, sec = (d.inSeconds % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
 }
