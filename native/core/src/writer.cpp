@@ -6,8 +6,10 @@
 // (tests/test_native_writer.py).
 #include "base.h"
 #include "packet_times.h"
+#include "regions.h"
 #include "ffmpeg.h"
 #include "writer.h"
+#include "big_file.h"
 
 #if defined(_WIN32)
 #  include <d3d11.h>
@@ -66,6 +68,12 @@ std::string env_text(const char *name) {
     const char *value = std::getenv(name);
     return value ? std::string(value) : std::string();
 #endif
+}
+
+// Recordings written in big steps (big_file.h) unless SPRIGCAST_NO_BIG_WRITES=1.
+bool big_writes() {
+    const std::string off = env_text("SPRIGCAST_NO_BIG_WRITES");
+    return off.empty() || off == "0";
 }
 
 struct Error : std::runtime_error {
@@ -177,6 +185,7 @@ struct Core {
         int64_t pts = 0, count = 1;  // written as frames pts .. pts + count - 1 (more than one: a hole filled)
         FramePtr frame;
         bool key = false;            // sc_writer_keyframe was asked before it came: it starts a keyframe
+        std::vector<sc::RegionBox> regions;  // writer_regions: what moved in it (an encoder hint, may be empty)
     };
     std::deque<Picture> pictures;
     std::vector<std::deque<std::vector<float>>> sounds;          // per track, blocks not yet taken
@@ -250,6 +259,10 @@ struct Core {
     int64_t cc_pictures = 0;
     int held_max = 0, held_buffer = 0;  // a lower max rate waiting one picture for the bitrate (writer thread)
     bool key_next = false;  // sc_writer_keyframe: the next picture queued starts a keyframe (under `lock`)
+    std::vector<sc::RegionBox> regions_next;  // writer_regions: for the next picture queued (under `lock`)
+    std::atomic<bool> regions_ok{false};      // this encoder takes them (regions_taken_by)
+    const std::vector<sc::RegionBox> *regions_now = nullptr;  // the picture being encoded's (writer thread)
+    bool hint(AVFrame *frame);
     // sc_writer_switch_encoder: the encoder and options to change to before the next picture (under `lock`)
     bool switch_wanted = false;
     std::string switch_codec, switch_options;
@@ -332,7 +345,9 @@ void Core::open() {
     }
     if (!(out->oformat->flags & AVFMT_NOFILE)) {
         AVIOInterruptCB stop{interrupted, this};
-        must(ff.avio_open2(&out->pb, target.c_str(), AVIO_FLAG_WRITE, &stop, nullptr), "opening it");
+        must(packets ? ff.avio_open2(&out->pb, target.c_str(), AVIO_FLAG_WRITE, &stop, nullptr)
+                     : sc::open_output(&out->pb, target, &stop, big_writes()),
+             "opening it");
     }
     AVDictionary *muxing = nullptr;
     if (!format_options.empty()) ff.av_dict_parse_string(&muxing, format_options.c_str(), "=", "\n", 0);
@@ -364,6 +379,7 @@ void Core::open() {
 
 // The video encoder: on the card (hw_frames) or taking pictures from memory, NV12 or else I420.
 void Core::open_video(const AVCodec *codec, bool global) {
+    regions_ok = sc::regions_taken_by(codec->name);
     codec_id = static_cast<int>(codec->id);
     for (int attempt = 0; attempt < 2; ++attempt) {  // NV12 first, then I420 for an encoder without it
         venc = ff.avcodec_alloc_context3(codec);
@@ -558,10 +574,33 @@ void Core::encode_video(AVFrame *frame, bool key) {
         throw Error("encoding a picture: a deliberate fault (SPRIGCAST_WRITER_FAULT)");
     }
     const bool captioned = frame && caption(frame);
+    const bool hinted = frame && hint(frame);
+    regions_now = nullptr;
     const int sent = ff.avcodec_send_frame(venc, frame);
     if (captioned) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_A53_CC);  // the frame goes back to its pool
+    if (hinted) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_REGIONS_OF_INTEREST);
     must(sent, "encoding a picture");
     write_packets(venc, vstream);
+}
+
+// What moved in this picture (writer_regions) as regions of interest: the encoder spends its bits there and fewer
+// on what stayed still. False when none were added.
+bool Core::hint(AVFrame *frame) {
+    if (!regions_now || regions_now->empty() || !regions_ok.load()) return false;
+    const auto &boxes = *regions_now;
+    AVFrameSideData *data = ff.av_frame_new_side_data(frame, AV_FRAME_DATA_REGIONS_OF_INTEREST,
+                                                      boxes.size() * sizeof(AVRegionOfInterest));
+    if (!data) return false;
+    auto *roi = reinterpret_cast<AVRegionOfInterest *>(data->data);
+    for (size_t i = 0; i < boxes.size(); ++i) {
+        roi[i].self_size = sizeof(AVRegionOfInterest);
+        roi[i].top = boxes[i].top;
+        roi[i].bottom = boxes[i].bottom;
+        roi[i].left = boxes[i].left;
+        roi[i].right = boxes[i].right;
+        roi[i].qoffset = AVRational{-1, 5};  // a little better than the rest (-1 would be the best it can)
+    }
+    return true;
 }
 
 // The next CEA-608 pair as A/53 caption data on this picture (one pair a picture, every other one above 30 fps, so
@@ -1634,7 +1673,7 @@ void File::open_part(double seconds) {
         if (title && from.size() > 2) ff.av_dict_set(&st->metadata, "title", title->value, 0);
     }
     if (!(out->oformat->flags & AVFMT_NOFILE))
-        must(ff.avio_open2(&out->pb, target.c_str(), AVIO_FLAG_WRITE, nullptr, nullptr), "opening the file");
+        must(sc::open_output(&out->pb, target, nullptr, big_writes()), "opening the file");
     AVDictionary *muxing = nullptr;
     if (!options.empty()) ff.av_dict_parse_string(&muxing, options.c_str(), "=", "\n", 0);
     const int header = ff.avformat_write_header(out, &muxing);
@@ -1698,9 +1737,10 @@ void File::finish_part() {
     AVFormatContext *ctx = out;
     out = nullptr;
     const int r = ff.av_write_trailer(ctx);
-    if (!(ctx->oformat->flags & AVFMT_NOFILE) && ctx->pb) ff.avio_closep(&ctx->pb);
+    const int closed = (!(ctx->oformat->flags & AVFMT_NOFILE) && ctx->pb) ? sc::close_output(&ctx->pb) : 0;
     ff.avformat_free_context(ctx);
     if (r < 0) throw WriteError("writing the file's ending: " + av_text(r));
+    if (closed < 0) throw WriteError("closing the file: " + av_text(closed));
 }
 
 void File::write(const Link::Packet &p) {
@@ -1806,7 +1846,7 @@ void File::run() {
     if (!faulted) {
         try {
             if (out) {  // it failed part way: what's on the disk stays as it is
-                if (!(out->oformat->flags & AVFMT_NOFILE) && out->pb) ff.avio_closep(&out->pb);
+                if (!(out->oformat->flags & AVFMT_NOFILE) && out->pb) sc::close_output(&out->pb);
                 ff.avformat_free_context(out);
                 out = nullptr;
             }
@@ -1836,7 +1876,7 @@ void Core::close_all(bool trailer) {
         const int r = ff.av_write_trailer(out);
         if (r < 0) set_failed("writing the file's ending: " + av_text(r));
     }
-    if (out && !(out->oformat->flags & AVFMT_NOFILE) && out->pb) ff.avio_closep(&out->pb);
+    if (out && !(out->oformat->flags & AVFMT_NOFILE) && out->pb) sc::close_output(&out->pb);
     if (out) ff.avformat_free_context(out);
     out = nullptr;
     if (venc) ff.avcodec_free_context(&venc);
@@ -1945,6 +1985,7 @@ void Core::run() {
                             key_group = picture.frame->pts / gop;
                             aligned = true;
                         }
+                        regions_now = k == 0 ? &picture.regions : nullptr;  // (a repeat moved nothing)
                         encode_video(picture.frame.get(), (picture.key && k == 0) || aligned);
                         std::lock_guard<std::mutex> hold(lock);
                         ++frames_written;
@@ -2090,8 +2131,10 @@ int feed(Core &c, const uint8_t *nv12, int stride, int64_t first, int64_t last) 
         first = std::max(first, c.last_pts + 1);
         c.last_pts = last;
         c.frames_repeated += static_cast<uint64_t>(last - first);
-        c.pictures.push_back(Core::Picture{first, last - first + 1, std::move(f), c.key_next});
+        c.pictures.push_back(Core::Picture{first, last - first + 1, std::move(f), c.key_next,
+                                           std::move(c.regions_next)});
         c.key_next = false;
+        c.regions_next.clear();
     }
     c.wake.notify_one();
     return SC_OK;
@@ -2191,8 +2234,10 @@ int feed_texture(Core &c, void *texture, int64_t first, int64_t last, std::funct
         first = std::max(first, c.last_pts + 1);
         c.last_pts = last;
         c.frames_repeated += static_cast<uint64_t>(last - first);
-        c.pictures.push_back(Core::Picture{first, last - first + 1, std::move(f), c.key_next});
+        c.pictures.push_back(Core::Picture{first, last - first + 1, std::move(f), c.key_next,
+                                           std::move(c.regions_next)});
         c.key_next = false;
+        c.regions_next.clear();
     }
     c.wake.notify_one();
     return SC_OK;
@@ -3029,7 +3074,7 @@ SC_API int sc_clip_write(sc_clip *clip, const char *path, const char *format, co
             why = e.what();
         }
         if (f.out) {
-            if (!(f.out->oformat->flags & AVFMT_NOFILE) && f.out->pb) ff.avio_closep(&f.out->pb);
+            if (!(f.out->oformat->flags & AVFMT_NOFILE) && f.out->pb) sc::close_output(&f.out->pb);
             ff.avformat_free_context(f.out);
             f.out = nullptr;
         }
@@ -3066,6 +3111,14 @@ int writer_feed_texture(const std::shared_ptr<void> &shared, void *texture, int6
     auto *c = static_cast<Core *>(shared.get());
     if (!c || last < first || first < 0) return SC_ERR_ARGUMENT;
     return feed_texture(*c, texture, first, last, std::move(done));
+}
+
+void writer_regions(const std::shared_ptr<void> &shared, const float *boxes, int count) {
+    auto *c = static_cast<Core *>(shared.get());
+    if (!c || !c->regions_ok.load()) return;
+    auto found = sc::region_boxes(boxes, count, c->width, c->height);
+    std::lock_guard<std::mutex> hold(c->lock);
+    c->regions_next = std::move(found);
 }
 
 bool writer_on_card(const std::shared_ptr<void> &shared) {

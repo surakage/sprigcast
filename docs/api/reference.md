@@ -25,7 +25,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -33,7 +33,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
-  - **stream**: [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
+  - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
@@ -1058,7 +1058,7 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null)} |
+| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)} |
 | `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=) |
 | `usb` | boolean | an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first |
 
@@ -1081,6 +1081,25 @@ Save the companion app's log lines on this PC (one rolling file per paired devic
 
 ```json
 {"id": "1", "do": "phone.log", "lines": []}
+```
+
+#### `phone.thumb`
+
+A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `code` | yes | string | the leaf's code (phone.cameras) |
+| `maxSide` | no | integer | its longer side at most this many pixels (default 160, 32-480) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `jpeg` | string | the picture, JPEG as base64 |
+| `width` | integer | its width |
+| `height` | integer | its height |
+
+```json
+{"id": "1", "do": "phone.thumb", "code": "Name"}
 ```
 
 #### `phone.update`
@@ -1584,6 +1603,23 @@ Every sprig, its Live states and the state showing. *(looks only)*
 ```
 
 ### stream
+
+#### `stream.marker`
+
+Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. where says which got it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `label` | no | string | the mark's name (default: Chapter 1, 2...) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `ok` | boolean | marked |
+| `where` | array | what got it: recording, twitch |
+
+```json
+{"id": "1", "do": "stream.marker"}
+```
 
 #### `stream.start`
 
@@ -3370,8 +3406,9 @@ High volume: only when asked for by name.
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `phone.health` | `code` string, `behindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). |
+| `phone.health` | `code` string, `behindMs` integer, `soundBehindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way. |
 | `phone.keyframe` | `code` string | The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf). |
+| `phone.tally` | `code` string, `onAir` boolean | A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot. |
 | `phone.usb` | `usb` boolean, `model` string | A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look. |
 
 ## Error codes

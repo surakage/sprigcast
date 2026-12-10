@@ -109,6 +109,9 @@ FEATURES = (
                            # phone.keyframe, phone.health; mDNS _sprigcast._tcp (phone-link-protocol.md)
     "phone.usb",           # phone.cameras usb: a phone plugged in by cable reaches the page and API on 127.0.0.1
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
+    "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
+    "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
+    "stream.marker",       # stream.marker {label}: Twitch stream marker and/or recording chapter; answers where
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
@@ -1809,6 +1812,8 @@ class NativeApi:
         phones = self._phone_cameras()
         caps = stream_caps()
         srv = phone_camera.server() if phones else None
+        sending = phones and (self.host.stream_status() is not None or self.host.record_status() is not None)
+        on_air = phone_camera.on_air_codes(self.col, bool(sending))
         out = []
         for source in phones:
             code = source.settings["phone"]
@@ -1816,13 +1821,37 @@ class NativeApi:
             kind = "screen" if source.settings.get("phone_kind") == "screen" else "camera"  # a Phone Screen leaf
             out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
                         "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
-                        "live": srv.connected(code), "state": session.state if session is not None else "",
+                        "live": srv.connected(code),
+                        "state": "paused" if srv.paused(code) else session.state if session is not None else "",
                         "paired": srv.paired(code), "streamCaps": caps,
-                        "battery": _battery(session)})
+                        "battery": _battery(session), "onAir": code in on_air})
         from sprigcast.app import phone_usb
 
         return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
                 "usb": phone_usb.usb()}  # a phone reaches this PC by cable (adb reverse): try 127.0.0.1 first
+
+    @action("phone.thumb", "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf "
+            "cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
+            code="the leaf's code (phone.cameras)", maxSide="?its longer side at most this many pixels (default "
+            "160, 32-480)")
+    def phone_thumb(self, data):
+        code = _get(data, "code", str)
+        source = next((s for s in self._phone_cameras() if s.settings.get("phone") == code), None)
+        if source is None:
+            raise _bad("No Phone leaf has that code.", field="code")
+        max_side = _get(data, "maxSide", int, optional=True, default=160)
+        if not 32 <= max_side <= 480:
+            raise _bad("maxSide must be between 32 and 480.", field="maxSide")
+        later = self._later("phone_thumb_later")
+        if later is None:
+            raise ApiError("not_allowed", "Pictures of a Phone leaf aren't possible here.")
+
+        def checked(shot):
+            if shot is None:
+                raise ApiError("not_allowed", f"{source.name!r} isn't drawing right now, so there's nothing to picture.")
+            return shot
+
+        return later(source.id, max_side).map(checked)
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "
@@ -2194,6 +2223,18 @@ class NativeApi:
         if problem:
             raise ApiError("not_allowed", problem)
         return {}
+
+    @action("stream.marker", "Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the "
+            "recording while recording. where says which got it.", label="?the mark's name (default: Chapter 1, 2...)")
+    def stream_marker(self, data):
+        label = _get(data, "label", str, optional=True, default="")
+        mark = getattr(self.host, "mark_moment", None)
+        if mark is None:
+            raise ApiError("not_allowed", "Marks aren't available here.")
+        problem, where = mark(label or "")
+        if problem:
+            raise ApiError("not_allowed", "Not live on Twitch or recording." if problem == "Not recording." else problem)
+        return {"ok": True, "where": where}
 
     @action("clips.status", "Whether clips are ready and how long a clip is.")
     def clips_status(self, data):

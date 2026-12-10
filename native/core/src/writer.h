@@ -22,6 +22,10 @@ int writer_feed(const std::shared_ptr<void> &shared, const uint8_t *nv12, int wi
 // taken. SC_ERR_ARGUMENT: not this writer's device or size, or the writer doesn't take frames on the card.
 int writer_feed_texture(const std::shared_ptr<void> &shared, void *texture, int64_t first, int64_t last,
                         std::function<void()> done);
+// What moved in the next picture handed over (writer_feed / writer_feed_texture), called just before it: count
+// boxes (x0, y0, x1, y1) as shares 0..1 of the picture; 0 = nothing known. The encoder spends its bits there
+// (x264, x265, NVENC, Quick Sync; others ignore it). Boxes covering most of the picture give no hint.
+void writer_regions(const std::shared_ptr<void> &shared, const float *boxes, int count);
 bool writer_on_card(const std::shared_ptr<void> &shared);
 int64_t writer_last(const std::shared_ptr<void> &shared);  // the newest frame number taken (-1: none)
 bool writer_size(const std::shared_ptr<void> &shared, int *width, int *height);

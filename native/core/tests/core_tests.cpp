@@ -3,6 +3,7 @@
 #include "sprigcore.h"
 #include "../src/capture_drift.h"
 #include "../src/packet_times.h"
+#include "../src/regions.h"
 
 #ifndef NOMINMAX
 #  define NOMINMAX
@@ -189,6 +190,28 @@ int main() {
         CHECK(!sc::even_out_dts(3, dts) && dts == -1);
         dts = 5;
         CHECK(!sc::even_out_dts(std::numeric_limits<int64_t>::min(), dts) && dts == 5);
+    }
+    {  // What moved, as the encoder's regions of interest (engine item 7): shares to pixels, tiny boxes grown to a
+       // macroblock, out-of-picture parts clamped, NaN dropped, at most 32; most of the picture moving gives none.
+        const float one[] = {0.25f, 0.5f, 0.5f, 0.75f};
+        auto r = sc::region_boxes(one, 1, 1920, 1080);
+        CHECK(r.size() == 1 && r[0].left == 480 && r[0].right == 960 && r[0].top == 540 && r[0].bottom == 810);
+        const float all[] = {0, 0, 1, 1};
+        CHECK(sc::region_boxes(all, 1, 1920, 1080).empty());
+        const float odd[] = {0.5f, 0.5f, 0.5001f, 0.5001f, 1.2f, -1.f, 0.9f, 0.1f,
+                             std::numeric_limits<float>::quiet_NaN(), 0, 1, 1};
+        r = sc::region_boxes(odd, 3, 1920, 1080);
+        CHECK(r.size() == 2 && r[0].right - r[0].left == 16 && r[0].bottom - r[0].top == 16);
+        CHECK(r.size() == 2 && r[1].left == 1728 && r[1].right == 1920 && r[1].top == 0 && r[1].bottom == 108);
+        CHECK(sc::region_boxes(nullptr, 3, 10, 10).empty() && sc::region_boxes(one, 0, 10, 10).empty());
+        std::vector<float> many(4 * 40, 0.f);
+        for (int i = 0; i < 40; ++i) {
+            many[4 * i] = 0.01f * i;
+            many[4 * i + 2] = 0.01f * i + 0.005f;
+            many[4 * i + 3] = 0.01f;
+        }
+        CHECK(sc::region_boxes(many.data(), 40, 1920, 1080).size() == 32);
+        CHECK(sc::regions_taken_by("libx264") && sc::regions_taken_by("h264_nvenc") && !sc::regions_taken_by("h264_amf"));
     }
     {  // A keyframe a player can start at (Mikedog151's smeared stream, 2026-12-04): an H.264 IDR or an HEVC
        // IDR/CRA, in Annex B or with 4-byte lengths; a P picture isn't one; another codec's bytes say nothing.

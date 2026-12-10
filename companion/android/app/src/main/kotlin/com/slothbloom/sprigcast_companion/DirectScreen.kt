@@ -118,7 +118,13 @@ object DirectScreen {
         projection = p
         running = true
         baseUs = System.nanoTime() / 1000
+        ChatBubble.sharing(context, true)
         p.registerCallback(object : MediaProjection.Callback() {
+            // Android 14+: a single app shared from here is out of sight at first (false); the entire screen never is
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                ChatBubble.captured(isVisible)
+            }
+
             override fun onStop() {
                 if (running) {
                     stop()
@@ -156,6 +162,7 @@ object DirectScreen {
     @Synchronized
     fun stop() {
         muted = false
+        ChatBubble.ended()
         if (!running && projection == null) return
         running = false
         displayListener?.let { l -> displays?.unregisterDisplayListener(l) }
