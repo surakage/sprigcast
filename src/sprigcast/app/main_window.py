@@ -4120,6 +4120,7 @@ class MainWindow(QMainWindow):
         file_menu.heading(tt("Recordings"))
         entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
         entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        entry(file_menu, "clip", tt("Trim and Export…")).triggered.connect(lambda: self._ask_trim())
         # (creator list R2) one click: your screen and mic, with your own recording settings, garden untouched
         self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
         self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
@@ -4346,6 +4347,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app import feedback_card
 
         return feedback_card.ask(self)
+
+    def _ask_trim(self) -> None:
+        """File → Trim and Export (C1): cut a recording or replay down and save it as an MP4, or as a vertical clip."""
+        from sprigcast.app.trim_window import ask_trim
+
+        ask_trim(self, self._recordings_folder())
 
     def _ask_repot(self) -> None:
         """File → Repot as MP4: pick recordings (MKV, FLV, MOV, TS) and copy each into an MP4 beside it."""
