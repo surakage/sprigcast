@@ -1800,6 +1800,8 @@ def _media_sigs() -> dict:
         "sc_playback_open": (c_int, [vp, c_int, ctypes.c_wchar_p, ctypes.POINTER(vp)]),
         "sc_playback_stats_get": (c_int, [vp, ctypes.POINTER(PlaybackStats)]),
         "sc_playback_close": (None, [vp]),
+        "sc_playback_open_direct": (c_int, [ctypes.c_wchar_p, ctypes.POINTER(vp)]),
+        "sc_capture_direct": (c_int, [vp, vp, ctypes.c_float]),
         "sc_visual_open": (c_int, [vp, c_int, c_int, ctypes.POINTER(vp)]),
         "sc_visual_listen": (c_int, [vp, c_int]),
         "sc_visual_set_look": (c_int, [vp, ctypes.POINTER(VisualLook)]),
@@ -2584,7 +2586,26 @@ class SoundCapture:
             array = (ctypes.c_uint32 * max(1, len(pids)))(*pids)
             _check(self._lib.sc_capture_set_apps(self._handle, array, len(pids)))
 
+    def direct(self, playback: SoundPlayback | None, gain: float = 1.0) -> None:
+        """Low delay: this capture's sound also goes straight to `playback` (open_direct_playback) at `gain`, not
+        through the mix (an instrument heard as it's played). None: no longer."""
+        with self._lock:
+            if not self._handle:
+                return
+            was = self.__dict__.get("_direct")
+            target = playback._handle if playback is not None else None
+            if playback is not None and not target:
+                target, playback = None, None
+            _check(self._lib.sc_capture_direct(self._handle, target, float(gain)))
+            self._direct = playback
+        if was is not None and was is not playback:
+            was._feeders.discard(self)
+        if playback is not None:
+            playback._feeders.add(self)
+
     def close(self) -> None:
+        if self.__dict__.get("_direct") is not None:
+            self.direct(None)
         with self._lock:
             handle, self._handle = self._handle, None
         if handle:
@@ -2609,9 +2630,10 @@ class SoundPlayback(SoundCapture):
     """One of a SoundMixer's mixes played on a playback device by the engine (include/sprigcore.h sc_playback):
     WASAPI on a thread of its own. Made by SoundMixer.play; closed before the mixer."""
 
-    def __init__(self, lib, handle: ctypes.c_void_p, mixer: SoundMixer):
+    def __init__(self, lib, handle: ctypes.c_void_p, mixer: SoundMixer | None):
         super().__init__(lib, handle, mixer)
         self._stats = PlaybackStats()
+        self._feeders: set = set()  # captures handing it their sound (low delay): let go of before it closes
 
     def stats(self) -> dict:
         """{"state": "playing" ..., "device", "error", "frames", "underruns", "dropped", "channels", "rate"}."""
@@ -2628,7 +2650,20 @@ class SoundPlayback(SoundCapture):
                     "rate": st.rate}
 
     def _close_handle(self, handle) -> None:
+        for feeder in list(self._feeders):
+            feeder.direct(None)  # no capture hands sound to a closed playback
         self._lib.sc_playback_close(handle)  # joins its thread and removes its tap
+
+
+def open_direct_playback(device: str = "") -> SoundPlayback:
+    """Low delay (an instrument heard as it's played): a playback fed straight by captures (SoundCapture.direct),
+    no mix, at most 20 ms waiting. Close it yourself (it lets go of its captures first)."""
+    lib = _media_lib()
+    if lib is None:
+        raise NativeError(-5, "the native engine isn't available")
+    out = ctypes.c_void_p()
+    _check(lib.sc_playback_open_direct(device or "", ctypes.byref(out)))
+    return SoundPlayback(lib, out, None)
 
 
 class SoundVisual:

@@ -56,3 +56,11 @@ def rename_in_place(view: QWidget, row: QRect, left: int, text: str, done: Calla
     edit.selectAll()
     edit.setFocus(Qt.FocusReason.OtherFocusReason)
     return edit
+
+
+def finish_rename(view: QWidget) -> None:
+    """Keep a rename that's open on `view`, as clicking away does: the canvas or the Blooms | Sprigs tab switched
+    under it, so its row is gone and the box was left floating over an empty list (user 2026-12-09)."""
+    edit = getattr(view, "_renaming", None)
+    if edit is not None:
+        edit.finish(edit.text())

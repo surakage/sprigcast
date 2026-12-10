@@ -329,7 +329,9 @@ def test_build_edits_a_bloom_without_putting_it_on_air(app, tmp_path, monkeypatc
         # Inside lists top-most first; dragging Moss above Facecam puts it in front.
         assert [w.source_list.item(i).data(ROLE_NAME) for i in range(2)] == ["Facecam", "Moss"]
         assert w.source_list.item(0).data(ROLE_CHILDREN) == []
-        w._on_inside_moved(1, 0)
+        w.source_list.moved.emit(1, 0)  # what a drop does: the list isn't rebuilt inside Qt's drop (a crash)
+        assert [i.source for i in col.scene("h2").items] == ["a", "b"]
+        QCoreApplication.processEvents()  # right after it
         assert [i.source for i in col.scene("h2").items] == ["b", "a"]
         assert w.source_list.currentRow() == 0 and w._item().source == "a"
         # Build never changes what's on air (user, 2026-11-19): no Put on air button, double-click or menu item.

@@ -14,6 +14,9 @@ class ReplaceCollection:
     """Send the whole scene collection after any edit. Simple, and cheap at this size."""
 
     collection: SceneCollection
+    # Another garden (a garden switch): its blooms are cut to, nothing of the old garden is drawn after (a fade-out
+    # of the old bloom read its leaf ids in the new garden, and woke that garden's pages: PC, 0.6 build 5).
+    another_garden: bool = False
 
 
 @dataclass

@@ -465,8 +465,8 @@ def _capture_name(key: tuple) -> str:
 class _Sound:
     """One sound as the engine knows it."""
 
-    __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "filters", "id",
-                 "media", "obj", "refused", "settings")
+    __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
+                 "filters", "id", "media", "obj", "refused", "settings")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
@@ -482,6 +482,8 @@ class _Sound:
         self.capture_said = ""  # why Python or the engine captures it, as last logged
         self.filters: tuple | None = None  # the built-in filters the engine runs on it (None: Python runs its chain)
         self.cushion = 0  # frames the engine keeps queued ahead of it at least (PY_CUSHION for Python's sounds)
+        self.direct = None  # low delay: its own playback, fed straight by its capture (sprigcore.SoundPlayback)
+        self.direct_gain = 1.0
 
 
 class NativeMixer:
@@ -586,6 +588,8 @@ class NativeMixer:
         owner = getattr(callback, "__self__", None)
         if isinstance(owner, EngineMonitor):
             owner.detach()
+            if self.__dict__.get("_monitor_owner") is owner:
+                self._monitor_owner = None
         with self._lock:
             self._taps = [t for t in self._taps if t[0] != callback]
 
@@ -595,6 +599,7 @@ class NativeMixer:
     def add_monitor_tap(self, callback: Callable[[np.ndarray], None]) -> None:
         owner = getattr(callback, "__self__", None)
         if isinstance(owner, EngineMonitor) and owner.attach(sprigcore.MIXER_MONITOR):
+            self._monitor_owner = owner  # low-delay sounds play on its device too
             return  # the engine plays it on the speakers
         with self._lock:
             self._monitor_taps = [*self._monitor_taps, callback]
@@ -723,6 +728,8 @@ class NativeMixer:
             alive.add(key)
             sound = self._known.get(key)
             settings = self._settings(source)
+            if sound is not None and sound.direct is not None:
+                settings["monitor"] = False  # heard with low delay on its own: not twice through the monitor mix
             if sound is None:
                 sound = self._known[key] = _Sound(source, self._engine.add_source(**settings))
                 sound.settings = tuple(settings.items())
@@ -732,6 +739,7 @@ class NativeMixer:
             self._filters(source, sound, heard)
             self._link(source, sound, heard)
             self._capture(source, sound, heard)
+            self._low_delay(source, sound)
             self._cushion(source, sound)
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
@@ -864,6 +872,51 @@ class NativeMixer:
         source.engine_captures(True)
         self._send_apps(source, sound)
 
+    def _low_delay(self, source, sound: _Sound) -> None:
+        """Low-delay monitoring (creator list M3, settings "monitor_low_delay"): an instrument or mic the engine
+        captures is heard straight from its capture on the monitor device, at its volume and headphone level, not
+        through the mix (21 ms blocks, up to 120 ms queued and a 50 ms card buffer); at most 20 ms waits. Its sound
+        in the monitor mix is left out meanwhile, so it isn't heard twice. What it hears comes before the engine's
+        filters (an instrument's sound as played). SPRIGCAST_NO_LOW_DELAY_MONITOR=1 turns it off."""
+        settings = getattr(source, "settings", {}) or {}
+        owner = self.__dict__.get("_monitor_owner")
+        wanted = (bool(settings.get("monitor_low_delay")) and sound.capture is not None and owner is not None
+                  and (is_monitored(source) or is_monitor_only(source))
+                  and not os.environ.get("SPRIGCAST_NO_LOW_DELAY_MONITOR"))
+        sid = getattr(source, "id", "?")
+        if not wanted:
+            if sound.direct is not None:
+                self._end_direct(sound)
+                log.info("sound %s: heard through the monitor mix again", sid)
+            return
+        try:
+            gain = float(source_gain(source)) * float(10 ** (monitor_db(source) / 20))
+        except Exception:  # noqa: BLE001
+            gain = 1.0
+        try:
+            if sound.direct is None:
+                sound.direct = sprigcore.open_direct_playback(owner._engine_device())
+                sound.capture.direct(sound.direct, gain)
+                sound.direct_gain = gain
+                log.info("sound %s: heard with low delay, straight from its capture (not through the mix)", sid)
+                self._engine.set_source(sound.id, **{**dict(sound.settings or ()), "monitor": False})
+                sound.settings = tuple({**dict(sound.settings or ()), "monitor": False}.items())
+            elif abs(gain - sound.direct_gain) > 1e-4:
+                sound.capture.direct(sound.direct, gain)
+                sound.direct_gain = gain
+        except Exception as exc:  # noqa: BLE001 (heard through the mix instead)
+            self._problem(f"source {sid} low-delay monitoring", exc)
+            self._end_direct(sound)
+
+    def _end_direct(self, sound: _Sound) -> None:
+        direct, sound.direct = sound.direct, None
+        if direct is not None:
+            try:
+                direct.close()  # lets go of its capture first
+            except Exception as exc:  # noqa: BLE001
+                self._problem("closing a low-delay playback", exc)
+            sound.settings = None  # the monitor flag is sent again next block
+
     def _send_apps(self, source, sound: _Sound) -> None:
         """App Sound read by the engine: the apps it reads follow the source's scan (sources/app_audio.py)."""
         apps = getattr(source, "engine_apps", None)
@@ -899,6 +952,7 @@ class NativeMixer:
             log.info("sound %s: %s", sid, said)
 
     def _end_capture(self, sound: _Sound, hand_back: bool) -> None:
+        self._end_direct(sound)
         if sound.capture is None:
             return
         capture, sound.capture, sound.capture_key, sound.apps_sent = sound.capture, None, None, None

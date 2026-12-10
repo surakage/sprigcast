@@ -37,5 +37,8 @@ def test_a_family_card_starts_480_wide_on_1080p_and_508_on_vertical(module):
 def test_its_box_is_the_family_cards_own_shape():
     from sprigcast.core import cards
 
-    assert _cls("roll_call").own_sprig == (440, cards.H)  # 560 x 280 drawn 220 tall
+    from sprigcast.core import people_card
+
+    assert _cls("roll_call").own_sprig == (700, people_card.TALL)  # (user 2026-12-09) the row of pictures
+    assert _cls("fan_crown").own_sprig == (780, cards.H)
     assert _cls("ad_break").own_sprig == (569, cards.H)  # 440 x 170
