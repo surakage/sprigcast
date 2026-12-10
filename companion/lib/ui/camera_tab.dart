@@ -245,8 +245,11 @@ class _CameraTabState extends State<CameraTab> {
                   Positioned(
                     top: 12,
                     left: 12,
+                    // PAUSED while Privacy Pause holds it; else ON AIR while a live/recorded bloom shows this leaf
+                    // (Root's tally), else IN SPRIGCAST
                     child: OnAirPill(
-                      label: '${s.paused ? 'PAUSED' : 'IN SPRIGCAST'}${time == null ? '' : ' · $time'}',
+                      label:
+                          '${s.paused ? 'PAUSED' : (widget.model.slotOnAir(slot) ? 'ON AIR' : 'IN SPRIGCAST')}${time == null ? '' : ' · $time'}',
                       filled: !s.paused,
                     ),
                   ),
@@ -463,6 +466,9 @@ class _CameraTabState extends State<CameraTab> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: _LeafRow(
+                            model: widget.model,
+                            code: '${c['code'] ?? ''}',
+                            bloom: '${c['bloom'] ?? ''}',
                             name: '${c['name']}',
                             screen: c['kind'] == 'screen' || (c['kind'] == null && screen),
                             onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
@@ -524,14 +530,28 @@ class _CameraTabState extends State<CameraTab> {
 }
 
 /// V1's list row for a leaf: its kind tile (teal, the camera job colour), the name, and a chevron.
+/// A phone leaf to pick (Petal companion-ui-2 camera): its picture as it is now on the PC, name, the bloom it's in,
+/// and a pink On Air tally while that bloom is live.
 class _LeafRow extends StatelessWidget {
-  const _LeafRow({required this.name, required this.screen, required this.onTap});
-  final String name;
+  const _LeafRow({
+    required this.model,
+    required this.code,
+    required this.bloom,
+    required this.name,
+    required this.screen,
+    required this.onTap,
+  });
+  final CompanionModel model;
+  final String code, bloom, name;
   final bool screen;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final tight = MediaQuery.sizeOf(context).width < 360;
+    final onAir = model.onAir[code] == true;
+    final w = screen ? (tight ? 22.0 : 30.0) : (tight ? 58.0 : 84.0);
+    final h = screen ? (tight ? 38.0 : 52.0) : (tight ? 34.0 : 48.0);
     return Material(
       color: Canopy.button,
       shape: RoundedRectangleBorder(
@@ -545,18 +565,67 @@ class _LeafRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           child: Row(
             children: [
-              ToolTile(
-                color: Canopy.camera,
-                icon: screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
-                tip: screen ? 'Phone Screen' : 'Phone Camera',
-                onTap: null,
-                dim: false,
+              SizedBox(
+                width: tight ? 58 : 84,
+                height: h,
+                child: Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: SizedBox(
+                      width: w,
+                      height: h,
+                      child: FutureBuilder<Uint8List?>(
+                        future: model.thumb(code, maxSide: 160),
+                        initialData: model.cachedThumb(code),
+                        builder: (context, snap) {
+                          final jpeg = snap.data;
+                          if (jpeg != null) return Image.memory(jpeg, fit: BoxFit.cover, gaplessPlayback: true);
+                          // no picture yet (older PC, or the leaf isn't drawing): the kind's icon on dark
+                          return ColoredBox(
+                            color: const Color(0xFF0B0F0D),
+                            child: Icon(
+                              screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
+                              color: Canopy.camera,
+                              size: tight ? 18 : 22,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
-                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
+                      style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    if (onAir || bloom.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          children: [
+                            if (onAir) ...[
+                              const OnAirPill(label: 'On Air', filled: true, small: true),
+                              SizedBox(width: 6),
+                            ],
+                            if (bloom.isNotEmpty)
+                              Flexible(
+                                child: Text(
+                                  'In $bloom',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: Canopy.text),

@@ -406,15 +406,20 @@ class HeaderDisc extends StatelessWidget {
 
 /// The pink LIVE timer pill, or an outlined pink REC pill while only recording.
 class OnAirPill extends StatelessWidget {
-  const OnAirPill({super.key, required this.label, required this.filled});
+  const OnAirPill({super.key, required this.label, required this.filled, this.small = false});
   final String label;
   final bool filled;
+
+  /// The tally size in a list row.
+  final bool small;
 
   @override
   Widget build(BuildContext context) {
     final ink = filled ? Colors.white : Canopy.live;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: small
+          ? EdgeInsets.symmetric(horizontal: 7, vertical: 2)
+          : EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: filled ? Canopy.live : Colors.transparent,
         borderRadius: BorderRadius.circular(999),
@@ -424,14 +429,14 @@ class OnAirPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 8,
-            height: 8,
+            width: small ? 6 : 8,
+            height: small ? 6 : 8,
             decoration: BoxDecoration(color: ink, shape: BoxShape.circle),
           ),
-          SizedBox(width: 6),
+          SizedBox(width: small ? 4 : 6),
           Text(
             label,
-            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 14),
+            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: small ? 11.5 : 14),
           ),
         ],
       ),
