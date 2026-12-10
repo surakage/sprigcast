@@ -334,6 +334,19 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// How each place's chat is doing now (live, connecting, waiting: why, offline: why), for the Chat tab's status
+  /// line. Asks for one line only; the lines already here stay.
+  Future<void> refreshReading() async {
+    try {
+      final c = await client.ask('chat.recent', {'count': 1});
+      final now = (c['reading'] as Map?)?.cast<String, dynamic>();
+      if (now != null) {
+        reading = now;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
   void _onEvent(ApiEvent e) {
     switch (e.name) {
       case 'chat.received':

@@ -169,6 +169,13 @@ object DirectCamera {
 
     fun health(behindMs: Int) = link?.health(behindMs)
 
+    /** Privacy Pause: a dark picture and silence go to SprigCast; the link and the camera stay up. */
+    fun pause(on: Boolean) {
+        gl?.paused = on
+        link?.silent = on
+        link?.keyframe() // the PC shows the change at once
+    }
+
     /** The app is back in front: a camera Android stopped in the background comes back. */
     @Synchronized
     fun resume() {

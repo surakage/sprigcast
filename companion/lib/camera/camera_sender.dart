@@ -67,6 +67,7 @@ class CameraSender extends ChangeNotifier {
       liveSince = null;
       _meter?.cancel();
       level.value = null;
+      paused = false;
     }
     state = next;
     note = text;
@@ -648,6 +649,37 @@ class CameraSender extends ChangeNotifier {
   }
 
   /// Back/front while sending: swaps the camera in place, without a new connection.
+  /// Privacy Pause: SprigCast gets a plain "paused" picture and silence, while the link and the capture stay up, so
+  /// Resume is instant (a text or a bank app on screen, stepping away from the camera).
+  bool paused = false;
+
+  /// The iPhone's screen pauses only on the direct share (Hawthorn: the broadcast extension's WebRTC fallback can't).
+  bool get canPause => !(iPhone && screen && !direct);
+
+  Future<void> pause(bool on) async {
+    if (!canPause || on == paused || state == Sending.off || state == Sending.failed) return;
+    paused = on;
+    notifyListeners();
+    PhoneLog.add('${screen ? 'screen' : 'camera'}: ${on ? 'privacy pause' : 'resumed'}');
+    try {
+      if (iPhone && screen) {
+        await _share.invokeMethod('pause', {'on': on}); // App Group flag; showPicker clears it for each new share
+      } else if (androidDirect) {
+        await _direct.invokeMethod('pause', {'on': on});
+      } else if (cameraDirect) {
+        await _camera.invokeMethod('pause', {'on': on});
+      } else {
+        // WebRTC: a turned-off track sends black pictures and silence
+        for (final t in _stream?.getTracks() ?? const <MediaStreamTrack>[]) {
+          t.enabled = !on;
+        }
+      }
+    } catch (_) {
+      paused = !on; // this phone's camera can't pause yet (an older iPhone build)
+      notifyListeners();
+    }
+  }
+
   Future<void> flip() async {
     back = !back;
     if (cameraDirect) {

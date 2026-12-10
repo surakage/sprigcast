@@ -76,6 +76,14 @@ void main() {
     expect(sender.state, Sending.waiting);
     expect(sender.liveSince, since); // the share timer runs on through a pause
 
+    await sender.pause(true);
+    expect(calls.last.method, 'pause');
+    expect(calls.last.arguments['on'], isTrue);
+    expect(sender.paused, isTrue);
+    await sender.pause(false);
+    expect(calls.last.arguments['on'], isFalse);
+    await sender.pause(true);
+
     await sender.flip();
     expect(calls.last.method, 'flip');
     expect(sender.back, isFalse);
@@ -83,6 +91,7 @@ void main() {
     expect(calls.last.method, 'stop');
     expect(sender.state, Sending.off);
     expect(sender.liveSince, isNull);
+    expect(sender.paused, isFalse, reason: 'a new share never starts paused');
     expect(sender.previewTexture, isNull);
   });
 

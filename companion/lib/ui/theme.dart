@@ -276,18 +276,29 @@ class CanopyButton extends StatelessWidget {
     this.ink,
     this.edge,
     this.big = false,
+    this.icon,
   });
 
   /// A button in its job's colour.
-  CanopyButton.job(Job job, {super.key, required this.label, this.sub, required this.onTap, this.big = false})
-    : fill = job.fill,
-      ink = job.ink,
-      edge = job.edge;
+  CanopyButton.job(
+    Job job, {
+    super.key,
+    required this.label,
+    this.sub,
+    required this.onTap,
+    this.big = false,
+    this.icon,
+  }) : fill = job.fill,
+       ink = job.ink,
+       edge = job.edge;
   final String label;
   final String? sub;
   final VoidCallback? onTap;
   final Color? fill, ink, edge;
   final bool big;
+
+  /// A small icon before the label (Petal: Clip scissors, Mark flag).
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +329,22 @@ class CanopyButton extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: ink),
                     ),
+                  )
+                else if (icon != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 18, color: ink),
+                      SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink),
+                        ),
+                      ),
+                    ],
                   )
                 else
                   Text(
