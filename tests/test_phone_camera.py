@@ -984,7 +984,7 @@ def test_test_phone_checks_picture_sound_sync_and_turning(tmp_path, monkeypatch)
     test.take(_health(fps=12.0, sound=False), (1280, 720))
     lines = test.lines()
     assert not lines[0][0] and "choppy" in lines[0][1] and lines[1] == (False, "Sound: none came (is the app's sound on?)")
-    assert "not tried" in lines[2][1]
+    assert lines[2][0] is None and "not tried" in lines[2][1]
     test = phone_stream.PhoneTest()
     test.take(_health(sound_ran_dry=1, sound_behind_ms=-200.0, since_picture_ms=900.0), None)
     test.take(_health(sound_ran_dry=4, sound_behind_ms=-200.0), None)

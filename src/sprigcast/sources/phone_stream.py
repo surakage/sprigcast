@@ -123,12 +123,12 @@ class PhoneTest:
         if size:
             self.sizes.append(size)
 
-    def lines(self) -> list[tuple[bool, str]]:
-        """(fine, words) for picture, sound, sync and turning."""
+    def lines(self) -> list[tuple[bool | None, str]]:
+        """(fine, words) for picture, sound, sync and turning; fine None: nothing to judge."""
         from sprigcast.core.lang import tr
 
         live = [h for h in self.readings if h.get("live") and h.get("pictures")]
-        out: list[tuple[bool, str]] = []
+        out: list[tuple[bool | None, str]] = []
         if not live:
             return [(False, tr("Picture: none came from the phone"))]
         rates = sorted(float(h.get("fps") or 0) for h in live)
@@ -147,7 +147,7 @@ class PhoneTest:
                         tr("Sound: coming, but ran out {n} times (gaps you may hear)", n=dry)))
             behind = next((h["sound_behind_ms"] for h in reversed(live) if h.get("sound_behind_ms") is not None), None)
             if behind is None:
-                out.append((True, tr("Sync: not measured yet")))
+                out.append((None, tr("Sync: not measured yet")))
             elif abs(behind) < SYNC_OK_MS:
                 out.append((True, tr("Sync: sound and picture in step ({ms} ms)", ms=int(round(behind)))))
             else:
@@ -157,7 +157,7 @@ class PhoneTest:
             out.append((False, tr("Sound: none came (is the app's sound on?)")))
         shapes = {w > h for w, h in self.sizes}
         out.append((True, tr("Turning: the picture turned with the phone")) if len(shapes) > 1 else
-                   (True, tr("Turning: not tried (turn the phone during the test to check it)")))
+                   (None, tr("Turning: not tried (turn the phone during the test to check it)")))
         return out
 
 

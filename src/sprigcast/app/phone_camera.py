@@ -499,11 +499,14 @@ class PhoneDialog(CardDialog):
         self._show_test(test.lines())
         self._look()
 
-    def _show_test(self, lines: list[tuple[bool, str]]) -> None:
+    def _show_test(self, lines: list[tuple[bool | None, str]]) -> None:
         from html import escape
 
-        rows = "".join(f'<div><span style="color: {theme.ACCENT if fine else theme.WARN};">'
-                       f'{"●" if fine else "▲"}</span>&nbsp; {escape(words)}</div>' for fine, words in lines)
+        def mark(fine):
+            colour, sign = (theme.ACCENT, "●") if fine else (theme.MUTED, "○") if fine is None else (theme.WARN, "▲")
+            return f'<span style="color: {colour};">{sign}</span>'
+
+        rows = "".join(f"<div>{mark(fine)}&nbsp; {escape(words)}</div>" for fine, words in lines)
         self.result.setText(rows)
         self.result.show()
 
