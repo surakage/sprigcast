@@ -11,6 +11,7 @@
 #include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"  // after internal.h: it says the library is being built (SC_API exports)
+#include "thread_calm.h"
 #include "media.h"
 #include "visual.h"
 #include "wgc.h"
@@ -1916,6 +1917,16 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o)
             due[i][o] = !(held && !read_asked[i]) && output_due(e, i, o, outputs[i][o], clock);
     }
+    {  // what changed this frame, for pictures through a shader that stand while their source does (shade_still)
+        std::lock_guard<std::mutex> lock(e.dev->lock);
+        auto &comp = e.dev->comp;
+        // (compose_math.h sc::note_changes, written out: this file doesn't take the compositor's arithmetic)
+        if (all_changed || comp.changed_at.size() > 4096) {
+            comp.changed_at.clear();
+            comp.all_changed_at = comp.frame;
+        }
+        for (uint64_t id : changed) comp.changed_at[id] = comp.frame;
+    }
     for (int i = 0; i < SC_ENGINE_CANVASES; ++i) {
         const CanvasCfg &cfg = canvases[i];
         sc_canvas *&c = e.gpu[i];
@@ -2201,6 +2212,7 @@ DWORD WINAPI frame_main(void *arg) {
 // Compiles every shader before the frame thread needs one (internal.h warm_shaders): once per process.
 DWORD WINAPI warm_main(void *) {
     name_thread(L"SprigCast engine shaders");
+    calm_this_thread();  // (below normal already, set by warm_once: on efficient cores too where there are any)
     try {
         const int64_t start = qpc();
         warm_shaders();

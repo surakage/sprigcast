@@ -11,6 +11,7 @@
 #include "base.h"
 #include "media.h"
 #include "phone_turn.h"
+#include "simd_rows.h"
 
 #include "camera_reader.h"
 #include "ffmpeg.h"
@@ -206,6 +207,7 @@ constexpr double PHONE_NO_PICTURES_S = 6.0;    // a phone repeats a still screen
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
+constexpr double LIVE_HEALTH_QUIET_S = 2.0;  // sc_media_live_get: nothing for this long is not live
 // Each time it runs dry anyway (a busy Mac's 80 ms stall, user 2026-12-09 "if the mac gets busy it blips") that wait
 // grows by this, up to LIVE_SOUND_START_MAX_S; what waits may then be LIVE_SOUND_MAX_S more before the oldest goes.
 constexpr double LIVE_SOUND_GROW_S = 0.04;
@@ -429,6 +431,13 @@ struct Core : std::enable_shared_from_this<Core> {
     double live_pic_pts = -1, live_pic_at = 0;
     double live_sync_sum = 0, live_sync_max = 0;
     uint64_t live_sync_n = 0;
+    // For sc_media_live_get (a phone's health line): kept from the start, never reset by the 10 s report.
+    uint64_t health_came = 0, health_shown = 0, health_dry = 0;
+    double health_pic_at = 0, health_sound_at = 0;  // when a picture / sound last came (now_s())
+    double health_window_at = 0, health_fps = 0;    // pictures counted over about a second
+    uint64_t health_window_n = 0;
+    double health_behind = 0;                       // the sound behind its picture, smoothed
+    bool health_behind_said = false;
 
     // the clock and the state (sources/media.py MediaSource, field for field)
     int state = SC_MEDIA_PLAYING;
@@ -548,6 +557,7 @@ struct Core : std::enable_shared_from_this<Core> {
                 on_screen = frames[found].second;
                 on_screen_blank = false;
                 ++screen_serial;
+                ++health_shown;
                 has_shown = true;
                 frames.erase(frames.begin(), frames.begin() + static_cast<std::ptrdiff_t>(found) + 1);
                 wake.notify_all();
@@ -561,6 +571,7 @@ struct Core : std::enable_shared_from_this<Core> {
                 on_screen = frames.back().second;
                 on_screen_blank = false;
                 ++screen_serial;
+                ++health_shown;
                 has_shown = true;
                 frames.clear();
                 wake.notify_all();
@@ -1316,6 +1327,21 @@ bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t seria
     if (!current(gen, serial)) return false;
     picture_bytes = std::max<uint64_t>(picture_bytes, picture->data.size());
     frames.emplace_back(t, std::move(picture));
+    if (live) {
+        const double at = now_s();
+        ++health_came;
+        health_pic_at = at;
+        if (health_window_at <= 0 || at - health_window_at > 3.0) {  // first, or after a pause: start counting again
+            health_window_at = at;
+            health_window_n = 0;
+        }
+        ++health_window_n;
+        if (at - health_window_at >= 1.0) {
+            health_fps = static_cast<double>(health_window_n - 1) / (at - health_window_at);
+            health_window_at = at;
+            health_window_n = 1;
+        }
+    }
     return true;
 }
 
@@ -1326,6 +1352,7 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
         const double span = static_cast<double>(samples->size() / 2) / RATE;
         if (live_next >= 0 && std::abs(t - live_next) > LIVE_SOUND_GAP_S) ++live_holes;
         live_next = t + span;
+        health_sound_at = now_s();
         if (now_s() - live_last_read > LIVE_SOUND_UNHEARD_S) {
             // nobody plays it (its leaf isn't shown): nothing kept, nothing counted as late; it starts fresh when
             // shown (Dew 2026-12-09: "470 pieces, 470 dropped for being late" every 10 s while hidden)
@@ -1525,12 +1552,8 @@ PicturePtr card_to_memory(const Picture &on_card) {
     uint8_t *uv = y + static_cast<size_t>(w) * h;
     copy_rows(y, w, cpu->data[0], cpu->linesize[0], w, h);
     for (int row = 0; row < ch; ++row) {
-        const uint8_t *from = cpu->data[1] + row * cpu->linesize[1];
         uint8_t *to_row = uv + static_cast<size_t>(row) * w;
-        for (int x = 0; x < cw; ++x) {
-            to_row[x] = from[2 * x];
-            to_row[cw + x] = from[2 * x + 1];
-        }
+        sc::split_uv(cpu->data[1] + row * cpu->linesize[1], to_row, to_row + cw, cw);
     }
     return pic;
 }
@@ -1608,12 +1631,8 @@ PicturePtr make_picture(Held &held, const AVFrame *f, int ow, int oh, bool small
         copy_rows(y, ow, f->data[0], f->linesize[0], ow, oh);
         if (f->format == AV_PIX_FMT_NV12) {  // U and V share one plane, UVUV...
             for (int row = 0; row < ch; ++row) {
-                const uint8_t *from = f->data[1] + row * f->linesize[1];
                 uint8_t *to_row = uv + static_cast<size_t>(row) * ow;
-                for (int x = 0; x < cw; ++x) {
-                    to_row[x] = from[2 * x];
-                    to_row[cw + x] = from[2 * x + 1];
-                }
+                sc::split_uv(f->data[1] + row * f->linesize[1], to_row, to_row + cw, cw);
             }
         } else {
             copy_rows(uv, ow, f->data[1], f->linesize[1], cw, ch);
@@ -2654,6 +2673,30 @@ SC_API int sc_media_info_get(sc_media *media, sc_media_info *out) {
     });
 }
 
+SC_API int sc_media_live_get(sc_media *media, sc_media_live *out) {
+    return sc::guarded("sc_media_live_get", [&]() -> int {
+        if (!media || !out) return sc::fail(SC_ERR_ARGUMENT, "sc_media_live_get: nothing given");
+        Core &c = *media->core;
+        std::lock_guard<std::mutex> hold(c.lock);
+        std::memset(out, 0, sizeof *out);
+        if (!c.live) return SC_OK;
+        const double now = now_s();
+        const bool pictures = c.health_pic_at > 0 && now - c.health_pic_at < LIVE_HEALTH_QUIET_S;
+        out->live = pictures;
+        out->sound = c.health_sound_at > 0 && now - c.health_sound_at < LIVE_HEALTH_QUIET_S;
+        out->fps = pictures ? c.health_fps : 0.0;
+        out->pictures = c.health_came;
+        out->shown = c.health_shown;
+        out->since_picture_ms = c.health_pic_at > 0 ? (now - c.health_pic_at) * 1000.0 : -1.0;
+        out->sound_waiting_ms = c.live_primed ? c.audio_s * 1000.0 : 0.0;
+        out->cushion_ms = c.live_start_s * 1000.0;
+        out->sound_ran_dry = c.health_dry;
+        out->sync_measured = c.health_behind_said;
+        out->sound_behind_ms = c.health_behind_said ? c.health_behind * 1000.0 : 0.0;
+        return SC_OK;
+    });
+}
+
 SC_API int sc_media_video_frame(sc_media *media, uint64_t *seen, sc_media_picture *picture, uint8_t *out,
                                 size_t capacity) {
     return sc::guarded("sc_media_video_frame", [&]() -> int {
@@ -2739,6 +2782,9 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                     c.live_sync_sum += behind;
                     c.live_sync_max = c.live_sync_n ? std::max(c.live_sync_max, behind) : behind;
                     ++c.live_sync_n;
+                    // asked for every mixer block (about 100 a second): this settles within about half a second
+                    c.health_behind = c.health_behind_said ? c.health_behind + 0.05 * (behind - c.health_behind) : behind;
+                    c.health_behind_said = true;
                 }
             }
             // One frame (stereo) k past what plays next, across pieces; false when it hasn't come.
@@ -2806,6 +2852,7 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                     out[(filled - 1 - i) * 2 + 1] *= g;
                 }
                 ++c.live_dry;
+                ++c.health_dry;
                 c.live_primed = false;
                 c.live_frac = 0;
                 c.live_start_s = std::min(LIVE_SOUND_START_MAX_S, c.live_start_s + LIVE_SOUND_GROW_S);
