@@ -632,6 +632,7 @@ class _Picks(Segmented):
 
 
 PLACE_ROW_HEIGHT = 66  # Stream → Places: the row of place cards along the top
+PLACE_GAP = 6  # between place cards
 THEME_TILES_ACROSS = 3  # theme tiles a row: the Theme card is half the page (two columns)
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
@@ -1768,24 +1769,43 @@ class SettingsWindow(QDialog):
         places.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         places.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         places.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustIgnored)
-        def fit_row() -> None:  # as wide as its cards, so the add tile sits just after the last one
-            QTimer.singleShot(0, places, lambda: places.setFixedWidth(min(
-                sum(places.visualItemRect(places.item(i)).width() + 2 * places.spacing()
-                    for i in range(places.count())) + 6, max(200, holder.width() - 60))))
+        def row_width() -> int:
+            """Every card at the width its words need (the delegate's own measure, which counts the card's padding
+            and the bold-free text), plus their gaps: a card was cut off ("Horizontal · Enhanced · Test" lost its
+            end on Windows, user 2026-12-10) when the row was measured before its words changed or were laid out."""
+            model, total = places.model(), 0
+            for i in range(places.count()):
+                hint = places.sizeHintForIndex(model.index(i, 0)).width()
+                total += max(hint, places.visualItemRect(places.item(i)).width()) + 2 * places.spacing()
+            return total + 4
+
+        def fit_row(*_args) -> None:  # as wide as its cards, so the Add Place button sits just after the last one
+            QTimer.singleShot(0, places, lambda: places.setFixedWidth(min(row_width(), max(200, holder.width() - 180))))
 
         page._fit_list = fit_row  # (it fitted the list's height to a column of cards)
         places.setMaximumHeight(16777215)
         places.setFixedHeight(PLACE_ROW_HEIGHT)
-        places.setStyleSheet("#placeCards::item { margin-bottom: 0px; margin-right: 6px; min-width: 150px; }")
+        places.setStyleSheet(f"#placeCards::item {{ margin-bottom: 0px; margin-right: {PLACE_GAP}px; min-width: 150px; }}")
+        places.model().dataChanged.connect(fit_row)  # a card's words changed (Enhanced, Test): it's measured again
         top.addWidget(places)
-        page.add_button.setText("")
-        page.add_button.setObjectName("")
-        page.add_button.setIcon(icons.tile_icon("add", size=30))
-        page.add_button.setIconSize(QSize(30, 30))
-        page.add_button.setFixedSize(34, 34)
-        page.add_button.setStyleSheet(theme.BARE_ICON_STYLE)
+        # Add Place: a button of its own beside the cards, not a green tile glued to them (user 2026-12-10). A dashed
+        # outline in the card's shape says "a new card goes here"; no fill colour, so no colour of another job.
+        page.add_button.setText(tt("Add Place"))
+        page.add_button.setObjectName("streamAdd")
+        page.add_button.setIcon(icons.icon("plus", theme.LABEL, 16))
+        page.add_button.setIconSize(QSize(16, 16))
+        page.add_button.setMinimumSize(0, 0)
+        page.add_button.setMaximumSize(16777215, 16777215)
+        page.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        page.add_button.setStyleSheet(
+            f"QPushButton#streamAdd {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.FIELD_EDGE};"
+            f" border-radius: 14px; padding: 0px 18px; font-weight: 600;"
+            f" min-height: {PLACE_ROW_HEIGHT - 14}px; max-height: {PLACE_ROW_HEIGHT - 14}px; }}"
+            f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL};"
+            f" background: {theme.RAISED_HOVER}; }}")
         page.add_button.setToolTip(tr("Add place"))
         page.add_button.setAccessibleName(tr("Add place"))
+        top.addSpacing(4)
         top.addWidget(page.add_button, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
         column.addLayout(top)
