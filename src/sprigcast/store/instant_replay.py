@@ -48,7 +48,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 7, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 8, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
           "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
@@ -1800,6 +1800,25 @@ def _watch(api) -> None:
         timer.start()
 
 
+_BY_HAND: set[str] = set()  # replays saved by hotkey or right-click, waiting for their file
+
+
+def _saved_note(details: dict) -> None:
+    """The window's own "saved" note (Show in Explorer, Open), as for a screenshot or recording."""
+    from PySide6.QtWidgets import QApplication
+
+    window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "_saved_note")), None)
+    if window is None:
+        return
+    try:
+        if details.get("file"):
+            window._saved_note(tr("Replay saved"), file=details["file"])
+        else:
+            window._saved_note(tr("Couldn't save the replay"), detail=str(details.get("error") or ""), kind="warn")
+    except Exception:  # noqa: BLE001 - a note, never in the way of the replay
+        log.exception("instant replay: the saved note failed")
+
+
 def _tell_apps() -> None:
     api = _WATCH.get("api")
     if api is None:
@@ -1815,6 +1834,9 @@ def _tell_apps() -> None:
                 send_event(api, f"replay.{what}", {"source": config.name, "sourceId": config.id, **details})
             except Exception:
                 log.exception("instant replay: telling apps failed")
+            if what == "saved" and config.id in _BY_HAND:
+                _BY_HAND.discard(config.id)
+                _saved_note(details)
         going = going or instance.busy or getattr(instance, "_saving", 0) > 0
     if not going:
         _WATCH["timer"].stop()
@@ -1941,6 +1963,7 @@ def _run_hotkey(api, hid):
         return "That Instant replay is gone."
     try:
         if what == "replay-save":
+            _BY_HAND.add(config.id)  # (Bramble) the saved note shows for a save asked for, not Save Every Replay
             save(api, [config])
         else:
             play(api, [config])
@@ -1956,9 +1979,9 @@ def _menu(api, source, add):
     if source is None or source.kind != KIND:
         return
     leader = str((source.settings or {}).get("follows") or "") or source.id
-    add("Play replay", lambda: _run_hotkey(api, f"replay:{leader}"))
-    add("Stop replay", lambda: _stop_action(api, {"source": leader}))
-    add("Save this replay", lambda: _run_hotkey(api, f"replay-save:{leader}"))
+    add("Play Replay", lambda: _run_hotkey(api, f"replay:{leader}"))
+    add("Stop Replay", lambda: _stop_action(api, {"source": leader}))
+    add("Save This Replay", lambda: _run_hotkey(api, f"replay-save:{leader}"))
 
 
 register_item_menu(_menu)

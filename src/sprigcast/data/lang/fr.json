@@ -4559,5 +4559,11 @@
  "Quick Flash": "Flash rapide",
  "Comes In With": "Arrive avec",
  "Replay Bar": "Barre de ralenti",
- "Look and Sound": "Style et son"
+ "Look and Sound": "Style et son",
+ "From the store, Instant Replay plays your last seconds back with one hotkey, and Save This Replay keeps the moment in your Clips folder.": "Depuis la boutique, Ralenti instantané rejoue vos dernières secondes avec un raccourci, et Enregistrer ce ralenti garde le moment dans votre dossier Clips.",
+ "Replay saved": "Ralenti enregistré",
+ "Couldn't save the replay": "Impossible d'enregistrer le ralenti",
+ "Play Replay": "Lire le ralenti",
+ "Stop Replay": "Arrêter le ralenti",
+ "Save This Replay": "Enregistrer ce ralenti"
 }

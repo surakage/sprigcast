@@ -597,3 +597,21 @@ def test_chat_plays_it_for_those_allowed_after_its_cooldown(ir, monkeypatch):
     assert ir.read_chat() == ["rp"] and len(played) == 2
     source.stop()
     assert ir.KIND not in CHAT_READERS
+
+
+def test_a_replay_saved_by_hand_shows_the_windows_saved_note(ir, app, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    class Window(QWidget):
+        said = []
+
+        def _saved_note(self, title, folder=None, **more):
+            self.said.append((title, more))
+
+    window = Window()
+    window.show()
+    ir._saved_note({"file": "/clips/Replay.mkv"})
+    ir._saved_note({"file": "", "error": "disk full"})
+    assert window.said[0] == ("Replay saved", {"file": "/clips/Replay.mkv"})
+    assert window.said[1][0] == "Couldn't save the replay" and window.said[1][1]["kind"] == "warn"
+    window.close()
