@@ -81,7 +81,7 @@ final class DirectStream {
     ShareLog.write("direct stream: starting (H.264 + \(audio == nil ? "no sound" : "AAC sound") in MPEG-TS)")
     upload.start()
     let timer = DispatchSource.makeTimerSource(queue: work)
-    // every 50 ms: silence while iOS sends no sound; every 0.5 s of a still screen: the picture again
+    // every 50 ms: silence while iOS sends no sound; every 1 s of a still screen: the picture again
     timer.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
     timer.setEventHandler { [weak self] in
       self?.audio?.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
@@ -124,10 +124,14 @@ final class DirectStream {
     work.async { [weak self] in self?.audio?.encode(sample) }
   }
 
+  private static let stillGap: TimeInterval = 1.0
+
   private func resendIfStill() {
     let now = ProcessInfo.processInfo.systemUptime
-    guard lastVideo > 0, now - lastVideo >= 0.5, !upload.busy else { return }
-    // a still screen: the same picture again keeps SprigCast's clock moving
+    guard lastVideo > 0, now - lastVideo >= Self.stillGap, !upload.busy else { return }
+    // a still screen: the same picture again keeps SprigCast's clock moving. 1 s is enough here: SprigCast's
+    // engine holds the last picture and counts the phone as live for 5 s after any piece (and the sound filler
+    // sends every 50 ms); the 0.5 s of the WebRTC path was for the leaf page, which cleared after 2 s.
     lastTime += now - lastVideo
     lastVideo = now
     _ = video.repeatLast(time: lastTime)

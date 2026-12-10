@@ -226,6 +226,9 @@ enum PhoneLog {
 /// until the user came back. While the screen is captured and the app is in the background, a silent, muted
 /// sound loop (audio background mode, mixed with other apps' sound) keeps it awake. It stops the moment the
 /// app comes back or the broadcast ends, so it costs nothing the rest of the time.
+///
+/// Not for the direct share: there the extension sends straight to SprigCast and the app isn't in the path, so
+/// iOS may suspend the app as usual (saves battery, and no background audio to explain to App Review).
 final class ScreenShareKeeper {
   static let shared = ScreenShareKeeper()
   private var player: AVAudioPlayer?
@@ -244,7 +247,16 @@ final class ScreenShareKeeper {
   }
 
   private func update(background: Bool) {
-    if background && UIScreen.main.isCaptured { start() } else { stop() }
+    if background && UIScreen.main.isCaptured && !Self.directShare { start() } else { stop() }
+  }
+
+  /// The app saved a direct link (setDirectLink) for this share: the extension does the sending itself.
+  private static var directShare: Bool {
+    guard
+      let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareChannel.group)?
+        .appendingPathComponent("direct-link.json")
+    else { return false }
+    return FileManager.default.fileExists(atPath: file.path)
   }
 
   private func start() {
