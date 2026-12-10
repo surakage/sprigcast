@@ -70,6 +70,11 @@ frame thread never waits on Python. A source uploaded twice before a frame only 
 that runs long skips the frame times it missed (counted as `late`) instead of queueing them. With no canvases and
 no previews the thread sleeps.
 
+**This PC's speed** (`sc_speed_test_run`, Python `sprigcore.speed_test()`, `speed_test.cpp`): a typical bloom (a
+background, a 720p camera, two see-through overlays) drawn on a device of its own, the same with a blurred camera, the
+canvas made NV12 and read back, and the CPU packing a 1080p NV12 picture, each in ms, and a log line. Takes a second
+or so: for Optimize, never on the window's thread or while live.
+
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
 
