@@ -396,6 +396,10 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   upward compressor, noise suppression, low cut, de-esser) run there too, through PyAV's libavfilter
   (`sc_mixer_source_filters_text`, #817). A sound a plugin listens to keeps its whole chain in Python. New settings keep each filter's state.
   `SPRIGCAST_NO_NATIVE_FILTERS=1` runs every chain in Python.
+  A sound's filters rest while nobody can hear it (muted, its blooms off air and faded out, push to talk closed),
+  and after about 2 s of exact silence going in: either way their output would be silence. Heard again, they run
+  from the next block, eased in over it (what a chain held from before isn't heard as a blip); after silence the
+  first sound comes whole. `SPRIGCAST_NO_FILTER_REST=1` runs them always.
 - **Sound into the writers** (`sc_mixer_tap_writer`, interface 42): an output the engine's writer encodes
   (recordings, the shared stream and clips encoder, Source record) gets its sound straight from the mixer's
   thread, with no thread of Python's between. Python's mixer thread asks the output (`Recorder.sound_writer`) once
