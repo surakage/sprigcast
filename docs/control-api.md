@@ -157,6 +157,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `source.id_aliases` | A source answers to its id with its kind's older or newer prefix too (`camera-3` and `capture-3` are the same source) |
 | `app_audio.pids` | app_audio settings pids: [process id, ...] catches those processes' trees instead of apps |
 | `phone.link` | phone.cameras says code, fingerprint, pcId and streamCaps; the event group "phone" (asked for by name) brings phone.keyframe and phone.health; the PC answers mDNS as `_sprigcast._tcp` on the home network |
+| `phone.usb` | phone.cameras says `usb` (true while a phone plugged in by cable reaches this PC through `adb reverse` of the page's and the API's ports; only while adb already runs on the PC); the app can then use 127.0.0.1 |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists

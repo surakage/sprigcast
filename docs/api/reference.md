@@ -1043,6 +1043,7 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 | --- | --- | --- |
 | `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps), battery ({pct, charging} as phone.update last said, or null)} |
 | `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=) |
+| `usb` | boolean | an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first |
 
 ```json
 {"id": "1", "do": "phone.cameras"}

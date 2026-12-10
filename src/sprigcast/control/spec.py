@@ -351,7 +351,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
                                          "sending now), state, paired, streamCaps (what /stream takes, as /caps), battery "
                                          "({pct, charging} as phone.update last said, or null)}"),
-                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)")],
+                      ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"),
+                      ("usb", "boolean", "an Android phone reaches this PC by cable (adb reverse of the page's and the "
+                                         "API's ports): the app can try 127.0.0.1 first")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),

@@ -1432,6 +1432,7 @@
     "phone.log",
     "phone.cameras",
     "phone.link",
+    "phone.usb",
     "phone.update",
     "events.chat",
     "actions.chat",
@@ -4893,6 +4894,11 @@
           "name": "pcId",
           "type": "string",
           "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
+        },
+        {
+          "name": "usb",
+          "type": "boolean",
+          "about": "an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first"
         }
       ]
     },
