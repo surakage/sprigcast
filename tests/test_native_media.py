@@ -172,6 +172,17 @@ def test_a_video_plays_through_with_its_sound(player_lib, files):
     player.close()
 
 
+def test_a_player_says_how_much_cpu_its_decoding_used(player_lib, files):
+    """Next-level item 15: the reading thread's CPU time, kept across its threads (counted after it ends too)."""
+    player = opened(files["video"])
+    assert player.cpu_seconds() >= 0.0
+    pump(player, 6, until=lambda _: player.info().state_name == "ended")
+    spent = player.cpu_seconds()
+    assert 0.0 < spent < 6.0  # two seconds of 320x240 decoded: some, never more than the time it took
+    assert player.cpu_seconds() == spent  # ended: nothing more is used
+    player.close()
+
+
 def test_pictures_match_the_python_players(player_lib, files):
     """The first picture, byte for byte what sources/media.py packs from PyAV's decode of the same file."""
     from sprigcast.sources.media import pack_i420

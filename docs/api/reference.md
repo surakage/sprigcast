@@ -21,7 +21,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
-  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`items.list`](#itemslist)
+  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
@@ -30,7 +30,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
-  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
+  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
@@ -797,6 +797,23 @@ Lock it if unlocked, unlock it if locked. *(can be in one_step)*
 {"id": "1", "do": "item.toggleLock", "item": "Name"}
 ```
 
+#### `item.transition`
+
+How something inside a bloom or sprig shows or hides: none (it pops), fade, slide or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | name or id |
+| `bloom` | no | string | bloom it's in (name or id) |
+| `sprig` | no | string | sprig it's in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
+| `onShow` | no | object | {kind: none/fade/slide/swipe, direction: left/right/up/down, ms} |
+| `onHide` | no | object | the same, for hiding |
+
+```json
+{"id": "1", "do": "item.transition", "item": "Name"}
+```
+
 #### `items.list`
 
 What's inside a bloom or sprig, per shape. *(looks only, can be in one_step)*
@@ -1041,7 +1058,7 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps), battery ({pct, charging} as phone.update last said, or null)} |
+| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null)} |
 | `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=) |
 | `usb` | boolean | an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first |
 
@@ -1332,6 +1349,19 @@ Who hears a sound: off (the stream only), on (the stream and your headphones) or
 
 ```json
 {"id": "1", "do": "sound.monitor", "sound": "Name", "mode": "off"}
+```
+
+#### `sound.musicMode`
+
+Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sound` | yes | string | name or id |
+| `on` | yes | boolean | true or false |
+
+```json
+{"id": "1", "do": "sound.musicMode", "sound": "Name", "on": true}
 ```
 
 #### `sound.mute`

@@ -119,7 +119,8 @@ def keep_aside(config: Path, settings=None, command: list[str] | None = None) ->
     command = command or (None if os.environ.get(ENV_HERE) else aside_command(config, settings))
     proc = None
     if command is not None:
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        # Below normal: a copy of the settings can wait, the stream and the window can't (next-level item 13).
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
         try:
             proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
