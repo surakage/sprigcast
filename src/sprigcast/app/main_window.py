@@ -4198,6 +4198,9 @@ class MainWindow(QMainWindow):
 
         help_menu = menu(tr("&Help"))
         help_menu.heading(tt("Learn"))
+        help_entry = entry(help_menu, "search", tt("Search Help…"))  # A3: offline, from docs/help
+        help_entry.setShortcut("F1")
+        help_entry.triggered.connect(lambda: self.open_help())
         entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
         entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
         entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
@@ -10802,6 +10805,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.audio_split_window import open_audio_split
 
         open_audio_split(self)
+
+    def open_help(self, words: str = "") -> None:
+        """Help → Search Help (A3): SprigCast's help, searched and read offline (app/help_window.py)."""
+        from sprigcast.app.help_window import open_help
+
+        open_help(self, words)
 
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
