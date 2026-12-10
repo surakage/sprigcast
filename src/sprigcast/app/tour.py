@@ -415,7 +415,9 @@ def _stops() -> list[Stop]:
              "pictures so every overlay matches.", where=_menus_at())
              # (user 2026-12-09, Instant Replay overhaul + Root's Save This Replay, PRs 1575/1576)
              + " " + tr("From the store, Instant Replay plays your last seconds back with one hotkey, and Save This "
-                        "Replay keeps the moment in your Clips folder."), _menu(tr("Tools")),
+                        "Replay keeps the moment in your Clips folder.")
+             # (P3) Tools > Loudness Meter
+             + " " + tr("Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
              "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "

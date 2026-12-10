@@ -1054,7 +1054,8 @@ typedef struct sc_media_live {
 } sc_media_live;
 SC_API int sc_media_live_get(sc_media *media, sc_media_live *out);
 /* CPU seconds the player's reading and decoding thread has used since it opened (next-level item 15: what each
- * source costs). A camera with SprigCast's own reader counts the decoding here, not the reader's own thread. */
+ * source costs). A camera with SprigCast's own reader counts the decoding here, not the reader's own thread.
+ * Windows counts it in clock ticks (about 15.6 ms), so a very light player can read 0 there. */
 SC_API int sc_media_cpu_seconds(sc_media *media, double *seconds);
 /* The picture on screen now on the file's clock, if it isn't the one *seen names (start *seen at 0; each taker
  * keeps its own): copied into `out` (`capacity` bytes) and described in *picture, and *seen is updated. Returns
