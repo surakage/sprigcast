@@ -46,6 +46,9 @@ class DirectLink(
 
     /** From the start: the encoder and sound threads run before the link connects (pictures wait for it). */
     @Volatile var running = true
+
+    /** Privacy Pause: the sound goes on as silence, so SprigCast's mixer doesn't see the phone leave. */
+    @Volatile var silent = false
         private set
     @Volatile var useHevc = hevc && hardwareHevc()
         private set
@@ -343,6 +346,7 @@ class DirectLink(
             try {
                 while (running && !Thread.currentThread().isInterrupted) {
                     val got = record.read(pcm, 0, pcm.size)
+                    if (got > 0 && silent) java.util.Arrays.fill(pcm, 0, got, 0.toByte())
                     if (got <= 0) {
                         if (soundRecord !== record) break
                         continue

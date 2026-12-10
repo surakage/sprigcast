@@ -84,6 +84,10 @@ class MainActivity : FlutterActivity() {
                     DirectScreen.stop()
                     result.success(null)
                 }
+                "pause" -> {
+                    DirectScreen.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
                 "keyframe" -> {
                     DirectScreen.keyframe()
                     result.success(null)
@@ -176,6 +180,10 @@ class MainActivity : FlutterActivity() {
                 "start" -> startCamera(call, result)
                 "flip" -> {
                     DirectCamera.flip()
+                    result.success(null)
+                }
+                "pause" -> {
+                    DirectCamera.pause(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
                 "keyframe" -> {
