@@ -1940,3 +1940,40 @@ def test_stream_doctor_hears_which_sources_are_drawn_less_often():
     engine._source_ms.update({"slow": 12.0, "fine": 2.0})
     engine._source_every.update({"slow": 3, "fine": 1})
     assert engine.slow_sources() == {"slow": 12.0}
+
+
+@needs_engine
+def test_the_engine_says_what_each_source_costs_its_frame_thread():
+    """Next-level item 15: the frame thread's own time on each source's pictures, put down to that source."""
+    import time
+
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=640, height=360)],
+        sources=[SourceConfig(id="busy", kind="color", name="Busy"), SourceConfig(id="still", kind="color", name="Still")],
+        scenes=[Scene(id="a", name="A", canvas="h", items=[SceneItem(source="busy"), SceneItem(source="still")])],
+        active_scenes={"h": "a"},
+    )
+    bridge = native_bridge.NativeCanvases(col, warp=True)
+    frame = np.zeros((360, 640, 4), np.uint8)
+    try:
+        bridge.sync(col, {}, _plain_state, False)
+        bridge.upload("still", frame, "RGBA", (640, 360))
+        bridge.set_outputs("h", [((640, 360), False)])
+        time.sleep(0.3)
+        bridge.engine.costs_take()
+        end = time.perf_counter() + 1.0
+        n = 0
+        while time.perf_counter() < end:  # a new picture every few ms for one of them, none for the other
+            n += 1
+            frame[:, :, 0] = n % 255
+            bridge.upload("busy", frame, "RGBA", (640, 360))
+            time.sleep(0.004)
+        time.sleep(0.1)
+        costs = bridge.engine.costs_take()
+        busy = costs.get(sprigcore.key("busy"), 0.0)
+        assert busy > 0 and next(iter(costs)) == sprigcore.key("busy")  # most first
+        assert costs.get(sprigcore.key("still"), 0.0) < busy / 4
+        assert bridge.engine.costs_take().get(sprigcore.key("busy"), 0.0) < busy  # counted afresh after each take
+        assert not bridge.failed
+    finally:
+        bridge.close()

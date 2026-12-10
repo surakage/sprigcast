@@ -4598,5 +4598,6 @@
  "Clear the reading since the meter opened, and measure from now": "Borra la lectura desde que se abrió el medidor y mide desde ahora",
  "Now: {value}": "Ahora: {value}",
  "Since opened: {value}": "Desde que se abrió: {value}",
- "Nothing heard yet": "Aún no se oye nada"
+ "Nothing heard yet": "Aún no se oye nada",
+ "Stream Doctor": "Doctor del directo"
 }

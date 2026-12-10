@@ -4584,5 +4584,6 @@
  "Clear the reading since the meter opened, and measure from now": "Efface la mesure depuis l'ouverture du sonomètre et mesure à partir de maintenant",
  "Now: {value}": "Maintenant : {value}",
  "Since opened: {value}": "Depuis l'ouverture : {value}",
- "Nothing heard yet": "Rien d'entendu pour l'instant"
+ "Nothing heard yet": "Rien d'entendu pour l'instant",
+ "Stream Doctor": "Docteur du stream"
 }

@@ -54,6 +54,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _startTick();
     _welcome();
     _lastExit();
+    _openChannel.setMethodCallHandler((call) async {
+      if (call.method == 'open') _open('${call.arguments}');
+    });
+    _openChannel.invokeMethod<String>('wanted').then((t) => _open(t ?? '')).catchError((_) {});
   }
 
   /// The app closed on its own last time (Android 11+: crash, freeze or low memory): say so once, in the log too, and
@@ -87,6 +91,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : null,
       ),
     );
+  }
+
+  /// Android: the share's notification or the "SprigCast Share" Quick Settings tile opens the Screen tab.
+  static const _openChannel = MethodChannel('sprigcast/open');
+
+  void _open(String which) {
+    if (which == 'screen' && mounted) setState(() => tab = 3);
   }
 
   /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:

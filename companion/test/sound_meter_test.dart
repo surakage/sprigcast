@@ -41,7 +41,14 @@ void main() {
                 padding: EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    SoundMeter(label: 'Mic', icon: Icons.mic_rounded, level: 0.2),
+                    SoundMeter(
+                      label: 'Mic',
+                      icon: Icons.mic_rounded,
+                      mutedIcon: Icons.mic_off_rounded,
+                      level: 0.2,
+                      muted: true,
+                      onTap: _noop,
+                    ),
                     SizedBox(height: 10),
                     SoundMeter(label: 'Phone Sound', icon: Icons.volume_up_rounded, level: 0.7),
                   ],
@@ -53,6 +60,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.text('Phone Sound'), findsOneWidget);
+      expect(find.text('Muted'), findsOneWidget);
       if (shots != null) {
         final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
         await tester.runAsync(() async {
@@ -64,3 +72,5 @@ void main() {
     });
   }
 }
+
+void _noop() {}

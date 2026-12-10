@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 53
+#define SC_INTERFACE_VERSION 56
 
 enum {
     SC_OK = 0,
@@ -269,6 +269,17 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot);
 /* Draws the snapshot's scene `scene` onto the canvas (see-through where nothing is), sprigs first. `time` is
  * seconds, for scrolling and barrel rolls. */
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene, double time);
+/* How fast this PC draws (next-level item 9, speed_test.cpp; version 55): a typical bloom at width x height drawn
+ * on a device of its own, the same with a blur, the canvas made NV12 and read back, and the CPU packing a 1080p NV12
+ * picture, each in ms (wall clock). Takes a second or so: call it off the window's thread, not while live. */
+typedef struct sc_speed_test {
+    int width, height;
+    double draw_ms;        /* one bloom: a background, a 720p camera, two see-through overlays */
+    double blur_ms;        /* the same with the camera blurred */
+    double nv12_ms;        /* the canvas made NV12 at its size and read back (what a CPU encoder waits for) */
+    double cpu_rows_ms;    /* one 1080p NV12 picture packed on the CPU (the player's row work) */
+} sc_speed_test;
+SC_API int sc_speed_test_run(int width, int height, sc_speed_test *out);
 
 /* A transition between two snapshot scenes (core/scene.py Transition; the stinger and move kinds stay in
  * Python for now). Both scenes are drawn to pictures of their own and mixed the way render/compositor.py's
@@ -558,6 +569,10 @@ SC_API int sc_engine_stats_get(sc_engine *engine, sc_engine_stats *out);
 #define SC_REDRAW_SECOND 4     /* a still canvas's once-a-second refresh */
 #define SC_REDRAW_OTHER 5      /* sprigs nested too deep to look through, or a bloom it doesn't have */
 SC_API int sc_engine_redraws_take(sc_engine *engine, uint64_t *ids, uint32_t *counts, int max, int *count);
+/* What each source cost the frame thread since the last call (next-level item 15), most first: milliseconds of
+ * the engine's own work on its pictures (asked for, taken, uploaded, copied, drawn into its list), not the graphics
+ * card's time. Off: SPRIGCAST_NO_SOURCE_COSTS=1 (nothing is counted). */
+SC_API int sc_engine_costs_take(sc_engine *engine, uint64_t *ids, float *ms, int max, int *count);
 /* One line, in words, of what the engine holds for its sources: textures on the card, staging copies in memory,
  * sprig drawings, browser pages' shared textures open, pictures kept for a rebuild. */
 SC_API int sc_engine_memory_note(sc_engine *engine, char *out, int size);
@@ -811,6 +826,13 @@ typedef struct sc_writer_packet {
 SC_API int sc_writer_packet_take(sc_writer *writer, sc_writer_packet *info, uint8_t *data, int capacity);
 /* The video bitrate from the next picture on (a stream steering itself); max_kbps / buffer_kbits 0 = unchanged. */
 SC_API int sc_writer_set_bitrate(sc_writer *writer, int kbps, int max_kbps, int buffer_kbits);
+/* Change the video encoder before the next picture without dropping any (engine list N16): `codec` (an FFmpeg
+ * encoder name making the same kind of video, H.264 or HEVC) opens with `options` ("key=value" lines, NULL: none)
+ * while the old one finishes into the file, and starts on a keyframe; frames meanwhile repeat the newest picture.
+ * It takes pictures from memory from then on. One that won't open: the old encoder opens again and goes on (the
+ * log says so). SC_ERR_ARGUMENT: no such encoder, or another kind of video. Added after interface 53; look it up
+ * before calling (sprigcore.Writer.switch_encoder). */
+SC_API int sc_writer_switch_encoder(sc_writer *writer, const char *codec, const char *options);
 /* The next picture is a keyframe (a recording starting from these packets, a viewer joining). */
 SC_API int sc_writer_keyframe(sc_writer *writer);
 /* Closed captions (CEA-608, field 1) for the pictures from the next one on: `pairs` byte pairs, odd parity already
@@ -1015,6 +1037,25 @@ SC_API int sc_media_look_get(sc_media *media, sc_media_look *out);
 /* Shown at most `shrink` of its size anywhere (1, 1/2, 1/4): the next pictures are made that small. */
 SC_API int sc_media_set_shrink(sc_media *media, float shrink);
 SC_API int sc_media_info_get(sc_media *media, sc_media_info *out);
+/* How a camera's or phone's live pictures and sound are coming, for its health line (version 54). All zero for a
+ * file. Counted from when it opened; nothing for 2 s is not live. */
+typedef struct sc_media_live {
+    int live;                  /* a picture came in the last 2 s */
+    int sound;                 /* sound came in the last 2 s */
+    double fps;                /* pictures coming each second, over about the last second (0 when not live) */
+    uint64_t pictures;         /* pictures that came */
+    uint64_t shown;            /* of those, the ones put on screen (the rest were overtaken by a newer one) */
+    double since_picture_ms;   /* since the last picture came; -1 before the first */
+    double sound_waiting_ms;   /* a phone's sound waiting to play (0 until it starts) */
+    double cushion_ms;         /* the least it waits for before it plays: grows each time it runs dry */
+    uint64_t sound_ran_dry;    /* times its sound ran out while playing */
+    int sync_measured;         /* sound_behind_ms has been measured */
+    double sound_behind_ms;    /* the sound heard this far behind its picture, smoothed (negative: ahead) */
+} sc_media_live;
+SC_API int sc_media_live_get(sc_media *media, sc_media_live *out);
+/* CPU seconds the player's reading and decoding thread has used since it opened (next-level item 15: what each
+ * source costs). A camera with SprigCast's own reader counts the decoding here, not the reader's own thread. */
+SC_API int sc_media_cpu_seconds(sc_media *media, double *seconds);
 /* The picture on screen now on the file's clock, if it isn't the one *seen names (start *seen at 0; each taker
  * keeps its own): copied into `out` (`capacity` bytes) and described in *picture, and *seen is updated. Returns
  * SC_MEDIA_NO_PICTURE ... SC_MEDIA_TOO_SMALL, or a negative SC_ERR_*. Never waits for the decoder. */

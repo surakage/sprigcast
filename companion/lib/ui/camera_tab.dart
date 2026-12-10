@@ -299,7 +299,10 @@ class _CameraTabState extends State<CameraTab> {
                   child: SoundMeter(
                     label: screen ? 'Phone Sound' : 'Mic',
                     icon: screen ? Icons.volume_up_rounded : Icons.mic_rounded,
+                    mutedIcon: screen ? Icons.volume_off_rounded : Icons.mic_off_rounded,
                     level: level,
+                    muted: s.muted,
+                    onTap: s.canMute ? () => s.mute(!s.muted) : null,
                   ),
                 ),
         ),
