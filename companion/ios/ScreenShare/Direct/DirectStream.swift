@@ -6,6 +6,7 @@
 import CoreMedia
 import Foundation
 import ImageIO
+import Network
 
 /// The leaf this phone shares to, saved by the app in the App Group (channel sprigcast/share).
 struct DirectLink {
@@ -73,6 +74,12 @@ final class DirectStream {
   private var memoryShrunk = false
   private var checkedAt: Double = 0
   private var lastFrameTime: Double = 0
+  // SprigCast's own word on how far behind it is (phone.health behindMs, via the app): bitrate scale 0.4...1
+  private var healthScale = 1.0
+  private var calmReports = 0
+  // The phone left Wi-Fi (onto mobile data, or none) for 3 s: stop rather than send over mobile data or hang
+  private let path = NWPathMonitor()
+  private var offWifiSince: Double?
 
   /// kind "screen" (the broadcast extension, link re-read from the App Group before a retry) or "camera" (the
   /// app's own camera, DirectCamera.swift: [reload] is the app's to give, or none).
@@ -94,6 +101,20 @@ final class DirectStream {
   func start() {
     ShareLog.write("direct stream: starting (H.264 + \(audio == nil ? "no sound" : "AAC sound") in MPEG-TS)")
     upload.start()
+    path.pathUpdateHandler = { [weak self] p in
+      guard let self else { return }
+      let local = p.status == .satisfied && (p.usesInterfaceType(.wifi) || p.usesInterfaceType(.wiredEthernet))
+      self.work.async {
+        if local {
+          if self.offWifiSince != nil { ShareLog.write("back on Wi-Fi") }
+          self.offWifiSince = nil
+        } else if self.offWifiSince == nil {
+          ShareLog.write("the phone left Wi-Fi")
+          self.offWifiSince = ProcessInfo.processInfo.systemUptime
+        }
+      }
+    }
+    path.start(queue: work)
     let timer = DispatchSource.makeTimerSource(queue: work)
     // every 50 ms: silence while iOS sends no sound; every 1 s of a still screen: the picture again
     timer.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
@@ -109,6 +130,7 @@ final class DirectStream {
   func stop() {
     idle?.cancel()
     idle = nil
+    path.cancel()
     upload.stop()
     work.sync { video.close() }
   }
@@ -147,9 +169,53 @@ final class DirectStream {
 
   private static let stillGap: TimeInterval = 1.0
 
+  /// SprigCast asked for a keyframe (phone.keyframe: its player lost the picture or just opened).
+  func keyframeNow() {
+    work.async { [weak self] in
+      self?.video.keyframeNext()
+      ShareLog.write("keyframe asked for by SprigCast")
+    }
+  }
+
+  /// SprigCast's reading of how far behind it is. Over 500 ms: 25% less bitrate (down to 40%); under 100 ms
+  /// three times in a row: 10% back up.
+  func health(behindMs: Int) {
+    work.async { [weak self] in
+      guard let self else { return }
+      let before = self.healthScale
+      if behindMs > 500 {
+        self.calmReports = 0
+        self.healthScale = max(0.4, self.healthScale * 0.75)
+      } else if behindMs < 100 {
+        self.calmReports += 1
+        if self.calmReports >= 3 {
+          self.calmReports = 0
+          self.healthScale = min(1, self.healthScale + 0.1)
+        }
+      } else {
+        self.calmReports = 0
+      }
+      guard self.healthScale != before else { return }
+      ShareLog.write(String(format: "SprigCast %d ms behind: bitrate at %.0f%%", behindMs, self.healthScale * 100))
+      self.checkedAt = 0  // apply now
+      self.checkLoad()
+    }
+  }
+
   /// On [work], every 5 s: step down while the phone is hot or in Low Power Mode, back up when it's fine again.
   private func checkLoad() {
     let now = ProcessInfo.processInfo.systemUptime
+    if let since = offWifiSince, now - since >= 3 {
+      offWifiSince = nil
+      upload.stop()
+      // not on [work]: the caller's stop() waits on [work]
+      DispatchQueue.main.async {
+        self.finish(
+          "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again.",
+          forget: false)
+      }
+      return
+    }
     guard now - checkedAt >= 5 else { return }
     checkedAt = now
     let info = ProcessInfo.processInfo
@@ -174,6 +240,7 @@ final class DirectStream {
       rate = rate * 6 / 10
     }
     if memoryShrunk { side = min(side, 1280) }
+    rate = Int(Double(rate) * healthScale)
     video.setLimits(longSide: side, bitrate: rate)
   }
 
@@ -247,6 +314,7 @@ final class DirectStream {
   private func finish(_ why: String, forget: Bool) {
     idle?.cancel()
     idle = nil
+    path.cancel()
     onEnd?(why, forget)
   }
 }

@@ -10,6 +10,7 @@
 //         -> {textureId: Int} (the preview, a Flutter Texture)
 //   flip  -> switches front/back camera while sending
 //   stop  -> ends the stream
+//   keyframe {} / health {behindMs} -> from SprigCast's Control API events phone.keyframe / phone.health
 // and calls Dart's "event" {state: "live"|"paused"|"ended"|"size", note: String, forget: Bool}; "size" has the
 // preview's "WxH" as its note, sent first and again whenever the phone turns.
 // forget = SprigCast no longer knows the link (401, 404, new certificate): link again.
@@ -62,6 +63,12 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
             result(["textureId": id])
           }
         }
+      case "keyframe":
+        current?.stream?.keyframeNow()
+        result(nil)
+      case "health":
+        if let ms = (call.arguments as? [String: Any])?["behindMs"] as? Int { current?.stream?.health(behindMs: ms) }
+        result(nil)
       case "flip":
         current?.flip()
         result(nil)

@@ -61,6 +61,8 @@ enum StorefrontChannel {
 ///                      cancelled: Bool (the Start Broadcast sheet was closed without starting; state "ended")}
 ///                     state/note come from the extension: why it ended, in words for the user
 ///   stop           -> asks the running broadcast to end (no-op if none)
+///   keyframe       -> SprigCast asked for a keyframe (phone.keyframe): passed to the extension
+///   health {behindMs} -> SprigCast's lag (phone.health): passed to the extension, which steers its bitrate
 enum ShareChannel {
   static let group = "group.com.slothbloom.sprigcastCompanion"
   static let key = "directScreenLink"  // must match DirectLink.defaultsKey in the extension
@@ -131,6 +133,19 @@ enum ShareChannel {
           // the Start Broadcast sheet was closed without starting: nothing to report as a failure
           "cancelled": saved["cancelled"] as? Bool ?? false,
         ])
+      case "keyframe":
+        CFNotificationCenterPostNotification(
+          CFNotificationCenterGetDarwinNotifyCenter(),
+          CFNotificationName("com.slothbloom.sprigcast.keyframe" as CFString), nil, nil, true)
+        result(nil)
+      case "health":
+        if let ms = (call.arguments as? [String: Any])?["behindMs"] as? Int {
+          defaults?.set(ms, forKey: "directBehindMs")
+          CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName("com.slothbloom.sprigcast.health" as CFString), nil, nil, true)
+        }
+        result(nil)
       case "stop":
         CFNotificationCenterPostNotification(
           CFNotificationCenterGetDarwinNotifyCenter(),

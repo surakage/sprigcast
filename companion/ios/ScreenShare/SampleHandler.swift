@@ -101,6 +101,19 @@ final class SampleHandler: RPBroadcastSampleHandler {
         me.report("ended", "Stopped from the SprigCast app.")
         me.finish("Stopped from the SprigCast app.")
       }, Self.stopName, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.keyframeNow()
+      }, "com.slothbloom.sprigcast.keyframe" as CFString, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let ms = UserDefaults(suiteName: appGroup)?.integer(forKey: "directBehindMs") ?? 0
+        Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.health(behindMs: ms)
+      }, "com.slothbloom.sprigcast.health" as CFString, nil, .deliverImmediately)
     // iOS ends a broadcast that grows past its memory limit without calling broadcastFinished: log the warnings
     let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     pressure.setEventHandler { [weak pressure] in
