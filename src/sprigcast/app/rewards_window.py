@@ -858,9 +858,15 @@ class RewardsWindow(CardDialog):
     def _room_for_bar(self, _low: int, high: int) -> None:
         bar = self.BAR if high > 0 else 0
         self.fields.layout().setContentsMargins(0, 0, bar, 0)
-        if self.form_frame.width() != self.form_w + bar:  # (What Viewers See gives up the room: the window keeps its width)
-            self.viewer_frame.setFixedWidth(self.card_w - bar)
-            self.form_frame.setFixedWidth(self.form_w + bar)
+        # (What Viewers See gives up the room: the window keeps its width) but never below what its own card needs:
+        # at 1024x768 (snug widths) its card needs all 190 px, and the window's body ran 4 px sideways
+        # past its scroll whenever the editor's fields scrolled (U1 size check, PR 1575's run)
+        least = self.viewer_frame.layout().minimumSize().width() if self.viewer_frame.layout() is not None else 0
+        viewer = max(self.card_w - bar, least) if bar else self.card_w
+        given = self.card_w - viewer  # what it can't give, the fields give up to the bar instead
+        if self.form_frame.width() != self.form_w + given or self.viewer_frame.width() != viewer:
+            self.viewer_frame.setFixedWidth(viewer)
+            self.form_frame.setFixedWidth(self.form_w + given)
 
     def _fit_screen(self) -> None:
         """(Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the three cards ran under the screen's bottom edge) on
