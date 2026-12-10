@@ -530,3 +530,89 @@ class OneLine extends StatelessWidget {
     );
   }
 }
+
+/// Where a sound peak (0..1) sits on the meter: -60 dB at the left, 0 dB at the right.
+double meterFill(double peak) {
+  if (peak <= 0.001) return 0;
+  return ((20 * log(peak) / ln10 + 60) / 60).clamp(0.0, 1.0);
+}
+
+/// The Mic / Phone Sound card with its level bar (Petal's companion-ui-2 "share"): green to 70% of the bar
+/// (-18 dB), yellow to 88% (-7 dB), red above.
+class SoundMeter extends StatelessWidget {
+  const SoundMeter({super.key, required this.label, required this.icon, required this.level});
+
+  final String label;
+  final IconData icon;
+  final double level;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = meterFill(level);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(
+        color: Canopy.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Canopy.edge, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 20, color: Canopy.add),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Text(
+                'On',
+                style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            label: '$label level',
+            value: '${(fill * 100).round()} percent',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(height: 5, child: CustomPaint(painter: _MeterPainter(fill, Canopy.bg))),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MeterPainter extends CustomPainter {
+  _MeterPainter(this.fill, this.track);
+
+  final double fill;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = track);
+    void part(double from, double to, Color color) {
+      final end = min(fill, to);
+      if (end <= from) return;
+      canvas.drawRect(Rect.fromLTRB(size.width * from, 0, size.width * end, size.height), Paint()..color = color);
+    }
+
+    part(0, 0.70, Canopy.add);
+    part(0.70, 0.88, Canopy.edit);
+    part(0.88, 1, Canopy.remove.fill);
+  }
+
+  @override
+  bool shouldRepaint(_MeterPainter old) => old.fill != fill || old.track != track;
+}

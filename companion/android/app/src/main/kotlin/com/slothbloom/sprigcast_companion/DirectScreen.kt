@@ -467,6 +467,7 @@ object DirectScreen {
         synchronized(muxLock) { mux.hasAudio = true }
         record.startRecording()
         soundRecord = record
+        val level = SoundLevel(rate * channels * 2 / 10) { tell("level", "%.3f".format(java.util.Locale.ROOT, it)) }
         val thread = Thread({
             val pcm = ByteArray(1024 * channels * 2) // one AAC frame of samples
             val info = MediaCodec.BufferInfo()
@@ -486,6 +487,7 @@ object DirectScreen {
                         codec.getInputBuffer(inIndex)?.apply { clear(); put(pcm, 0, got) }
                         codec.queueInputBuffer(inIndex, 0, got, us, 0)
                     }
+                    level.look(pcm, got)
                     for (i in 0 until got / 2 step 64) peak = max(peak, kotlin.math.abs(((pcm[i * 2 + 1].toInt() shl 8) or (pcm[i * 2].toInt() and 0xFF)).toShort().toInt()))
                     while (true) {
                         val out = codec.dequeueOutputBuffer(info, 0)

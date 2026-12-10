@@ -36,6 +36,19 @@ class CameraSender extends ChangeNotifier {
   DateTime? liveSince;
   bool back = true;
   bool mic = true;
+
+  /// The loudest sound sent lately, 0..1 (about 10 readings a second), for the meter under Mic / Phone Sound.
+  /// null while nothing reports a level (not sending, sound off, or a path that can't tell), so no meter shows.
+  final ValueNotifier<double?> level = ValueNotifier(null);
+
+  /// A new reading: up at once, down gently, so the bar doesn't flicker.
+  void heard(double? peak) {
+    if (peak == null || !peak.isFinite) return;
+    level.value = max(peak.clamp(0.0, 1.0), (level.value ?? 0) * 0.6);
+  }
+
+  Timer? _meter;
+  RTCRtpSender? _soundSender;
   int height = 720; // 720 or 1080
 
   MediaStream? _stream;
@@ -50,7 +63,11 @@ class CameraSender extends ChangeNotifier {
     if (next != state || text != note) PhoneLog.add('${screen ? 'screen' : 'camera'}: ${next.name} ($text)');
     // how long this share has gone, through short reconnects; a stop or a failure ends it
     if (next == Sending.live) liveSince ??= DateTime.now();
-    if (next == Sending.off || next == Sending.failed) liveSince = null;
+    if (next == Sending.off || next == Sending.failed) {
+      liveSince = null;
+      _meter?.cancel();
+      level.value = null;
+    }
     state = next;
     note = text;
     notifyListeners();
@@ -66,6 +83,8 @@ class CameraSender extends ChangeNotifier {
       _beat?.cancel();
       await _pc?.close();
       _pc = null;
+      _soundSender = null;
+      _meter?.cancel();
       await _set(Sending.starting, 'Reconnecting the screen share…');
       await _connect();
       return;
@@ -291,6 +310,8 @@ class CameraSender extends ChangeNotifier {
     final args = (call.arguments as Map).cast<String, dynamic>();
     final note = '${args['note'] ?? ''}';
     switch (args['state']) {
+      case 'level':
+        heard(double.tryParse(note));
       case 'size':
         final parts = note.split('x').map(int.tryParse).toList();
         if (parts.length == 2 && parts[0] != null && parts[1] != null && parts[1]! > 0) {
@@ -372,6 +393,8 @@ class CameraSender extends ChangeNotifier {
     final args = (call.arguments as Map).cast<String, dynamic>();
     final note = '${args['note'] ?? ''}';
     switch (args['state']) {
+      case 'level':
+        heard(double.tryParse(note));
       case 'live':
         // a note while live says why sharing is lighter (hot phone, Battery Saver)
         await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
@@ -452,6 +475,7 @@ class CameraSender extends ChangeNotifier {
     _pc = pc;
     for (final track in _stream!.getTracks()) {
       final sender = await pc.addTrack(track, _stream!);
+      if (track.kind == 'audio') _soundSender = sender;
       if (track.kind == 'video') {
         final p = sender.parameters;
         // a screen goes at the chosen size (long side 1280 or 1920), not the phone's full resolution
@@ -481,6 +505,7 @@ class CameraSender extends ChangeNotifier {
         _beat = Timer.periodic(const Duration(seconds: 2), (_) {
           if (_running && state == Sending.live) signal.state('live');
         });
+        _meterFromStats();
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
         _beat?.cancel();
@@ -552,6 +577,8 @@ class CameraSender extends ChangeNotifier {
     phoneSound = null;
     await _pc?.close();
     _pc = null;
+    _soundSender = null;
+    _meter?.cancel();
     for (final t in _stream?.getTracks() ?? <MediaStreamTrack>[]) {
       await t.stop();
     }
@@ -627,8 +654,27 @@ class CameraSender extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The camera's mic over WebRTC: its level from the sender's stats. Not for a screen, where the phone's sound
+  /// replaces the track's blocks after the point those stats measure, so the bar would show the wrong sound.
+  void _meterFromStats() {
+    _meter?.cancel();
+    final sender = _soundSender;
+    if (screen || !mic || sender == null) return;
+    _meter = Timer.periodic(const Duration(milliseconds: 150), (_) async {
+      if (state != Sending.live) return;
+      try {
+        for (final r in await sender.getStats()) {
+          final v = r.values['audioLevel'];
+          if (r.type == 'media-source' && v is num) heard(v.toDouble());
+        }
+      } catch (_) {}
+    });
+  }
+
   @override
   void dispose() {
+    _meter?.cancel();
+    level.dispose();
     _watch?.cancel();
     if (androidDirect) _direct.invokeMethod('stop').catchError((_) => null);
     if (cameraDirect) _camera.invokeMethod('stop').catchError((_) => null);

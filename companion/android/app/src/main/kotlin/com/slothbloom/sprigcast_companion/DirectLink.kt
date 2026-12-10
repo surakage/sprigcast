@@ -337,6 +337,7 @@ class DirectLink(
             return false
         }
         soundRecord = record
+        val level = SoundLevel(rate * channels * 2 / 10) { tell("level", "%.3f".format(java.util.Locale.ROOT, it), false, false) }
         val thread = Thread({
             val pcm = ByteArray(1024 * channels * 2) // one AAC frame of samples
             val info = MediaCodec.BufferInfo()
@@ -353,6 +354,7 @@ class DirectLink(
                         codec.getInputBuffer(inIndex)?.apply { clear(); put(pcm, 0, got) }
                         codec.queueInputBuffer(inIndex, 0, got, us, 0)
                     }
+                    level.look(pcm, got)
                     while (true) {
                         val out = codec.dequeueOutputBuffer(info, 0)
                         if (out < 0) break
