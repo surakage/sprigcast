@@ -22,6 +22,7 @@
 #  include <windows.h>
 #  include <fcntl.h>
 #  include <io.h>
+#  include <share.h>
 #  include <sys/stat.h>
 #else
 #  include <fcntl.h>
@@ -131,7 +132,9 @@ inline AVIOContext *big_open(const std::string &path, std::string &why) {
     const int n = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
     std::wstring wide(n > 0 ? static_cast<size_t>(n) : 1, L'\0');
     if (n > 0) MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wide.data(), n);
-    f->fd = _wopen(wide.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
+    if (_wsopen_s(&f->fd, wide.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _SH_DENYNO,
+                  _S_IREAD | _S_IWRITE) != 0)
+        f->fd = -1;  // (shared like FFmpeg's own: MP4 faststart reads the file again while it's open)
 #else
     f->fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
 #endif
