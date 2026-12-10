@@ -4552,5 +4552,12 @@
  "{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. The Plugin store adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and pictures so every overlay matches.": "{where} Outils : Démarrer, le Docteur du stream, Raccourcis, Seeds et Rechercher des mises à jour. La Boutique de plugins ajoute des overlays comme Alertes et Critter Catch, et le Kit de marque garde vos couleurs, polices et images pour que chaque overlay s'accorde.",
  "Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.": "Musiciens : les entrées ASIO de votre interface audio sont dans la liste des micros, pour le plus faible délai.",
  "Web Pages": "Pages web",
- "Web Pages · {value}×{value2}\nAdd a link in Sources": "Pages web · {value}×{value2}\nAjoutez un lien dans Sources"
+ "Web Pages · {value}×{value2}\nAdd a link in Sources": "Pages web · {value}×{value2}\nAjoutez un lien dans Sources",
+ "INSTANT REPLAY": "RALENTI INSTANTANÉ",
+ "Glass Drop": "Verre qui tombe",
+ "Leaf Wipe": "Balayage de feuilles",
+ "Quick Flash": "Flash rapide",
+ "Comes In With": "Arrive avec",
+ "Replay Bar": "Barre de ralenti",
+ "Look and Sound": "Style et son"
 }
