@@ -1,5 +1,6 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -163,7 +164,7 @@ class _RootState extends State<Root> {
       code: code,
       events: CompanionModel.wanted,
       onKey: (_) => keep(),
-    );
+    )..usbFirst = defaultTargetPlatform == TargetPlatform.android; // iPhones have no adb reverse
     next = CompanionModel(client, pcId: pcId);
     next.onPcId = (_) => keep();
     final moved = client.onMoved;
