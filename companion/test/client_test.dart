@@ -24,7 +24,7 @@ void main() {
     await settle();
     expect(pc.got.first['pair'], '123456');
     expect(pc.got.first['api'], 1);
-    expect(pc.got.first['events'], ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health']);
+    expect(pc.got.first['events'], ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health', 'phone.usb']);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
 

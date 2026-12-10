@@ -89,7 +89,7 @@ class CompanionModel extends ChangeNotifier {
   static const keep = 200;
 
   // phone.keyframe / phone.health (Root 2026-12-10, by name) for the leaves this phone sends to; older PCs skip them
-  static const wanted = ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health'];
+  static const wanted = ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health', 'phone.usb'];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -312,6 +312,11 @@ class CompanionModel extends ChangeNotifier {
         if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
+        return;
+      case 'phone.usb':
+        // a phone was just plugged in and linked by cable (Root PR 1617; the PC looks every 5 s): try moving over.
+        // It may be another phone; then the quick try misses and Wi-Fi stays (at most once a minute).
+        if (e.data['usb'] == true) client.preferUsb();
         return;
       case 'phone.keyframe' || 'phone.health':
         // for whichever of this phone's shares goes to that leaf (the leaf's code ends its link address)
