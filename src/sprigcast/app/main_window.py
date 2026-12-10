@@ -5670,9 +5670,12 @@ class MainWindow(QMainWindow):
         """Record My Screen, or Stop Recording My Screen while it runs (the menu and the tray say the same)."""
         on = getattr(self, "_screen_session", None) is not None
         text = tt("Stop Recording My Screen") if on else tt("Record My Screen")
+        from shiboken6 import isValid
+
         for action in (getattr(self, "screen_record_action", None),
                        getattr(getattr(self, "tray", None), "screen_action", None)):
-            if action is not None:
+            # (Dew, build 7) a menu rebuilt since let its action go: "Internal C++ object already deleted"
+            if action is not None and isValid(action):
                 action.setText(text)
 
     def _end_screen_recording(self) -> None:
