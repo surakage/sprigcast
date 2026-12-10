@@ -1,6 +1,7 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,8 @@ import 'ui/theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Upright everywhere; only the Deck tab turns the app sideways, and leaving it turns it back (user 2026-12-10)
+  SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
   PhoneLog.start();
   runApp(CompanionApp());
 }

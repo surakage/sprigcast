@@ -73,7 +73,8 @@ class _DeckTabState extends State<DeckTab> {
     pager.dispose();
     // leave the top bar's title to the next tab (after this frame, not while the tree is being torn down)
     WidgetsBinding.instance.addPostFrameCallback((_) => deckTitle.value = null);
-    if (widget.turn) SystemChrome.setPreferredOrientations(const []);
+    // back to upright: every other screen stays portrait (user 2026-12-10)
+    if (widget.turn) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
 
