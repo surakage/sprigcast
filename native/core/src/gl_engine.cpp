@@ -16,6 +16,7 @@
 // Python's engine takes over.
 #include "turn_hold.h"
 #include "compose_math.h"
+#include "frame_budget.h"
 #include "gl_internal.h"
 #include "media.h"
 #include "visual.h"
@@ -538,6 +539,8 @@ struct sc_engine {
     bool snapshot_new = false;
     int fault = 0;
     sc_engine_stats stats{};
+    sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -956,7 +959,7 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         out.drawn = c.drawn;
         ++out.seq;
     }
-    if (hold || !picture_due(want.max_fps, r.last, now)) return;
+    if (hold || !picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
     if (r.target.width() != want.width || r.target.height() != want.height) {
         r.reset();
         check(make_target(want.width, want.height, r.target));
@@ -1098,7 +1101,7 @@ bool canvas_taken(sc_engine &e, int index, const Watch &watch, const bool *due, 
     for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o) {
         if (due[o]) return true;
     }
-    return watch.width > 0 && picture_due(watch.max_fps, e.readers[index].last, now);
+    return watch.width > 0 && picture_due(e.budget.cap(watch.max_fps), e.readers[index].last, now);
 }
 
 // A frame of a Move on a canvas, under the crash gate: the bloom it moves to, once the one it moves from is gone from
@@ -1559,6 +1562,11 @@ void tick(sc_engine &e) {
             s.render_ms_max = std::max(s.render_ms_max, ms);
         }
         if (drew && e.frame_held) ++s.late;  // a frame time nothing was drawn for
+        if (drew && e.budget.feed(ms, 1000.0 * e.rate_den / std::max(1, e.rate_num), s.late - e.budget_late, seconds))
+            log_line(SC_LOG_INFO, e.budget.what());
+        e.budget_late = s.late;
+        s.budget_step = e.budget.step();
+        s.preview_cap_fps = e.budget.cap_fps();
         s.canvases = static_cast<int>(
             std::count_if(std::begin(e.gpu), std::end(e.gpu), [](sc_canvas *c) { return c != nullptr; }));
         s.previews = 0;
