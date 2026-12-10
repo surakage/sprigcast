@@ -2205,6 +2205,9 @@ class Engine:
             else:
                 self._had_picture.discard(source_id)
             compositor.forget(source_id)
+            native = self._native
+            if native is not None and os.environ.get("SPRIGCAST_KEEP_ASLEEP_PICTURES") != "1":
+                native.forget_asleep(source_id)
 
     # Lifecycle safety ---------------------------------------------------------------------------------
 
