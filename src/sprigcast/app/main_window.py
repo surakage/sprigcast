@@ -5770,12 +5770,29 @@ class MainWindow(QMainWindow):
             elif not has_phone:
                 timer.stop()
 
+    def _phone_tally(self) -> None:
+        """phone.tally when a Phone leaf goes on or off air (showing in a bloom on air while live or recording),
+        so the phone shows its On Air dot."""
+        from sprigcast.app import phone_camera
+
+        sending = self.streaming is not None or self.recording is not None
+        now = phone_camera.on_air_codes(self.collection, sending)
+        was = getattr(self, "_phones_on_air", None)
+        self._phones_on_air = now
+        if was is None:
+            was = set()
+        for code in sorted(now ^ was):
+            self._tell_phone_apps("phone.tally", {"code": code, "onAir": code in now})
+
     def _tell_phone_apps(self, name: str, data: object) -> None:
         control = getattr(self, "control", None)
         if control is not None and isinstance(data, dict):
             control.native_broadcast(name, data)
 
     def _phone_turn_tick(self) -> None:
+        self._phone_tally_ticks = getattr(self, "_phone_tally_ticks", 0) + 1
+        if self._phone_tally_ticks % 4 == 0:  # once a second: phones show On Air
+            self._phone_tally()
         if self._turn_phone_cameras():
             # The new shape goes to the engine at once; saving, undo and the rest follow a moment later (a whole
             # _changed() first held the refit back behind serialising the garden).
@@ -9005,6 +9022,15 @@ class MainWindow(QMainWindow):
 
         return Later(partial(screenshot.take_one, self.engine, source_id, name, folder, width, as_data), then)
 
+    def _phone_thumb_later(self, source_id: str, max_side: int):
+        """phone.thumb: a small JPEG of a Phone leaf, made on a worker."""
+        from functools import partial
+
+        from sprigcast.app import screenshot
+        from sprigcast.control.native import Later
+
+        return Later(partial(screenshot.thumb, self.engine, source_id, max_side), lambda future: future.result())
+
     def _bloom_shots_later(self, scene_ids: list[str], name: str, width: int | None, save: bool, as_data: bool):
         """Blooms off air (each shape of one bloom), pictured together: one wait for their sources to wake."""
         from functools import partial
@@ -9658,22 +9684,29 @@ class MainWindow(QMainWindow):
     def mark_chapter(self, name: str = "") -> str | None:
         """A chapter mark in the recording at this moment (hotkey, Stream Deck, API). Editors and players
         list them, so a long VOD can jump straight to the good parts. Returns a problem, or None."""
+        return self.mark_moment(name)[0]
+
+    def mark_moment(self, name: str = "") -> tuple[str | None, list[str]]:
+        """mark_chapter, saying where the mark went: (problem or None, ["recording", "twitch"])."""
         session = self.recording
         on_twitch = self.streaming is not None and getattr(self, "_live_on_twitch", False)
         if session is None and not on_twitch:
-            return "Not recording."
+            return "Not recording.", []
         self._chapters_marked = getattr(self, "_chapters_marked", 0) + 1
         name = (name or "").strip()[:80] or f"Chapter {self._chapters_marked}"
+        where: list[str] = []
         if session is not None:
             if not getattr(session, "mark_chapter", lambda _n: False)(name):
                 if not on_twitch:
-                    return "The recording hasn't started writing yet."
+                    return "The recording hasn't started writing yet.", []
             else:
+                where.append("recording")
                 log.info("chapter mark %r at %.0f s", name, session.elapsed)
         if on_twitch:
             self._twitch_marker(name)  # the same moment marked on the Twitch VOD (upgrade list Q5)
+            where.append("twitch")
         self._say(tr("Marked: {name}", name=name))
-        return None
+        return None, where
 
     def _twitch_marker(self, name: str) -> None:
         """A Twitch stream marker, on a worker (a web call). A problem is said once, plainly."""
@@ -10622,6 +10655,8 @@ class MainWindow(QMainWindow):
         window.on_import = import_from
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
+        window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
+        window.back_to_stable_requested.connect(lambda: QTimer.singleShot(0, self, self.back_to_stable))
         modal(window)
         from sprigcast.app.settings_window import language_waiting
 
@@ -10779,6 +10814,32 @@ class MainWindow(QMainWindow):
         from sprigcast.app.seeds_window import SeedsWindow
 
         modal(SeedsWindow(self.seeds, self.collection, self))
+
+    def back_to_stable(self) -> None:
+        """A test build's Settings > Updates > Go Back to Stable (user 2026-12-10): the updater offers the newest stable
+        version and installs it over this one. Never while live or recording."""
+        if self.streaming is not None or self.recording is not None:
+            self.statusBar().showMessage(tr("Stop streaming and recording first, then go back."), 10000)
+            return
+        self.updater.back_to_stable()
+
+    def go_back_a_version(self) -> None:
+        """(S3) Settings' Go Back: the swap helper waits for this copy to close, swaps the program folders and opens
+        the kept version. Never while live or recording."""
+        if self.streaming is not None or self.recording is not None:
+            self.statusBar().showMessage(tr("Stop streaming and recording first, then go back."), 10000)
+            return
+        from sprigcast import go_back
+
+        try:
+            started = go_back.start(os.getpid())
+        except OSError:
+            log.warning("go back: the helper didn't start", exc_info=True)
+            started = False
+        if not started:
+            self.statusBar().showMessage(tr("Couldn't go back: the earlier version isn't there any more."), 10000)
+            return
+        self.close()
 
     def restart_app(self) -> None:
         """Close and start again (Settings' Restart now, for canvas changes). Never while live or recording."""

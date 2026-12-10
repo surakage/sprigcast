@@ -394,7 +394,9 @@ def _stops() -> list[Stop]:
         # Settings
         Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
-             computer2=_computer()),
+             computer2=_computer()) + (
+             # (S3) Go Back a version, Windows installs only
+             " " + tr("After an update, Updates on this page has Go Back, to return to the version before.") if _on_windows() else ""),
              _settings_tab("General"), settings="General/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),

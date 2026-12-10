@@ -160,6 +160,9 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `item.transition` | item.transition: a leaf's Show and Hide transitions (none, fade, slide, swipe) |
 | `phone.link` | phone.cameras says code, fingerprint, pcId and streamCaps; the event group "phone" (asked for by name) brings phone.keyframe and phone.health; the PC answers mDNS as `_sprigcast._tcp` on the home network |
 | `phone.usb` | phone.cameras says `usb` (true while a phone plugged in by cable reaches this PC through `adb reverse` of the page's and the API's ports; only while adb already runs on the PC); the app can then use 127.0.0.1; the event phone.usb {usb, model} (group "phone") says when a phone links or unlinks |
+| `phone.tally` | phone.cameras `onAir`; the event `phone.tally` {code, onAir} (group "phone") when a Phone leaf goes on or off air while live or recording |
+| `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
+| `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -397,6 +400,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 
 | Action | What it does | Fields |
 | --- | --- | --- |
+| `stream.marker` | Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. Answers `ok` and `where` (`recording`, `twitch`). | `label` (optional): the mark's name (default: Chapter 1, 2...) |
 | `record.chapter` | Add a chapter mark to the recording at this moment (editors and players list them). | `name` (optional): the chapter's name (default: Chapter 1, 2...) |
 | `record.pause` | Pause the recording. The file stays open; record.resume carries on in it. | none |
 | `record.resume` | Carry on recording in the same file after record.pause. | none |
@@ -486,7 +490,8 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `phone.log` | Save the companion app's log lines on this PC, so reports and opt-in log sharing carry them with the PC's logs. One rolling file per paired device (`phone-<name>.log`, about 1 MB plus one older copy) in SprigCast's logs folder; lines are cleaned again with the PC's privacy rules. Answers `saved`. | `lines` (up to 500, each up to 2000 characters), `all` (optional: a whole Send Logs Now batch) |
-| `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery}], plus `pcId` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `url` is the phone's page (https on the home network, empty without one). | |
+| `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery, onAir, bloom}], plus `pcId`, `usb` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `bloom` is the bloom it shows in: the one on air, else the first holding it (left out when none). `url` is the phone's page (https on the home network, empty without one). | |
+| `phone.thumb` | A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards: `jpeg` (base64), `width`, `height`. Ask while the card is on screen, at most every 10 s. | `code` (the leaf's pairing code), `maxSide` (optional, 32-480, default 160) |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
 | `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}) |
 
