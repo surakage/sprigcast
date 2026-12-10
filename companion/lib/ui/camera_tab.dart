@@ -290,6 +290,19 @@ class _CameraTabState extends State<CameraTab> {
             ),
           ],
         ),
+        ValueListenableBuilder<double?>(
+          valueListenable: s.level,
+          builder: (context, level, _) => level == null || !s.mic || !sending
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: SoundMeter(
+                    label: screen ? 'Phone Sound' : 'Mic',
+                    icon: screen ? Icons.volume_up_rounded : Icons.mic_rounded,
+                    level: level,
+                  ),
+                ),
+        ),
         const SizedBox(height: 10),
         Text(
           screen && s.phoneSound == false && sending && s.mic
