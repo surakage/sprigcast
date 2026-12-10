@@ -31,6 +31,9 @@ class CameraSender extends ChangeNotifier {
   final RTCVideoRenderer preview = RTCVideoRenderer();
   Sending state = Sending.off;
   String note = 'Not sending';
+
+  /// When this share first went live in SprigCast (kept through reconnects), for the timer on the Camera/Screen tab.
+  DateTime? liveSince;
   bool back = true;
   bool mic = true;
   int height = 720; // 720 or 1080
@@ -45,6 +48,9 @@ class CameraSender extends ChangeNotifier {
 
   Future<void> _set(Sending next, String text) async {
     if (next != state || text != note) PhoneLog.add('${screen ? 'screen' : 'camera'}: ${next.name} ($text)');
+    // how long this share has gone, through short reconnects; a stop or a failure ends it
+    if (next == Sending.live) liveSince ??= DateTime.now();
+    if (next == Sending.off || next == Sending.failed) liveSince = null;
     state = next;
     note = text;
     notifyListeners();
@@ -527,12 +533,15 @@ class CameraSender extends ChangeNotifier {
     if (++_tries > _mostTries) {
       _tries = 0;
       stop(quiet: true).then(
-        (_) =>
-            _set(Sending.failed, "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again."),
+        (_) => _set(
+          Sending.failed,
+          "SprigCast hasn't answered for a minute, so sharing stopped. Tap ${screen ? 'Share' : 'Send'} Again to try again.",
+        ),
       );
       return;
     }
-    _set(Sending.retrying, text);
+    // honest about how long it keeps trying: "(try 3 of 10)" from the second try on
+    _set(Sending.retrying, _tries > 1 ? '$text (try $_tries of $_mostTries)' : text);
     _again?.cancel();
     _beat?.cancel();
     if (_running) _again = Timer(const Duration(seconds: 3), () => start(again: true));
