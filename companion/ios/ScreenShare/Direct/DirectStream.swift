@@ -85,7 +85,7 @@ final class DirectStream {
   private let pauseText: String
   // rotation notes (link.rotation): each picture's quarter turns by its time, until packed (under [lock])
   private let rotates: Bool
-  private var turns: [Double: UInt8] = [:]
+  private var turns: [(time: Double, turns: UInt8)] = []  // in the order the pictures went to the encoder
   private var sentTurns: UInt8?
   private var turnSequence: UInt32 = 0
   // SprigCast's own word on how far behind it is (phone.health behindMs, via the app): bitrate scale 0.4...1
@@ -203,8 +203,8 @@ final class DirectStream {
       if self.rotates {
         // the picture goes as the phone made it; the note says how to turn it upright
         self.lock.lock()
-        self.turns[time] = Self.quarterTurns(orientation)
-        if self.turns.count > 30 { self.turns.removeAll() }  // never grows (frames the encoder dropped)
+        self.turns.append((time, Self.quarterTurns(orientation)))
+        if self.turns.count > 30 { self.turns.removeFirst(self.turns.count - 30) }  // frames the encoder dropped
         self.lock.unlock()
         _ = self.video.encode(pixels, orientation: .up, time: time)
       } else {
@@ -348,7 +348,12 @@ final class DirectStream {
     muxer.hevc = video.hevc
     var note: (quarterTurns: UInt8, sequence: UInt32)?
     if rotates {
-      let q = turns.removeValue(forKey: time) ?? sentTurns ?? 0
+      // the encoder hands the time back rounded to 90 kHz, so match by order: the newest entry at or before it
+      var q = sentTurns ?? 0
+      while let first = turns.first, first.time <= time + 0.001 {
+        q = first.turns
+        turns.removeFirst()
+      }
       if keyframe || q != sentTurns {
         if q != sentTurns {
           turnSequence &+= 1
