@@ -1417,9 +1417,12 @@ class MainWindow(QMainWindow):
 
     def _build_sources_dock(self) -> None:
         self.source_list = InsideList()
-        self.source_list.moved.connect(self._on_inside_moved)
+        # After the drop, never inside it: the list is rebuilt, and rebuilt while Qt was still finishing the drop
+        # it can be left holding rows already deleted (the library does the same, line ~937).
+        self.source_list.moved.connect(lambda a, b: QTimer.singleShot(0, lambda: self._on_inside_moved(a, b)))
         self.source_list.action_clicked.connect(self._row_action)
-        self.source_list.sprig_dropped.connect(lambda part_id: self._sprig_dropped("", part_id))
+        self.source_list.sprig_dropped.connect(
+            lambda part_id: QTimer.singleShot(0, lambda: self._sprig_dropped("", part_id)))
         self.source_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
         # Nothing current any more, with no selection change to say so: the inspector kept the last leaf's size
