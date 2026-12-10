@@ -97,7 +97,11 @@ def changelog_summary(notes: str, tag: str) -> str:
 def merged_since_last_test(tag: str) -> str:
     """Titles of the pull requests merged since the previous test-* tag (or the last 15 if there is none)."""
     def git(*args: str) -> str:
-        return subprocess.run(["git", *args], capture_output=True, text=True, check=False).stdout
+        # UTF-8 always: commit titles hold curly quotes and dashes, which Windows' default code page (cp1252) can't
+        # read; that left stdout None and no Tester Garden post for 0.6 test build 7.
+        out = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             check=False).stdout
+        return out or ""
 
     tags = [t for t in git("tag", "--list", "test-*", "--sort=-creatordate").split() if t != tag]
     span = [f"{tags[0]}..HEAD"] if tags else ["-15"]
