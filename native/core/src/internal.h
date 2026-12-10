@@ -144,6 +144,7 @@ struct Compositor {
     // no time (not shader_live) is drawn again only when its source changed since (sc::shade_still).
     std::unordered_map<uint64_t, uint64_t> changed_at;
     uint64_t all_changed_at = 0;
+    std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
 };
 
 HRESULT compile(const char *source, size_t size, const char *entry, const char *profile, ComPtr<ID3DBlob> &out);
