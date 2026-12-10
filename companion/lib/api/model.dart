@@ -2,6 +2,8 @@
 // events instead of polling, and a single slow health check (every 5 s) only while live.
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../camera/camera_slot.dart';
@@ -103,6 +105,7 @@ class CompanionModel extends ChangeNotifier {
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
       _healthTimer?.cancel();
+      _watchBattery(false);
       logs.connected(false);
     }
     notifyListeners();
@@ -120,6 +123,56 @@ class CompanionModel extends ChangeNotifier {
       ].map((f) => f.catchError((_) {})),
     );
     await _refreshPins().catchError((_) {});
+    _watchBattery(link == Link.connected);
+  }
+
+  static const _device = MethodChannel('sprigcast/device');
+  int? _batteryPct;
+  bool _batteryCharging = false;
+  DateTime _batterySent = DateTime(2000);
+  Timer? _batteryLater;
+  bool _batteryOn = false;
+
+  /// Battery news for SprigCast (phone.update, Root PR 1605: shown on the phone leaves; feature "phone.status"), while connected to a PC that takes
+  /// it. Android tells the app when it changes (no polling); sent at most every 30 s, at once when charging changes.
+  void _watchBattery(bool on) {
+    final want = on && features.contains('phone.status');
+    if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
+    _batteryOn = want;
+    if (!want) _batteryLater?.cancel();
+    _device.setMethodCallHandler(want ? _onDevice : null);
+    _device.invokeMethod('battery', {'on': want}).catchError((_) => null);
+  }
+
+  Future<void> _onDevice(MethodCall call) async {
+    if (call.method != 'battery') return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    final pct = (args['pct'] as num?)?.toInt();
+    final charging = args['charging'] == true;
+    final chargingChanged = charging != _batteryCharging;
+    _batteryPct = pct;
+    _batteryCharging = charging;
+    final wait = const Duration(seconds: 30) - DateTime.now().difference(_batterySent);
+    _batteryLater?.cancel();
+    if (chargingChanged || wait <= Duration.zero) {
+      _sendBattery();
+    } else {
+      _batteryLater = Timer(wait, _sendBattery);
+    }
+  }
+
+  void _sendBattery() {
+    final pct = _batteryPct;
+    if (pct == null || link != Link.connected) return;
+    _batterySent = DateTime.now();
+    final battery = {'pct': pct, 'charging': _batteryCharging};
+    final codes = {
+      for (final slot in _slots.values)
+        if (slot.link?.url.pathSegments.lastOrNull case final String code) code,
+    };
+    for (final code in codes) {
+      client.ask('phone.update', {'code': code, 'battery': battery}).catchError((_) => <String, dynamic>{});
+    }
   }
 
   /// Newer PCs list each phone leaf's certificate fingerprint; a renewed one is pinned for the saved links.

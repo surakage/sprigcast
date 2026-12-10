@@ -286,7 +286,8 @@ class CameraSender extends ChangeNotifier {
           notifyListeners();
         }
       case 'live':
-        await _set(Sending.live, 'Live in SprigCast');
+        // a note while live says why sharing is lighter (hot phone, Battery Saver)
+        await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
       case 'paused':
@@ -360,7 +361,8 @@ class CameraSender extends ChangeNotifier {
     final note = '${args['note'] ?? ''}';
     switch (args['state']) {
       case 'live':
-        await _set(Sending.live, 'Live in SprigCast');
+        // a note while live says why sharing is lighter (hot phone, Battery Saver)
+        await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
       case 'ended':
