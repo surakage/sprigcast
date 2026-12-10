@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 54
+#define SC_INTERFACE_VERSION 55
 
 enum {
     SC_OK = 0,
@@ -269,6 +269,17 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot);
 /* Draws the snapshot's scene `scene` onto the canvas (see-through where nothing is), sprigs first. `time` is
  * seconds, for scrolling and barrel rolls. */
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene, double time);
+/* How fast this PC draws (next-level item 9, speed_test.cpp; version 55): a typical bloom at width x height drawn
+ * on a device of its own, the same with a blur, the canvas made NV12 and read back, and the CPU packing a 1080p NV12
+ * picture, each in ms (wall clock). Takes a second or so: call it off the window's thread, not while live. */
+typedef struct sc_speed_test {
+    int width, height;
+    double draw_ms;        /* one bloom: a background, a 720p camera, two see-through overlays */
+    double blur_ms;        /* the same with the camera blurred */
+    double nv12_ms;        /* the canvas made NV12 at its size and read back (what a CPU encoder waits for) */
+    double cpu_rows_ms;    /* one 1080p NV12 picture packed on the CPU (the player's row work) */
+} sc_speed_test;
+SC_API int sc_speed_test_run(int width, int height, sc_speed_test *out);
 
 /* A transition between two snapshot scenes (core/scene.py Transition; the stinger and move kinds stay in
  * Python for now). Both scenes are drawn to pictures of their own and mixed the way render/compositor.py's

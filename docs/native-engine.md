@@ -88,6 +88,11 @@ everything. An item's look (its shader) that reads no time or random numbers is 
 changes or something changes for every item (a new snapshot, look, shape or shader); otherwise the last frame's
 shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_REUSE=1` draws it every frame.
 
+**This PC's speed** (`sc_speed_test_run`, Python `sprigcore.speed_test()`, `speed_test.cpp`): a typical bloom (a
+background, a 720p camera, two see-through overlays) drawn on a device of its own, the same with a blurred camera, the
+canvas made NV12 and read back, and the CPU packing a 1080p NV12 picture, each in ms, and a log line. Takes a second
+or so: for Optimize, never on the window's thread or while live.
+
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.
 
