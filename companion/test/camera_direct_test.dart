@@ -1,0 +1,108 @@
+// The phone camera goes straight to SprigCast's engine (sprigcast/directCamera) when the leaf's caps list "camera",
+// and keeps WebRTC on older PCs.
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sprigcast_companion/camera/camera_link.dart';
+import 'package:sprigcast_companion/camera/camera_sender.dart';
+
+class FakeSignal extends CameraSignal {
+  FakeSignal(this.given) : super(CameraLink(url: Uri.parse('https://192.168.1.20:4456/phone/abc'), key: 'k'));
+  final Map<String, dynamic>? given;
+  @override
+  Future<Map<String, dynamic>?> caps() async => given;
+  @override
+  Future<void> check() async {}
+  @override
+  Future<void> state(String state) async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const camera = MethodChannel('sprigcast/directCamera');
+  late List<MethodCall> calls;
+
+  setUp(() {
+    calls = [];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('FlutterWebRTC.Method'),
+      (call) async => call.method == 'createVideoRenderer' ? {'textureId': 1} : null,
+    );
+    messenger.setMockMethodCallHandler(camera, (call) async {
+      calls.add(call);
+      return call.method == 'start' ? {'textureId': 7} : null;
+    });
+  });
+
+  Future<void> event(Map<String, dynamic> args) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await messenger.handlePlatformMessage(
+      camera.name,
+      const StandardMethodCodec().encodeMethodCall(MethodCall('event', args)),
+      (_) {},
+    );
+  }
+
+  test('a PC that takes the camera direct gets it, at the picked size, with HEVC when offered', () async {
+    final sender = CameraSender(
+      FakeSignal({
+        'kinds': ['screen', 'camera'],
+        'stream': ['mpegts-hevc', 'mpegts-h264'],
+        'maxLongSide': 1920,
+        'fps': 60,
+        'rotation': ['sprg1'],
+      }),
+    );
+    await sender.start();
+    expect(sender.cameraDirect, isTrue);
+    expect(sender.previewTexture, 7);
+    final start = calls.single;
+    expect(start.method, 'start');
+    expect(start.arguments['maxLongSide'], 1280); // 720p picked
+    expect(start.arguments['fps'], 30);
+    expect(start.arguments['video'], 'hevc');
+    expect(start.arguments['front'], isFalse);
+    expect(start.arguments['rotation'], isTrue);
+    expect(sender.state, Sending.waiting);
+
+    await event({'state': 'size', 'note': '720x1280'});
+    expect(sender.previewAspect, closeTo(0.5625, 0.001));
+    await event({'state': 'live', 'note': ''});
+    expect(sender.state, Sending.live);
+    await event({'state': 'paused', 'note': ''});
+    expect(sender.state, Sending.waiting);
+
+    await sender.flip();
+    expect(calls.last.method, 'flip');
+    expect(sender.back, isFalse);
+    await sender.stop();
+    expect(calls.last.method, 'stop');
+    expect(sender.state, Sending.off);
+    expect(sender.previewTexture, isNull);
+  });
+
+  test('a dead link (forget) ends the camera share and marks the link lost', () async {
+    final sender = CameraSender(
+      FakeSignal({
+        'kinds': ['camera'],
+        'stream': ['mpegts-h264'],
+      }),
+    );
+    await sender.start();
+    await event({'state': 'ended', 'note': "This leaf isn't in SprigCast anymore. Link it again.", 'forget': true});
+    expect(sender.state, Sending.failed);
+    expect(sender.lost, isTrue);
+    expect(sender.cameraDirect, isFalse);
+  });
+
+  test('an older PC (no "camera" kind) keeps WebRTC', () async {
+    final sender = CameraSender(
+      FakeSignal({
+        'stream': ['mpegts-h264'],
+      }),
+    );
+    await sender.start();
+    expect(calls, isEmpty);
+    expect(sender.cameraDirect, isFalse);
+  });
+}

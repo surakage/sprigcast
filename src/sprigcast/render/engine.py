@@ -728,11 +728,31 @@ class Engine:
         wanted = self.previews is None or target in self.previews
         native.watch(key, (self._preview_size(target, full) or full) if wanted else None, self.preview_fps)
         if self._preview_due(target, now):
-            got = native.take(key)
+            got = self._take_preview(native, key)
             if got is not None:
                 data, w, h = got
                 self.frames.setdefault(target, Mailbox()).put(Frame(target, w, h, data, now, canvas_size=full))
         return True
+
+    def _take_preview(self, native, key: str) -> tuple | None:
+        """native.take(key), into reused memory when the bridge can (take_into + a PictureRing): a new 8 MB block for
+        each preview picture was fresh pages from the system every time, 30-36k page faults a second on the E2-7110
+        PC in Build. The preview copies it into its own picture, then the ring fills it again."""
+        into = getattr(native, "take_into", None)
+        size = native.watched_size(key) if into is not None and hasattr(native, "watched_size") else None
+        if size is None:
+            return native.take(key)
+        ring = getattr(self, "_preview_ring", None)
+        if ring is None:
+            from sprigcast.render.picture_ring import PictureRing
+
+            ring = self._preview_ring = PictureRing()
+        buffer = ring.get(size[0] * size[1] * 4)
+        got = into(key, buffer)
+        if got is None:
+            return None
+        w, h, _seq = got
+        return (buffer if len(buffer) == w * h * 4 else memoryview(buffer)[: w * h * 4]), w, h
 
     def _engine_part(self, native, now: float) -> None:
         """The sprig open in Build from the native engine, at full size, as the Part editor takes it."""
@@ -745,7 +765,7 @@ class Engine:
         wanted = self.previews is None or "part" in self.previews
         native.watch(key, (canvas.width, canvas.height) if wanted else None, self.preview_fps)
         if self._preview_due("part", now):
-            got = native.take(key)
+            got = self._take_preview(native, key)
             if got is not None:
                 data, w, h = got
                 self.part_frames.put(Frame(f"part:{part.id}", w, h, data, now))
@@ -3382,7 +3402,7 @@ class Engine:
                 engine_preview = native_shows
                 if native_shows and preview:
                     preview = False  # the native engine drew it: Python's compositor needn't
-                    got = native.take(canvas.id)
+                    got = self._take_preview(native, canvas.id)
                     if got is not None:
                         data, w, h = got
                         self.frames[canvas.id].put(Frame(canvas.id, w, h, data, now,

@@ -26,10 +26,13 @@ class ApiEvent {
 
 /// What the app keeps between runs (in the phone's secure storage).
 class Pairing {
-  const Pairing({required this.host, required this.port, required this.key});
+  const Pairing({required this.host, required this.port, required this.key, this.pcId = ''});
   final String host;
   final int port;
   final String key;
+
+  /// The PC's own id (phone.cameras' pcId, also in its mDNS advert): finds it again after its address changes.
+  final String pcId;
 }
 
 typedef SocketMaker = WebSocketChannel Function(Uri uri);
@@ -45,10 +48,17 @@ class SprigCastClient {
     SocketMaker? socket,
   }) : _socket = socket ?? WebSocketChannel.connect;
 
-  final String host;
-  final int port;
+  String host;
+  int port;
   String? key;
   String? code;
+
+  /// Looks for the PC on the home network when its saved address keeps failing (PcFinder); null: don't look.
+  Future<({String host, int port, int? phonePort})?> Function()? refind;
+
+  /// The PC was found at a new address (kept for next time; phone leaves move with it).
+  void Function(String host, int port, int? phonePort)? onMoved;
+  bool _finding = false;
 
   /// Event groups and single events to get (API 1 names).
   final List<String> events;
@@ -167,6 +177,26 @@ class SprigCastClient {
     final wait = Duration(seconds: [1, 2, 4, 8, 15][_retry.clamp(0, 4)]);
     _retry++;
     _again = Timer(wait, connect);
+    // the saved address failed twice: maybe the router gave the PC a new one; look for it by its id
+    final look = refind;
+    if (_retry >= 2 && look != null && !_finding) {
+      _finding = true;
+      look().then(
+        (found) {
+          _finding = false;
+          if (found == null || _closed || state == Link.connected) return;
+          if (found.host == host && found.port == port) return;
+          host = found.host;
+          port = found.port;
+          onMoved?.call(host, port, found.phonePort);
+          _again?.cancel();
+          connect();
+        },
+        onError: (_) {
+          _finding = false;
+        },
+      );
+    }
   }
 
   /// Ask SprigCast to do something; answers its result or throws [ApiError].

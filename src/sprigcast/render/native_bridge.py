@@ -278,6 +278,7 @@ class NativeCanvases:
         self._card_told = False
         self._tell_card()
         drawn.ENGINE = True  # store plugins may hand over lists of pictures (core/drawn.py)
+        drawn.MARQUEE = hasattr(self.engine, "source_marquee")  # ...and sliding ones (the News ticker)
 
     def _tell_card(self) -> None:
         """Browser pages are drawn on the engine's card (sources/browser.use_card), once it has a device."""
@@ -440,6 +441,12 @@ class NativeCanvases:
             kept, held = kept + 1, held + arts[art_key][2]
             if kept > self.SPARE_ARTS or held > self.SPARE_BYTES:
                 self._guard("art", self.engine.forget, arts.pop(art_key)[0])
+        if isinstance(picture, drawn.Marquee) and drawn.MARQUEE:
+            # (items() keeps the places' order and leaves none out here: still ones first, moving ones unclipped)
+            self._guard("marquee", self.engine.source_marquee, source_id, picture.width, picture.height, items,
+                        picture.moving_from, picture.px_per_s, picture.clip_x0, picture.clip_x1, picture.period,
+                        picture.t0)
+            return
         self._guard("draws", self.engine.draws, source_id, picture.width, picture.height, items)
 
     def _forget_arts(self, source_id: str) -> None:
@@ -669,6 +676,24 @@ class NativeCanvases:
             return None
         got = self._guard("take", self.engine.take, slot, w, h)
         return (got[0], w, h) if got else None
+
+    def take_into(self, canvas_id: str, buffer) -> tuple[int, int, int] | None:
+        """The newest picture of a watched canvas written into ``buffer`` (writable, at least width x height x 4
+        bytes; RGBA premultiplied): (width, height, picture number), or None when nothing newer came in, the
+        canvas isn't watched or the buffer is too small for the watched size (then nothing is written)."""
+        slot = self._slots.get(canvas_id)
+        if slot is None or self.failed:
+            return None
+        w, h, _fps = self._watching.get(slot, (0, 0, 0))
+        if not w or memoryview(buffer).nbytes < w * h * 4:
+            return None
+        return self._guard("take_into", self.engine.take_into, slot, buffer, w, h)
+
+    def watched_size(self, canvas_id: str) -> tuple[int, int] | None:
+        """The size this canvas is copied back at (watch), or None when it isn't watched."""
+        slot = self._slots.get(canvas_id)
+        w, h, _fps = self._watching.get(slot, (0, 0, 0)) if slot is not None else (0, 0, 0)
+        return (w, h) if w else None
 
     # ---- recordings and streams ---------------------------------------------------------------------------------
 

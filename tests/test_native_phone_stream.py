@@ -333,3 +333,83 @@ def test_a_phone_stream_in_hevc_shows_and_turns(devices):
         for s in (conn, server):
             if s is not None:
                 s.close()
+
+
+def test_the_report_says_how_far_behind_its_picture_the_phones_sound_plays(devices, caplog):
+    """Picture and sound on the stream's one clock (next-level phone item 2): while the leaf is shown and heard, the
+    10 s report says how far behind its picture the sound plays, so lip sync can be checked from a log."""
+    import re
+    import threading
+
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    stop = threading.Event()
+    try:
+        server, conn = _open(player)
+        pieces = [_ts(320, 176, 30, 120, start=30 * i) for i in range(12)]
+
+        def send():
+            for piece in pieces:  # a second of stream each second, as a phone sends it (in bursts)
+                if stop.is_set():
+                    return
+                conn.sendall(piece)
+                time.sleep(1.0)
+
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        lines = []
+        end = time.monotonic() + 14
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            while time.monotonic() < end and not lines:
+                player.read_audio(960)  # heard, as the mixer asks
+                player.video_frame()  # shown, as the engine asks
+                time.sleep(0.02)
+                sprigcore.drain_log()
+                lines = [r.getMessage() for r in caplog.records if "behind its picture" in r.getMessage()]
+        assert lines, "no lip sync in the phone's sound report"
+        found = re.search(r"about (-?\d+) ms behind its picture \(at most (-?\d+) ms\)", lines[0])
+        assert found, lines[0]
+        assert -200 <= int(found.group(1)) <= 1500 and int(found.group(2)) <= 1500, lines[0]
+    finally:
+        stop.set()
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def _first_kind(player, seconds=6.0) -> str | None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        picture = player.video_frame()
+        if isinstance(picture, tuple):
+            return picture[1]
+        time.sleep(0.02)
+    return None
+
+
+@pytest.mark.parametrize(("size", "off", "want"), [((720, 1280), False, "I420/709/tv"),  # a tall HD screen
+                                                   ((320, 176), False, "I420/601/tv"),  # small: as before
+                                                   ((720, 1280), True, "I420/601/tv")])  # the off switch
+def test_a_phones_untagged_hd_pictures_are_read_as_hd_colours(devices, monkeypatch, caplog, size, off, want):
+    """Next-level phone item 4: Android's encoder often leaves the colours out of its stream. An untagged HD picture
+    is read as BT.709 (as players read one), not BT.601, which turned reds and greens a little off on the PC."""
+    if off:
+        monkeypatch.setenv("SPRIGCAST_NO_PHONE_HD_COLOURS", "1")
+    else:
+        monkeypatch.delenv("SPRIGCAST_NO_PHONE_HD_COLOURS", raising=False)
+    caplog.set_level("INFO", logger="sprigcast.native")
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(size[0], size[1], 45, 90, sound=False))
+        assert _first_kind(player) == want
+        sprigcore.drain_log()
+        said = "don't say their colours; read as HD (BT.709, TV range)" in caplog.text
+        assert said == want.startswith("I420/709")
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()

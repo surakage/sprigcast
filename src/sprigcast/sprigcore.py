@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 51  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 53  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -297,7 +297,7 @@ class EngineStats(ctypes.Structure):
         ("render_ms_avg", ctypes.c_double), ("render_ms_max", ctypes.c_double), ("running", ctypes.c_int32),
         ("faulted", ctypes.c_int32), ("hung", ctypes.c_int32), ("rebuilds", ctypes.c_int32),
         ("canvases", ctypes.c_int32), ("previews", ctypes.c_int32), ("sources", ctypes.c_int32),
-        ("canvas_draws", ctypes.c_int32),
+        ("canvas_draws", ctypes.c_int32), ("budget_step", ctypes.c_int32), ("preview_cap_fps", ctypes.c_int32),
     ]
 
     def as_dict(self) -> dict:
@@ -404,6 +404,9 @@ def _lib():
         "sc_engine_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_engine_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64]),
         "sc_engine_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_engine_source_marquee": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item),
+                                             ctypes.POINTER(c_float), c_int, c_int, c_float, c_float, c_float,
+                                             c_float, ctypes.c_double]),
         "sc_engine_source_media": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_media_size": (c_int, [vp, ctypes.c_uint64, c_int, c_int]),
         "sc_engine_source_shared": (c_int, [vp, ctypes.c_uint64, ctypes.c_wchar_p]),
@@ -1178,6 +1181,18 @@ class Engine:
         array, count = draw_items(items)
         _check(_need().sc_engine_source_draws(self.handle, key(source_id), int(width), int(height), array, count))
 
+    def source_marquee(self, source_id: str, width: int, height: int, items, moving_from: int, px_per_s: float,
+                       clip_x0: float, clip_x1: float, period: float, t0: float) -> None:
+        """As :meth:`draws`, with items[moving_from:] sliding left on their own at px_per_s from t0
+        (time.perf_counter() seconds), repeating every ``period`` pixels (0: once) and shown only inside
+        [clip_x0, clip_x1) (cropped at its edges). items[:moving_from] stay still. The engine draws the slide
+        itself; send it again only when the words, look or size change. None drops it."""
+        array, count = draw_items(items)
+        widths = (ctypes.c_float * max(1, count))(*[float(item[3]) for item in (items or ())])
+        _check(_need().sc_engine_source_marquee(self.handle, key(source_id), int(width), int(height), array, widths,
+                                                count, int(moving_from), float(px_per_s), float(clip_x0),
+                                                float(clip_x1), float(period), float(t0)))
+
     def attach_media(self, source_id: str, player: "MediaPlayer | None") -> None:
         """Source ``source_id`` shows what ``player`` plays: the frame thread takes each picture from the player
         itself, so a video's pictures never pass through Python. None goes back to :meth:`upload` (the source
@@ -1359,6 +1374,26 @@ class Engine:
         _check(_need().sc_engine_canvas_take(self.handle, index, out, width, height, ctypes.byref(seq),
                                              ctypes.byref(fresh), ctypes.byref(drawn)))
         return (out.raw, drawn.value) if fresh.value else None
+
+    def take_into(self, index: int, buffer, width: int, height: int) -> tuple[int, int, int] | None:
+        """Like take(), but fills ``buffer`` in place (any writable buffer of at least width x height x 4 bytes:
+        a bytearray, a memoryview, a numpy array) instead of making new memory each time. Returns (width,
+        height, picture number) when a newer picture came in, else None and the buffer is left untouched.
+        Never waits. Reuse the buffer (render/picture_ring.py) so previews stop costing fresh pages."""
+        size = int(width) * int(height) * 4
+        view = memoryview(buffer).cast("B")
+        if view.readonly or view.nbytes < size:
+            raise ValueError(f"take_into needs a writable buffer of at least {size} bytes")
+        seq = self._seen.setdefault(index, ctypes.c_uint64(0))
+        fresh, drawn = ctypes.c_int(0), ctypes.c_double(0.0)
+        out = (ctypes.c_char * size).from_buffer(view)
+        try:
+            _check(_need().sc_engine_canvas_take(self.handle, index, out, width, height, ctypes.byref(seq),
+                                                 ctypes.byref(fresh), ctypes.byref(drawn)))
+        finally:
+            del out
+            view.release()
+        return (int(width), int(height), int(seq.value)) if fresh.value else None
 
     def set_output(self, index: int, slot: int, width: int, height: int, scale: str = "bilinear",
                    share: bool = False) -> None:

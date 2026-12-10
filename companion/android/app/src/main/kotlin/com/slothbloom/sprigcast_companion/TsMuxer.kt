@@ -16,6 +16,8 @@ class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
         private const val PMT_PID = 0x1000
         const val VIDEO_PID = 0x100
         const val AUDIO_PID = 0x101
+        /** Oak's turn notes (engine PR 1609): "SPRG" private PES, 8 bytes: 1, q, mirrored, 0, seq u32 BE. */
+        const val TURN_PID = 0x102
         private val RATES = intArrayOf(96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000)
 
         private val CRC_TABLE = IntArray(256) { i ->
@@ -81,12 +83,33 @@ class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
     private val counters = HashMap<Int, Int>()
     private var pmtVersion = 0
 
-    /** One video access unit (Annex B; on keyframes it already carries SPS/PPS). */
-    fun video(annexB: ByteArray, pts: Long, keyframe: Boolean): ByteArray {
-        val out = ByteArrayOutputStream(annexB.size + annexB.size / 184 * 4 + 3 * PACKET)
+    /** Whether the PMT lists the turn notes stream (set before the first picture; changing it bumps the version). */
+    var turnNotes: Boolean = false
+        set(value) {
+            if (value != field) pmtVersion = (pmtVersion + 1) and 0x1F
+            field = value
+        }
+
+    private var turnSeq = 0L
+
+    /**
+     * One video access unit (Annex B; on keyframes it already carries SPS/PPS). [turn]: quarter turns clockwise that
+     * stand this picture upright; a note goes before it (after the tables) with the same PTS (on each turn and each
+     * keyframe, so a late joiner knows too).
+     */
+    fun video(annexB: ByteArray, pts: Long, keyframe: Boolean, turn: Int? = null): ByteArray {
+        val out = ByteArrayOutputStream(annexB.size + annexB.size / 184 * 4 + 4 * PACKET)
         if (keyframe) {
             out.write(table(PAT_PID, patSection()))
             out.write(table(PMT_PID, pmtSection()))
+        }
+        if (turn != null && turnNotes) {
+            val seq = turnSeq++ and 0xFFFFFFFFL
+            val note = byteArrayOf(
+                1, (turn and 3).toByte(), 0, 0,
+                (seq shr 24).toByte(), (seq shr 16).toByte(), (seq shr 8).toByte(), seq.toByte(),
+            )
+            packetize(out, TURN_PID, pes(0xBD, note, pts, bounded = true), null, false)
         }
         // access unit delimiter first, as the engine's parser likes
         val aud = if (hevc) byteArrayOf(0, 0, 0, 1, 0x46, 0x01, 0x50) else byteArrayOf(0, 0, 0, 1, 0x09, 0xF0.toByte())
@@ -128,6 +151,11 @@ class TsMuxer(hasAudio: Boolean, @Volatile var hevc: Boolean = false) {
         body.write(byteArrayOf((if (hevc) 0x24 else 0x1B).toByte(), (0xE0 or (VIDEO_PID shr 8)).toByte(), (VIDEO_PID and 0xFF).toByte(), 0xF0.toByte(), 0x00))
         if (hasAudio) {
             body.write(byteArrayOf(0x0F, (0xE0 or (AUDIO_PID shr 8)).toByte(), (AUDIO_PID and 0xFF).toByte(), 0xF0.toByte(), 0x00))
+        }
+        if (turnNotes) {
+            // private data, registration descriptor "SPRG" so the engine knows what it is
+            body.write(byteArrayOf(0x06, (0xE0 or (TURN_PID shr 8)).toByte(), (TURN_PID and 0xFF).toByte(), 0xF0.toByte(), 0x06))
+            body.write(byteArrayOf(0x05, 0x04, 'S'.code.toByte(), 'P'.code.toByte(), 'R'.code.toByte(), 'G'.code.toByte()))
         }
         return section(0x02, body.toByteArray())
     }

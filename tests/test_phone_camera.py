@@ -4,12 +4,15 @@ certificate SprigCast makes itself (core/selfsigned.py)."""
 
 import json
 import logging
+import re
 import socket
 import ssl
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -578,19 +581,20 @@ def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
     key = _pair(server)
     caps = json.loads(_get(phone + "/caps", key=key)[1])
     assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert caps["kinds"] == ["screen", "camera"]  # a camera may stream straight to the engine too (Hemlock idea 1)
     assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
     assert _status(phone + "/health") == 401
     assert _status(phone + "/stream", b"x") == 401
     assert server.stream_port("code1") is None
 
 
-def _stream_to(server, key, pieces):
+def _stream_to(server, key, pieces, kind=""):
     """POST a chunked stream the way the phone app does, one chunk per piece."""
     context = ssl.create_default_context()
     context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
     raw = context.wrap_socket(socket.create_connection(("127.0.0.1", server.phone_port), timeout=5))
     raw.sendall(b"POST /phone/code1/stream HTTP/1.1\r\nHost: x\r\nX-Key: " + key.encode()
-                + b"\r\nTransfer-Encoding: chunked\r\n\r\n")
+                + (b"\r\nX-Stream: " + kind.encode() if kind else b"") + b"\r\nTransfer-Encoding: chunked\r\n\r\n")
     for piece in pieces:
         if callable(piece):
             piece()
@@ -624,7 +628,7 @@ def test_the_phones_stream_reaches_the_engine_as_it_comes(server, caplog):
     assert reply.startswith(b"HTTP/1.1 200") or reply.startswith(b"HTTP/1.0 200")
     assert bytes(got[:3 * 188]) == b"\x47" * 188 * 3  # the piece sent before the engine joined was dropped
     assert server.connected("code1")
-    assert "a phone is streaming to the engine" in caplog.text and "stopped streaming" in caplog.text
+    assert "a phone is streaming its picture to the engine" in caplog.text and "stopped streaming" in caplog.text
     engine[0].close()
 
 
@@ -865,3 +869,77 @@ def test_a_phone_turned_away_on_signalling_is_logged_once_a_minute(server, caplo
     assert any("(code gone…) was turned away (404)" in line for line in lines)
     assert any("offer (code code…) was turned away (401)" in line for line in lines)
     assert not any("gonecode" in line for line in lines)  # only the code's start
+
+
+def test_a_phones_camera_streams_to_the_engine_like_its_screen(server, caplog):
+    """Hemlock idea 1 (user 2026-12-10): the companion sends its camera as MPEG-TS too (X-Stream: camera), and the
+    Phone Camera leaf's player reads it the same way, before any WebRTC page."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    key = _pair(server)
+    reply = _stream_to(server, key, [b"\x47" * 188], kind="Camera")
+    assert reply.startswith(b"HTTP/1.1 200") or reply.startswith(b"HTTP/1.0 200")
+    assert server.relays["code1"].kind == "camera" and server.stream_port("code1")
+    assert "streaming its camera to the engine" in caplog.text
+    _stream_to(server, key, [b"\x47" * 188], kind="hologram")  # anything else: said plainly
+    assert server.relays["code1"].kind == "picture"
+
+
+# Phone link (user "All" 2026-12-10, /mnt/project-files/root/phone-link-protocol.md) ------------------------------
+
+
+def test_the_port_certificate_and_pc_id_stay_the_same_from_run_to_run(tmp_path, monkeypatch):
+    """A linked phone finds the PC where it was: same port, same certificate (the apps pin it) even when the home
+    address changed, same pcId."""
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    first = phone_server.PhoneServer(tmp_path)
+    first.start()
+    port, fp, pc = first.phone_port, first.fingerprint(), first.pc_id()
+    first.stop()
+    assert len(fp) == 64 and re.fullmatch(r"[0-9a-f]{16}", pc)
+    assert first.qr_url("code1").endswith(f"/phone/code1#fp={fp}") and "#" not in first.phone_url("code1")
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.77")  # the router gave a new address
+    for _ in range(100):  # (the old listener closes on a thread of its own)
+        try:
+            socket.create_server(("0.0.0.0", port)).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    again = phone_server.PhoneServer(tmp_path)
+    again.start()
+    try:
+        assert again.fingerprint() == fp and again.pc_id() == pc
+        assert again.phone_port == port  # the same port as last time
+        assert json.loads((tmp_path / "phone.json").read_text("utf-8"))["port"] == again.phone_port
+    finally:
+        again.stop()
+
+
+def test_the_engine_opening_a_phone_stream_asks_the_phone_for_a_keyframe(monkeypatch):
+    told = []
+    srv = phone_server.PhoneServer(Path(tempfile.mkdtemp()))
+    srv.on_event = lambda name, data: told.append((name, data))
+    with srv.lock:
+        relay = srv.relay("code1")
+    try:
+        for _ in range(2):  # the engine opens it twice in a row: one keyframe asked for (at most one a second)
+            socket.create_connection(("127.0.0.1", relay.port), timeout=5).close()
+        for _ in range(50):
+            if told:
+                break
+            time.sleep(0.02)
+        time.sleep(0.1)
+        assert told == [("phone.keyframe", {"code": "code1"})]
+    finally:
+        relay.close()
+
+
+def test_a_phone_hears_how_far_behind_the_pc_is_without_asking(server, monkeypatch):
+    told = []
+    server.on_event = lambda name, data: told.append((name, data))
+    monkeypatch.setattr(phone_server, "HEALTH_EVERY_S", 0.0)
+    key = _pair(server)
+    behind = iter([250, 0, 0])
+    monkeypatch.setattr(phone_server.StreamRelay, "behind_ms", lambda self: next(behind, 0))
+    _stream_to(server, key, [b"\x47" * 188, b"\x47" * 188, b"\x47" * 188, b"\x47" * 188])
+    health = [d for n, d in told if n == "phone.health"]
+    assert health == [{"code": "code1", "behindMs": 250}, {"code": "code1", "behindMs": 0}]  # then quiet

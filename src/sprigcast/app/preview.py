@@ -43,6 +43,20 @@ ACCENT = QColor(theme.ACCENT)
 _NATIVE_GESTURE = QEvent.Type.NativeGesture
 
 
+
+def kept_copy(kept: QImage | None, data, width: int, height: int, fmt) -> QImage:
+    """data (width x height, 4 bytes a pixel) copied into kept when it has that size and format, else into a new
+    picture. A new picture for every frame was a fresh block of memory each time: on Windows one that size comes
+    and goes from the system, every page of it faulted in anew (E2-7110 PC in Build, 30-36k page faults a second)."""
+    size = width * height * 4
+    if (kept is None or kept.isNull() or kept.width() != width or kept.height() != height
+            or kept.format() != fmt or kept.bytesPerLine() != width * 4):
+        return QImage(data, width, height, width * 4, fmt).copy()
+    kept.setDevicePixelRatio(1.0)
+    bits = kept.bits()  # (also detaches it from a copy Qt may still hold for a paint)
+    bits[:size] = memoryview(data).cast("B")[:size]
+    return kept
+
 class _Pinch(QObject):
     """A touchpad pinch on an editable preview zooms it at the fingers (see Preview.editable)."""
 
@@ -181,9 +195,11 @@ class Preview(QWidget):
             # bytes never change, so the image can use them in place while we hold them: no copy per frame.
             self._image_data = data
             self._image = QImage(data, width, height, width * 4, fmt)
-        else:  # a reused or changing buffer: copy() detaches the image from it
+        else:  # a reused or changing buffer: copied into the picture this preview keeps (its own, never one
+            # showing someone's bytes in place: writing there would change them)
+            own = self._image if self._image_data is None else None
             self._image_data = None
-            self._image = QImage(data, width, height, width * 4, fmt).copy()
+            self._image = kept_copy(own, data, width, height, fmt)
         self.aspect = canvas_size or (width, height)  # editing works in canvas pixels, whatever the image size
         if not theme.bursting():  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC)
             self.update()

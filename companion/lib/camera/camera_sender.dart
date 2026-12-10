@@ -64,10 +64,6 @@ class CameraSender extends ChangeNotifier {
       await _connect();
       return;
     }
-    if (!_ready) {
-      await preview.initialize();
-      _ready = true;
-    }
     _running = true;
     lost = false;
     _again?.cancel();
@@ -85,8 +81,14 @@ class CameraSender extends ChangeNotifier {
         return;
       }
     }
+    if (!screen && await _cameraDirect()) return;
     if (screen && iPhone && await _iPhoneDirect()) return;
     if (screen && !iPhone && await _androidDirect()) return;
+    // the WebRTC preview only for WebRTC shares (the direct ones have their own or none)
+    if (!_ready) {
+      await preview.initialize();
+      _ready = true;
+    }
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
@@ -187,6 +189,7 @@ class CameraSender extends ChangeNotifier {
         'audio': true,
         // lighter on the PC and Wi-Fi when SprigCast plays HEVC; the extension falls back to H.264 by itself
         if (formats.contains('mpegts-hevc')) 'video': 'hevc',
+        'rotation': _turnNotes(caps),
       });
       await _share.invokeMethod('showPicker');
     } on MissingPluginException {
@@ -230,6 +233,81 @@ class CameraSender extends ChangeNotifier {
     } catch (_) {}
   }
 
+  static const _camera = MethodChannel('sprigcast/directCamera');
+
+  /// The camera (and mic) straight to SprigCast's engine (Android DirectCamera.kt, iPhone Hawthorn's camera sender:
+  /// hardware H.264/HEVC + AAC in MPEG-TS, POST /stream with X-Stream: camera), when the leaf's /caps lists "camera"
+  /// in "kinds". No browser page per phone leaf on the PC. Older PCs, and phones without it, keep WebRTC.
+  bool cameraDirect = false;
+
+  /// The direct camera's preview (a Flutter texture) and its shape (width / height).
+  int? previewTexture;
+  double previewAspect = 9 / 16;
+
+  /// SprigCast's engine reads turn notes ("SPRG" in the stream, caps "rotation": ["sprg1"]).
+  static bool _turnNotes(Map<String, dynamic>? caps) => ((caps?['rotation'] as List?) ?? const []).contains('sprg1');
+
+  Future<bool> _cameraDirect() async {
+    cameraDirect = false;
+    final caps = await signal.caps();
+    final kinds = (caps?['kinds'] as List?) ?? const [];
+    final formats = (caps?['stream'] as List?) ?? const [];
+    if (!kinds.contains('camera') || !formats.contains('mpegts-h264')) return false;
+    try {
+      _camera.setMethodCallHandler(_onCamera);
+      final answer = await _camera.invokeMethod<Map>('start', {
+        'url': signal.link.url.toString(),
+        'key': signal.link.key,
+        'fingerprint': signal.link.fingerprint,
+        'front': !back,
+        'audio': mic,
+        'maxLongSide': min((caps!['maxLongSide'] as num?)?.toInt() ?? 1920, height >= 1080 ? 1920 : 1280),
+        'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
+        if (formats.contains('mpegts-hevc')) 'video': 'hevc',
+        // the engine turns the pictures itself (Oak PR 1609): the phone never restarts its encoder on a turn
+        'rotation': _turnNotes(caps),
+      });
+      previewTexture = (answer?['textureId'] as num?)?.toInt();
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      // camera not allowed, or no direct camera on this phone: WebRTC tries (and says what's wrong)
+      debugPrint('CameraSender: direct camera did not start: $e');
+      return false;
+    }
+    cameraDirect = true;
+    await _set(Sending.waiting, 'Waiting for SprigCast…');
+    return true;
+  }
+
+  Future<void> _onCamera(MethodCall call) async {
+    if (call.method != 'event' || !cameraDirect) return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    final note = '${args['note'] ?? ''}';
+    switch (args['state']) {
+      case 'size':
+        final parts = note.split('x').map(int.tryParse).toList();
+        if (parts.length == 2 && parts[0] != null && parts[1] != null && parts[1]! > 0) {
+          previewAspect = parts[0]! / parts[1]!;
+          notifyListeners();
+        }
+      case 'live':
+        // a note while live says why sharing is lighter (hot phone, Battery Saver)
+        await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
+      case 'retrying':
+        await _set(Sending.retrying, note);
+      case 'paused':
+        // the phone stopped the camera in the background; SprigCast keeps the last picture until it's back
+        await _set(Sending.waiting, note.isEmpty ? 'The camera paused while the app is in the background.' : note);
+      case 'ended':
+        cameraDirect = false;
+        previewTexture = null;
+        _running = false;
+        if (args['forget'] == true) lost = true;
+        await _set(Sending.failed, note.isEmpty ? 'The camera stopped.' : note);
+    }
+  }
+
   static const _direct = MethodChannel('sprigcast/direct');
 
   /// Android screen straight to SprigCast's engine (DirectScreen.kt: hardware H.264 + the phone's sound as AAC in
@@ -258,7 +336,9 @@ class CameraSender extends ChangeNotifier {
               'key': signal.link.key,
               'fingerprint': signal.link.fingerprint,
               'sound': mic,
-              'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
+              // the size picked for this share (720p = long side 1280), never more than SprigCast takes: a 720p
+              // share no longer encodes at 1920 (less heat and battery on the phone, less decoding on the PC)
+              'maxLongSide': min((caps!['maxLongSide'] as num?)?.toInt() ?? 1920, height >= 1080 ? 1920 : 1280),
               'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
               // HEVC when SprigCast plays it and the phone has a hardware encoder (else H.264, decided on the phone)
               'hevc': formats.contains('mpegts-hevc'),
@@ -287,7 +367,8 @@ class CameraSender extends ChangeNotifier {
     final note = '${args['note'] ?? ''}';
     switch (args['state']) {
       case 'live':
-        await _set(Sending.live, 'Live in SprigCast');
+        // a note while live says why sharing is lighter (hot phone, Battery Saver)
+        await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
       case 'ended':
@@ -470,6 +551,14 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> stop({bool quiet = false}) async {
+    if (cameraDirect) {
+      cameraDirect = false;
+      previewTexture = null;
+      _running = false;
+      await _camera.invokeMethod('stop').catchError((_) => null);
+      await _set(Sending.off, 'Not sending');
+      return;
+    }
     if (androidDirect) {
       androidDirect = false;
       _running = false;
@@ -497,9 +586,31 @@ class CameraSender extends ChangeNotifier {
     await _set(Sending.off, 'Not sending');
   }
 
+  /// SprigCast's engine just opened this leaf's stream: a keyframe now (direct shares only; WebRTC asks by itself).
+  void keyframe() => _toDirect('keyframe');
+
+  /// How far behind SprigCast is with this share; the phone steers its bitrate by it (direct shares only).
+  void health(int behindMs) => _toDirect('health', {'behindMs': behindMs});
+
+  void _toDirect(String method, [Map<String, dynamic> args = const {}]) {
+    final channel = cameraDirect
+        ? _camera
+        : androidDirect
+        ? _direct
+        : direct
+        ? _share
+        : null;
+    channel?.invokeMethod(method, args).catchError((_) => null);
+  }
+
   /// Back/front while sending: swaps the camera in place, without a new connection.
   Future<void> flip() async {
     back = !back;
+    if (cameraDirect) {
+      await _camera.invokeMethod('flip').catchError((_) => null);
+      notifyListeners();
+      return;
+    }
     final video = _stream?.getVideoTracks();
     if (video != null && video.isNotEmpty) {
       await Helper.switchCamera(video.first);
@@ -511,6 +622,7 @@ class CameraSender extends ChangeNotifier {
   void dispose() {
     _watch?.cancel();
     if (androidDirect) _direct.invokeMethod('stop').catchError((_) => null);
+    if (cameraDirect) _camera.invokeMethod('stop').catchError((_) => null);
     _running = false;
     _again?.cancel();
     _beat?.cancel();
