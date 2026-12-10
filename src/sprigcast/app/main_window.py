@@ -11248,6 +11248,8 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
+        if event.type() == QEvent.Type.ThemeChange:
+            theme.keep_own_look()  # Windows' look changed: SprigCast's font in menus and tips again (U4)
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and sys.platform == "win32":
             # Back to the front (often after plugging something in): the sound pickers' list is rescanned on a
             # worker, so they open at once with it (sources/audio.py rescan_in_background).
