@@ -10,6 +10,7 @@
 #include "internal.h"
 #include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "turn_hold.h"  // after internal.h: it says the library is being built (SC_API exports)
+#include "thread_calm.h"
 #include "media.h"
 #include "visual.h"
 #include "wgc.h"
