@@ -14,6 +14,7 @@ using namespace sc;
 namespace {
 
 #include "shader_repack.h"
+#include "simd_rows.h"
 
 struct RepackConstants {
     int width, height;
@@ -272,12 +273,8 @@ int upload_nv12(sc_device &dev, uint64_t id, const uint8_t *data, const sc_uploa
                     static_cast<size_t>(w));
     uint8_t *uv = rows.data() + static_cast<size_t>(w) * h;
     for (int row = 0; row < ch; ++row) {
-        const uint8_t *from = data + static_cast<size_t>(h + row) * stride;
         uint8_t *to = uv + static_cast<size_t>(row) * w;
-        for (int x = 0; x < cw; ++x) {
-            to[x] = from[2 * x];
-            to[cw + x] = from[2 * x + 1];
-        }
+        sc::split_uv(data + static_cast<size_t>(h + row) * stride, to, to + cw, cw);
     }
     return SC_OK;
 }

@@ -10,6 +10,7 @@ line that keeps going up, while a one-off step (a cache filling, a helper starti
 warm-up and isn't judged.
 
     python soak.py --python <SprigCast's Python> --out <folder> [--minutes 25] [--baseline <old results.json>]
+                   [--engine native|python|""]
                    [--launch <program> [args...]] [--cores 0,1] [--fail-on-worse]
 
 --python is the Python inside the build (or a dev venv): it sets the garden up and, unless --launch says how,
@@ -374,6 +375,48 @@ def rest_reading(samples: list[dict]) -> dict:
 
 # The run ------------------------------------------------------------------------------------------------------
 
+# When SprigCast stops answering ---------------------------------------------------------------------------------
+
+_SLOW = re.compile(r"everything waited|late frame|took \d|WARNING|ERROR|Traceback")
+
+
+def why_stuck(proc: subprocess.Popen, pid: int, out: Path) -> None:
+    """Show in the job log what SprigCast was doing when it stopped answering (build 7 on Linux, 2026-12-10: only
+    'no answer in 180 s', and the app's own log sat in an artifact). Off Windows, SIGABRT makes faulthandler write
+    every thread's Python stack to crash.log; that and the app's slowest lines are printed, and crash.log is kept
+    beside the results."""
+    import signal
+
+    text = ""
+    try:
+        text = (out / "app-output.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+    folder = Path(os.environ.get("SPRIGCAST_LOG_DIR") or out / "logs")
+    if not folder.is_dir():  # a build that doesn't take SPRIGCAST_LOG_DIR: the folder it names when it starts
+        folder = next((Path(m.group(1)) for m in re.finditer(r"logs in (\S+?)(?: \(|$)", text, re.M)), None)
+    crash = folder / "crash.log" if folder else None
+    start = crash.stat().st_size if crash and crash.is_file() else 0
+    if os.name != "nt" and proc.poll() is None:
+        try:
+            os.kill(pid, signal.SIGABRT)
+            proc.wait(timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    proc.kill()
+    slow = [ln for ln in text.splitlines() if _SLOW.search(ln)]
+    if slow:
+        print(f"--- SprigCast's slowest moments ({len(slow)} lines, the last 30) ---")
+        print("\n".join(ln[:400] for ln in slow[-30:]))
+    if crash and crash.is_file():
+        stacks = crash.read_bytes()[start:].decode("utf-8", errors="replace")
+        (out / "crash.log").write_text(stacks, encoding="utf-8")
+        if stacks.strip():
+            print("--- What each thread was doing (crash.log) ---")
+            print("\n".join(stacks.splitlines()[-150:]))
+    sys.stdout.flush()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--python", required=True)
@@ -383,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--launch", nargs=argparse.REMAINDER)
     ap.add_argument("--cores", default="0,1")
     ap.add_argument("--fail-on-worse", action="store_true")
+    ap.add_argument("--engine", default="native", help="SPRIGCAST_ENGINE for the run: native (default) or python; "
+                                                       "empty leaves SprigCast to choose")
     ap.add_argument("--cycle", default=f"{CYCLE_PLUGINS_S},{CYCLE_RECORD_S},{CYCLE_REST_S}",
                     help="seconds of plugins, recording and rest in a cycle (shorter only to try the script)")
     args = ap.parse_args(argv)
@@ -393,6 +438,11 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
+    # The engine streamers have. A cloud runner has only a software renderer, where SprigCast falls back to the Python
+    # engine (sprigcore.software_only): on ubuntu-22.04's llvmpipe that drew one frame in 3.5 s and left no time to
+    # answer the Control API at all (build 7). The soak tests the native engine, as on a PC with a graphics card.
+    if args.engine:
+        env["SPRIGCAST_ENGINE"] = args.engine
     prep = subprocess.run([args.python, "-c", PREP], check=False, env=env, capture_output=True, text=True, timeout=600)
     line = next((ln for ln in prep.stdout.splitlines() if ln.startswith("SOAK-PREP ")), None)
     if line is None:
@@ -410,6 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     if cores and hasattr(psutil.Process(), "cpu_affinity"):  # Windows and Linux: SprigCast and its helpers inherit it
         psutil.Process().cpu_affinity(cores)
     command = args.launch or [args.python, "-m", "sprigcast.app.main"]
+    env.setdefault("SPRIGCAST_LOG_DIR", str(out / "logs"))  # the whole log goes with the results
     log = open(out / "app-output.txt", "wb")  # noqa: SIM115 - open as long as SprigCast runs
     began = time.monotonic()
     proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -427,8 +478,8 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             raise ConnectionError(f"app.info said {said}")
     except (TimeoutError, ConnectionError) as exc:
-        print(f"FAIL: no Control API after {time.monotonic() - began:.0f} s ({exc})")
-        proc.kill()
+        print(f"FAIL: no Control API after {time.monotonic() - began:.0f} s ({exc})", flush=True)
+        why_stuck(proc, proc.pid, out)
         return 1
     start_s = time.monotonic() - began
     print(f"Control API up after {start_s:.1f} s", flush=True)
@@ -449,8 +500,8 @@ def main(argv: list[str] | None = None) -> int:
             for m in (made or {}).get("simulations", []) if ok2 else []:
                 sims.append((s["id"], m["id"]))
     except (TimeoutError, ConnectionError) as exc:
-        print(f"FAIL: SprigCast stopped answering after it started ({exc})")
-        proc.kill()
+        print(f"FAIL: SprigCast stopped answering after it started ({exc})", flush=True)
+        why_stuck(proc, pid, out)
         return 1
     quiet = next((n for n in names if n != garden["bloom"]), garden["bloom"])
     others = [n for n in names if n != garden["bloom"]] or [garden["bloom"]]
@@ -548,7 +599,8 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = [c for c in checks if c["climbing"]]
     worse = [r for r in result.get("compare", []) if r["worse"]]
-    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}", "",
+    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}"
+             + (f" ({args.engine} engine)" if args.engine else ""), "",
              (f"{summary['cycles']} cycles judged after a warm-up, {len(garden['plugins'])} plugins, "
              f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
              f"{summary['rest_cpu']}% CPU; busy {summary['busy_cpu']}% CPU; peak {summary['peak_memory_mb']} MB."), ""]

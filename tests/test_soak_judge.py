@@ -6,6 +6,8 @@ import random
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("soak", ROOT / ".github" / "sanity" / "soak.py")
 soak = importlib.util.module_from_spec(spec)
@@ -133,3 +135,28 @@ def test_an_app_that_never_answers_or_closes_fails(tmp_path, monkeypatch):
         soak.Link(info, lambda: True).ask("blooms.list", wait=60)
     with pytest.raises(ConnectionError):
         soak.Link(info, lambda: False).ask("blooms.list", wait=60)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGABRT stack dumps are for Linux and macOS")
+def test_a_stuck_app_shows_what_each_thread_was_doing(tmp_path, monkeypatch, capsys):
+    # build 7 on Linux (2026-12-10): the job log only said "no answer in 180 s"
+    import subprocess
+    import time
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setenv("SPRIGCAST_LOG_DIR", str(logs))
+    (tmp_path / "app-output.txt").write_text(
+        "INFO sprigcast.core.pacing: everything waited 2986 ms; busy then: warm files\nINFO fine\n", encoding="utf-8")
+    child = (f"import faulthandler, time\nf = open({str(logs / 'crash.log')!r}, 'a')\n"
+             "faulthandler.enable(file=f, all_threads=True)\nprint('ready', flush=True)\n"
+             "def stuck_on_the_window_thread():\n    time.sleep(60)\nstuck_on_the_window_thread()\n")
+    proc = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True)
+    assert proc.stdout.readline().strip() == "ready"
+    began = time.monotonic()
+    soak.why_stuck(proc, proc.pid, tmp_path)
+    assert proc.poll() is not None and time.monotonic() - began < 20
+    said = capsys.readouterr().out
+    assert "everything waited 2986 ms" in said and "INFO fine" not in said
+    assert "stuck_on_the_window_thread" in said
+    assert "stuck_on_the_window_thread" in (tmp_path / "crash.log").read_text(encoding="utf-8")
