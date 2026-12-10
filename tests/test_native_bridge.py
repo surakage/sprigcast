@@ -1274,6 +1274,31 @@ def test_deliberate_faults_for_the_pc_crash_test(monkeypatch):
     assert quiet.engine.faults == []
 
 
+
+def test_previews_eased_by_the_engine_are_said_plainly(monkeypatch, caplog):
+    """Oak's frame budget (interface 52) slows the previews so the stream keeps every frame: the status bar's
+    tooltip and the stats card say so, as a safeguard at work, not a problem (Root TODO 2026-12-10)."""
+    import logging
+
+    caps = iter([0, 15, 15, 0])
+
+    class Budgeting(FakeEngine):
+        def stats(self):
+            return {"rebuilds": 0, "faulted": 0, "hung": 0, "preview_cap_fps": next(caps, 0)}
+
+    monkeypatch.setattr(sprigcore, "Engine", Budgeting)
+    caplog.set_level(logging.INFO, "sprigcast.render.native_bridge")
+    bridge = native_bridge.NativeCanvases(_collection())
+    seen = []
+    for second in range(100, 104):
+        bridge.check(float(second))
+        seen.append(bridge.preview_cap_fps)
+    assert seen == [0, 15, 15, 0]
+    said = [r.getMessage() for r in caplog.records if "previews eased" in r.getMessage() or "full speed" in r.getMessage()]
+    assert said == ["native engine: previews eased to 15 pictures a second to protect the stream",
+                    "native engine: previews back to full speed"]  # once each way, not every second
+
+
 # ---- the real engine (Windows) ------------------------------------------------------------------------------
 
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
@@ -1915,3 +1940,40 @@ def test_stream_doctor_hears_which_sources_are_drawn_less_often():
     engine._source_ms.update({"slow": 12.0, "fine": 2.0})
     engine._source_every.update({"slow": 3, "fine": 1})
     assert engine.slow_sources() == {"slow": 12.0}
+
+
+@needs_engine
+def test_the_engine_says_what_each_source_costs_its_frame_thread():
+    """Next-level item 15: the frame thread's own time on each source's pictures, put down to that source."""
+    import time
+
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=640, height=360)],
+        sources=[SourceConfig(id="busy", kind="color", name="Busy"), SourceConfig(id="still", kind="color", name="Still")],
+        scenes=[Scene(id="a", name="A", canvas="h", items=[SceneItem(source="busy"), SceneItem(source="still")])],
+        active_scenes={"h": "a"},
+    )
+    bridge = native_bridge.NativeCanvases(col, warp=True)
+    frame = np.zeros((360, 640, 4), np.uint8)
+    try:
+        bridge.sync(col, {}, _plain_state, False)
+        bridge.upload("still", frame, "RGBA", (640, 360))
+        bridge.set_outputs("h", [((640, 360), False)])
+        time.sleep(0.3)
+        bridge.engine.costs_take()
+        end = time.perf_counter() + 1.0
+        n = 0
+        while time.perf_counter() < end:  # a new picture every few ms for one of them, none for the other
+            n += 1
+            frame[:, :, 0] = n % 255
+            bridge.upload("busy", frame, "RGBA", (640, 360))
+            time.sleep(0.004)
+        time.sleep(0.1)
+        costs = bridge.engine.costs_take()
+        busy = costs.get(sprigcore.key("busy"), 0.0)
+        assert busy > 0 and next(iter(costs)) == sprigcore.key("busy")  # most first
+        assert costs.get(sprigcore.key("still"), 0.0) < busy / 4
+        assert bridge.engine.costs_take().get(sprigcore.key("busy"), 0.0) < busy  # counted afresh after each take
+        assert not bridge.failed
+    finally:
+        bridge.close()

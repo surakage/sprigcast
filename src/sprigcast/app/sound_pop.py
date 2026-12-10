@@ -193,6 +193,7 @@ class SoundPop(CardDialog):
         self.heading.hide()
         self.sound = sound
         tune = self.tune = TunePage(on_change, on_filters, self.accept, on_apps)
+        self._on_change = on_change
         tune.setParent(self)
         tune.hide()  # its widgets move into the cards below; the page itself stays behind, out of sight
         tune.meter.hide()
@@ -331,6 +332,14 @@ class SoundPop(CardDialog):
         box.addLayout(_row(_label("Type"), None, tune.group))
         box.addLayout(_row(_label("Always show", None), None, tune.pin))
         box.addLayout(_row(_label("Lowers others when it talks", None), None, tune.duck))
+        # (creator list M1, Root PR 1522) Music Mode: stereo, no speech filters, never leads ducking, 320 kbps
+        # in recordings. Mono and "Lowers others" fade while it's on: they don't apply (Dew, build 7: no switch yet)
+        self.music = Switch()
+        self.music.setAccessibleName(tr("Music Mode"))
+        self.music.setToolTip(tr("For music or an instrument: stays in stereo, skips the filters made for speech "
+                                 "and never lowers other sounds. Recordings keep it at 320 kbps."))
+        self.music.toggled.connect(self._music_toggled)
+        box.addLayout(_row(_label("Music Mode", None), None, self.music))
         left.addStretch(1)
 
         # Monitor: Off | On | Only, then Goes to
@@ -500,6 +509,10 @@ class SoundPop(CardDialog):
         self.mono.blockSignals(True)
         self.mono.setChecked(sound.mono)
         self.mono.blockSignals(False)
+        self.music.blockSignals(True)
+        self.music.setChecked(sound.music)
+        self.music.blockSignals(False)
+        self._music_fades(sound.music)
         self.mute.blockSignals(True)
         self.mute.setChecked(sound.muted)
         self.mute.blockSignals(False)
@@ -512,6 +525,17 @@ class SoundPop(CardDialog):
         self._low_delay_lights(sound.monitor)
         for key in self.values:
             self._show_value(key, force=True)
+
+    def _music_toggled(self, on: bool) -> None:
+        self._music_fades(on)
+        self._on_change(self.tune.sound_id, {"music_mode": on})
+
+    def _music_fades(self, on: bool) -> None:
+        """Music Mode on: Mono and Lowers others don't apply (it stays stereo and never leads ducking)."""
+        for widget in (self.mono, self.tune.duck):
+            widget.setEnabled(not on)
+        tip = tr("Off while Music Mode is on") if on else ""
+        self.mono.setToolTip(tip or self.tune.mono.toolTip())
 
     def _low_delay_lights(self, monitor) -> None:
         """Low Delay only does something while you hear the sound (Monitor On or Only): faded while it's Off."""

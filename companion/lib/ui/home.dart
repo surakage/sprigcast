@@ -16,6 +16,7 @@ import '../api/client.dart';
 import '../api/model.dart';
 import '../log.dart';
 import 'camera_tab.dart';
+import 'chat_bubble.dart';
 import 'chat_tab.dart';
 import 'deck_tab.dart';
 import 'first_run.dart';
@@ -47,13 +48,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ('Deck', Icons.grid_view_rounded), // shown third, after Chat (index 4 keeps Camera 2 and Screen 3)
   ];
 
+  /// The chat bubble over games (Android 14+), fed from chat while it's on.
+  late final ChatBubbleFeed bubble;
+
   @override
   void initState() {
     super.initState();
+    bubble = ChatBubbleFeed(widget.model)..start();
     WidgetsBinding.instance.addObserver(this);
     _startTick();
     _welcome();
     _lastExit();
+    _openChannel.setMethodCallHandler((call) async {
+      if (call.method == 'open') _open('${call.arguments}');
+    });
+    _openChannel.invokeMethod<String>('wanted').then((t) => _open(t ?? '')).catchError((_) {});
   }
 
   /// The app closed on its own last time (Android 11+: crash, freeze or low memory): say so once, in the log too, and
@@ -87,6 +96,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : null,
       ),
     );
+  }
+
+  /// Android: the share's notification or the "SprigCast Share" Quick Settings tile opens the Screen tab.
+  static const _openChannel = MethodChannel('sprigcast/open');
+
+  void _open(String which) {
+    if (which == 'screen' && mounted) setState(() => tab = 3);
   }
 
   /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:
@@ -126,6 +142,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
+    bubble.dispose();
     super.dispose();
   }
 
@@ -145,7 +162,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     0 => LiveTab(model: m),
     1 => ChatTab(model: m),
     2 => CameraTab(key: const ValueKey('camera'), model: m),
-    3 => CameraTab(key: const ValueKey('screen'), model: m, screen: true),
+    3 => CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble),
     _ => DeckTab(model: m),
   };
 

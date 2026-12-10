@@ -11,6 +11,10 @@
     <!-- Hide Pop-ups while sharing the screen (Do Not Disturb, only with the streamer's yes in Settings) -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 13+: the share's notification (Mute, Stop) only shows in the shade with this -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the chat bubble over games (ChatBubble.kt): only while the share is a single app -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Screen sharing: Android only allows it from a foreground service (with its notification). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -47,10 +51,22 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- The screen share's own foreground service (ShareService.kt): notification with Mute and Stop. -->
         <service
-            android:name="de.julianassmann.flutter_background.IsolateHolderService"
+            android:name=".ShareService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <!-- Quick Settings tile "SprigCast Share" (ShareTile.kt) -->
+        <service
+            android:name=".ShareTile"
+            android:exported="true"
+            android:icon="@drawable/ic_share_screen"
+            android:label="SprigCast Share"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

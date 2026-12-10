@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.media.projection.MediaProjectionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -36,6 +37,20 @@ class MainActivity : FlutterActivity() {
         // service runs (Android 14+ wants the service after the "Start now" yes and before the capture).
         cameraChannel(flutterEngine)
         deviceChannel(flutterEngine)
+        shareServiceChannel(flutterEngine)
+        bubbleChannel(flutterEngine)
+        // a tab the notification or the Quick Settings tile asked for: Dart asks "wanted" at start, "open" after
+        val open = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/open")
+        openChannel = open
+        intent?.getStringExtra("open")?.let { openWanted = it }
+        open.setMethodCallHandler { call, result ->
+            if (call.method == "wanted") {
+                result.success(openWanted)
+                openWanted = null
+            } else {
+                result.notImplemented()
+            }
+        }
         // SprigCast PCs on the home network (PcFinder.kt), same call as the iPhone's (Hawthorn)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find").setMethodCallHandler { call, result ->
             if (call.method == "browse") {
@@ -62,8 +77,14 @@ class MainActivity : FlutterActivity() {
                     consentResult?.success(false)
                     consentResult = result
                     val sound = call.argument<Boolean>("sound") == true
-                    if (sound && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_SOUND)
+                    // the phone's sound (when on), and on Android 13+ the share's notification with Mute and Stop:
+                    // a no to either is fine, the screen still goes
+                    val missing = listOfNotNull(
+                        Manifest.permission.RECORD_AUDIO.takeIf { sound && checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED },
+                        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS.takeIf { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } else null,
+                    )
+                    if (missing.isNotEmpty()) {
+                        requestPermissions(missing.toTypedArray(), ASK_SOUND)
                     } else {
                         askScreen()
                     }
@@ -85,6 +106,14 @@ class MainActivity : FlutterActivity() {
                     DirectScreen.stop()
                     result.success(null)
                 }
+                "pause" -> {
+                    DirectScreen.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "mute" -> {
+                    DirectScreen.muted = call.argument<Boolean>("on") == true
+                    result.success(null)
+                }
                 "keyframe" -> {
                     DirectScreen.keyframe()
                     result.success(null)
@@ -96,6 +125,79 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** The tab a notification or the Quick Settings tile asked for ("screen"), until Dart reads it. */
+    private var openWanted: String? = null
+    private var openChannel: MethodChannel? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("open")?.let { tab ->
+            val d = openChannel
+            if (d != null) d.invokeMethod("open", tab) else openWanted = tab
+        }
+    }
+
+    private fun bubbleChannel(flutterEngine: FlutterEngine) {
+        // The chat bubble over games (ChatBubble.kt): shown only while the share is a single app
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/bubble").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "state" -> result.success(ChatBubble.state(applicationContext))
+                "allow" -> {
+                    ChatBubble.askAllow(this)
+                    result.success(null)
+                }
+                "want" -> {
+                    ChatBubble.want(applicationContext, call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "lines" -> {
+                    val raw = call.argument<List<Map<String, Any?>>>("lines") ?: emptyList()
+                    val lines = raw.map { l ->
+                        Triple(
+                            l["user"] as? String ?: "",
+                            l["text"] as? String ?: "",
+                            (l["color"] as? Number)?.toInt(),
+                        )
+                    }
+                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt())
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun shareServiceChannel(flutterEngine: FlutterEngine) {
+        // The screen share's foreground service (ShareService.kt) with Mute and Stop in its notification
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/shareService")
+        ShareService.onAction = { what -> channel.invokeMethod("action", what) }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    readShare(call)
+                    ShareService.start(applicationContext) { result.success(it) }
+                }
+                "update" -> {
+                    readShare(call)
+                    ShareService.update(applicationContext)
+                    result.success(null)
+                }
+                "stop" -> {
+                    ShareService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun readShare(call: io.flutter.plugin.common.MethodCall) {
+        call.argument<String>("line")?.let { ShareService.line = it }
+        call.argument<Number>("liveSince")?.let { ShareService.liveSince = it.toLong() }
+        call.argument<Boolean>("sound")?.let { ShareService.sound = it }
+        call.argument<Boolean>("muted")?.let { ShareService.muted = it }
     }
 
     private var cameraCall: Pair<io.flutter.plugin.common.MethodCall, MethodChannel.Result>? = null
@@ -187,6 +289,14 @@ class MainActivity : FlutterActivity() {
                 "start" -> startCamera(call, result)
                 "flip" -> {
                     DirectCamera.flip()
+                    result.success(null)
+                }
+                "pause" -> {
+                    DirectCamera.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
+                "mute" -> {
+                    DirectCamera.mute(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
                 "keyframe" -> {

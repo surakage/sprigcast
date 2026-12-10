@@ -48,6 +48,9 @@ class Stats:
     render_ms: float  # average time to draw and read back all canvases in one tick
     dropped_ticks: int  # ticks skipped because rendering fell a whole frame or more behind
     readbacks: float = 0.0  # canvases copied from the GPU per second (previews + outputs)
+    # The native engine slowed the previews to this many pictures a second so the stream keeps every frame (its
+    # frame budget); 0 = previews at full speed. A safeguard working, not a problem.
+    preview_fps: int = 0
 
 
 @dataclass
