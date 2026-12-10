@@ -1066,8 +1066,11 @@ class Engine:
                     if engine_fps is not None:  # the frames the stream gets: the engine's, not this thread's ticks
                         shown_fps, avg_ms = engine_fps, engine_ms
                     self.late_ticks = dropped  # for a recording's own count (RecordingSession.missed)
+                    native = self._native
                     self.events.put(Stats(fps=shown_fps, render_ms=avg_ms, dropped_ticks=dropped,
-                                           readbacks=(self.readbacks - readbacks_at) / (now - stats_at)))
+                                          readbacks=(self.readbacks - readbacks_at) / (now - stats_at),
+                                          preview_fps=getattr(native, "preview_cap_fps", 0)
+                                          if native is not None and not native.failed else 0))
                     readbacks_at = self.readbacks
                     try:
                         self.events.put(

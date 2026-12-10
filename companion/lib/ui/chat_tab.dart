@@ -1,17 +1,28 @@
-// Chat: Twitch, YouTube and Kick in one list (or one place), and a reply bar that sends to All or one place,
-// like SprigCast's own chat send menu. Built on the phone chat API (chat.recent, chat.received, chat.send).
+// Chat: Twitch, YouTube and Kick in one feed with stream events (follows, subs, raids, cheers) as cards, and a reply
+// bar that sends to All or one place, like SprigCast's own chat send menu. Built on the phone chat API (chat.recent,
+// chat.received, chat.send) plus, when the PC has them (Linden PR 1654): emote pictures and badges (chat.parts),
+// moderation (chat.moderate), Pin to Stream (chat.pin), each chat's state (chat.status) and viewers (viewers.counts).
+// Look per Petal companion-ui-3 (chat, chatpress, chatban, chatlook).
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
+import 'chat_look.dart';
 import 'theme.dart';
 
 class ChatTab extends StatefulWidget {
-  const ChatTab({super.key, required this.model, this.me});
+  const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper()});
   final CompanionModel model;
 
-  /// The streamer's name as chat shows it, so lines that mention it are tinted.
+  /// The streamer's name as chat shows it, so lines that mention it are marked.
   final String? me;
+  final ChatLookKeeper keeper;
+
+  /// Where emote pictures come from (tests swap in a local picture).
+  static ImageProvider Function(String url) emotePicture = NetworkImage.new;
 
   @override
   State<ChatTab> createState() => _ChatTabState();
@@ -19,31 +30,272 @@ class ChatTab extends StatefulWidget {
 
 class _ChatTabState extends State<ChatTab> {
   final text = TextEditingController();
+  final typing = FocusNode();
   final scroll = ScrollController();
   String show = 'all';
+  bool eventsOnly = false;
   String sendTo = 'all';
   bool sending = false;
+  ChatLook look = const ChatLook();
+
+  /// Scrolled up to read: the list holds still (these lines) and a "N new" pill takes you back down.
+  List<ChatLine>? _held;
+  final List<DateTime> _sent = [];
+  String _lastSaid = '';
 
   CompanionModel get m => widget.model;
 
-  Future<void> _send() async {
-    final say = text.text.trim();
+  @override
+  void initState() {
+    super.initState();
+    scroll.addListener(_onScroll);
+    widget.keeper.load().then((l) {
+      if (mounted) setState(() => look = l);
+    });
+    // the status line: how each place's chat is doing, looked at again every 30 s while this tab is open; viewers
+    // about once a minute while live (SprigCast reads them at most once a minute anyway)
+    _look = Timer.periodic(const Duration(seconds: 30), (t) {
+      if (m.link != Link.connected) return;
+      m.refreshReading();
+      if (t.tick.isEven) m.refreshViewers();
+    });
+    if (m.link == Link.connected) m.refreshViewers();
+  }
+
+  Timer? _look;
+
+  @override
+  void dispose() {
+    _look?.cancel();
+    _guardTimer?.cancel();
+    scroll.dispose();
+    typing.dispose();
+    text.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    // the list is upside down: 0 is the newest line at the bottom
+    final up = scroll.hasClients && scroll.offset > 48;
+    if (up && _held == null) {
+      setState(() => _held = List.of(_shown()));
+    } else if (!up && _held != null && scroll.offset <= 4) {
+      setState(() => _held = null);
+    }
+  }
+
+  List<ChatLine> _shown() =>
+      m.chat.where((l) => (show == 'all' || l.platform == show) && (!eventsOnly || l.isEvent)).toList();
+
+  void _backDown() {
+    setState(() => _held = null);
+    if (scroll.hasClients) {
+      scroll.animateTo(0, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    }
+  }
+
+  /// A guard against sending the same line twice by accident, or a burst that the places would drop.
+  String? _tooFast(String say) {
+    final now = DateTime.now();
+    _sent.removeWhere((t) => now.difference(t) > const Duration(seconds: 5));
+    if (say == _lastSaid && _sent.isNotEmpty) return 'Already Sent';
+    if (_sent.length >= 3) {
+      final wait = (const Duration(seconds: 5) - now.difference(_sent.first)).inMilliseconds / 1000;
+      return 'Sending Too Fast · Wait ${wait.ceil()} s';
+    }
+    return null;
+  }
+
+  /// What the guard says above the send row, for a few seconds.
+  String? _guard;
+  Timer? _guardTimer;
+
+  void _hold(String words) {
+    setState(() => _guard = words);
+    _guardTimer?.cancel();
+    _guardTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      final again = _guard != null && _guard!.startsWith('Sending') ? _tooFast('') : null;
+      if (again == null || t.tick >= 5) t.cancel();
+      setState(() => _guard = again);
+    });
+  }
+
+  void _say(String words) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(words, style: TextStyle(color: Canopy.bright)),
+          backgroundColor: Canopy.panel,
+        ),
+      );
+  }
+
+  Future<void> _send([String? quick]) async {
+    final say = (quick ?? text.text).trim();
     if (say.isEmpty || sending) return;
+    final wait = _tooFast(say);
+    if (wait != null) return _hold(wait);
     setState(() => sending = true);
     try {
       await m.client.ask('chat.send', {'text': say, 'platform': sendTo});
-      text.clear();
+      _sent.add(DateTime.now());
+      _lastSaid = say;
+      if (quick == null) text.clear();
     } on ApiError catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message), backgroundColor: Canopy.panel));
-      }
+      _say(e.message);
     } finally {
       if (mounted) setState(() => sending = false);
     }
   }
 
   Future<void> _pickTarget() async {
+    final picked = await _placeSheet('Send To', sendTo);
+    if (picked != null) setState(() => sendTo = picked);
+  }
+
+  Future<void> _pickShow() async {
+    final picked = await _placeSheet('Show Chat From', show);
+    if (picked != null) {
+      setState(() {
+        show = picked;
+        _held = null;
+      });
+    }
+  }
+
+  Future<String?> _placeSheet(String title, String now) => showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: Canopy.panel,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: EdgeInsets.all(14),
+            child: Text(
+              title,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
+            ),
+          ),
+          for (final p in ['all', ...m.chatPlatforms])
+            ListTile(
+              leading: p == 'all'
+                  ? Icon(Icons.forum_outlined, color: Canopy.bright)
+                  : _PlatformMark(platform: p, size: 22),
+              title: Text(
+                Canopy.platformName(p),
+                style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+              ),
+              trailing: p == now ? Icon(Icons.check_rounded, color: Canopy.bright) : null,
+              onTap: () => Navigator.pop(context, p),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _changeLook() async {
+    final next = await showChatLook(context, look);
+    if (next == null || !mounted) return;
+    setState(() => look = next);
+    await widget.keeper.save(next);
+  }
+
+  bool _mentions(ChatLine line) {
+    final me = widget.me;
+    return me != null && me.isNotEmpty && line.text.toLowerCase().contains('@${me.toLowerCase()}');
+  }
+
+  // ---- long press: Reply, Copy, Read Aloud, Pin to Stream; Delete, Timeout, Ban (Petal chatpress) ----
+
+  Future<void> _lineSheet(ChatLine line) async {
+    HapticFeedback.selectionClick();
+    final mod = m.features.contains('chat.moderate') && line.userId.isNotEmpty;
+    final pin = m.features.contains('chat.pin');
+    final pinnedNow = m.pinned?.id == line.id && m.pinned?.platform == line.platform;
+    Widget act(IconData icon, String label, String value, {bool red = false}) => ListTile(
+      leading: Icon(icon, color: red ? Canopy.bad : Canopy.bright),
+      title: Text(
+        label,
+        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: red ? Canopy.bad : Canopy.bright),
+      ),
+      onTap: () => Navigator.pop(context, value),
+    );
     final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Canopy.panel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(6, 12, 6, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: _Line(line: line, look: look, maxLines: 3),
+              ),
+              act(Icons.reply_rounded, 'Reply', 'reply'),
+              act(Icons.content_copy_rounded, 'Copy', 'copy'),
+              act(Icons.record_voice_over_rounded, 'Read Aloud', 'read'),
+              if (pin) act(Icons.push_pin_outlined, pinnedNow ? 'Unpin From Stream' : 'Pin to Stream', 'pin'),
+              if (mod) ...[
+                act(Icons.delete_outline_rounded, 'Delete', 'delete', red: true),
+                act(Icons.timer_outlined, 'Timeout ›', 'timeout', red: true),
+                act(Icons.block_rounded, 'Ban', 'ban', red: true),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    switch (picked) {
+      case 'reply':
+        setState(() => sendTo = line.platform);
+        text.text = '@${line.user} ';
+        text.selection = TextSelection.collapsed(offset: text.text.length);
+        typing.requestFocus();
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: line.text));
+        _say('Copied');
+      case 'read':
+        // said by SprigCast's Text to Speech on the PC, so it's heard on stream
+        await _ask('tts.say', {'text': '${line.user} says ${line.text}'}, 'Reading It Aloud');
+      case 'pin':
+        await (pinnedNow
+            ? _ask('chat.unpin', {}, 'Unpinned')
+            : _ask('chat.pin', {'platform': line.platform, 'id': line.id}, 'Pinned to Stream'));
+      case 'delete':
+        await _ask('chat.delete', {'platform': line.platform, 'id': line.id}, 'Deleted');
+      case 'timeout':
+        await _timeout(line);
+      case 'ban':
+        if (await _confirmBan(line)) {
+          await _ask('chat.ban', {'platform': line.platform, 'userId': line.userId}, '${line.user} Banned');
+        }
+    }
+  }
+
+  Future<void> _ask(String action, Map<String, dynamic> data, String done) async {
+    try {
+      await m.client.ask(action, data);
+      _say(done);
+    } on ApiError catch (e) {
+      _say(e.message);
+    } catch (_) {
+      _say("SprigCast didn't answer. Try again.");
+    }
+  }
+
+  Future<void> _timeout(ChatLine line) async {
+    const lengths = [(60, '1 Minute'), (600, '10 Minutes'), (3600, '1 Hour'), (86400, '1 Day')];
+    final seconds = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: Canopy.panel,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -54,32 +306,100 @@ class _ChatTabState extends State<ChatTab> {
             Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'Send To',
+                'Timeout ${_short(line.user)}',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
               ),
             ),
-            for (final p in ['all', ...m.chatPlatforms])
+            for (final (s, words) in lengths)
               ListTile(
-                leading: p == 'all'
-                    ? Icon(Icons.forum_outlined, color: Canopy.bright)
-                    : _PlatformMark(platform: p, size: 22),
+                leading: Icon(Icons.timer_outlined, color: Canopy.bad),
                 title: Text(
-                  Canopy.platformName(p),
+                  words,
                   style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
                 ),
-                trailing: p == sendTo ? Icon(Icons.check_rounded, color: Canopy.bright) : null,
-                onTap: () => Navigator.pop(context, p),
+                onTap: () => Navigator.pop(context, s),
               ),
           ],
         ),
       ),
     );
-    if (picked != null) setState(() => sendTo = picked);
+    if (seconds == null) return;
+    await _ask('chat.timeout', {
+      'platform': line.platform,
+      'userId': line.userId,
+      'seconds': seconds,
+    }, '${line.user} Timed Out');
   }
 
-  bool _mentions(ChatLine line) {
-    final me = widget.me;
-    return me != null && me.isNotEmpty && line.text.toLowerCase().contains('@${me.toLowerCase()}');
+  Future<bool> _confirmBan(ChatLine line) async {
+    final yes = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Canopy.panel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(18, 18, 18, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Ban ${_short(line.user)}?',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.bright),
+              ),
+              SizedBox(height: 4),
+              Text(
+                "On ${Canopy.platformName(line.platform)}. They can't chat there until you unban them.",
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: Canopy.muted),
+              ),
+              SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: CanopyButton(label: 'Cancel', onTap: () => Navigator.pop(context, false)),
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: CanopyButton.job(Canopy.remove, label: 'Ban', onTap: () => Navigator.pop(context, true)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return yes ?? false;
+  }
+
+  Widget _list(List<ChatLine> lines) {
+    return lines.isEmpty
+        ? Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                eventsOnly ? 'Follows, subs and raids show here.' : 'Chat shows here as it comes in.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 16),
+              ),
+            ),
+          )
+        : ListView.builder(
+            key: const ValueKey('feed'),
+            controller: scroll,
+            reverse: true, // newest at the bottom, and it stays there as lines arrive
+            padding: EdgeInsets.fromLTRB(12, 6, 12, 8),
+            itemCount: lines.length,
+            itemBuilder: (context, i) {
+              final line = lines[lines.length - 1 - i];
+              if (line.isEvent) return _EventCard(line: line, size: look.textSize);
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPress: () => _lineSheet(line),
+                child: _Line(line: line, look: look, mention: _mentions(line)),
+              );
+            },
+          );
   }
 
   @override
@@ -87,123 +407,737 @@ class _ChatTabState extends State<ChatTab> {
     return ListenableBuilder(
       listenable: m,
       builder: (context, _) {
-        final lines = show == 'all' ? m.chat : m.chat.where((l) => l.platform == show).toList();
+        final live = _shown();
+        final lines = _held ?? live;
+        final held = _held;
+        final health = chatHealth(m.reading);
+        final fresh = held == null
+            ? 0
+            : held.isEmpty
+            ? live.length
+            : live.length - 1 - live.lastIndexOf(held.last);
         final connected = m.link == Link.connected;
-        return Column(
-          children: [
-            // All plus each place share one row evenly, so none is cut off on small phones
-            Padding(
-              padding: EdgeInsets.fromLTRB(14, 10, 14, 6),
-              child: Row(
-                children: [
-                  for (final (i, p) in ['all', ...m.chatPlatforms].indexed) ...[
-                    if (i > 0) SizedBox(width: 6),
-                    Expanded(
-                      flex: Canopy.platformName(p).length + 4, // longer names get more room, so all read the same size
-                      child: Chip2(label: Canopy.platformName(p), on: show == p, onTap: () => setState(() => show = p)),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: lines.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Chat shows here as it comes in.',
-                        style: TextStyle(color: Canopy.muted, fontSize: 16),
+        final pinned = m.pinned;
+        return LayoutBuilder(
+          builder: (context, box) {
+            // a short screen (small phone sideways, big text) keeps the feed: quick replies and the pinned card step aside
+            final short = box.maxHeight < 330 * MediaQuery.textScalerOf(context).scale(1);
+            return Column(
+              children: [
+                // viewers and uptime on the left, which chat (All or one place) and Events Only on the right
+                Padding(
+                  padding: EdgeInsets.fromLTRB(12, 10, 12, 6),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final narrow = box.maxWidth < 360;
+                      return Row(
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                children: [
+                                  if (m.viewers != null) ...[
+                                    _Pill(icon: Icons.people_alt_outlined, words: _count(m.viewers!), label: 'Viewers'),
+                                    SizedBox(width: 6),
+                                  ],
+                                  if (m.liveSince != null) _Uptime(since: m.liveSince!, narrow: narrow),
+                                ],
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          _PlaceChip(show: show, onTap: _pickShow),
+                          SizedBox(width: 6),
+                          Semantics(
+                            button: true,
+                            selected: eventsOnly,
+                            label: 'Events Only',
+                            excludeSemantics: true,
+                            child: _Pill(
+                              icon: narrow ? null : Icons.filter_alt_outlined,
+                              words: narrow ? 'Events' : 'Events Only',
+                              on: eventsOnly,
+                              onTap: () => setState(() {
+                                eventsOnly = !eventsOnly;
+                                _held = null;
+                              }),
+                            ),
+                          ),
+                          Semantics(
+                            button: true,
+                            label: 'Chat Look',
+                            excludeSemantics: true,
+                            child: InkResponse(
+                              onTap: _changeLook,
+                              radius: 22,
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(8, 6, 2, 6),
+                                child: Icon(Icons.tune_rounded, color: Canopy.bright, size: 22),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (!connected)
+                  _StatusLine(
+                    children: [
+                      TextSpan(
+                        text: "Not connected to SprigCast. New chat shows once it's back.",
+                        style: TextStyle(color: Canopy.bad),
                       ),
-                    )
-                  : ListView.builder(
-                      controller: scroll,
-                      reverse: true, // newest at the bottom, and it stays there as lines arrive
-                      padding: EdgeInsets.fromLTRB(14, 6, 14, 8),
-                      itemCount: lines.length,
-                      itemBuilder: (context, i) {
-                        final line = lines[lines.length - 1 - i];
-                        return _Line(line: line, tinted: _mentions(line));
-                      },
-                    ),
-            ),
-            Container(
-              padding: EdgeInsets.fromLTRB(14, 10, 14, 10),
-              decoration: BoxDecoration(
-                color: Canopy.chrome,
-                border: Border(top: BorderSide(color: Canopy.edge)),
-              ),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: _pickTarget,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: Canopy.button,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Canopy.buttonEdge, width: 1.5),
-                      ),
-                      child: Text(
-                        '${Canopy.platformName(sendTo)} ▾',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
-                      ),
+                    ],
+                  )
+                else if (!health.isEmpty)
+                  _StatusLine(
+                    dot: health.live.isEmpty ? null : Canopy.add,
+                    words: health.words,
+                    children: [
+                      if (health.live.isNotEmpty) ...[
+                        const TextSpan(text: 'Chat Connected · '),
+                        for (final p in health.live)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 5),
+                              child: _PlatformMark(platform: p, size: 18),
+                            ),
+                          ),
+                      ],
+                      for (final (i, o) in health.other.indexed)
+                        TextSpan(
+                          text: '${i > 0 || health.live.isNotEmpty ? ' · ' : ''}${o.$2}',
+                          style: TextStyle(color: o.$3 ? Canopy.bad : Canopy.muted),
+                        ),
+                    ],
+                  ),
+                if (pinned != null)
+                  _Pinned(pinned: pinned, look: look, onUnpin: () => _ask('chat.unpin', {}, 'Unpinned')),
+                if (held != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      'Paused · Scroll Down to Resume',
+                      style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
                     ),
                   ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: text,
-                      enabled: connected,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      maxLength: 500,
-                      style: TextStyle(color: Canopy.bright, fontSize: 16),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        counterText: '',
-                        hintText: 'Say something…',
-                        hintStyle: TextStyle(color: Canopy.muted),
-                        filled: true,
-                        fillColor: Canopy.chrome,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: _list(lines)),
+                      if (held != null && fresh > 0)
+                        Positioned(
+                          bottom: 10,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: Semantics(
+                              button: true,
+                              label: '$fresh new chat ${fresh == 1 ? 'line' : 'lines'}, go to newest',
+                              child: GestureDetector(
+                                onTap: _backDown,
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    color: Canopy.pick,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: Canopy.pickEdge, width: 1.5),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${fresh > 99 ? '99+' : fresh} New',
+                                        style: TextStyle(
+                                          color: Canopy.pickText,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.arrow_downward_rounded, size: 18, color: Canopy.pickText),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                        disabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Canopy.edge, width: 1.5),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
-                        ),
-                      ),
+                    ],
+                  ),
+                ),
+                if (look.quick.isNotEmpty && connected && !short)
+                  SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.fromLTRB(12, 4, 12, 6),
+                      children: [
+                        for (final q in look.quick)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 7),
+                            child: Semantics(
+                              button: true,
+                              label: 'Send $q',
+                              excludeSemantics: true,
+                              child: _Pill(words: q, onTap: () => _send(q)),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  SizedBox(width: 8),
-                  // Send is Chat's job colour (lime), not Go green
-                  Material(
-                    color: Canopy.chat.fill,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: Canopy.chat.edge, width: 1.5),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: connected && !sending ? _send : null,
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Icon(Icons.send_rounded, color: Canopy.chat.ink, size: 22),
-                      ),
+                if (_guard != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                    child: Row(
+                      children: [
+                        Icon(Icons.schedule_rounded, size: 18, color: Canopy.warn),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _guard!,
+                            style: TextStyle(color: Canopy.warn, fontSize: 15, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
+                Container(
+                  padding: EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  decoration: BoxDecoration(
+                    color: Canopy.chrome,
+                    border: Border(top: BorderSide(color: Canopy.edge)),
+                  ),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: _pickTarget,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 11),
+                          child: Semantics(
+                            button: true,
+                            label: 'Send to ${Canopy.platformName(sendTo)}',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                sendTo == 'all'
+                                    ? Icon(Icons.forum_outlined, size: 22, color: Canopy.bright)
+                                    : _PlatformMark(platform: sendTo, size: 22),
+                                Icon(Icons.expand_more_rounded, size: 18, color: Canopy.muted),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: text,
+                          focusNode: typing,
+                          enabled: connected,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _send(),
+                          maxLength: 500,
+                          style: TextStyle(color: Canopy.bright, fontSize: 16),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            counterText: '',
+                            hintText: 'Say something…',
+                            hintStyle: TextStyle(color: Canopy.muted),
+                            filled: true,
+                            fillColor: Canopy.chrome,
+                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                            ),
+                            disabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: Canopy.edge, width: 1.5),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      // Send is Chat's job colour (lime), not Go green
+                      Material(
+                        color: Canopy.chat.fill,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: Canopy.chat.edge, width: 1.5),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: connected && !sending ? _send : null,
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Icon(Icons.send_rounded, color: Canopy.chat.ink, size: 22),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
+    );
+  }
+}
+
+/// 1,204 / 12.3K: whole numbers up to 9,999, then thousands.
+String _count(int n) {
+  if (n >= 10000) return '${(n / 1000).toStringAsFixed(n >= 100000 ? 0 : 1)}K';
+  final s = '$n';
+  return s.length > 3 ? '${s.substring(0, s.length - 3)},${s.substring(s.length - 3)}' : s;
+}
+
+/// A small rounded pill: viewers, uptime, a quick reply, a filter.
+class _Pill extends StatelessWidget {
+  const _Pill({this.icon, required this.words, this.on = false, this.onTap, this.label});
+  final IconData? icon;
+  final String words;
+  final bool on;
+  final VoidCallback? onTap;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = on ? Canopy.pickText : Canopy.text;
+    final pill = Container(
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: on ? Canopy.pick : Canopy.button,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 17, color: ink), SizedBox(width: 5)],
+          Text(
+            words,
+            maxLines: 1,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: ink),
+          ),
+        ],
+      ),
+    );
+    final shown = label == null ? pill : Semantics(label: '$label $words', excludeSemantics: true, child: pill);
+    return onTap == null ? shown : GestureDetector(onTap: onTap, child: shown);
+  }
+}
+
+/// How long the stream has been live, ticking each second (its own timer, so the feed doesn't redraw).
+class _Uptime extends StatefulWidget {
+  const _Uptime({required this.since, required this.narrow});
+  final DateTime since;
+  final bool narrow;
+
+  @override
+  State<_Uptime> createState() => _UptimeState();
+}
+
+class _UptimeState extends State<_Uptime> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final up = clock(DateTime.now().difference(widget.since));
+    return _Pill(icon: widget.narrow ? null : Icons.schedule_rounded, words: up, label: 'Live for');
+  }
+}
+
+/// All, or one place's logo and name: which chat the feed shows. Tap to pick.
+class _PlaceChip extends StatelessWidget {
+  const _PlaceChip({required this.show, required this.onTap});
+  final String show;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Showing ${Canopy.platformName(show)}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.fromLTRB(10, 6, 6, 6),
+          decoration: BoxDecoration(
+            color: Canopy.pick,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Canopy.pickEdge, width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (show == 'all')
+                Text(
+                  'All',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.pickText),
+                )
+              else
+                _PlatformMark(platform: show, size: 18),
+              Icon(Icons.expand_more_rounded, size: 17, color: Canopy.pickText),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A chatter's badge: its picture when the PC sends one, else a small coloured square with its first letter.
+class _Badge extends StatelessWidget {
+  const _Badge(this.badge, this.size);
+  final ChatBadge badge;
+  final double size;
+
+  static Color colour(String id) => switch (id) {
+    'broadcaster' || 'owner' => Canopy.live,
+    'moderator' => Canopy.add,
+    'vip' => Canopy.clip.fill,
+    'subscriber' || 'founder' || 'member' => Canopy.twitch,
+    'verified' || 'partner' || 'staff' => Canopy.apply.edge,
+    'og' => Canopy.edit,
+    _ => Canopy.muted,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final box = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: colour(badge.id), borderRadius: BorderRadius.circular(size * 0.27)),
+      child: Text(
+        badge.id == 'vip' ? 'V' : (badge.title.isEmpty ? '?' : badge.title.characters.first.toUpperCase()),
+        style: TextStyle(fontSize: size * 0.62, height: 1, fontWeight: FontWeight.w900, color: Colors.white),
+      ),
+    );
+    return Tooltip(
+      message: badge.title,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 3),
+        child: badge.url.isEmpty
+            ? box
+            : Image(image: ChatTab.emotePicture(badge.url), width: size, height: size, errorBuilder: (_, _, _) => box),
+      ),
+    );
+  }
+}
+
+class _Line extends StatelessWidget {
+  const _Line({required this.line, required this.look, this.mention = false, this.maxLines});
+  final ChatLine line;
+  final ChatLook look;
+  final bool mention;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = look.textSize;
+    final marks = look.marks(line.text);
+    final word = mention || marks.isNotEmpty;
+    final band = line.first ? Canopy.firstBand : (word ? Canopy.wordBand : null);
+    final bar = line.first ? Canopy.add : (word ? Canopy.edit : null);
+    final bubbles = look.style == ChatStyle.bubbles;
+    final back = band ?? (bubbles ? Canopy.card : null);
+    // contrast against what shows through: the band is see-through over the page
+    final name = readable(line.color ?? Canopy.platform(line.platform), Color.alphaBlend(back ?? Canopy.bg, Canopy.bg));
+    final body = TextStyle(
+      color: line.notice ? Canopy.muted : (line.action ? name : Canopy.text),
+      fontStyle: line.action || line.notice ? FontStyle.italic : FontStyle.normal,
+    );
+    final emote = size * 1.4;
+    final spans = <InlineSpan>[
+      for (final b in line.badges.where((b) => b.id != 'first'))
+        WidgetSpan(alignment: PlaceholderAlignment.middle, child: _Badge(b, size * 0.95)),
+      if (line.user.isNotEmpty)
+        TextSpan(
+          text: _short(line.user),
+          style: TextStyle(fontWeight: FontWeight.w800, color: name),
+        ),
+      if (line.first)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            margin: EdgeInsets.only(left: 5),
+            padding: EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(color: Canopy.add, borderRadius: BorderRadius.circular(6)),
+            child: Text(
+              'First Chat',
+              style: TextStyle(fontSize: size * 0.72, fontWeight: FontWeight.w900, color: Canopy.save.ink),
+            ),
+          ),
+        ),
+      if (line.user.isNotEmpty) TextSpan(text: line.action ? ' ' : '  '),
+      ..._body(body, marks, emote),
+    ];
+    final words = Text.rich(
+      TextSpan(children: spans),
+      maxLines: maxLines,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
+      style: TextStyle(fontSize: size, height: look.style == ChatStyle.compact ? 1.25 : 1.35),
+    );
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: size * 0.15),
+          child: _PlatformMark(platform: line.platform, size: size * 1.15),
+        ),
+        SizedBox(width: 7),
+        Expanded(child: words),
+      ],
+    );
+    final gap = look.style == ChatStyle.compact ? 3.0 : 7.0;
+    if (back == null) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: gap),
+        child: row,
+      );
+    }
+    return Container(
+      margin: EdgeInsets.only(bottom: gap),
+      padding: EdgeInsets.fromLTRB(bar == null ? 9 : 7, 6, 9, 6),
+      decoration: BoxDecoration(
+        color: back,
+        borderRadius: BorderRadius.circular(12),
+        border: bar == null ? null : Border(left: BorderSide(color: bar, width: 3)),
+      ),
+      child: row,
+    );
+  }
+
+  /// The words with emote pictures in their places (when on) and highlight words marked.
+  List<InlineSpan> _body(TextStyle style, List<(int, int)> marks, double emote) {
+    final parts = line.parts.isEmpty ? [ChatPart.words(line.text)] : line.parts;
+    final out = <InlineSpan>[];
+    var at = 0; // where this part starts in line.text (parts follow the text in order)
+    for (final p in parts) {
+      if (p.isEmote && look.emotes) {
+        out.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 1),
+              child: Semantics(
+                label: p.text,
+                child: Image(
+                  image: ChatTab.emotePicture(p.url!),
+                  height: emote,
+                  width: p.h > 0 ? emote * p.w / p.h : emote,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Text(p.text, style: style),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else {
+        out.addAll(_marked(p.text, at, style, marks));
+      }
+      at += p.text.length;
+    }
+    return out;
+  }
+
+  List<InlineSpan> _marked(String piece, int start, TextStyle style, List<(int, int)> marks) {
+    final end = start + piece.length;
+    final here = marks.where((m) => m.$1 >= start && m.$2 <= end).toList();
+    if (here.isEmpty) return [TextSpan(text: piece, style: style)];
+    final out = <InlineSpan>[];
+    var at = start;
+    for (final (a, b) in here) {
+      if (a < at) continue;
+      if (a > at) out.add(TextSpan(text: piece.substring(at - start, a - start), style: style));
+      out.add(
+        TextSpan(
+          text: piece.substring(a - start, b - start),
+          style: style.copyWith(fontWeight: FontWeight.w900, backgroundColor: Canopy.edit.withValues(alpha: 0.33)),
+        ),
+      );
+      at = b;
+    }
+    if (at < end) out.add(TextSpan(text: piece.substring(at - start), style: style));
+    return out;
+  }
+}
+
+/// A follow, sub, raid, cheer, gift, tip or redeem as a tinted card with an icon tile (Petal companion-ui-3).
+class _EventCard extends StatelessWidget {
+  const _EventCard({required this.line, required this.size});
+  final ChatLine line;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = line.user.isEmpty ? 'Someone' : _short(line.user);
+    final n = line.amount;
+    final whole = n == n.roundToDouble() ? '${n.round()}' : '$n';
+    final tier = line.tier.isEmpty ? '' : ' · ${line.tier.startsWith('Tier') ? line.tier : 'Tier ${line.tier}'}';
+    final (colours, icon, title, more) = switch (line.alert) {
+      'follow' => (Canopy.follow, Icons.favorite_rounded, '$who followed', ''),
+      'sub' => (Canopy.sub, Icons.star_rounded, '$who subscribed$tier', line.text),
+      'resub' => (
+        Canopy.sub,
+        Icons.star_rounded,
+        '$who subscribed$tier',
+        [if (n > 0) '$whole months', if (line.text.isNotEmpty) '"${line.text}"'].join(' · '),
+      ),
+      'gift' => (Canopy.sub, Icons.redeem_rounded, '$who gifted ${n > 0 ? whole : 'a'} sub${n == 1 ? '' : 's'}', ''),
+      'raid' => (Canopy.raid, Icons.groups_rounded, '$who raided with $whole', ''),
+      'redeem' => (
+        Canopy.cheer,
+        Icons.auto_awesome_rounded,
+        '$who redeemed ${line.reward.isEmpty ? 'a reward' : line.reward}',
+        line.text,
+      ),
+      _ when line.money.isNotEmpty => (Canopy.tip, Icons.card_giftcard_rounded, '$who tipped ${line.money}', line.text),
+      _ => (
+        Canopy.cheer,
+        Icons.diamond_outlined,
+        '$who cheered $whole ${line.platform == 'kick' ? 'Kicks' : 'bits'}',
+        line.text,
+      ),
+    };
+    final (fill, edge) = colours;
+    return Semantics(
+      label: [title, if (more.isNotEmpty) more, 'on ${Canopy.platformName(line.platform)}'].join(', '),
+      excludeSemantics: true,
+      child: Container(
+        margin: EdgeInsets.only(bottom: 7),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: fill.withValues(alpha: Canopy.dark ? 0.14 : 0.12),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: fill, width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: edge),
+              ),
+              child: Icon(icon, size: 18, color: Colors.white),
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(fontSize: size * 0.95, fontWeight: FontWeight.w900, color: Canopy.bright),
+                  ),
+                  if (more.isNotEmpty)
+                    Text(
+                      more,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: size * 0.8, fontWeight: FontWeight.w700, color: Canopy.muted),
+                    ),
+                ],
+              ),
+            ),
+            SizedBox(width: 6),
+            _PlatformMark(platform: line.platform, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The line pinned on stream, with × to take it down.
+class _Pinned extends StatelessWidget {
+  const _Pinned({required this.pinned, required this.look, required this.onUnpin});
+  final PinnedLine pinned;
+  final ChatLook look;
+  final VoidCallback onUnpin;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = pinned.line;
+    return Container(
+      margin: EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: EdgeInsets.fromLTRB(11, 7, 6, 7),
+      decoration: BoxDecoration(
+        color: Canopy.button,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Canopy.buttonEdge, width: 1.2),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.push_pin_outlined, size: 15, color: Canopy.muted),
+                    SizedBox(width: 4),
+                    Text(
+                      'Pinned to Stream',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Canopy.muted),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 2),
+                if (line != null)
+                  _Line(
+                    line: line,
+                    look: look.copy(style: ChatStyle.classic, size: 15),
+                    maxLines: 2,
+                  )
+                else
+                  Text(
+                    'A chat line',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Canopy.text),
+                  ),
+              ],
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: 'Unpin From Stream',
+            excludeSemantics: true,
+            child: IconButton(
+              onPressed: onUnpin,
+              icon: Icon(Icons.close_rounded, color: Canopy.bright, size: 20),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -224,45 +1158,77 @@ class _PlatformMark extends StatelessWidget {
   }
 }
 
-class _Line extends StatelessWidget {
-  const _Line({required this.line, required this.tinted});
-  final ChatLine line;
-  final bool tinted;
+String _short(String name) => name.characters.length > 20 ? '${name.characters.take(19)}…' : name;
+
+/// How each place's chat is doing, from chat.recent's reading (live, connecting, waiting: why, offline: why), for
+/// the Chat tab's status line (Petal companion-ui-3): "Chat Connected ·" with the logos that read, then each place
+/// that doesn't, in SprigCast's own words; red only when a place is off with a reason.
+class ChatHealth {
+  ChatHealth(this.live, this.other);
+  final List<String> live;
+  final List<(String platform, String words, bool bad)> other;
+
+  bool get isEmpty => live.isEmpty && other.isEmpty;
+
+  /// The whole line as words (screen readers, tests).
+  String get words => [
+    if (live.isNotEmpty) 'Chat Connected · ${live.map(Canopy.platformName).join(', ')}',
+    for (final o in other) o.$2,
+  ].join(' · ');
+}
+
+ChatHealth chatHealth(Map<String, dynamic> reading) {
+  final live = <String>[];
+  final other = <(String, String, bool)>[];
+  for (final p in const ['twitch', 'youtube', 'kick']) {
+    final state = reading[p];
+    if (state is! String || state.isEmpty) continue;
+    final name = Canopy.platformName(p);
+    if (state == 'live') {
+      live.add(p);
+    } else if (state == 'connecting') {
+      other.add((p, '$name Connecting…', false));
+    } else if (state.startsWith('waiting:')) {
+      other.add((p, '$name: ${state.substring(8).trim()}', false));
+    } else if (state.startsWith('offline:')) {
+      other.add((p, '$name: ${state.substring(8).trim()}', true));
+    } else {
+      other.add((p, '$name: $state', state == 'offline'));
+    }
+  }
+  return ChatHealth(live, other);
+}
+
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({required this.children, this.dot, this.words});
+  final List<InlineSpan> children;
+  final Color? dot;
+  final String? words;
 
   @override
   Widget build(BuildContext context) {
-    final name = readable(line.color ?? Canopy.platform(line.platform), tinted ? Canopy.selectSoft : Canopy.bg);
-    return Container(
-      margin: EdgeInsets.only(bottom: 8),
-      padding: tinted ? EdgeInsets.symmetric(horizontal: 8, vertical: 6) : EdgeInsets.zero,
-      decoration: tinted ? BoxDecoration(color: Canopy.selectSoft, borderRadius: BorderRadius.circular(10)) : null,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: _PlatformMark(platform: line.platform),
-          ),
-          SizedBox(width: 8),
+          if (dot != null) ...[
+            Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+          ],
           Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  if (line.user.isNotEmpty)
-                    TextSpan(
-                      text: line.action ? '${_short(line.user)} ' : '${_short(line.user)}  ',
-                      style: TextStyle(fontWeight: FontWeight.w800, color: name),
-                    ),
-                  TextSpan(
-                    text: line.text,
-                    style: TextStyle(
-                      color: line.notice ? Canopy.muted : (line.action ? name : Canopy.text),
-                      fontStyle: line.action || line.notice ? FontStyle.italic : FontStyle.normal,
-                    ),
-                  ),
-                ],
+            child: Semantics(
+              label: words,
+              excludeSemantics: words != null,
+              child: Text.rich(
+                TextSpan(children: children),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
               ),
-              style: TextStyle(fontSize: 16, height: 1.35),
             ),
           ),
         ],
@@ -270,6 +1236,3 @@ class _Line extends StatelessWidget {
     );
   }
 }
-
-/// A very long name is cut with "…" so it never breaks across lines mid-word (iPhone check 2026-12-09).
-String _short(String name) => name.characters.length > 20 ? '${name.characters.take(19)}…' : name;

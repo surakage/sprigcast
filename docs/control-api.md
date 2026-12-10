@@ -159,6 +159,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `sound.musicMode` | sound.musicMode {sound, on}; sounds.list carries musicMode |
 | `item.transition` | item.transition: a leaf's Show and Hide transitions (none, fade, slide, swipe) |
 | `phone.link` | phone.cameras says code, fingerprint, pcId and streamCaps; the event group "phone" (asked for by name) brings phone.keyframe and phone.health; the PC answers mDNS as `_sprigcast._tcp` on the home network |
+| `phone.usb` | phone.cameras says `usb` (true while a phone plugged in by cable reaches this PC through `adb reverse` of the page's and the API's ports; only while adb already runs on the PC); the app can then use 127.0.0.1; the event phone.usb {usb, model} (group "phone") says when a phone links or unlinks |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -257,7 +258,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.checkUpdates` | Look for a newer SprigCast now, as Check for updates does. Answers `available`, `version` (the newer one, else null) and `current`. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off). Send it on its own, not as a step. | none |
 | `app.info` | Version, API version, the shapes that are on, each canvas's size, event groups and features. | none |
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
-| `app.stats` | Frames per second, render time and memory. | none |
+| `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second. | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
 | `plugins.simulate` | Show a made-up event on a plugin leaf, as its Simulate button does. Nothing is sent to a platform or chat and no count changes. | `source`, `simulation` ("twitch:follow") |
 | `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers. | `source` |

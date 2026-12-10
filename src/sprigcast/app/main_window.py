@@ -2098,6 +2098,10 @@ class MainWindow(QMainWindow):
             order = menu.addMenu(tt("Order"))
             for key in ("front", "up", "down", "back"):
                 order.addAction(tt(acts[key]))
+            if item is not None:  # (user 2026-12-09) how this placement shows and hides (Root's leaf transitions)
+                from sprigcast.app.transition_card import menu as transition_menu
+
+                transition_menu(menu, [item], self._changed)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -5509,18 +5513,36 @@ class MainWindow(QMainWindow):
 
     def _refresh_sources(self, keep_row: int | None = None) -> None:
         self._updating = True
-        scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
-        self.source_list.clear()
         scene = self._scene()
-        if scene is not None:
-            for item in reversed(scene.items):  # top-most first, like OBS
+        items = list(reversed(scene.items)) if scene is not None else []  # top-most first, like OBS
+        ids = [(scene.id, item.source) for item in items] if scene is not None else []
+        if ids and ids == getattr(self, "_inside_ids", None) and self.source_list.count() == len(ids):
+            # The same leaves in the same order: each row updated where it is. Rebuilding cleared the list, so a
+            # plugin saving its settings through the Control API (many times a minute) threw the scroll back to
+            # the top and the picked row back into view: the wheel stopped at Text to Speech and the list jumped
+            # (Dew, 0.6 build 7, T Plugins with 15 sprigs).
+            for row, item in zip((self.source_list.item(i) for i in range(len(ids))), items):
+                text = self._source_label(item.source)
+                if row.text() != text:
+                    row.setText(text)
+                self._inside_roles(row, item.source, scene.canvas)
+                check = Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
+                if row.checkState() != check:
+                    row.setCheckState(check)
+                if row.data(ROLE_LOCKED) != bool(item.locked):
+                    row.setData(ROLE_LOCKED, bool(item.locked))
+        else:
+            scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
+            self.source_list.clear()
+            for item in items:
                 row = QListWidgetItem(self._source_label(item.source))
                 self._inside_roles(row, item.source, scene.canvas)
                 row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsDragEnabled)
                 row.setCheckState(Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked)
                 row.setData(ROLE_LOCKED, bool(item.locked))
                 self.source_list.addItem(row)
-        keep_scroll(self.source_list, scrolled)
+            keep_scroll(self.source_list, scrolled)
+        self._inside_ids = ids
         if keep_row is not None and 0 <= keep_row < self.source_list.count():
             self.source_list.setCurrentRow(keep_row)  # scrolls only if that row is out of view
         empty = self.source_list.count() == 0
@@ -5648,13 +5670,13 @@ class MainWindow(QMainWindow):
         """Record My Screen, or Stop Recording My Screen while it runs (the menu and the tray say the same)."""
         on = getattr(self, "_screen_session", None) is not None
         text = tt("Stop Recording My Screen") if on else tt("Record My Screen")
+        from shiboken6 import isValid
+
         for action in (getattr(self, "screen_record_action", None),
                        getattr(getattr(self, "tray", None), "screen_action", None)):
-            if action is not None:
-                try:
-                    action.setText(text)
-                except RuntimeError:  # its menu was made again (Dew, 0.6 build 7: "already deleted")
-                    pass
+            # (Dew, build 7) a menu rebuilt since let its action go: "Internal C++ object already deleted"
+            if action is not None and isValid(action):
+                action.setText(text)
 
     def _end_screen_recording(self) -> None:
         """Record My Screen stopped: its blooms and leaves go, and the blooms on screen before come back."""
@@ -5721,6 +5743,13 @@ class MainWindow(QMainWindow):
                 self._phone_event_wired = True
                 self._phone_event.connect(self._tell_phone_apps, Qt.ConnectionType.QueuedConnection)
             server.on_event = self._phone_event.emit  # phone.keyframe, phone.health: queued to this thread
+        if has_phone or "sprigcast.app.phone_usb" in sys.modules:
+            from sprigcast.app import phone_usb
+
+            # A phone plugged in by cable reaches the page and the Control API through adb reverse (only while
+            # adb already runs on this PC: app/phone_usb.py)
+            control = getattr(self, "control", None)
+            phone_usb.sync([getattr(server, "phone_port", 0), getattr(control, "port", 0)] if has_phone else [])
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -6117,6 +6146,7 @@ class MainWindow(QMainWindow):
                     if config.kind in ("audio_input", "audio_output") else None),
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
+            music=bool(st.get("music_mode", False)),
         )
 
     def _sound_source_text(self, config) -> str | None:
@@ -6256,6 +6286,11 @@ class MainWindow(QMainWindow):
             self._refresh_audio_soon()
         if changes.get("hidden"):
             self.statusBar().showMessage(tr("Hid {name} from the mixer. It still plays.", name=repr(config.name)), 5000)
+
+    def _on_audio_changed_now(self, source_id: str, changes: dict) -> None:
+        """A mixer change made for you (Stream doctor's Fix Level): saved, and the mixer shows it at once."""
+        self._on_audio_changed(source_id, changes)
+        self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
         # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
@@ -8785,6 +8820,13 @@ class MainWindow(QMainWindow):
             else:
                 leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
+                from sprigcast.app.transition_card import placements
+
+                # (user 2026-12-09) a plugin's own page picks how its leaf shows and hides (every placement)
+                from sprigcast.app.settings_dialog import _store_plugin
+
+                if _store_plugin(cls):
+                    more["transitions"] = placements(self.collection, config.id)
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
             try:
@@ -8795,6 +8837,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if getattr(dialog, "transitions", None) is not None:
+                dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":
                 self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following
@@ -11287,6 +11331,9 @@ class MainWindow(QMainWindow):
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
         why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        eased = int(getattr(event, "preview_fps", 0) or 0)
+        if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
+            why += tr("Previews eased to {fps} pictures a second to protect the stream", fps=eased) + "\n"
         self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
@@ -12361,6 +12408,7 @@ class MainWindow(QMainWindow):
             camera_sizes=self._camera_sizes(),
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
+            set_sound=self._on_audio_changed_now,
         )
 
     def _follow_hdr(self) -> bool:
