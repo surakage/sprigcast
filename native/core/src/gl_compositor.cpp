@@ -749,6 +749,17 @@ struct Renderer {
         if (found == snap.by_id.end()) return SC_OK;
         const sc_scene &part = snap.scenes[found->second];
         if (part.width < 1 || part.height < 1) return SC_OK;
+        auto &comp = dev.comp;
+        {  // drawn already this frame for the other canvas, or nothing in it changed since: its picture stands
+            auto kept = comp.parts.find(id);
+            auto when = comp.part_frame.find(id);
+            if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width() == part.width &&
+                kept->second.height() == part.height &&
+                sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                done.insert(id);
+                return SC_OK;
+            }
+        }
         open.insert(id);
         int code = draw_parts(part, part.width, part.height, done, open, depth + 1);
         open.erase(id);
@@ -759,6 +770,7 @@ struct Renderer {
             if (code != SC_OK) return code;
         }
         draw_scene(part, t.fbo, t.width(), t.height());
+        if (comp.frame) comp.part_frame[id] = comp.frame;
         done.insert(id);
         return SC_OK;
     }

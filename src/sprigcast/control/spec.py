@@ -38,6 +38,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "battery": {"type": "object"},
     "maxSide": {"type": "integer"},
     "label": {"type": "string"},
+    "onShow": {"type": "object"},
+    "onHide": {"type": "object"},
     "kind": {"type": "string"},
     "state": {"type": ["string", "null"]},
     "expression": {"type": "string"},

@@ -207,6 +207,22 @@ constexpr double PHONE_NO_PICTURES_S = 6.0;    // a phone repeats a still screen
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
+
+// The CPU time the calling thread has used, in nanoseconds (sc_media_cpu_seconds).
+int64_t thread_cpu_ns() {
+#ifdef _WIN32
+    FILETIME made, gone, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &made, &gone, &kernel, &user)) return 0;
+    const auto ticks = [](const FILETIME &f) {
+        return (static_cast<int64_t>(f.dwHighDateTime) << 32) | static_cast<int64_t>(f.dwLowDateTime);
+    };
+    return (ticks(kernel) + ticks(user)) * 100;
+#else
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+#endif
+}  // sc_media_live_get: nothing for this long is not live
 constexpr double LIVE_HEALTH_QUIET_S = 2.0;  // sc_media_live_get: nothing for this long is not live
 // Each time it runs dry anyway (a busy Mac's 80 ms stall, user 2026-12-09 "if the mac gets busy it blips") that wait
 // grows by this, up to LIVE_SOUND_START_MAX_S; what waits may then be LIVE_SOUND_MAX_S more before the oldest goes.
@@ -433,6 +449,10 @@ struct Core : std::enable_shared_from_this<Core> {
     uint64_t live_sync_n = 0;
     // For sc_media_live_get (a phone's health line): kept from the start, never reset by the 10 s report.
     uint64_t health_came = 0, health_shown = 0, health_dry = 0;
+    // Next-level item 15 (sc_media_cpu_seconds): CPU time of its reading thread, the threads that ended added up
+    // and the running one's as last noted (on each picture or sound it gives).
+    std::atomic<int64_t> cpu_done_ns{0}, cpu_now_ns{0};
+    std::atomic<std::thread::id> runner{};
     double health_pic_at = 0, health_sound_at = 0;  // when a picture / sound last came (now_s())
     double health_window_at = 0, health_fps = 0;    // pictures counted over about a second
     uint64_t health_window_n = 0;
@@ -621,6 +641,9 @@ struct Core : std::enable_shared_from_this<Core> {
     bool rewind(Held &held);
     void probe(const std::string &file);
     void wait_for_change(uint64_t gen, uint64_t serial, double timeout);
+    void note_cpu() {  // on the reading thread only: a camera reader's own thread isn't this one's to count
+        if (runner.load() == std::this_thread::get_id()) cpu_now_ns.store(thread_cpu_ns());
+    }
     bool push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t serial);
     bool push_audio(double t, std::shared_ptr<std::vector<float>> samples, uint64_t gen, uint64_t serial);
     void check_fault();
@@ -785,6 +808,8 @@ void Core::check_fault() {
 }
 
 void Core::run(uint64_t serial) {
+    runner.store(std::this_thread::get_id());
+    cpu_now_ns.store(0);
     Held held;
     try {
         for (;;) {
@@ -820,6 +845,8 @@ void Core::run(uint64_t serial) {
         finished_at = position();
         clear_queues();
     }
+    cpu_done_ns.fetch_add(thread_cpu_ns());
+    cpu_now_ns.store(0);
     std::lock_guard<std::mutex> hold(lock);
     if (thread == serial) thread = 0;
     replaying = false;
@@ -1307,6 +1334,7 @@ bool Core::rewind(Held &held) {
 PicturePtr card_to_memory(const Picture &on_card);
 
 bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t serial) {
+    note_cpu();
     std::unique_lock<std::mutex> hold(lock);
     if (live && live_hold.load()) return current(gen, serial);  // held: the picture on screen stays
     if (live && live_delay > 0) {  // held back: kept, by when it came, until it is due (advance)
@@ -1346,6 +1374,7 @@ bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t seria
 }
 
 bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uint64_t gen, uint64_t serial) {
+    note_cpu();
     std::unique_lock<std::mutex> hold(lock);
     if (live) {  // a phone's stream: never waits (its pictures would stop); the oldest sound goes instead
         if (!current(gen, serial)) return false;
@@ -2693,6 +2722,15 @@ SC_API int sc_media_live_get(sc_media *media, sc_media_live *out) {
         out->sound_ran_dry = c.health_dry;
         out->sync_measured = c.health_behind_said;
         out->sound_behind_ms = c.health_behind_said ? c.health_behind * 1000.0 : 0.0;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_media_cpu_seconds(sc_media *media, double *seconds) {
+    return sc::guarded("sc_media_cpu_seconds", [&]() -> int {
+        if (!media || !seconds) return sc::fail(SC_ERR_ARGUMENT, "sc_media_cpu_seconds: nothing given");
+        const Core &c = *media->core;
+        *seconds = static_cast<double>(c.cpu_done_ns.load() + c.cpu_now_ns.load()) / 1e9;
         return SC_OK;
     });
 }

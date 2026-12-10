@@ -1456,6 +1456,8 @@
     "app.checkUpdates",
     "sound.ducking",
     "phone.log",
+    "sound.musicMode",
+    "item.transition",
     "phone.cameras",
     "phone.link",
     "phone.usb",
@@ -4307,6 +4309,60 @@
       "oneStep": true
     },
     {
+      "name": "item.transition",
+      "group": "item",
+      "about": "How something inside a bloom or sprig shows or hides: none (it pops), fade, slide or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        },
+        {
+          "name": "onShow",
+          "required": false,
+          "about": "{kind: none/fade/slide/swipe, direction: left/right/up/down, ms}",
+          "type": "object"
+        },
+        {
+          "name": "onHide",
+          "required": false,
+          "about": "the same, for hiding",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "items.list",
       "group": "item",
       "about": "What's inside a bloom or sprig, per shape.",
@@ -5898,6 +5954,28 @@
             "on",
             "only"
           ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sound.musicMode",
+      "group": "sound",
+      "about": "Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": true,
+          "about": "true or false",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,

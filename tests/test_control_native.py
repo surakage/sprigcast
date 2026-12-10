@@ -616,3 +616,23 @@ def test_a_sound_goes_in_and_out_of_the_vod_safe_mix():
     assert mic.settings["vod"] is False and "vod" not in source_tracks(mic) and "stream" in source_tracks(mic)
     _ok(api, "sound.vodSafe", sound="Mic", on=True)
     assert "vod" in source_tracks(mic)
+
+
+def test_music_mode_and_leaf_transitions_can_be_set(tmp_path):
+    """Dew, 0.6 build 7: Music Mode (M1) and a leaf's Show / Hide transitions had no switch anywhere, not even in
+    the Control API, so testers couldn't try them."""
+    api, host = _api()
+    assert api.run("sound.musicMode", {"sound": "Mic", "on": True}) == {"on": True}
+    mic = next(s for s in host.collection.sources if s.name == "Mic")
+    assert mic.settings["music_mode"] is True
+    assert next(s for s in api.run("sounds.list", {})["sounds"] if s["name"] == "Mic")["musicMode"] is True
+    out = api.run("item.transition", {"item": "Cam", "bloom": "Chatting", "onShow": {"kind": "fade", "ms": 500}})
+    assert out["onShow"] == {"kind": "fade", "direction": "left", "ms": 500} and out["onHide"]["kind"] == "none"
+    items = [i for sc in host.collection.scenes if sc.id in ("chat-h", "chat-v") for i in sc.items if i.source == "cam"]
+    assert all(i.show_transition.kind == "fade" and i.show_transition.duration_ms == 500 for i in items)
+    out = api.run("item.transition", {"item": "Cam", "bloom": "Chatting", "onHide": {"kind": "slide", "direction": "up"}})
+    assert out["onShow"]["kind"] == "fade" and out["onHide"] == {"kind": "slide", "direction": "up", "ms": 300}
+    with pytest.raises(ApiError):
+        api.run("item.transition", {"item": "Cam", "bloom": "Chatting", "onShow": {"kind": "spin"}})
+    with pytest.raises(ApiError):
+        api.run("item.transition", {"item": "Cam", "bloom": "Chatting"})
