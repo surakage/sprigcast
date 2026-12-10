@@ -156,11 +156,13 @@ def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
     return out
 
 
-def qr_picture(text: str, size: int = 220) -> QPixmap:
-    """The QR code, dark on white with its quiet zone, sharp at any screen scale."""
-    from sprigcast.core.qr import encode
+def qr_picture(text: str, size: int = 220, modules: list | None = None) -> QPixmap:
+    """The QR code, dark on white with its quiet zone, sharp at any screen scale. modules: the code already worked
+    out (core/qr.encode, which can run on a worker: 1.3 s on the window's thread on an AMD E2 laptop)."""
+    if modules is None:
+        from sprigcast.core.qr import encode
 
-    modules = encode(text)
+        modules = encode(text)
     n = len(modules) + 8
     ratio = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
     pix = QPixmap(round(size * ratio), round(size * ratio))

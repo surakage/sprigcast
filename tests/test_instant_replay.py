@@ -133,17 +133,65 @@ def test_badge_blends_onto_an_opaque_frame_and_is_cut_to_fit(ir):
     ir.blend(frame, badge, -100, -100)  # wholly off: nothing happens
 
 
-def test_badge_says_the_speed_only_when_slowed(ir):
-    normal, slow = ir.badge_image(720, 1.0), ir.badge_image(720, 0.5)
-    assert slow.width() > normal.width() and normal.height() == slow.height()
+def test_the_bar_says_the_speed_only_when_slowed_and_follows_the_look(ir):
+    from sprigcast.core import style
+
+    plain = ir.glass_colours(ir.look_of({}))
+    normal, slow = ir.image_array(ir.bar_image(720, 1.0, 20, plain)), ir.image_array(ir.bar_image(720, 0.5, 20, plain))
+    assert normal.shape == slow.shape and not np.array_equal(normal, slow)
+    neon = ir.glass_colours(ir.look_of(style.apply_look({}, style.LOOKS["Neon"])))
+    assert neon["accent"] != plain["accent"]
+    assert not np.array_equal(ir.image_array(ir.bar_image(720, 1.0, 20, neon)), normal)
 
 
-def test_progress_line_fills_from_the_left(ir):
-    frame = np.full((100, 200, 4), 200, dtype=np.uint8)
-    ir.progress_line(frame, 0.5)
-    assert tuple(frame[-1, 10, :3]) == (ir.LEAF[2], ir.LEAF[1], ir.LEAF[0])
-    assert frame[-1, 150, 0] == 120  # the track: darker
-    assert frame[50, 150, 0] == 200
+def test_the_bar_fills_its_track_from_the_left(ir):
+    frame = np.zeros((720, 1280, 4), dtype=np.uint8)
+    track = ir.bar_track(720)
+    ir.bar_progress(frame, 100, 100, track, 0.5, (1, 2, 3))
+    tx, ty, tw, th = track
+    assert tuple(frame[100 + ty + 1, 100 + tx + 5, :3]) == (3, 2, 1)
+    assert frame[100 + ty + 1, 100 + tx + tw * 3 // 4, 0] == 0
+
+
+def test_old_badge_places_still_place_the_bar(ir):
+    for at in ("top_left", "top_right", "bottom"):
+        x, y = ir.bar_place((1280, 720), (104, 540), at)
+        assert 0 <= x and x + 540 <= 1280 + 20 and 0 <= y <= 720
+
+
+@pytest.mark.parametrize("intro", ["glass", "leaf", "flash", "none"])
+def test_every_way_in_starts_see_through_and_ends_on_the_replay(ir, intro):
+    size = (320, 180)
+    show = ir._Show(None, 5, 0.5, size, None, "bottom", intro)
+    show.card = ir.image_array(ir.glass_title(180, True, show.colours))
+    replay = np.full((180, 320, 4), 255, dtype=np.uint8)
+    in_s, out_s, takes = ir.intro_times(intro)
+    if intro == "none":
+        assert in_s == out_s == 0
+        return
+    assert ir.intro_frame(show, None, 0.0)[..., 3].max() < 30  # the stream still shows
+    near_end = ir.intro_frame(show, replay, 0.999)
+    assert near_end[..., 3].min() >= 250  # the replay has taken over
+    assert ir.outro_frame(show, replay, 0.999)[..., 3].max() < 30  # and gives the stream back
+
+
+def test_glass_drop_is_the_new_default_and_keeps_the_stream_visible(ir):
+    assert ir.InstantReplaySource.defaults["intro"] == "glass"
+    show = ir._Show(None, 5, 1.0, (320, 180), None)
+    show.card = ir.image_array(ir.glass_title(180, False, show.colours))
+    middle = ir.intro_frame(show, None, 0.4)
+    assert middle[0, 0, 3] < 255  # a veil, not a black screen
+    assert middle[90, 160, 3] > 200  # the REPLAY card in the middle
+
+
+def test_leaf_wipe_takes_the_looks_colours_but_night_canopy_keeps_its_own(ir):
+    from sprigcast.core import style
+
+    assert ir.wipe_palette(ir.look_of({})) is None
+    neon = ir.wipe_palette(ir.look_of(style.apply_look({}, style.LOOKS["Neon"])))
+    assert neon["leaf"] == (255, 61, 242)
+    clean = ir.wipe_palette(ir.look_of(style.apply_look({}, style.LOOKS["Clean"])))
+    assert sum(clean["deep"]) < 200  # a light Look still hides the cut
 
 
 # Playing a replay ----------------------------------------------------------------------------------
