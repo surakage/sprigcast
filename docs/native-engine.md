@@ -76,7 +76,9 @@ whole canvas with no see-through pixel aren't drawn: a camera, capture card or v
 everything, upright and uncut, with only colour filters (no fade, key, opacity, shape, blur or move). A full-screen
 game over a background picture and its frames costs one picture's drawing, not three (both engines;
 `compose_math.h` `covers_target`, `keeps_opaque`). The log says so once; `SPRIGCAST_NO_HIDDEN_SKIP=1` draws
-everything.
+everything. An item's look (its shader) that reads no time or random numbers is drawn again only when its picture
+changes or something changes for every item (a new snapshot, look, shape or shader); otherwise the last frame's
+shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_REUSE=1` draws it every frame.
 
 Previews are swap chains on the windows Python gives (flip model where Windows has it), drawn fitted with bars
 and shown without waiting: a window that isn't ready skips that frame. `max_fps` lowers a preview's rate.

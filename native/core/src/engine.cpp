@@ -1871,6 +1871,11 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o)
             due[i][o] = !(held && !read_asked[i]) && output_due(e, i, o, outputs[i][o], clock);
     }
+    {  // what changed this frame, for pictures through a shader that stand while their source does (shade_still)
+        std::lock_guard<std::mutex> lock(e.dev->lock);
+        auto &comp = e.dev->comp;
+        sc::note_changes(comp.changed_at, comp.all_changed_at, comp.frame, changed, all_changed);
+    }
     for (int i = 0; i < SC_ENGINE_CANVASES; ++i) {
         const CanvasCfg &cfg = canvases[i];
         sc_canvas *&c = e.gpu[i];

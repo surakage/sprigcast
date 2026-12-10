@@ -150,13 +150,20 @@ struct Shaded {
     Target flat, out;
     double started = -1;
     double used = 0;
+    uint64_t frame = 0;    // the engine frame `out` was drawn in, and with what (compositor.cpp's the same)
+    uint64_t stamp = 0;
 };
 
 struct Compositor {
     Program program;
     std::unordered_map<uint64_t, ItemShader> shaders;   // sc_shader_set, by id
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
-    bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
+    bool hidden_said = false;
+    // As the Direct3D compositor's (internal.h): the engine's frame count, the frame each source last changed in,
+    // and the last frame everything changed. 0 frames (a device used on its own): pictures are shaded every time.
+    uint64_t frame = 0;
+    std::unordered_map<uint64_t, uint64_t> changed_at;
+    uint64_t all_changed_at = 0;  // the log told once that items under a full-screen picture aren't drawn
     GLuint shade_sampler = 0;                            // past a picture's edge is see-through (shaders read it)
     Program transition, nv12;                            // NV12_VERTEX with TRANSITION_FRAGMENT / NV12_FRAGMENT
     std::unordered_map<uint64_t, Source> sources;
