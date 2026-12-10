@@ -103,10 +103,34 @@ def test_the_card_grows_with_its_goals_and_stays_small(gt):
     f1, f3 = one.video_frame(), three.video_frame()
     assert f1 is not None and f3 is not None
     assert f1.shape[1] == f3.shape[1] == gt.W
-    # (Dew, 0.6 test build 2) the overlay family's card: one size, the first goal big and the next ones as tiles
-    assert f1.shape[0] == f3.shape[0] == gt.card_height(3, gt.cards.look_of({})) == gt.cards.H
+    # (user 2026-12-09, back to the original goal card) a line per goal: it grows by one line each
+    assert f1.shape[0] == gt.card_height(1) < f3.shape[0] == gt.card_height(3)
     assert f3[:, :, 3].any()
     assert three.video_frame() is None  # nothing changed: nothing drawn
+
+
+@pytest.mark.parametrize("look", ["Night Canopy", "Night Canopy Pixel", "Village Post", "Glass", "Christmas",
+                                  "Seasonal (Auto)", "Fall"])
+def test_every_look_draws_the_line_card(gt, look):
+    """User 2026-12-09: the seasonal looks were "stuck in one style"; every look draws the original goal card (a
+    line and bar per goal), at its height, with any Corners."""
+    from sprigcast.core import style
+
+    base = {**gt.GoalTrackerSource.defaults, "goal_3": "bits"}
+    settings = style.apply_look(dict(base), style.LOOKS[look], base)
+    rows = gt.goals(settings)
+    for corners in ("round", "leaf", "square"):
+        image = gt.paint({**settings, "corners": corners}, rows)
+        assert (image.width(), image.height()) == (gt.W, gt.card_height(3))
+
+
+def test_a_goal_with_each_place_under_its_bar_gets_room_for_it(gt, monkeypatch):
+    monkeypatch.setitem(gt.READINGS, ("follows", "all"), {"total": 1600, "parts": {"twitch": 1120}, "unread": [],
+                                                          "heard": 0})
+    settings = {**gt.GoalTrackerSource.defaults, "goal_1_real": True}
+    rows = gt.goals(settings)
+    image = gt.paint(settings, rows)
+    assert image.height() == gt.card_height([True, False]) == gt.card_height(2) + gt.SPLIT
 
 
 def test_a_goal_can_start_from_your_real_count(gt, monkeypatch):

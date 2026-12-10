@@ -48,6 +48,7 @@ log = logging.getLogger(__name__)
 
 SEGMENT_S = 170.0  # screenrecord's own limit is 180 s: the next one starts before that
 RETRY_S = 2.0
+IPHONE_REOPEN_MOST_S = 30.0  # an iPhone screen that opens but gives no picture: reopened at most this often
 IPHONE_LOOK_S = 5.0  # a Mac leaf's look for its iPhone, then doubling while none is there ...
 IPHONE_LOOK_MOST_S = 120.0  # ... up to this
 # The leaf's line with no phone there. A Mac shows iPhones too (Maple, 0.6 build 4: "no Android phone" on a Mac).
@@ -435,6 +436,10 @@ class AndroidScreenSource(Source):
     label = "Phone Screen"
     defaults = DEFAULTS
     channel_order = "BGR"
+    # Not on any bloom on screen: the phone's screen isn't read (USB recording, decoding, sound) until it's shown
+    # again (user rule: nothing uses resources when it isn't shown; Dew, Test Garden 0.6 build 5: it kept recording
+    # over the cable while only another bloom was on air).
+    sleeps = True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -443,9 +448,14 @@ class AndroidScreenSource(Source):
         self._iphones: list[str] = []  # a Mac's last look for iPhones (_iphone), and when to look again
         self._iphone_next = 0.0
         self._iphone_misses = 0
+        self._iphone_empty = 0  # iPhone screen opens in a row that gave no picture (reopen backs off)
         self.status = "starting"
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._rest_lock = threading.Lock()  # sleep/wake: stop and start happen on _resting, in the order asked
+        self._resting: threading.Thread | None = None
+        self._want_asleep = False
+        self._closed = False  # stop() was called (removed or closed): sleep/wake leave it stopped
         self._lock = threading.Lock()
         self._current = 0  # the segment whose pictures show
         self._procs: dict[int, subprocess.Popen] = {}
@@ -479,6 +489,10 @@ class AndroidScreenSource(Source):
     # Source ---------------------------------------------------------------------------------------
 
     def start(self) -> None:
+        self._closed = False
+        self._go()
+
+    def _go(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop.clear()
@@ -486,6 +500,11 @@ class AndroidScreenSource(Source):
         self._thread.start()
 
     def stop(self) -> None:
+        with self._rest_lock:  # closed for good (or until start()): a sleep/wake still under way doesn't start it again
+            self._closed, self._want_asleep = True, True
+        self._halt()
+
+    def _halt(self) -> None:
         self._stop.set()
         self._end_all()
         watch, self._watch_proc, self._watched = self._watch_proc, None, None
@@ -506,6 +525,42 @@ class AndroidScreenSource(Source):
         engine, self._engine = self._engine, None  # the render thread lets go of it; the engine keeps it until then
         if engine is not None:
             engine.close()
+
+    def sleep(self) -> None:
+        """Stopped on a thread of its own (stop() waits for adb and the reader); the render thread never waits."""
+        self._rest(asleep=True)
+        self.status = "paused (not on screen)"
+
+    def wake(self) -> None:
+        self._rest(asleep=False)
+
+    def _rest(self, asleep: bool) -> None:
+        with self._rest_lock:
+            self._want_asleep = asleep
+            if self._resting is not None and self._resting.is_alive():
+                return  # the running one looks at _want_asleep again when it's done
+            self._resting = threading.Thread(target=self._apply_rest, name=f"android-rest-{self.id}", daemon=True)
+            self._resting.start()
+
+    def _apply_rest(self) -> None:
+        """Bring the source to what was last asked (asleep: stopped and its pictures let go; awake: started), until
+        nothing newer was asked meanwhile."""
+        done = None
+        while True:
+            with self._rest_lock:
+                want = self._want_asleep
+                if want == done:
+                    self._resting = None
+                    return
+            if want:
+                self._halt()
+                self._frames = Mailbox()
+            else:
+                with self._rest_lock:  # stop() can't slip in between the look and the start (it takes this lock)
+                    if not self._closed:
+                        self.status = "starting"
+                        self._go()
+            done = want
 
     VIDEO_KEYS = ("serial", "longest", "bitrate_kbps")  # "trim" is read as each picture comes
 
@@ -841,13 +896,19 @@ class AndroidScreenSource(Source):
             mine = self._current + 1
         longest = int(self.settings.get("longest") or 1280)
 
+        came = [0]
+
         def frames():
             stream = container.streams.video[0]
             stream.codec_context.thread_count = 1
-            for packet in container.demux(stream):
+            # "Nothing yet" (EAGAIN, errno 35) between pictures isn't an unplugged iPhone: read straight through it
+            # (it closed and reopened the screen every ~2.2 s for good and held the phone's USB link busy,
+            # Hawthorn, 0.6 build 5).
+            for packet in avfoundation.packets(container, stream, self._stop.is_set):
                 if self._stop.is_set():
                     return
                 for frame in packet.decode():
+                    came[0] += 1
                     w, h = frame.width, frame.height
                     if max(w, h) > longest:
                         scale = longest / max(w, h)
@@ -864,7 +925,10 @@ class AndroidScreenSource(Source):
             container.close()
         if not self._stop.is_set():
             self.status = "iPhone disconnected, retrying"
-            self._stop.wait(RETRY_S)
+            # Opened but no picture: wait longer each time (up to IPHONE_REOPEN_MOST_S), so a screen that won't
+            # give pictures isn't reopened every 2 s.
+            self._iphone_empty = 0 if came[0] else self._iphone_empty + 1
+            self._stop.wait(min(RETRY_S * 2 ** min(self._iphone_empty, 4), IPHONE_REOPEN_MOST_S))
 
     def _run(self) -> None:
         segment = failed = 0

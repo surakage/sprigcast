@@ -1345,3 +1345,15 @@ def test_apply_with_a_new_text_size_reopens_sprigcast_on_that_page(app):
     QSettings().setValue(theme.TEXT_SIZE_KEY, "normal")
     assert asked == [True] and QSettings().value(sw.REOPEN_AT) == "Appearance"
     QSettings().remove(sw.REOPEN_AT)
+
+
+def test_sound_only_and_mic_files_picks(app):
+    """Creator list P1 and P2: Settings → Recording picks a sound-only format and each mic as its own WAV."""
+    col = _collection()
+    w = _window(col, tab="Recording")
+    tabs = w.recording_tabs
+    assert tabs.sound_only.value() == "off" and not tabs.mic_files.isChecked()
+    tabs.sound_only._clicked("flac")
+    tabs.mic_files.setChecked(True)
+    assert w.apply()
+    assert col.recording.sound_only == "flac" and col.recording.mic_files

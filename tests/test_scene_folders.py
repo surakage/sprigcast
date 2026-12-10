@@ -244,3 +244,45 @@ def test_folder_colour_row_picks_a_colour():
                                       Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton,
                                       Qt.KeyboardModifier.NoModifier))
     assert picked == [FOLDER_COLOURS[2]] and row.current == FOLDER_COLOURS[2]
+
+
+def test_rename_in_place_then_dragging_a_bloom(tmp_path, monkeypatch):
+    """Renaming on the row walks the rows by hand: a QTreeWidgetItemIterator stayed registered with the tree, and the
+    next drag-reorder crashed in Qt6Widgets on a row already deleted (PC, 0.6 build 5, 2026-12-09)."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("RenameDragTest")
+    QSettings().clear()
+    from sprigcast.app import inline_rename
+    from sprigcast.app.main_window import ROLE_FOLDER, ROLE_ID, MainWindow
+
+    col = _collection()
+    folder = col.add_folder("horizontal", "Main Scenes")
+    col.scene("h3").folder = folder.id
+    w = MainWindow(col, tmp_path / "scenes.json")
+    asked = []
+    monkeypatch.setattr(inline_rename, "rename_in_place", lambda tree, rect, left, text, keep: asked.append(text))
+    try:
+        w.show()
+        w._refresh_scenes()
+        for _ in range(3):  # renamed a few times, as before the crash
+            assert w._rename_row(ROLE_ID, "h3", "Alerts", lambda name: None)
+        assert asked == ["Alerts"] * 3
+        top = w.scene_tree.topLevelItem(0)
+        rows = {top.child(i).data(0, ROLE_ID) or top.child(i).data(0, ROLE_FOLDER): top.child(i)
+                for i in range(top.childCount())}
+        assert rows[folder.id].isExpanded()  # opened so the row can be seen
+        top.insertChild(0, top.takeChild(top.indexOfChild(rows["h2"])))  # what a drag does to the rows
+        w._scenes_dropped()
+        assert [s.id for s in col.scenes_for("horizontal")][:2] == ["h2", "h1"]
+        assert not w._rename_row(ROLE_ID, "missing", "x", lambda name: None)
+    finally:
+        w.close()
+        QSettings().clear()

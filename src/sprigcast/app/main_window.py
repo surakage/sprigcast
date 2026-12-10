@@ -1417,9 +1417,12 @@ class MainWindow(QMainWindow):
 
     def _build_sources_dock(self) -> None:
         self.source_list = InsideList()
-        self.source_list.moved.connect(self._on_inside_moved)
+        # After the drop, never inside it: the list is rebuilt, and rebuilt while Qt was still finishing the drop
+        # it can be left holding rows already deleted (the library does the same, line ~937).
+        self.source_list.moved.connect(lambda a, b: QTimer.singleShot(0, lambda: self._on_inside_moved(a, b)))
         self.source_list.action_clicked.connect(self._row_action)
-        self.source_list.sprig_dropped.connect(lambda part_id: self._sprig_dropped("", part_id))
+        self.source_list.sprig_dropped.connect(
+            lambda part_id: QTimer.singleShot(0, lambda: self._sprig_dropped("", part_id)))
         self.source_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
         # Nothing current any more, with no selection change to say so: the inspector kept the last leaf's size
@@ -1805,6 +1808,7 @@ class MainWindow(QMainWindow):
             self._say(tr("Couldn't take a screenshot: nothing is drawing."))
             return
         self._say(tr("Screenshot saved to {path}", path=path))
+        self._saved_note(tr("Screenshot saved"), file=path)
         self._tidy_saves()
 
     def _rename_bloom(self, scene_id: str) -> None:
@@ -1845,17 +1849,19 @@ class MainWindow(QMainWindow):
 
     def _rename_row(self, role, value: str, text: str, keep) -> bool:
         """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
-        from PySide6.QtWidgets import QTreeWidgetItemIterator
-
         from sprigcast.app.inline_rename import rename_in_place
         from sprigcast.app.library import name_left
 
         tree = self.scene_tree
         if not tree.isVisible():
             return False
-        it = QTreeWidgetItemIterator(tree)
-        while it.value() is not None:
-            item = it.value()
+        # Rows walked by hand, never with QTreeWidgetItemIterator: each one stays registered with the tree, and the
+        # next drag-reorder moved a row under a leftover one pointing at a deleted row (Qt6Widgets crash, PC
+        # 0.6 build 5, 2026-12-09: rename in place, then drag a bloom).
+        stack = [tree.topLevelItem(i) for i in reversed(range(tree.topLevelItemCount()))]
+        while stack:
+            item = stack.pop()
+            stack.extend(item.child(i) for i in reversed(range(item.childCount())))
             if item.data(0, role) == value and item.data(0, ROLE_ROW) in ("bloom", "sprig", "folder"):
                 parent = item.parent()
                 while parent is not None:  # open the folders it's in, so the row can be seen
@@ -1867,7 +1873,6 @@ class MainWindow(QMainWindow):
                     return False
                 rename_in_place(tree, rect, name_left(tree, item), text, keep)
                 return True
-            it += 1
         return False
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
@@ -2131,14 +2136,7 @@ class MainWindow(QMainWindow):
                     self._fill_link_menu(link, scene)
             else:
                 part = self.collection.main_part(scene)
-                for canvas in self.collection.canvases:
-                    show = self.collection.active_scene(canvas.id)
-                    if show is None:
-                        continue
-                    action = menu.addAction(tt("Add to “{value}”  ({id})", value=literal(show.name), id=canvas.id))
-                    if self.collection.contains(part, show.id):
-                        action.setEnabled(False)
-                    action.triggered.connect(lambda _=False, pid=part.id, sid=show.id: self._add_part_source(pid, sid))
+                self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
                 menu.addSeparator()
                 states = menu.addAction(tt("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
                 states.setToolTip(tr("Looks for this {PART} that you switch between in Live, like “Alert showing”", PART=PART))
@@ -2337,7 +2335,7 @@ class MainWindow(QMainWindow):
     def _folder_menu(self, menu: QMenu, folder) -> None:
         sprigs = folder.holds == "part"
         add = self._add_part if sprigs else self._add_scene
-        menu.addAction(tt("New {value} here…", value=PART if sprigs else SHOW)).triggered.connect(
+        menu.addAction(tt("New {KIND} Here…", KIND=PART if sprigs else SHOW)).triggered.connect(
             lambda: (setattr(self, "selected_folder_id", folder.id), add()))
         menu.addSeparator()
         if not sprigs:
@@ -3931,6 +3929,9 @@ class MainWindow(QMainWindow):
         canvas_id = self.collection.canvases[index].id
         if canvas_id == self.build_canvas:
             return
+        from sprigcast.app.inline_rename import finish_rename
+
+        finish_rename(self.scene_tree)  # (user 2026-12-09) a rename open on the other canvas's row keeps its name
         self._exit_in_place()
         self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
@@ -4839,16 +4840,28 @@ class MainWindow(QMainWindow):
             log.info("sound: %s is muted but hears talking", name)
             self.muted_talk_heard.emit(name)
             self._warn_note(tr("You're muted. {name} hears you talking but is muted.", name=name), 8000)
+            self.live_stage.card.show_muted(name, lambda n=name: self._unmute_named(n))
 
-    def _send_whole(self) -> None:
+    def _unmute_named(self, name: str) -> None:
+        """Unmute on the "You're Muted" note: the muted sound of that name, as its own mute button would."""
+        for source in self.collection.sources:
+            if (getattr(source, "name", None) or source.id) == name and (source.settings or {}).get("muted"):
+                self._on_sound_changed(source.id, {"muted": False})  # (the Sound card catches up by itself)
+                return
+
+    def _send_whole(self, another_garden: bool = False) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
-        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot())))
+        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
 
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
         painted once per settings and kept; nothing is painted for a leaf that shows something."""
         idle = {sid for sid, status in self.source_statuses.items() if status == "idle"} | \
             set(getattr(self, "source_idle", ()))
+        # Only the ones Build is drawing now: a garden with 37 plugin sprigs off screen painted and kept a sample
+        # for each (Maple, Mac 0.6 build 5: +1 GB and +13% CPU with nothing of it shown; user: plugins not shown
+        # mustn't stress the system).
+        idle &= self._build_drawn_sources()
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}
@@ -4867,6 +4880,26 @@ class MainWindow(QMainWindow):
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
+        return out
+
+    def _build_drawn_sources(self) -> set[str]:
+        """Sources placed in what Build's canvases and sprig editor show right now (sprigs inside included)."""
+        if getattr(self, "mode", "build") != "build":
+            return set()
+        stack = []
+        for preview in [*getattr(self, "previews", {}).values(), getattr(self, "part_preview", None)]:
+            scene = getattr(preview, "scene", None)
+            if scene is not None and preview.isVisible():
+                stack.append(scene)
+        seen = {s.id for s in stack}
+        out: set[str] = set()
+        while stack:
+            scene = stack.pop()
+            out.update(item.source for item in scene.items)
+            for inner in self.collection.inner_shapes(scene):
+                if inner.id not in seen:
+                    seen.add(inner.id)
+                    stack.append(inner)
         return out
 
     def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
@@ -5045,9 +5078,10 @@ class MainWindow(QMainWindow):
         self._undo.append(self._undo_current)
         self._restore_state(self._redo.pop())
 
-    def _restore_state(self, text: str, saved: bool = True) -> None:
+    def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
-        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file)."""
+        saved=False: the caller saves it (a garden switch saves the same text to the new garden's file).
+        another_garden: a garden switch (the engine cuts to it)."""
         restored = SceneCollection.model_validate_json(text)
         for name in type(self.collection).model_fields:
             setattr(self.collection, name, getattr(restored, name))
@@ -5062,7 +5096,7 @@ class MainWindow(QMainWindow):
         self._undo_at = 0.0
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
-        self._send_whole()
+        self._send_whole(another_garden)
         ids = {s.id for s in self.collection.scenes}
         if self.selected_scene_id not in ids:
             self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
@@ -6484,10 +6518,19 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
         self._refresh_previews()
 
+    def _tall_name(self, name: str, canvas_id: str) -> str:
+        """(user 2026-12-09) A bloom or sprig made on the vertical side ends in " (Vertical)", like "Starting Soon
+        (Vertical)", so the two sides read apart in lists; never twice."""
+        name = name.strip()
+        canvas = self.collection.canvas(canvas_id)
+        if canvas.height <= canvas.width or name.lower().endswith("(vertical)"):
+            return name
+        return f"{name} (Vertical)"
+
     def _add_scene(self) -> None:
         canvas_id = self.build_canvas  # the Build tab you're on
         title = f"New {canvas_id} {SHOW}"
-        name, ok = popups.ask_text(self, tr(title), tr("Name"), primary="Add")
+        name, ok = popups.ask_text(self, tt(title), tt("Name"), primary="Add")
         if not ok or not name.strip():
             return
         linked = None
@@ -6503,8 +6546,8 @@ class MainWindow(QMainWindow):
         folder = self.selected_folder_id
         if folder is not None and all(f.id != folder for f in self.collection.folders_for(canvas_id)):
             folder = None
-        scene = Scene(id=self.collection.new_id("scene"), name=name.strip(), canvas=canvas_id, linked_to=linked,
-                      folder=folder)
+        scene = Scene(id=self.collection.new_id("scene"), name=self._tall_name(name, canvas_id), canvas=canvas_id,
+                      linked_to=linked, folder=folder)
         self.collection.scenes.append(scene)
         self.collection.active_scenes.setdefault(canvas_id, scene.id)
         self.selected_scene_id = scene.id
@@ -6528,14 +6571,15 @@ class MainWindow(QMainWindow):
     def _add_part(self) -> None:
         scene = self._scene()
         show = scene if scene is not None and scene.kind == "show" else None
-        answer = NewPartDialog.ask(self.collection, show, self)
+        answer = NewPartDialog.ask(self.collection, show, self, self.sprig_canvas)
         if answer is None:
             return
         name, canvas_id, add_to_show = answer
         folder = self.selected_folder_id
         if folder is not None and all(f.id != folder for f in self.collection.part_folders()):
             folder = None
-        part = Scene(id=self.collection.new_id("part"), name=name, canvas=canvas_id, kind="part", folder=folder)
+        part = Scene(id=self.collection.new_id("part"), name=self._tall_name(name, canvas_id), canvas=canvas_id,
+                     kind="part", folder=folder)
         self.collection.scenes.append(part)
         if add_to_show and show is not None:
             self._add_part_source(part.id, show.id)
@@ -6545,6 +6589,27 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_all()
         self._show_part_editor()
+
+    def _fill_add_to(self, menu, part) -> None:
+        """A sprig's right-click "Add “Starting Soon” To ›": every bloom, under its canvas, with the one you're building
+        first. It named only the bloom on air, so right-clicking Starting Soon offered "Add to “Be Right Back”"
+        and read as if it were about Be Right Back (user 2026-12-09)."""
+        canvases = [c for c in self.collection.canvases if c.enabled and self.collection.scenes_for(c.id)]
+        building = getattr(self, "last_bloom_id", None)
+        by_id = {c.id: c for c in self.collection.sources}
+
+        def holds(bloom) -> bool:
+            return any(self.collection.part_of(by_id[i.source]) is part for i in bloom.items if i.source in by_id)
+        for canvas in canvases:
+            if len(canvases) > 1:
+                menu.heading(tt(canvas.id))
+            blooms = self.collection.scenes_for(canvas.id)
+            blooms.sort(key=lambda b: b.id != building)  # the bloom you're building first, the rest in list order
+            for bloom in blooms:
+                action = menu.addAction(literal(bloom.name))
+                if self.collection.contains(part, bloom.id) or holds(bloom):
+                    action.setEnabled(False)  # already in it, or it would hold itself
+                action.triggered.connect(lambda _=False, pid=part.id, sid=bloom.id: self._add_part_source(pid, sid))
 
     def _add_part_source(self, part_id: str, target_id: str | None = None) -> None:
         """Place a part in the selected scene (or in `target_id`, which becomes the selected scene)."""
@@ -7055,7 +7120,8 @@ class MainWindow(QMainWindow):
         # (user 2026-12-03 "change all in place") on its library row or Live tile when one is showing
         if self._rename_row(ROLE_ID, scene.id, scene.name, keep) or self._rename_tile(scene.id, scene.name, keep):
             return
-        name, ok = popups.ask_text(self, tr("Rename scene"), tr("Scene name"), scene.name, "Rename")
+        kind = PART if scene.kind == "part" else SHOW
+        name, ok = popups.ask_text(self, tt("Rename {KIND}", KIND=kind), tt("Name"), scene.name, "Rename")
         if ok:
             keep(name)
 
@@ -7583,7 +7649,7 @@ class MainWindow(QMainWindow):
         size = getattr(cls, "own_sprig", None)
         if size and not callable(getattr(cls, "place_new", None)):
             self.collection.sources.append(config)
-            start = Scene(id="", name="", canvas=self.build_canvas)
+            start = Scene(id="", name="", canvas=self.sprig_canvas)  # the canvas tab you're on (user 2026-12-09)
             part = self.collection.own_sprig(start, config.id, tuple(size), config.name,
                                              getattr(cls, "own_sprig_corner", None),
                                              getattr(cls, "own_sprig_height", None),
@@ -7596,8 +7662,8 @@ class MainWindow(QMainWindow):
             self._show_part_editor()
             self._say(tr("{name} is in Sprigs, in Plugins. Put it in a bloom with + Add.", name=repr(config.name)))
             return True
-        part = Scene(id=self.collection.new_id("part"), name=config.name, canvas=self.build_canvas, kind="part",
-                     folder=folder.id)
+        part = Scene(id=self.collection.new_id("part"), name=self._tall_name(config.name, self.sprig_canvas),
+                     canvas=self.sprig_canvas, kind="part", folder=folder.id)
         self.collection.scenes.append(part)
         self.selected_scene_id = part.id
         self._refresh_scenes()
@@ -8680,7 +8746,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_one, self.engine, source_id, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), file=shot["path"])
             self._tidy_saves()
         return shot
 
@@ -8697,7 +8763,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_scene, self.engine, scene, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), file=shot["path"])
             self._tidy_saves()
         return shot
 
@@ -8739,7 +8805,7 @@ class MainWindow(QMainWindow):
         def then(future):
             shot = future.result()
             if shot is not None and save:
-                self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), file=shot["path"])
                 self._tidy_saves()
             return shot
 
@@ -8759,7 +8825,7 @@ class MainWindow(QMainWindow):
             shots = future.result()
             saved = next((shot for shot in shots if shot is not None and shot.get("path")), None)
             if saved is not None:
-                self._saved_note(tr("Screenshot saved"), Path(saved["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), file=saved["path"])
                 self._tidy_saves()
             return shots
 
@@ -8769,7 +8835,9 @@ class MainWindow(QMainWindow):
         try:
             self._say((tr("Screenshot saved to {folder}", folder=folder) if shots else tr("Couldn't take a screenshot: nothing is drawing.")))
             if shots:
-                self._saved_note(tr("Screenshot saved"), self._shot_folder(shots, folder))
+                first = shots[0].get("path")  # (user 2026-12-09) Show in Explorer picks it
+                self._saved_note(tr("Screenshot saved") if len(shots) == 1 else tr("{count} screenshots saved", count=len(shots)),
+                                 self._shot_folder(shots, folder), file=first or None)
             self._tidy_saves()
             if shots:  # plugins such as Snap show it off
                 plugin_hooks.screenshot_taken(self.api, [{**s, "image": images.get(s["shape"])} for s in shots])
@@ -8777,7 +8845,7 @@ class MainWindow(QMainWindow):
             plugin_hooks.screenshot_done(afters, shots)  # Snap lets the screen go if nothing prints
 
     def _saved_note(self, title: str, folder=None, **more) -> None:
-        """A clear "saved" note over the window for a few seconds (a click opens the folder)."""
+        """A clear "saved" note over the window for a few seconds: file= a file just saved (Show in Explorer, Open)."""
         note = getattr(self, "saved_note", None)
         if note is None:
             from sprigcast.app.empty import SavedNote
@@ -9171,7 +9239,7 @@ class MainWindow(QMainWindow):
         names = ", ".join(p.name for p in paths)
         log.info("clips: clip saved (%s)", names)
         self.statusBar().showMessage(tr("Saved clip: {names}", names=names), 8000)
-        self._saved_note(tr("Clip saved"), paths[0].parent if paths else None)
+        self._saved_note(tr("Clip saved"), file=paths[0] if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
         self.control.replay_saved(paths)
@@ -9185,7 +9253,7 @@ class MainWindow(QMainWindow):
                     storage.size_text(free) if free is not None else "?")
         self._stop_recording(low_disk=True)
         self._saved_note(tr("Recording stopped: the drive is almost full"), self._recordings_folder(),
-                         detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000)
+                         detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000, icon="disk")
 
     def _stop_recording(self, low_disk: bool = False, wait: bool = False) -> None:
         """Stop recording. The encoders get no more frames at once; waiting for what they still hold to be
@@ -9277,6 +9345,9 @@ class MainWindow(QMainWindow):
         else:
             self._say(tr("Saved {names}", names=names))
             self.live_panel.set_recording("")
+            if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
+                self._saved_note(tr("Recording saved"), file=session.paths[0],
+                                 detail=names if len(session.paths) > 1 else "")
             mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs:
                 self.repot(mkvs, delete)
