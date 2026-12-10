@@ -1846,17 +1846,19 @@ class MainWindow(QMainWindow):
 
     def _rename_row(self, role, value: str, text: str, keep) -> bool:
         """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
-        from PySide6.QtWidgets import QTreeWidgetItemIterator
-
         from sprigcast.app.inline_rename import rename_in_place
         from sprigcast.app.library import name_left
 
         tree = self.scene_tree
         if not tree.isVisible():
             return False
-        it = QTreeWidgetItemIterator(tree)
-        while it.value() is not None:
-            item = it.value()
+        # Rows walked by hand, never with QTreeWidgetItemIterator: each one stays registered with the tree, and the
+        # next drag-reorder moved a row under a leftover one pointing at a deleted row (Qt6Widgets crash, PC
+        # 0.6 build 5, 2026-12-09: rename in place, then drag a bloom).
+        stack = [tree.topLevelItem(i) for i in reversed(range(tree.topLevelItemCount()))]
+        while stack:
+            item = stack.pop()
+            stack.extend(item.child(i) for i in reversed(range(item.childCount())))
             if item.data(0, role) == value and item.data(0, ROLE_ROW) in ("bloom", "sprig", "folder"):
                 parent = item.parent()
                 while parent is not None:  # open the folders it's in, so the row can be seen
@@ -1868,7 +1870,6 @@ class MainWindow(QMainWindow):
                     return False
                 rename_in_place(tree, rect, name_left(tree, item), text, keep)
                 return True
-            it += 1
         return False
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
