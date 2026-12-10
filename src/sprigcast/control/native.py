@@ -1755,7 +1755,7 @@ class NativeApi:
 
     @action("phone.cameras", "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone "
             "sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether "
-            "one has paired (paired).")
+            "one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).")
     def phone_cameras(self, data):
         from sprigcast.app import phone_camera
         from sprigcast.app.phone_server import STREAM_CAPS
@@ -1764,6 +1764,7 @@ class NativeApi:
         srv = phone_camera.server() if phones else None
         sending = phones and (self.host.stream_status() is not None or self.host.record_status() is not None)
         on_air = phone_camera.on_air_codes(self.col, bool(sending))
+        blooms = phone_camera.blooms_of(self.col, [s.id for s in phones])
         out = []
         for source in phones:
             code = source.settings["phone"]
@@ -1774,6 +1775,8 @@ class NativeApi:
                         "live": srv.connected(code), "state": session.state if session is not None else "",
                         "paired": srv.paired(code), "streamCaps": STREAM_CAPS,
                         "battery": _battery(session), "onAir": code in on_air})
+            if source.id in blooms:  # the bloom on air showing it, else the first holding it (none: left out)
+                out[-1]["bloom"] = blooms[source.id]
         return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id()}  # (mDNS id=: the app keeps it)
 
     @action("phone.thumb", "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf "
