@@ -10,6 +10,7 @@
 // Linux (tests/test_native_media.py).
 #include "base.h"
 #include "media.h"
+#include "phone_turn.h"
 #include "simd_rows.h"
 
 #include "camera_reader.h"
@@ -206,7 +207,6 @@ constexpr double PHONE_NO_PICTURES_S = 6.0;    // a phone repeats a still screen
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
-constexpr double LIVE_HEALTH_QUIET_S = 2.0;
 
 // The CPU time the calling thread has used, in nanoseconds (sc_media_cpu_seconds).
 int64_t thread_cpu_ns() {
@@ -223,6 +223,7 @@ int64_t thread_cpu_ns() {
     return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
 #endif
 }  // sc_media_live_get: nothing for this long is not live
+constexpr double LIVE_HEALTH_QUIET_S = 2.0;  // sc_media_live_get: nothing for this long is not live
 // Each time it runs dry anyway (a busy Mac's 80 ms stall, user 2026-12-09 "if the mac gets busy it blips") that wait
 // grows by this, up to LIVE_SOUND_START_MAX_S; what waits may then be LIVE_SOUND_MAX_S more before the oldest goes.
 constexpr double LIVE_SOUND_GROW_S = 0.04;
@@ -264,6 +265,7 @@ struct Picture {
     // Left on the graphics card (the engine's own device): the decoder's picture, `width` x `height` NV12 in one
     // slice of its texture, with nothing in `data`. Only the engine can take it (media_due).
     std::shared_ptr<AVFrame> card;
+    int turn = 0;  // quarter turns clockwise that stand it upright (a phone's note, phone_turn.h)
 };
 using PicturePtr = std::shared_ptr<const Picture>;
 
@@ -346,6 +348,7 @@ struct Held {
     AVFormatContext *fmt = nullptr;
     AVCodecContext *vdec = nullptr, *adec = nullptr;
     int vi = -1, ai = -1;
+    int di = -1;  // a phone's turn notes (phone_turn.h)
     AVPacket *pkt = nullptr;
     AVFrame *frame = nullptr;
     AVFrame *cpu = nullptr;  // a picture decoded on the graphics card, copied here to be packed
@@ -406,6 +409,9 @@ struct Core : std::enable_shared_from_this<Core> {
     std::string refusal_said;      // the modes a camera refused, as last logged (said again only when it changes)
     bool opening_said = false;     // "opening a camera" is in the log for this run of tries (until it opens)
     std::atomic<bool> mirror{false};
+    // A phone that sends turn notes (phone_turn.h): the turn of the newest picture decoded, and what the log said.
+    std::atomic<int> turn_latest{0};
+    int turn_said = -1;
     // A camera's pictures held back this long before they show (sc_media_set_delay): lines a camera up with a mic
     // whose sound arrives late through other apps (a voice 0.4 s behind the mouth on the PC, 2026-11-25).
     double live_delay = 0;
@@ -1050,7 +1056,7 @@ void Core::open(Held &held, const std::string &file) {
     if (camera) sc::log_line(SC_LOG_INFO, "media: reading what the camera gives");
     r = ff.avformat_find_stream_info(held.fmt, nullptr);
     if (r < 0) throw Error(av_text(r));
-    held.vi = held.ai = -1;
+    held.vi = held.ai = held.di = -1;
     for (unsigned i = 0; i < held.fmt->nb_streams; ++i) {
         AVStream *s = held.fmt->streams[i];
         const AVMediaType type = s->codecpar->codec_type;
@@ -1059,6 +1065,9 @@ void Core::open(Held &held, const std::string &file) {
             held.vi = static_cast<int>(i);
         } else if (type == AVMEDIA_TYPE_AUDIO && held.ai < 0 && (!camera || live_sound(format))) {
             held.ai = static_cast<int>(i);
+        } else if (type == AVMEDIA_TYPE_DATA && held.di < 0 && phone_stream.load() &&
+                   s->codecpar->codec_tag == sc::TURN_NOTE_TAG) {
+            held.di = static_cast<int>(i);  // the phone says which way it is turned (phone_turn.h)
         } else {
             s->discard = AVDISCARD_ALL;
         }
@@ -1566,6 +1575,7 @@ PicturePtr card_to_memory(const Picture &on_card) {
     pic->height = h + ch;
     pic->matrix = on_card.matrix;
     pic->full = on_card.full;
+    pic->turn = on_card.turn;
     size_data(*pic, static_cast<size_t>(w) * pic->height);
     uint8_t *y = pic->data.data();
     uint8_t *uv = y + static_cast<size_t>(w) * h;
@@ -2011,6 +2021,26 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             if (held.adec) ff.avcodec_flush_buffers(held.adec);
         }
         int bad = 0;
+        // A phone's turn notes (phone_turn.h) its pictures haven't reached yet, by time, and the turn now: each
+        // picture takes the newest note at or before its own time.
+        std::deque<std::pair<double, sc::TurnNote>> notes;
+        int turn_now = turn_latest.load();
+        auto turn_for = [&](double at) -> int {
+            while (!notes.empty() && (notes.front().first <= at + 0.001 || notes.size() > 8)) {
+                turn_now = notes.front().second.turns;
+                notes.pop_front();
+            }
+            if (turn_now != turn_said) {
+                if (turn_said >= 0 || turn_now)
+                    sc::log_line(SC_LOG_INFO, "media: the phone's pictures stand upright after " +
+                                                  std::to_string(turn_now) +
+                                                  " quarter turn(s) clockwise; the engine turns them (no new size "
+                                                  "on the phone)");
+                turn_said = turn_now;
+            }
+            turn_latest.store(turn_now);
+            return turn_now;
+        };
         // A phone's untagged pictures: BT.709 when HD (phone_hd_colours_wanted); said once an open.
         const bool phone_hd = phone_stream.load() && phone_hd_colours_wanted();
         bool phone_colours_said = false;
@@ -2059,6 +2089,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             const int made_w = f->width, made_h = f->height;
             PicturePtr picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera,
                                               camera && mirror.load());
+            const_cast<Picture &>(*picture).turn = turn_for(at);  // made just now: nobody else holds it yet
             phone_colours(picture, tagged, made_w, made_h);
             ff.av_frame_unref(f);
             {
@@ -2106,6 +2137,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                         (pts != AV_NOPTS_VALUE ? static_cast<double>(pts) * av_q2d(video->time_base) : 0.0) - origin;
                     ff.av_frame_unref(f);
                     if (at_card < skip_to - 0.001) continue;
+                    const_cast<Picture &>(*on_card_picture).turn = turn_for(at_card);  // made just now
                     {
                         std::lock_guard<std::mutex> hold(lock);
                         on_card = true;
@@ -2275,6 +2307,15 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 go = pictures(held.pkt);
             } else if (held.pkt->stream_index == held.ai) {
                 go = sounds(held.pkt);
+            } else if (held.pkt->stream_index == held.di) {
+                sc::TurnNote note;
+                if (read_turn_note(held.pkt->data, held.pkt->size, note)) {
+                    const AVStream *d = held.fmt->streams[held.di];
+                    const double at = held.pkt->pts != AV_NOPTS_VALUE
+                                          ? static_cast<double>(held.pkt->pts) * av_q2d(d->time_base) - origin
+                                          : -1e9;  // no time: from the next picture
+                    notes.emplace_back(at, note);
+                }
             }
             ff.av_packet_unref(held.pkt);
             if (!go) return false;
@@ -2373,6 +2414,9 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
     out->how.stride = pic.stride;
     out->how.layout_width = c.width;
     out->how.layout_height = c.height;
+    out->turn = pic.turn;
+    out->pic_w = c.width;
+    out->pic_h = c.height;
     if (pic.card) {  // NV12 in one slice of the decoder's texture: rows of Y, then half as many of UV
         out->texture = pic.card->data[0];
         out->slice = static_cast<unsigned>(reinterpret_cast<intptr_t>(pic.card->data[1]));
@@ -2636,6 +2680,7 @@ SC_API int sc_media_info_get(sc_media *media, sc_media_info *out) {
         out->has_video = c.has_video;
         out->width = c.width;
         out->height = c.height;
+        if (c.turn_latest.load() & 1) std::swap(out->width, out->height);  // a phone on its side: shown turned
         out->hidden = c.hidden;
         out->thread = c.thread != 0;
         out->faulted = c.faulted;
@@ -2731,11 +2776,15 @@ SC_API int sc_media_video_frame(sc_media *media, uint64_t *seen, sc_media_pictur
             at = c.shown;
         }
         // Copied with the lock let go: the decoder and the mixer never wait on a picture being copied.
-        std::memcpy(out, found->data.data(), found->data.size());
+        int turned_w = 0, turned_rows = 0, turned_stride = 0;
+        const bool turned = found->turn && sc::turn_picture(found->data.data(), found->format, found->width,
+                                                            found->height, found->stride, found->turn, out,
+                                                            turned_w, turned_rows, turned_stride);
+        if (!turned) std::memcpy(out, found->data.data(), found->data.size());
         picture->format = found->format;
-        picture->width = found->width;
-        picture->height = found->height;
-        picture->stride = found->stride;
+        picture->width = turned ? turned_w : found->width;
+        picture->height = turned ? turned_rows : found->height;
+        picture->stride = turned ? turned_stride : found->stride;
         picture->matrix = found->matrix;
         picture->full_range = found->full;
         picture->bytes = found->data.size();

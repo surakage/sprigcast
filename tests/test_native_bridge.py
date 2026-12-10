@@ -1274,6 +1274,31 @@ def test_deliberate_faults_for_the_pc_crash_test(monkeypatch):
     assert quiet.engine.faults == []
 
 
+
+def test_previews_eased_by_the_engine_are_said_plainly(monkeypatch, caplog):
+    """Oak's frame budget (interface 52) slows the previews so the stream keeps every frame: the status bar's
+    tooltip and the stats card say so, as a safeguard at work, not a problem (Root TODO 2026-12-10)."""
+    import logging
+
+    caps = iter([0, 15, 15, 0])
+
+    class Budgeting(FakeEngine):
+        def stats(self):
+            return {"rebuilds": 0, "faulted": 0, "hung": 0, "preview_cap_fps": next(caps, 0)}
+
+    monkeypatch.setattr(sprigcore, "Engine", Budgeting)
+    caplog.set_level(logging.INFO, "sprigcast.render.native_bridge")
+    bridge = native_bridge.NativeCanvases(_collection())
+    seen = []
+    for second in range(100, 104):
+        bridge.check(float(second))
+        seen.append(bridge.preview_cap_fps)
+    assert seen == [0, 15, 15, 0]
+    said = [r.getMessage() for r in caplog.records if "previews eased" in r.getMessage() or "full speed" in r.getMessage()]
+    assert said == ["native engine: previews eased to 15 pictures a second to protect the stream",
+                    "native engine: previews back to full speed"]  # once each way, not every second
+
+
 # ---- the real engine (Windows) ------------------------------------------------------------------------------
 
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
