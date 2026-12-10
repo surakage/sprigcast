@@ -4605,5 +4605,17 @@
  "Your recording: drag the boxes": "Tu grabación: arrastra los recuadros",
  "The white box fills the phone screen. Drag it, or pull a corner to zoom in.": "El recuadro blanco llena la pantalla del teléfono. Arrástralo o tira de una esquina para acercar.",
  "Put the cyan box around your facecam. On the phone, drag the cam or pull its dot to resize it.": "Pon el recuadro cian alrededor de tu cámara. En el teléfono, arrastra la cámara o tira de su punto para cambiar su tamaño.",
+ "Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.": "Medidor de volumen muestra qué tan fuerte suena tu directo junto a un objetivo de Podcast o YouTube, y qué subir o bajar.",
+ "Loudness Meter": "Medidor de volumen",
+ "Loudness Meter…": "Medidor de volumen…",
+ "Target": "Objetivo",
+ "Podcast -16": "Podcast -16",
+ "YouTube -14": "YouTube -14",
+ "LUFS, last 3 seconds": "LUFS, últimos 3 segundos",
+ "Start Over": "Empezar de nuevo",
+ "Clear the reading since the meter opened, and measure from now": "Borra la lectura desde que se abrió el medidor y mide desde ahora",
+ "Now: {value}": "Ahora: {value}",
+ "Since opened: {value}": "Desde que se abrió: {value}",
+ "Nothing heard yet": "Aún no se oye nada",
  "Stream Doctor": "Doctor del directo"
 }

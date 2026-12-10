@@ -729,7 +729,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
         assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Phone Companion…",
                             "Chat Bot…",
-                            "Audio Split…",
+                            "Audio Split…", "Loudness Meter…",
                             "Check for Updates…"]
         assert texts(6) == ["Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]

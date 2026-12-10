@@ -4591,5 +4591,17 @@
  "Your recording: drag the boxes": "Ton enregistrement : fais glisser les cadres",
  "The white box fills the phone screen. Drag it, or pull a corner to zoom in.": "Le cadre blanc remplit l'écran du téléphone. Fais-le glisser, ou tire un coin pour zoomer.",
  "Put the cyan box around your facecam. On the phone, drag the cam or pull its dot to resize it.": "Place le cadre cyan autour de ta caméra. Sur le téléphone, fais glisser la caméra ou tire son point pour la redimensionner.",
+ "Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.": "Le Sonomètre montre à quel volume sonne votre stream face à un objectif Podcast ou YouTube, et quoi monter ou baisser.",
+ "Loudness Meter": "Sonomètre",
+ "Loudness Meter…": "Sonomètre…",
+ "Target": "Objectif",
+ "Podcast -16": "Podcast -16",
+ "YouTube -14": "YouTube -14",
+ "LUFS, last 3 seconds": "LUFS, 3 dernières secondes",
+ "Start Over": "Recommencer",
+ "Clear the reading since the meter opened, and measure from now": "Efface la mesure depuis l'ouverture du sonomètre et mesure à partir de maintenant",
+ "Now: {value}": "Maintenant : {value}",
+ "Since opened: {value}": "Depuis l'ouverture : {value}",
+ "Nothing heard yet": "Rien d'entendu pour l'instant",
  "Stream Doctor": "Docteur du stream"
 }
