@@ -98,7 +98,6 @@ from sprigcast.app.build_stage import (
     ROLE_OPENS,
     ROLE_SPRIG,
     ROLE_LOCKED,
-    ROLE_SOURCE,
     ROLE_SWATCH,
     ROLE_TAG,
     BuildBar,
@@ -2099,6 +2098,10 @@ class MainWindow(QMainWindow):
             order = menu.addMenu(tt("Order"))
             for key in ("front", "up", "down", "back"):
                 order.addAction(tt(acts[key]))
+            if item is not None:  # (user 2026-12-09) how this placement shows and hides (Root's leaf transitions)
+                from sprigcast.app.transition_card import menu as transition_menu
+
+                transition_menu(menu, [item], self._changed)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -5512,24 +5515,34 @@ class MainWindow(QMainWindow):
         self._updating = True
         scene = self._scene()
         items = list(reversed(scene.items)) if scene is not None else []  # top-most first, like OBS
-        rows = self.source_list
-        same = rows.count() == len(items) and all(
-            rows.item(n).data(ROLE_SOURCE) == item.source for n, item in enumerate(items))
-        if same and items:
-            # The same leaves in the same order: their rows are updated where they are. Rebuilding the list on
-            # every refresh (plugins going on and off air) fought the mouse wheel: it stopped part way down and
-            # jumped between the top and the middle (Dew, build 7, 15 plugin leaves).
-            for n, item in enumerate(items):
-                self._fill_inside_row(rows.item(n), item, scene.canvas)
+        ids = [(scene.id, item.source) for item in items] if scene is not None else []
+        if ids and ids == getattr(self, "_inside_ids", None) and self.source_list.count() == len(ids):
+            # The same leaves in the same order: each row updated where it is. Rebuilding cleared the list, so a
+            # plugin saving its settings through the Control API (many times a minute) threw the scroll back to
+            # the top and the picked row back into view: the wheel stopped at Text to Speech and the list jumped
+            # (Dew, 0.6 build 7, T Plugins with 15 sprigs).
+            for row, item in zip((self.source_list.item(i) for i in range(len(ids))), items):
+                text = self._source_label(item.source)
+                if row.text() != text:
+                    row.setText(text)
+                self._inside_roles(row, item.source, scene.canvas)
+                check = Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
+                if row.checkState() != check:
+                    row.setCheckState(check)
+                if row.data(ROLE_LOCKED) != bool(item.locked):
+                    row.setData(ROLE_LOCKED, bool(item.locked))
         else:
-            scrolled = rows.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
-            rows.clear()
+            scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
+            self.source_list.clear()
             for item in items:
-                row = QListWidgetItem()
+                row = QListWidgetItem(self._source_label(item.source))
+                self._inside_roles(row, item.source, scene.canvas)
                 row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsDragEnabled)
-                self._fill_inside_row(row, item, scene.canvas)
-                rows.addItem(row)
-            keep_scroll(rows, scrolled)
+                row.setCheckState(Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked)
+                row.setData(ROLE_LOCKED, bool(item.locked))
+                self.source_list.addItem(row)
+            keep_scroll(self.source_list, scrolled)
+        self._inside_ids = ids
         if keep_row is not None and 0 <= keep_row < self.source_list.count():
             self.source_list.setCurrentRow(keep_row)  # scrolls only if that row is out of view
         empty = self.source_list.count() == 0
@@ -5565,21 +5578,6 @@ class MainWindow(QMainWindow):
                     row.setData(0, ROLE_COLOUR, colour)
         finally:
             self._updating = was
-
-    def _fill_inside_row(self, row: QListWidgetItem, item: SceneItem, canvas_id: str) -> None:
-        """One Leaves row: its words, what it draws, its tick and lock. Only what changed is set, so an unchanged
-        row isn't laid out or drawn again."""
-        text = self._source_label(item.source)
-        if row.text() != text:
-            row.setText(text)
-        self._inside_roles(row, item.source, canvas_id)
-        if row.data(ROLE_SOURCE) != item.source:
-            row.setData(ROLE_SOURCE, item.source)
-        check = Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
-        if row.checkState() != check:
-            row.setCheckState(check)
-        if row.data(ROLE_LOCKED) != bool(item.locked):
-            row.setData(ROLE_LOCKED, bool(item.locked))
 
     def _inside_roles(self, row: QListWidgetItem, source_id: str, canvas_id: str) -> None:
         """What the Inside list draws: the plain name, a quiet tag, and a sprig's own contents."""
@@ -8821,6 +8819,13 @@ class MainWindow(QMainWindow):
             else:
                 leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
+                from sprigcast.app.transition_card import placements
+
+                # (user 2026-12-09) a plugin's own page picks how its leaf shows and hides (every placement)
+                from sprigcast.app.settings_dialog import _store_plugin
+
+                if _store_plugin(cls):
+                    more["transitions"] = placements(self.collection, config.id)
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
             try:
@@ -8831,6 +8836,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if getattr(dialog, "transitions", None) is not None:
+                dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":
                 self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following

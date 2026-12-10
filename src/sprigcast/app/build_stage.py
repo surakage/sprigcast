@@ -290,7 +290,6 @@ ROLE_LOCKED = Qt.ItemDataRole.UserRole + 26  # True when it can't be moved or pi
 # A sprig row whose gear can't open settings (it holds more than one leaf): its tool is a green sprig tile that opens
 # the sprig, so it never looks like settings (Dew's sweep 1: the gear on Critter Catch's row opened the sprig)
 ROLE_OPENS = Qt.ItemDataRole.UserRole + 27
-ROLE_SOURCE = Qt.ItemDataRole.UserRole + 28  # the source id the row stands for (an in-place refresh matches on it)
 ROW_H, CHILD_H, EYE_W = 44, 24, 30  # (V1 mockup 10: roomy rows, 26 px tiles)
 ACTION_W = 26  # each of the row's icons at the end: lock, settings, remove
 ACTIONS = ("lock", "settings", "remove")

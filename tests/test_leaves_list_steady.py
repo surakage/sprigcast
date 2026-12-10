@@ -30,9 +30,9 @@ def test_a_refresh_with_the_same_leaves_keeps_the_rows_and_the_wheel(tmp_path, m
     w.source_statuses["c3"] = "no signal"  # a status change: the row's tag changes, the row stays
     w._refresh_sources()
     assert [rows.item(n) for n in range(rows.count())] == first, "the same leaves: rows updated in place"
-    from sprigcast.app.build_stage import ROLE_SOURCE, ROLE_TAG
+    from sprigcast.app.build_stage import ROLE_NAME, ROLE_TAG
 
-    row = next(rows.item(n) for n in range(rows.count()) if rows.item(n).data(ROLE_SOURCE) == "c3")
+    row = next(rows.item(n) for n in range(rows.count()) if rows.item(n).data(ROLE_NAME) == "Color 3")
     assert row.data(ROLE_TAG), "its tag shows the problem"
     rows.setCurrentRow(0)
     bar = rows.verticalScrollBar()
