@@ -495,7 +495,20 @@ def engine_choice() -> str:
     # renderer draws (as on Windows).
     if sys.platform != "win32" and not Path(parts_path()).is_file():
         return "python"
-    return "python" if software_only() else "native"
+    return "python" if _python_for_software() else "native"
+
+
+def _python_for_software() -> bool:
+    """Whether only a software renderer here sends the Python engine to draw. Windows: yes (the Basic Render
+    Driver: single frames took 5-47 s on CI). macOS and Linux (llvmpipe, Apple's software renderer): no; there the
+    engine beat Python by far (Hemlock 2026-12-10, llvmpipe LLVM 20, 34 plugins: Control API up in 2.1 s against
+    17 s, 10% of a core at rest against 42%, 717 MB against ~970 MB; the Python engine on the CI runner drew one
+    frame in 3.5 s). SPRIGCAST_PYTHON_ON_SOFTWARE_GL=1 goes back to Python there."""
+    if not software_only():
+        return False
+    if sys.platform == "win32":
+        return True
+    return os.environ.get("SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "0") not in ("", "0")
 
 
 def parts_path() -> Path:
@@ -528,7 +541,7 @@ def why_python() -> str:
         return "SPRIGCAST_ENGINE=python"
     if sys.platform != "win32" and not Path(parts_path()).is_file():
         return f"the engine's library isn't there ({parts_path()})"
-    if software_only():
+    if _python_for_software():
         return "no graphics driver here, only a software renderer"
     return "the engine didn't load"
 
@@ -567,13 +580,16 @@ def software_only() -> bool:
     """True when every graphics card Windows lists is a software renderer (the Microsoft Basic Render Driver: no
     graphics driver, as on a build machine or a fresh install). The engine draws there on the CPU and falls far
     behind (CI saw single frames take 5-47 s), so by default the old engine draws instead; SPRIGCAST_ENGINE=native
-    still asks for the engine."""
+    still asks for the engine. macOS and Linux draw with the engine all the same (_python_for_software)."""
     if not _software:
         found = adapters() if sys.platform == "win32" else _opengl_card()
         _software.append(bool(found) and all(_is_software(card) for card in found))
         if _software[0]:
-            log.info("native engine: only a software renderer here (%s); the Python engine draws",
-                     ", ".join(card["name"] for card in found))
+            log.info("native engine: only a software renderer here (%s); %s",
+                     ", ".join(card["name"] for card in found),
+                     "the Python engine draws" if sys.platform == "win32" or os.environ.get(
+                         "SPRIGCAST_PYTHON_ON_SOFTWARE_GL", "0") not in ("", "0")
+                     else "the engine draws on the CPU (lighter than the Python engine there)")
     return _software[0]
 
 
