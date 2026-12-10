@@ -127,6 +127,18 @@ class Canopy {
   static const menu = Color(0xFF8A55D6); // menus and More: violet
   static const camera = Color(0xFF2AA596); // cameras and capture: teal
 
+  // stream event cards in chat (Petal companion-ui-3): follow teal, sub Twitch purple, raid Settings orange,
+  // cheer Search indigo, tip gold; the second colour is the icon tile's edge
+  static const follow = (Color(0xFF2AA596), Color(0xFF17675E));
+  static const sub = (Color(0xFF9146FF), Color(0xFF5B2CA0));
+  static const raid = (Color(0xFFE8702E), Color(0xFF9A4415));
+  static const cheer = (Color(0xFF5560E8), Color(0xFF2E37A6));
+  static const tip = (Color(0xFFC79A1A), Color(0xFF7A5D0A));
+
+  /// Highlight bands: first-time chatter green, highlight word yellow (the Edit yellow).
+  static Color get firstBand => add.withValues(alpha: dark ? 0.14 : 0.11);
+  static Color get wordBand => edit.withValues(alpha: 0.15);
+
   static const live = Color(0xFFF0477F);
   static const liveEdge = Color(0xFFC2305F);
   static const pearl = Color(0xFFF4F3EE);
@@ -561,6 +573,112 @@ class OneLine extends StatelessWidget {
       },
     );
   }
+}
+
+/// Where a sound peak (0..1) sits on the meter: -60 dB at the left, 0 dB at the right.
+double meterFill(double peak) {
+  if (peak <= 0.001) return 0;
+  return ((20 * log(peak) / ln10 + 60) / 60).clamp(0.0, 1.0);
+}
+
+/// The Mic / Phone Sound card with its level bar (Petal's companion-ui-2 "share"): green to 70% of the bar
+/// (-18 dB), yellow to 88% (-7 dB), red above.
+class SoundMeter extends StatelessWidget {
+  const SoundMeter({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.level,
+    this.muted = false,
+    this.mutedIcon,
+    this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final double level;
+
+  /// Muted: red crossed icon, "Muted", an empty bar. A tap ([onTap]) mutes or unmutes.
+  final bool muted;
+  final IconData? mutedIcon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = muted ? 0.0 : meterFill(level);
+    final card = Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(
+        color: Canopy.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Canopy.edge, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(muted ? (mutedIcon ?? icon) : icon, size: 20, color: muted ? Canopy.remove.fill : Canopy.add),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Text(
+                muted ? 'Muted' : 'On',
+                style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            label: '$label level',
+            value: '${(fill * 100).round()} percent',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(height: 5, child: CustomPaint(painter: _MeterPainter(fill, Canopy.bg))),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return card;
+    return Semantics(
+      button: true,
+      toggled: muted,
+      label: muted ? 'Unmute $label' : 'Mute $label',
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: card),
+    );
+  }
+}
+
+class _MeterPainter extends CustomPainter {
+  _MeterPainter(this.fill, this.track);
+
+  final double fill;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = track);
+    void part(double from, double to, Color color) {
+      final end = min(fill, to);
+      if (end <= from) return;
+      canvas.drawRect(Rect.fromLTRB(size.width * from, 0, size.width * end, size.height), Paint()..color = color);
+    }
+
+    part(0, 0.70, Canopy.add);
+    part(0.70, 0.88, Canopy.edit);
+    part(0.88, 1, Canopy.remove.fill);
+  }
+
+  @override
+  bool shouldRepaint(_MeterPainter old) => old.fill != fill || old.track != track;
 }
 
 /// Up to two lines, never cut on the word (Petal companion-ui-2: bloom names): a long name steps its size down from
