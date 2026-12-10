@@ -2133,6 +2133,19 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 if (pts == AV_NOPTS_VALUE && pkt) pts = pkt->pts;
                 if (PicturePtr on_card_picture = card_picture(f)) {  // left on the engine's card, as it is
                     phone_colours(on_card_picture, f->colorspace, f->width, f->height);
+                    // A camera's or phone's new size (a phone's screen share going sideways sends a new SPS:
+                    // 590x1280 -> 1280x590) is followed here too, not only on the copied path (show): the leaf
+                    // kept its first shape and drew the new pictures squeezed into it (build 8, S25 screen share).
+                    if (camera && (f->width != fitted_from_w || f->height != fitted_from_h)) {
+                        fitted_from_w = f->width;
+                        fitted_from_h = f->height;
+                        fit_size(f->width, f->height, max_w.load(), max_h.load(), grow.load(), size_w, size_h);
+                        std::lock_guard<std::mutex> hold(lock);
+                        width = size_w;
+                        height = size_h;
+                        given_width = f->width;
+                        given_height = f->height;
+                    }
                     const double at_card =
                         (pts != AV_NOPTS_VALUE ? static_cast<double>(pts) * av_q2d(video->time_base) : 0.0) - origin;
                     ff.av_frame_unref(f);

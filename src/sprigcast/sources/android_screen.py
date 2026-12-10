@@ -410,8 +410,10 @@ def parse_turned(text: str) -> bool | None:
     """`dumpsys input` (or `dumpsys window displays`) -> True when the screen is turned a quarter (landscape on a
     phone), None when it doesn't say. Older Androids write "SurfaceOrientation: 1"; newer ones dropped that line
     and write "orientation=ROTATION_90" on the display's viewport (the phone was always taken as portrait, PC
-    2026-11-26), or "mCurrentRotation=ROTATION_90" for the window manager."""
-    for pattern in (r"SurfaceOrientation:\s*(?:ROTATION_)?(\d+)", r"Viewport INTERNAL\b[^\n]*?orientation=(?:ROTATION_)?(\d+)",
+    2026-11-26), or "mCurrentRotation=ROTATION_90" for the window manager. The display's viewport is asked first:
+    it turns with the screen, while a phone with a pen (Galaxy S25 Ultra, Android 16) lists the pen's own
+    SurfaceOrientation first, which caught up only now and then (build 8: landscape seen 45 s late)."""
+    for pattern in (r"Viewport INTERNAL\b[^\n]*?orientation=(?:ROTATION_)?(\d+)", r"SurfaceOrientation:\s*(?:ROTATION_)?(\d+)",
                     r"mCurrentRotation=(?:ROTATION_)?(\d+)", r"\bmRotation=(?:ROTATION_)?(\d+)"):
         found = re.search(pattern, text)
         if found:
