@@ -70,11 +70,19 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
     /** The camera picture's size changed (front/back flip). */
     fun cameraSize(width: Int, height: Int) = sync { cameraTexture.setDefaultBufferSize(width, height) }
 
-    /** [degrees]: turn counter-clockwise to make the picture upright; [mirrored]: un-mirror (front camera). */
-    fun look(degrees: Int, mirrored: Boolean) {
+    @Volatile private var previewTurn = 0
+
+    /**
+     * [degrees]: turn counter-clockwise to make the picture upright (for the encoder); [previewDegrees]: the same for
+     * the preview (differs when SprigCast turns the pictures itself); [mirrored]: un-mirror (front camera).
+     */
+    fun look(degrees: Int, mirrored: Boolean, previewDegrees: Int = degrees) {
         turn = degrees
+        previewTurn = previewDegrees
         mirror = mirrored
     }
+
+    private val previewMvp = FloatArray(16)
 
     /** Where the encoder wants its pictures (null: none, while it is reopened). */
     fun encoder(surface: Surface?, width: Int, height: Int) = sync {
@@ -131,14 +139,17 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
             Matrix.setIdentityM(mvp, 0)
             Matrix.rotateM(mvp, 0, turn.toFloat(), 0f, 0f, 1f)
             if (mirror) Matrix.scaleM(mvp, 0, -1f, 1f, 1f)
+            Matrix.setIdentityM(previewMvp, 0)
+            Matrix.rotateM(previewMvp, 0, previewTurn.toFloat(), 0f, 0f, 1f)
+            if (mirror) Matrix.scaleM(previewMvp, 0, -1f, 1f, 1f)
             if (encoder != EGL14.EGL_NO_SURFACE) {
-                draw(encoder, encoderWidth, encoderHeight)
+                draw(encoder, encoderWidth, encoderHeight, mvp)
                 // the same clock as the sound (System.nanoTime), not the camera's own (which may count sleep)
                 EGLExt.eglPresentationTimeANDROID(display, encoder, System.nanoTime())
                 EGL14.eglSwapBuffers(display, encoder)
             }
             if (preview != EGL14.EGL_NO_SURFACE) {
-                draw(preview, previewWidth, previewHeight)
+                draw(preview, previewWidth, previewHeight, previewMvp)
                 if (!EGL14.eglSwapBuffers(display, preview)) {
                     // the preview went away (app in the background); the stream goes on without it
                     EGL14.eglMakeCurrent(display, still, still, context)
@@ -151,7 +162,7 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
         }
     }
 
-    private fun draw(surface: EGLSurface, width: Int, height: Int) {
+    private fun draw(surface: EGLSurface, width: Int, height: Int, matrix: FloatArray) {
         EGL14.eglMakeCurrent(display, surface, surface, context)
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -160,7 +171,7 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uTex"), 1, false, texMatrix, 0)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, mvp, 0)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, matrix, 0)
         val pos = GLES20.glGetAttribLocation(program, "aPos")
         val tex = GLES20.glGetAttribLocation(program, "aUv")
         GLES20.glEnableVertexAttribArray(pos)

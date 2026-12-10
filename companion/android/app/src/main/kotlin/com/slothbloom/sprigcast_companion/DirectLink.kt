@@ -214,10 +214,27 @@ class DirectLink(
 
     private fun ticks(us: Long): Long = max(0L, us - baseUs) * 9 / 100 + 90_000 // 90 kHz, one second in hand
 
+    /** Turn notes (engine reads "SPRG", caps "rotation": ["sprg1"]): pictures keep one shape, the PC turns them. */
+    val turnNotes: Boolean get() = mux.turnNotes
+
+    fun useTurnNotes(on: Boolean) = synchronized(muxLock) { mux.turnNotes = on }
+
+    @Volatile private var turn = 0
+    @Volatile private var turnChanged = true
+
+    /** Quarter turns clockwise that stand the pictures upright from now on. */
+    fun turn(q: Int) {
+        if (q == turn && !turnChanged) return
+        turn = q
+        turnChanged = true
+    }
+
     private fun sendVideo(unit: ByteArray, us: Long, key: Boolean) {
         if (!connected || (waitKey && !key)) return
         if (key) waitKey = false
-        val bytes = synchronized(muxLock) { mux.video(unit, ticks(us), key) }
+        val note = if (key || turnChanged) turn else null
+        turnChanged = false
+        val bytes = synchronized(muxLock) { mux.video(unit, ticks(us), key, note) }
         queue.add(Chunk(bytes, video = true, key = key))
     }
 

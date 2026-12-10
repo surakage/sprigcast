@@ -50,6 +50,7 @@ void main() {
         'stream': ['mpegts-hevc', 'mpegts-h264'],
         'maxLongSide': 1920,
         'fps': 60,
+        'rotation': ['sprg1'],
       }),
     );
     await sender.start();
@@ -61,6 +62,7 @@ void main() {
     expect(start.arguments['fps'], 30);
     expect(start.arguments['video'], 'hevc');
     expect(start.arguments['front'], isFalse);
+    expect(start.arguments['rotation'], isTrue);
     expect(sender.state, Sending.waiting);
 
     await event({'state': 'size', 'note': '720x1280'});
