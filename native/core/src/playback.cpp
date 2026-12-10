@@ -268,9 +268,38 @@ struct sc_playback {
         want.nAvgBytesPerSec = RATE * 8;
         int channels = 2, rate = RATE, bits = 32;
         bool is_float = true;
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, buffer, 0,
-                                &want, nullptr);
+        // Low delay: the device's shortest Windows sound period first (sound_devices.h); the card is then kept
+        // two periods ahead instead of DIRECT_AHEAD_S.
+        UINT32 short_period = 0;
+        if (direct) {
+            sc::sound::Opened opened;
+            if (sc::sound::open_short_period(found.Get(), 0, opened)) {
+                client = opened.client;
+                channels = opened.channels;
+                rate = opened.rate;
+                bits = opened.bits;
+                is_float = opened.is_float;
+                short_period = opened.period;
+                char text[300];
+                std::snprintf(text, sizeof text,
+                              "sound playback: %s opened with %.1f ms Windows periods for low-delay monitoring",
+                              narrow(name).c_str(), 1000.0 * short_period / std::max(1, rate));
+                sc::log_line(SC_LOG_INFO, text);
+            } else {
+                client.Reset();
+                found->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                reinterpret_cast<void **>(client.GetAddressOf()));
+                if (!client) {
+                    set_state(SC_CAPTURE_LOST, "opening " + narrow(name) + " failed", name);
+                    return false;
+                }
+            }
+        }
+        hr = short_period ? S_OK
+                          : client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                               AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                                   AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                               buffer, 0, &want, nullptr);
         if (FAILED(hr)) {  // the device's own format, converted here
             client.Reset();
             found->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(client.GetAddressOf()));
@@ -326,7 +355,9 @@ struct sc_playback {
             UINT32 padding = 0;
             hr = client->GetCurrentPadding(&padding);
             // Low delay: the card is kept DIRECT_AHEAD_S ahead, not its whole buffer.
-            const UINT32 ahead = direct ? std::min(size, static_cast<UINT32>(rate * DIRECT_AHEAD_S)) : size;
+            const UINT32 ahead = !direct ? size
+                                 : short_period ? std::min(size, std::max(2 * short_period, static_cast<UINT32>(rate / 250)))
+                                                : std::min(size, static_cast<UINT32>(rate * DIRECT_AHEAD_S));
             if (SUCCEEDED(hr) && padding < ahead) {
                 const UINT32 frames = ahead - padding;
                 BYTE *data = nullptr;
