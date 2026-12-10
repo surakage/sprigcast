@@ -109,6 +109,8 @@ $engineDir = Join-Path $build "python\Lib\site-packages\sprigcast\engine"
 New-Item -ItemType Directory -Force $engineDir | Out-Null
 Copy-Item (Join-Path $build "core\Release\sprigcore.dll") $engineDir
 Copy-Item (Join-Path $build "core\Release\SprigCastCapture.exe") $engineDir
+# The engine reads ASIO audio interfaces with Steinberg's ASIO SDK headers (GPLv3 option): its license goes beside it.
+Copy-Item (Join-Path $root "native\third_party\asiosdk\LICENSE.txt") (Join-Path $engineDir "ASIO-SDK-LICENSE.txt")
 # The VST helper (native/vsthost, core/vst.py): VST3 plugins as a sound filter, each in a program of its own.
 cmake -S (Join-Path $root "native\vsthost") -B (Join-Path $build "vsthost") -A x64
 cmake --build (Join-Path $build "vsthost") --config Release --target SprigCastVst
