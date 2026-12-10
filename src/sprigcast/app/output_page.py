@@ -905,6 +905,26 @@ class RecordingTabs(QWidget):
         split_row.addWidget(self.split)
         split_row.addStretch(1)
         files_form.addRow(tt("Split files"), split_row)
+        # (creator list P1) the recording as just its sound: no picture, no video encoder (podcasts, music)
+        from sprigcast.app.segmented import Segmented
+
+        self.sound_only = Segmented([("off", "Off"), ("wav", "WAV"), ("flac", "FLAC"), ("mp3", "MP3")],
+                                    rec.sound_only)
+        self.sound_only.setStyleSheet(self.sound_only.styleSheet() + theme.pick_checked("QFrame#segmented QPushButton"))
+        self.sound_only.setAccessibleName(tt("Sound only"))
+        self.sound_only.setToolTip(tr("Record just the sound, with no picture: lighter, and ready for a podcast.\n"
+                                      "WAV is the best quality, FLAC is smaller with nothing lost, MP3 is smallest."))
+        only_row = QHBoxLayout()
+        only_row.addWidget(self.sound_only)
+        only_row.addStretch(1)
+        files_form.addRow(tt("Sound only"), only_row)
+        # (creator list P2) each mic as its own WAV beside the recording, after its filters, for editing
+        self.mic_files = Switch()
+        self.mic_files.setAccessibleName(tr("Also save each mic as its own WAV (for editing)"))
+        self.mic_files.setToolTip(tr("Each mic also gets its own WAV file beside the recording, after its filters "
+                                     "and volume, so you can fix one voice without the rest."))
+        self.mic_files.setChecked(rec.mic_files)
+        switch_row(files_form, tt("Each mic as its own WAV"), self.mic_files)
         for card in (files, picture):
             if card is not None:
                 card.setEnabled(not recording)
@@ -987,6 +1007,8 @@ class RecordingTabs(QWidget):
             self.source_record.apply_to(collection)
             collection.recording.same_as_stream = self.same_as_stream.isChecked()
             collection.recording.split_minutes, collection.recording.split_gb = self.split.currentData()
+            collection.recording.sound_only = self.sound_only.value() or "off"
+            collection.recording.mic_files = self.mic_files.isChecked()
         collection.recording.replay_seconds = self.clip_length.checkedId()
         collection.recording.clip_shapes = self.clip_shapes.checkedButton().property("shape")
         collection.recording.clips_on_start = self.clips_on_start.isChecked()
