@@ -2098,6 +2098,10 @@ class MainWindow(QMainWindow):
             order = menu.addMenu(tt("Order"))
             for key in ("front", "up", "down", "back"):
                 order.addAction(tt(acts[key]))
+            if item is not None:  # (user 2026-12-09) how this placement shows and hides (Root's leaf transitions)
+                from sprigcast.app.transition_card import menu as transition_menu
+
+                transition_menu(menu, [item], self._changed)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -5718,6 +5722,13 @@ class MainWindow(QMainWindow):
                 self._phone_event_wired = True
                 self._phone_event.connect(self._tell_phone_apps, Qt.ConnectionType.QueuedConnection)
             server.on_event = self._phone_event.emit  # phone.keyframe, phone.health: queued to this thread
+        if has_phone or "sprigcast.app.phone_usb" in sys.modules:
+            from sprigcast.app import phone_usb
+
+            # A phone plugged in by cable reaches the page and the Control API through adb reverse (only while
+            # adb already runs on this PC: app/phone_usb.py)
+            control = getattr(self, "control", None)
+            phone_usb.sync([getattr(server, "phone_port", 0), getattr(control, "port", 0)] if has_phone else [])
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -6254,6 +6265,11 @@ class MainWindow(QMainWindow):
             self._refresh_audio_soon()
         if changes.get("hidden"):
             self.statusBar().showMessage(tr("Hid {name} from the mixer. It still plays.", name=repr(config.name)), 5000)
+
+    def _on_audio_changed_now(self, source_id: str, changes: dict) -> None:
+        """A mixer change made for you (Stream doctor's Fix Level): saved, and the mixer shows it at once."""
+        self._on_audio_changed(source_id, changes)
+        self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
         # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
@@ -8783,6 +8799,13 @@ class MainWindow(QMainWindow):
             else:
                 leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
+                from sprigcast.app.transition_card import placements
+
+                # (user 2026-12-09) a plugin's own page picks how its leaf shows and hides (every placement)
+                from sprigcast.app.settings_dialog import _store_plugin
+
+                if _store_plugin(cls):
+                    more["transitions"] = placements(self.collection, config.id)
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
             try:
@@ -8793,6 +8816,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if getattr(dialog, "transitions", None) is not None:
+                dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":
                 self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following
@@ -12359,6 +12384,7 @@ class MainWindow(QMainWindow):
             camera_sizes=self._camera_sizes(),
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
+            set_sound=self._on_audio_changed_now,
         )
 
     def _follow_hdr(self) -> bool:
