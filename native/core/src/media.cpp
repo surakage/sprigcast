@@ -204,6 +204,27 @@ constexpr size_t LIVE_SOUND_FADE = 240;
 constexpr double LIVE_SOUND_UNHEARD_S = 0.5;     // its sound not asked for this long: not played, not kept
 constexpr int PHONE_INVALID_MAX = 500;         // reads in a row that aren't MPEG-TS before a phone's stream reopens
 constexpr double PHONE_NO_PICTURES_S = 6.0;    // a phone repeats a still screen every 0.25-0.5 s: this long is lost
+// A phone's stream that sends nothing gives up instead of waiting for ever (build 8, S25 HEVC screen share: after a
+// turn the reopened stream sat in "reading what the camera gives" for minutes with no picture, while each new
+// open would have asked the phone for a keyframe). Opening it and looking at what it carries get PHONE_OPEN_S in
+// all; after that a read waits PHONE_READ_LIMIT_US at most (a Wi-Fi stall shorter than that plays on as before).
+// Then it opens again in 2 s. Off switch: SPRIGCAST_NO_PHONE_READ_LIMIT=1.
+constexpr double PHONE_OPEN_S = 6.0;
+constexpr const char *PHONE_SENT_NOTHING = "nothing came from the phone while opening its stream; opening it again";
+constexpr const char *PHONE_READ_LIMIT_US = "15000000";
+
+// An off switch (NAME=1) set: asked at each open, so it can be flipped without a restart.
+bool switched_off(const char *name) {
+#ifdef _WIN32
+    char buffer[8] = {};
+    const DWORD n = GetEnvironmentVariableA(name, buffer, sizeof buffer);
+    return !(n == 0 || n >= sizeof buffer || buffer[0] == '0');
+#else
+    const char *value = std::getenv(name);
+    return !(!value || !*value || *value == '0');
+#endif
+}
+
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
@@ -404,6 +425,11 @@ struct Core : std::enable_shared_from_this<Core> {
     bool live = false;
     std::string device_format;
     std::atomic<bool> phone_stream{false};  // a phone's own stream (live MPEG-TS): rejoins on its own when it goes wrong
+    std::atomic<double> open_until{0.0};     // a phone's stream opening: given up at this time (0: no limit)
+    static int open_too_long(void *core) {   // FFmpeg asks while it waits (AVIOInterruptCB)
+        const double until = static_cast<Core *>(core)->open_until.load();
+        return until > 0.0 && now_s() > until ? 1 : 0;
+    }
     std::vector<std::pair<std::string, std::string>> device_choices;  // (input name, "key=value:..." options)
     double live_gap = 0;           // packets closer than this are skipped (a camera faster than wanted)
     std::string refusal_said;      // the modes a camera refused, as last logged (said again only when it changes)
@@ -1008,6 +1034,15 @@ void Core::open(Held &held, const std::string &file) {
             AVDictionary *opts = nullptr;
             if (!options.empty()) ff.av_dict_parse_string(&opts, options.c_str(), "=", ":", 0);
             ff.av_dict_set(&opts, "rtbufsize", rtbuf_size(options).c_str(), 0);
+            if (phone_stream.load() && !switched_off("SPRIGCAST_NO_PHONE_READ_LIMIT")) {
+                ff.av_dict_set(&opts, "rw_timeout", PHONE_READ_LIMIT_US, AV_DICT_DONT_OVERWRITE);
+                held.fmt = ff.avformat_alloc_context();
+                if (held.fmt) {
+                    held.fmt->interrupt_callback.callback = &Core::open_too_long;
+                    held.fmt->interrupt_callback.opaque = this;
+                    open_until.store(now_s() + PHONE_OPEN_S);
+                }
+            }
             r = ff.avformat_open_input(&held.fmt, name.c_str(), input, &opts);
             ff.av_dict_free(&opts);
             if (guarded) {
@@ -1035,6 +1070,10 @@ void Core::open(Held &held, const std::string &file) {
     } else {
         r = ff.avformat_open_input(&held.fmt, file.c_str(), nullptr, nullptr);
     }
+    if (r < 0 && open_until.exchange(0.0) > 0.0 && r == AVERROR_EXIT) {
+        held.fmt = nullptr;
+        throw Error(PHONE_SENT_NOTHING);
+    }
     if (r < 0) {
         held.fmt = nullptr;
         if (camera) {  // none opened: say which modes it refused and why, once (it is tried again every 2 s)
@@ -1055,6 +1094,7 @@ void Core::open(Held &held, const std::string &file) {
     }
     if (camera) sc::log_line(SC_LOG_INFO, "media: reading what the camera gives");
     r = ff.avformat_find_stream_info(held.fmt, nullptr);
+    if (open_until.exchange(0.0) > 0.0 && r == AVERROR_EXIT) throw Error(PHONE_SENT_NOTHING);
     if (r < 0) throw Error(av_text(r));
     held.vi = held.ai = held.di = -1;
     for (unsigned i = 0; i < held.fmt->nb_streams; ++i) {
@@ -1185,16 +1225,7 @@ void Core::open(Held &held, const std::string &file) {
 // A phone's own stream whose pictures don't say their colours (Android's encoder often leaves them out): read as an
 // HD picture's (BT.709), as players read an untagged HD video, not as BT.601, which turned the phone's reds and
 // greens a little off on the PC. SPRIGCAST_NO_PHONE_HD_COLOURS=1 reads them as BT.601 again. Asked at each open.
-bool phone_hd_colours_wanted() {
-#ifdef _WIN32
-    char buffer[8] = {};
-    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_NO_PHONE_HD_COLOURS", buffer, sizeof buffer);
-    return n == 0 || n >= sizeof buffer || buffer[0] == '0';
-#else
-    const char *value = std::getenv("SPRIGCAST_NO_PHONE_HD_COLOURS");
-    return !value || !*value || *value == '0';
-#endif
-}
+bool phone_hd_colours_wanted() { return !switched_off("SPRIGCAST_NO_PHONE_HD_COLOURS"); }
 
 // An untagged picture this big is HD (either way round: a phone's tall screen too).
 bool hd_size(int w, int h) { return std::max(w, h) >= 1280 || std::min(w, h) >= 720; }
