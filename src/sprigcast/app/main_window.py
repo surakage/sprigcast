@@ -3936,6 +3936,9 @@ class MainWindow(QMainWindow):
         canvas_id = self.collection.canvases[index].id
         if canvas_id == self.build_canvas:
             return
+        from sprigcast.app.inline_rename import finish_rename
+
+        finish_rename(self.scene_tree)  # (user 2026-12-09) a rename open on the other canvas's row keeps its name
         self._exit_in_place()
         self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
