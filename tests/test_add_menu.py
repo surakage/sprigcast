@@ -48,8 +48,8 @@ def test_add_menu_is_a_to_z_with_the_new_entries(tmp_path, monkeypatch):
         # User, 2026-11-20: professional names, and each entry adds one leaf (double-click picks what it shows)
         # Sounds are added from the Sound card's + (user, 2026-11-20), so they're not listed here
         # (0.6) Video Capture is Camera and Capture Card
-        assert middle == ["Browser", "Camera", "Capture Card", "Chat", "Color", "Display Capture", "Game Capture", "Image",
-                          "Mirror", "Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)", "Text", "Video File", "Window Capture"]
+        assert middle == ["Camera", "Capture Card", "Chat", "Color", "Display Capture", "Game Capture", "Image",
+                          "Mirror", "Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)", "Text", "Video File", "Web Pages", "Window Capture"]
         submenus = [a.text() for a in w.add_source_menu.actions() if a.menu() is not None]
         assert submenus == labels  # every kind opens to New… and what you have of it
         assert all(not a.icon().isNull() for a in w.add_source_menu.actions() if a.menu() is not None)
@@ -119,12 +119,12 @@ def test_add_puts_in_a_blank_leaf_and_double_click_picks_what_it_shows(tmp_path,
         w.selected_scene_id = "p"
         w._refresh_scenes()
         w._fill_add_source_menu()
-        for label in ("Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Browser"):
+        for label in ("Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Web Pages"):
             kind = next(k for n, k in __import__("sprigcast.app.main_window", fromlist=["x"]).BLANK_KINDS.items()
                         if n == label)
             w._add_blank(kind, label)
         added = {c.name: c for c in col.sources if c.settings.get("blank")}
-        assert set(added) == {"Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Browser"}
+        assert set(added) == {"Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Web Pages"}
         assert all(any(i.source == c.id for i in col.scene("p").items) for c in added.values())  # leaves now
         assert added["Window Capture"].settings["title"] == "" and added["Capture Card"].settings["name"] == ""
         assert added["Capture Card"].kind == "camera" and added["Capture Card"].settings["only"] == "card"

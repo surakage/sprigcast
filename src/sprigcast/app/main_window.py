@@ -404,15 +404,16 @@ class GearWatch(QObject):
 BLANK_KINDS = {
     "Application Audio": "app_audio", "Audio File": "media:sound",
     "Audio Input": "audio_input",
-    "Audio Output": "audio_output", "Browser": "browser", "Camera": "camera:camera", "Capture Card": "camera:card",
+    "Audio Output": "audio_output", "Camera": "camera:camera", "Capture Card": "camera:card",
     "Chat": "chat", "Color": "color",
     "Display Capture": "display_capture", "Game Capture": "game_capture", "Image": "image",
     "Phone Camera": "browser:phone", "Phone Screen (USB)": "android_screen",
     "Phone Screen (Wi-Fi)": "browser:phone_screen", "Text": "text",
-    "Video File": "media:video", "Window Capture": "window_capture",
+    "Video File": "media:video", "Web Pages": "browser",  # (user 2026-12-09) was "Browser"
+    "Window Capture": "window_capture",
 }
 # (0.6) Video Capture became Camera and Capture Card: a blank leaf saved by an older build still gets its name
-BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen"}
+BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser"}
 def kind_here(kind: str) -> bool:
     """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""
     if kind in ("display_capture", "window_capture"):
@@ -470,7 +471,7 @@ BLANK_TIPS = {
     "Audio File": "Music or a sound clip from your PC: a leaf that plays while its bloom is on air, with its strip in Sound",
     "Audio Input": "A mic: plays in every bloom unless you pick some",
     "Audio Output": "Everything a speaker or headset plays",
-    "Browser": "A web page: alerts, widgets, overlays",
+    "Web Pages": "A web page: alerts, widgets, overlays",
     "Display Capture": "A whole screen",
     "Game Capture": "A game: the full-screen one in front, or a game's window. Its sound comes with it",
     "Mirror": "Show a leaf from another bloom here too. It's the same leaf: change one, both change",
@@ -7532,7 +7533,7 @@ class MainWindow(QMainWindow):
         if kind == "browser":
             from sprigcast.app.web_page_dialog import WebPageDialog
 
-            dialog = WebPageDialog("New web page", defaults, self, primary="Add")
+            dialog = WebPageDialog("New Web Page", defaults, self, primary="Add")
         elif kind == "text":
             from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
@@ -8583,7 +8584,8 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.web_page_dialog import WebPageDialog
 
                 host = self.browser_host
-                dialog = WebPageDialog(config.name, config.settings, self,
+                # (user 2026-12-09) Browser is Web Pages now: a leaf still on the old default name says Web Page
+                dialog = WebPageDialog("Web Page" if config.name == "Browser" else config.name, config.settings, self,
                                        on_reload=(lambda: host.reload(config.id)) if host else None,
                                        on_interact=(lambda card: self._interact(config.id, card)) if host else None)
             elif config.kind == "media":
