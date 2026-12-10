@@ -1,5 +1,7 @@
 """Phone chat (Tools → Phone Chat): chat lines out to apps, chat.recent, the /phone page and its window."""
 
+import re
+
 import pytest
 from PySide6.QtCore import QObject, Signal
 from test_control_api import FakeHost, _collection, _qt
@@ -203,10 +205,14 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
                                                 settings={"phone": "abc123", "url": ""}))
     api = NativeApi(host)
     out = api.run("phone.cameras", {})
+    from sprigcast.app.phone_server import stream_caps
+
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
-                                "live": False, "state": "", "paired": False}]}
+                                "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
+                                "streamCaps": stream_caps(), "battery": None, "onAir": False}], "pcId": srv.pc_id(), "usb": False}
+    assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
-    assert got["key"] and got["url"] == ""  # no page running here: no address yet
+    assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet
     with srv.lock:
         assert srv.knows("abc123", got["key"]) and not srv.knows("abc123", "other")
     assert api.run("phone.cameras", {})["cameras"][0]["paired"]
@@ -215,6 +221,86 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
         assert not srv.knows("abc123", got["key"])
     with pytest.raises(ApiError):
         api.run("phone.cameraKey", {"source": "Mic"})  # not a Phone Camera leaf
+
+
+def test_phone_tally_says_when_the_leaf_is_on_air(tmp_path, monkeypatch):
+    """Briar's phone list (user "All" 2026-12-10): the phone shows On Air while its leaf shows in a bloom on air
+    and SprigCast is live or recording; not while it only sits in a bloom off air or nothing is sent."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SceneItem, SourceConfig
+
+    monkeypatch.setattr(phone_camera, "_server", PhoneServer(tmp_path))
+    host = FakeHost(_collection())
+    col = host.collection
+    col.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser", settings={"phone": "abc123"}))
+    col.sources.append(SourceConfig(id="phone-2", name="Phone Two", kind="browser", settings={"phone": "def456"}))
+    next(s for s in col.scenes if s.id == "p-frame").items.append(SceneItem(source="phone-1"))  # in a sprig on air
+    next(s for s in col.scenes if s.id == "brb-h").items.append(SceneItem(source="phone-2"))  # off air
+    api = NativeApi(host)
+    assert phone_camera.on_air_codes(col, False) == set()
+    assert [c["onAir"] for c in api.run("phone.cameras", {})["cameras"]] == [False, False]  # nothing sent
+    host.rec = {"seconds": 3.0, "path": "", "paused": False}
+    assert phone_camera.on_air_codes(col, True) == {"abc123"}
+    assert [c["onAir"] for c in api.run("phone.cameras", {})["cameras"]] == [True, False]
+    col.active_scenes["horizontal"] = "brb-h"
+    assert phone_camera.on_air_codes(col, True) == {"abc123", "def456"}  # (the vertical Chatting still shows the sprig)
+    # bloom (Briar's leaf cards): the bloom on air showing it, else the first holding it; none: left out
+    names = {s.id: s.name for s in col.scenes}
+    cards = api.run("phone.cameras", {})["cameras"]
+    assert cards[1]["bloom"] == names["brb-h"]
+    assert cards[0]["bloom"] in {names[i] for i in col.active_scenes.values()}  # its sprig shows in one on air
+    col.sources.append(SourceConfig(id="phone-3", name="Phone Three", kind="browser", settings={"phone": "ghi789"}))
+    assert "bloom" not in api.run("phone.cameras", {})["cameras"][2]
+    assert phone_camera.blooms_of(col, []) == {}
+
+
+def test_phone_thumb_and_stream_marker(tmp_path, monkeypatch):
+    """phone.thumb: a small JPEG of the leaf, made off the window's thread; stream.marker says where it went."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.control.native import Later
+    from sprigcast.core.scene import SourceConfig
+
+    monkeypatch.setattr(phone_camera, "_server", PhoneServer(tmp_path))
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
+                                                settings={"phone": "abc123"}))
+    asked = []
+
+    def phone_thumb_later(source_id, max_side):
+        asked.append((source_id, max_side))
+        return Later(lambda: {"width": 90, "height": 160, "jpeg": "AAA"}, lambda future: future.result())
+
+    host.phone_thumb_later = phone_thumb_later
+    api = NativeApi(host)
+    api.later_ok = True
+    later = api.run("phone.thumb", {"code": "abc123"})
+    from concurrent.futures import Future
+
+    done = Future()
+    done.set_result(later.job())
+    assert later.then(done) == {"width": 90, "height": 160, "jpeg": "AAA"} and asked == [("phone-1", 160)]
+    with pytest.raises(ApiError):
+        api.run("phone.thumb", {"code": "nope"})
+    with pytest.raises(ApiError):
+        api.run("phone.thumb", {"code": "abc123", "maxSide": 4000})
+    nothing = Later(lambda: None, lambda future: future.result())
+    host.phone_thumb_later = lambda _s, _m: nothing
+    later = api.run("phone.thumb", {"code": "abc123"})
+    done = Future()
+    done.set_result(None)
+    with pytest.raises(ApiError):
+        later.then(done)  # not drawing: said
+    marks = []
+    host.mark_moment = lambda label: marks.append(label) or (None, ["recording", "twitch"])
+    assert api.run("stream.marker", {"label": "Clutch"}) == {"ok": True, "where": ["recording", "twitch"]}
+    host.mark_moment = lambda label: ("Not recording.", [])
+    with pytest.raises(ApiError, match="Not live on Twitch or recording"):
+        api.run("stream.marker", {})
+    assert marks == ["Clutch"]
 
 
 def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
@@ -230,9 +316,14 @@ def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
     assert NativeApi(host).run("phone.cameras", {})["cameras"][0]["kind"] == "screen"
 
 
-def test_phone_cameras_with_none():
+def test_phone_cameras_with_none(tmp_path, monkeypatch):
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
     api = NativeApi(FakeHost(_collection()))
-    assert api.run("phone.cameras", {}) == {"cameras": []}
+    assert api.run("phone.cameras", {}) == {"cameras": [], "pcId": srv.pc_id(), "usb": False}  # (the app keeps it for mDNS)
 
 
 def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
@@ -302,3 +393,48 @@ def test_the_window_sends_chat_to_apps(tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_the_phone_says_how_its_battery_is(tmp_path, monkeypatch):
+    """Phone-link item 14 (user "All" 2026-12-10): the companion app sends its battery; the leaf shows it."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SourceConfig
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
+                                                settings={"phone": "abc123", "url": ""}))
+    api = NativeApi(host)
+    assert api.run("phone.cameras", {})["cameras"][0]["battery"] is None and srv.battery_words("abc123") == ""
+    assert api.run("phone.update", {"code": "abc123", "battery": {"pct": 54.4, "charging": True}}) == {}
+    assert api.run("phone.cameras", {})["cameras"][0]["battery"] == {"pct": 54, "charging": True}
+    assert srv.battery_words("abc123") == "Battery 54%, charging"
+    api.run("phone.update", {"code": "abc123", "battery": {"pct": 9}})
+    assert srv.battery_words("abc123") == "Battery 9%"
+    for bad in ({"code": "nope"}, {"code": "abc123", "battery": {"pct": 140}},
+                {"code": "abc123", "battery": {"pct": True}}):
+        with pytest.raises(ApiError):
+            api.run("phone.update", bad)
+    assert "phone.update" in FEATURES and "phone.link" in FEATURES
+
+
+def test_thumb_is_a_small_jpeg():
+    import base64
+
+    import numpy as np
+
+    _qt()
+    from sprigcast.app import screenshot
+
+    class Engine:
+        def grab_source(self, source_id, back):
+            picture = np.zeros((1280, 720, 4), np.uint8)
+            picture[..., 0] = picture[..., 3] = 255
+            back(picture)
+
+    shot = screenshot.thumb(Engine(), "phone-1", 160)
+    assert (shot["width"], shot["height"]) == (90, 160)
+    assert base64.b64decode(shot["jpeg"])[:2] == b"\xff\xd8"  # JPEG

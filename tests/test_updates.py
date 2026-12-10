@@ -614,3 +614,90 @@ def test_a_staged_release_reaches_testers_first():
     assert update.pick([plain, test, r], update.BOTH) is r
     assert update.pick([plain, test, r], update.TESTS) is r
     assert update.pick([plain, test, r], update.STABLE) is plain
+
+
+def test_settings_offers_go_back_when_a_version_is_kept(qt, monkeypatch):
+    """(S3) Updates shows Go Back to <the kept version>, asks first, then the window closes SprigCast and swaps;
+    off while live or recording, hidden when nothing is kept."""
+    import keyring
+
+    from sprigcast import go_back
+    from sprigcast.app import message
+    from sprigcast.app.settings_window import SettingsWindow
+    from sprigcast.core.scene import Canvas, SceneCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+
+    def window(kept, **kw):
+        monkeypatch.setattr(go_back, "kept", lambda app=None: kept)
+        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", audio_devices={}, **kw)
+        w.check_updates_button  # noqa: B018 - makes the Updates card
+        return w
+
+    assert window(None).go_back_button is None
+    kept = go_back.Kept("Beta 0.6 test build 7", "2026-12-10 05:40:00")
+    w = window(kept)
+    assert w.go_back_button.text() == "Go Back to Beta 0.6 test build 7" and w.go_back_button.isEnabled()
+    asked, wanted = [], []
+    w.go_back_requested.connect(lambda: wanted.append(1))
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: asked.append(a[1]) or False)
+    w.go_back_button.click()
+    assert asked == ["Go Back a Version"] and not wanted  # Stay: nothing happens
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: True)
+    w.go_back_button.click()
+    assert wanted == [1]
+    live = window(kept, streaming=True)
+    assert not live.go_back_button.isEnabled()
+
+
+def test_back_to_stable_offers_the_stable_version_and_pins_it(qt, monkeypatch):
+    """(user 2026-12-10 "add rollback to stable build") a test build's Go Back to Stable: the newest stable version
+    goes in the update pop-up as a go-back; going ahead pins that release (no newer test build swapped in) and
+    updates follow Stable from then on."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import updates
+
+    updater, _state, _shown, messages = _updater(qt, monkeypatch)
+    offered = []
+    monkeypatch.setattr(updater, "show_prompt", lambda release, back=False: offered.append((release, back)))
+    stable = update.release_from_json(_release_json("0.5.0"))
+    updater._on_stable_found(stable, "")
+    assert offered == [(stable, True)]
+    updater._on_stable_found(None, "")
+    assert messages == ["Couldn't go back to stable"]
+    QSettings().setValue(updates.CHANNEL, update.TESTS)
+    monkeypatch.setattr(updater, "_download_worker", lambda release: None)
+    updater._go(stable, pinned=True)
+    updater._download_thread.join(2)
+    assert updater._pinned and QSettings().value(updates.CHANNEL) == update.STABLE
+
+
+def test_settings_offers_go_back_to_stable_on_a_test_build(qt, monkeypatch):
+    import keyring
+
+    from sprigcast import go_back
+    from sprigcast.app.settings_window import SettingsWindow
+    from sprigcast.core.scene import Canvas, SceneCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    monkeypatch.setattr(go_back, "kept", lambda app=None: None)
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+
+    def window(test, **kw):
+        monkeypatch.setattr(update, "is_test_copy", lambda stamp=None: test)
+        monkeypatch.setattr(update, "private_copy", lambda stamp=None: False)
+        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", audio_devices={},
+                           check_updates=lambda: None, **kw)
+        w.check_updates_button  # noqa: B018 - makes the Updates card
+        return w
+
+    assert window(False).stable_button is None
+    w = window(True)
+    asked = []
+    w.back_to_stable_requested.connect(lambda: asked.append(1))
+    assert w.stable_button.text() == "Go Back to Stable" and w.stable_button.isEnabled()
+    w.stable_button.click()
+    assert asked == [1]
+    assert not window(True, recording=True).stable_button.isEnabled()

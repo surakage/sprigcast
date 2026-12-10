@@ -10,8 +10,14 @@ import 'scanner_error.dart';
 import 'theme.dart';
 
 class PairScreen extends StatefulWidget {
-  const PairScreen({super.key, required this.onPair, this.problem, this.camera = true});
+  const PairScreen({super.key, required this.onPair, this.problem, this.camera = true, this.onGuest, this.onGoLive});
   final void Function(String host, int port, String code) onPair;
+
+  /// Join someone else's stream as a guest (their Guest link), no pairing needed.
+  final VoidCallback? onGuest;
+
+  /// Go Live On Phone: stream from this phone alone with your own keys, no PC needed.
+  final VoidCallback? onGoLive;
   final String? problem;
   final bool camera;
 
@@ -108,6 +114,24 @@ class _PairScreenState extends State<PairScreen> {
                 child: Text(
                   typing ? 'Scan The Code Instead' : 'Type The Code Instead',
                   style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+                ),
+              ),
+            if (widget.onGuest != null)
+              TextButton(
+                key: const Key('joinAsGuest'),
+                onPressed: widget.onGuest,
+                child: Text(
+                  'Join Someone\'s Stream As A Guest',
+                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
+                ),
+              ),
+            if (widget.onGoLive != null)
+              TextButton(
+                key: const Key('goLiveOnPhone'),
+                onPressed: widget.onGoLive,
+                child: Text(
+                  'Go Live From This Phone Only',
+                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
                 ),
               ),
             SizedBox(height: 6),

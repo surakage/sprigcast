@@ -51,8 +51,8 @@ TAB_STYLE = (  # a place's tab: its logo on the dark strip; the shown one sits o
     "QPushButton { background: transparent; border: none; border-radius: 10px; padding: 7px 8px; font-weight: 700;"
     f" color: {theme.MUTED}; }}"
     f"QPushButton:hover {{ background: {theme.RAISED}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
-    f"QPushButton:focus {{ border: 1px solid {theme.ACCENT}; }}")
+    + theme.pick_checked("QPushButton")  # the brand's silver pick (user 2026-12-10)
+    + f"QPushButton:focus {{ border: 1px solid {theme.ACCENT}; }}")
 LABEL_W = 92
 THUMB_W, THUMB_H = 64, 36  # the thumbnail's small picture (V1)
 THUMB_EMPTY = (f"background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {theme.SELECT_BG}, stop:1 {theme.CHROME});"

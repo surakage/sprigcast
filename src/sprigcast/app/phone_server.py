@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -47,8 +48,12 @@ log = logging.getLogger(__name__)
 PHONE_PORT = 4466  # the phone's page (HTTPS, home network); the next free one when taken
 VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
-STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60,  # what a phone may send to /stream (Oak's engine reads it)
+               "kinds": ["screen", "camera"]}  # X-Stream values it takes (camera: Hemlock idea 1, 2026-12-10)
+# A phone that finds no "camera" in kinds (an older SprigCast) keeps sending its camera by WebRTC to the leaf's page.
+STREAM_KINDS = ("screen", "camera")
 # Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
+
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 # A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
 # REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
@@ -70,7 +75,24 @@ PAUSE_S = 30.0  # and pairing waits this long
 VIEW_QUIET_S = 5.0  # the leaf's page asks every half second: this long without, it isn't running
 WRONG_S = 1.0  # each wrong code is answered this late
 TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this often per leaf code
+# Phone link (user "All" 2026-12-10, /mnt/project-files/root/phone-link-protocol.md): the apps hear these over the
+# Control API socket they already hold (event group "phone"), instead of asking.
+KEYFRAME_EVERY_S = 1.0  # phone.keyframe: at most this often per leaf (sent when the engine opens a phone's stream)
+HEALTH_EVERY_S = 1.0  # phone.health: while a stream is open and behind (and once more when it has caught up)
+SKIP_FOR_S = 3.0  # after the engine missed some of the picture: its packets wait this long at most for a keyframe
+SOUND_GAP_SAY_MS = 200  # phone.health also goes out while sound and picture arrive this far apart
+PAUSED_AFTER_S = 1.5  # a phone camera stream (cameras always send) quiet this long while open: paused on the phone
+LOW_BATTERY = 15  # percent: said once in the log (not charging), so a report shows why a phone stopped
 KEYS_KEPT = 8  # phones paired with one leaf
+
+
+def stream_caps() -> dict:
+    """STREAM_CAPS, plus "rotation": the engine reads the phone's turn notes (native/core/src/phone_turn.h), so the
+    phone sends its pictures as its screen makes them and only says which way it is turned (no new size, so no
+    encoder restart, on a turn). SPRIGCAST_NO_PHONE_TURN_NOTES=1 leaves it out: the phone turns them itself."""
+    if os.environ.get("SPRIGCAST_NO_PHONE_TURN_NOTES", "") not in ("", "0"):
+        return dict(STREAM_CAPS)
+    return {**STREAM_CAPS, "rotation": ["sprg1"]}
 
 
 def new_pin() -> str:
@@ -123,6 +145,7 @@ class Session:
         self.video_at = 0.0
         self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
         self.unheard_said = False  # "no leaf page is asking" logged for this run of unanswered offers
+        self.battery: tuple[int, bool] | None = None  # (percent, charging), as the app said (phone.update)
 
 
 def _plain_ssl_context() -> type:
@@ -255,18 +278,75 @@ class _Server(ThreadingHTTPServer):
         log.exception("phone camera: a request to the %s failed", page)
 
 
+def pes_start(packet) -> tuple[int, int, int | None] | None:
+    """A TS packet that starts a PES packet: (pid, stream id, its PTS in 90 kHz or None); else None."""
+    if len(packet) < TS_PACKET or packet[0] != 0x47 or not packet[1] & 0x40:
+        return None
+    pid = ((packet[1] & 0x1F) << 8) | packet[2]
+    at = 4
+    if packet[3] & 0x20:  # an adaptation field first
+        at += 1 + packet[4]
+    if not packet[3] & 0x10 or at + 9 > TS_PACKET or packet[at:at + 3] != b"\x00\x00\x01":
+        return None
+    stream_id = packet[at + 3]
+    pts = None
+    if packet[at + 7] & 0x80 and at + 14 <= TS_PACKET:
+        b = packet[at + 9:at + 14]
+        pts = ((b[0] >> 1) & 7) << 30 | b[1] << 22 | (b[2] >> 1) << 15 | b[3] << 7 | b[4] >> 1
+    return pid, stream_id, pts
+
+
+def pmt_video(packet) -> tuple[int, bool] | None:
+    """A TS packet holding a program map: its video's (PID, HEVC rather than H.264), or None."""
+    if len(packet) < TS_PACKET or packet[0] != 0x47 or not packet[1] & 0x40 or not packet[3] & 0x10:
+        return None
+    at = 4 + (1 + packet[4] if packet[3] & 0x20 else 0)
+    if at >= TS_PACKET:
+        return None
+    at += 1 + packet[at]  # the pointer field
+    if at + 12 > TS_PACKET or packet[at] != 0x02:
+        return None
+    end = min(TS_PACKET - 4, at + 3 + (((packet[at + 1] & 0x0F) << 8) | packet[at + 2]) - 4)  # (less the CRC)
+    at += 12 + (((packet[at + 10] & 0x0F) << 8) | packet[at + 11])
+    while at + 5 <= end:
+        kind = packet[at]
+        pid = ((packet[at + 1] & 0x1F) << 8) | packet[at + 2]
+        if kind in (0x1B, 0x24):  # H.264, HEVC
+            return pid, kind == 0x24
+        at += 5 + (((packet[at + 3] & 0x0F) << 8) | packet[at + 4])
+    return None
+
+
+def starts_keyframe(packet, hevc: bool | None) -> bool:
+    """This video TS packet starts a picture a decoder can begin at: its adaptation field says random access, or
+    its first bytes hold an SPS/IDR (H.264) or a VPS/SPS/IRAP (HEVC; phones put those first in a keyframe). With
+    the codec unknown, only H.264's are looked for (no HEVC header byte reads as one of them)."""
+    if packet[3] & 0x20 and packet[4] and packet[5] & 0x40:
+        return True
+    payload = bytes(packet[4 + (1 + packet[4] if packet[3] & 0x20 else 0):])
+    at = payload.find(b"\x00\x00\x01", 3)  # (past the PES start code)
+    while 0 <= at < len(payload) - 3:
+        nal = payload[at + 3]
+        if (nal >> 1) & 0x3F in (16, 17, 18, 19, 20, 21, 32, 33) if hevc else nal & 0x1F in (5, 7):
+            return True
+        at = payload.find(b"\x00\x00\x01", at + 3)
+    return False
+
+
 class StreamRelay:
     """A phone's screen or camera stream (MPEG-TS) handed to the engine as it comes: a listener on 127.0.0.1 with
     a port of its own that one client (the leaf's engine player) reads. Nothing is decoded or kept in Python: a
     piece with no client to take it, or that the client doesn't take within STREAM_SEND_S, is dropped (Oak, 0.6:
     the phone's video decoded in the native engine, not a browser page)."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_open=None) -> None:
+        self.on_open = on_open  # called (relay thread) each time the engine opens the stream: it wants a keyframe
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port = self._listener.getsockname()[1]
         self._client: socket.socket | None = None
         self._lock = threading.Lock()
         self.stream = 0  # the phone stream sending now: a newer one takes over
+        self.kind = ""  # what it says it is (X-Stream): "screen", "camera", or "picture" when it doesn't say
         self.sent = self.dropped = 0
         self._recent: list[tuple[float, int, int, float]] = []  # (when, bytes, dropped, seconds blocked) last 2 s
         self.open = 0  # /stream requests sending now
@@ -278,6 +358,13 @@ class StreamRelay:
         self._first = b""  # the stream's first bytes, for the log
         self._drop_bytes = self._drop_count = 0
         self._drop_wait = self._drop_logged = 0.0
+        self.video_pid = -1  # the picture's TS packets (the program map, or the first video PES, says which)
+        self.hevc: bool | None = None  # the picture's codec, as the program map says (None: not known)
+        self._map_looks = 0  # pieces looked through for the program map
+        self._skip_until = 0.0  # the engine missed some picture: its packets wait for a keyframe until then
+        self.skipped = 0  # picture packets left out so the decoder starts clean (bytes)
+        self._times: dict[str, tuple[int, float]] = {}  # "video"/"audio": (newest PTS, when it came), sampled
+        self._sampled_at = 0.0
         threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
 
     def _accept(self) -> None:
@@ -291,6 +378,11 @@ class StreamRelay:
                 old, self._client = self._client, client  # one reader: the newest
             if old is not None:
                 old.close()
+            if self.on_open is not None:
+                try:
+                    self.on_open()
+                except Exception:  # noqa: BLE001 (asking for a keyframe is a nicety)
+                    log.debug("phone camera: asking for a keyframe failed", exc_info=True)
 
     def begin(self) -> int:
         with self._lock:
@@ -298,6 +390,8 @@ class StreamRelay:
             self._carry = b""
             self._synced = False
             self._looked, self._first = 0, b""
+            self.video_pid, self.hevc, self._skip_until, self._times = -1, None, 0.0, {}
+            self._map_looks = 0
             return self.stream
 
     def send(self, stream: int, piece: bytes) -> bool:
@@ -317,8 +411,12 @@ class StreamRelay:
                 self._carry = data[whole:]
             else:
                 self._carry, whole = data, 0  # nothing to hand on until the first packet
-        data = memoryview(data)[:whole]
         start = time.monotonic()
+        looking = self.video_pid < 0 or (self.hevc is None and self._map_looks < 200)  # (a few seconds at most)
+        if whole and (self._skip_until or looking or start - self._sampled_at >= 1.0):
+            self._map_looks += looking
+            data, whole = self._look_through(data, whole, start)
+        data = memoryview(data)[:whole]
         done = 0
         if client is not None:
             try:
@@ -352,7 +450,79 @@ class StreamRelay:
                 self._recent.pop(0)
         if dropped:
             self._said_drop(dropped, now - start, client is None)
+            if client is not None and self.video_pid >= 0 and not self._skip_until:
+                # The decoder lost part of a picture: everything up to the next keyframe would smear. Its picture
+                # packets wait for one (sound goes on), and the phone is asked for one now.
+                self._skip_until = now + SKIP_FOR_S
+                if self.on_open is not None:
+                    try:
+                        self.on_open()
+                    except Exception:  # noqa: BLE001 (asking for a keyframe is a nicety)
+                        log.debug("phone camera: asking for a keyframe failed", exc_info=True)
         return True
+
+    def _look_through(self, data: bytes, whole: int, now: float) -> tuple[bytes, int]:
+        """The whole packets of a piece, looked through: which PID is the picture, the newest picture and sound
+        times (about once a second), and, while skipping to a keyframe, the picture's packets left out until one."""
+        sample = now - self._sampled_at >= 1.0
+        if sample:
+            self._sampled_at = now
+        skipping = bool(self._skip_until)
+        if skipping and now > self._skip_until:
+            self._skip_until, skipping = 0.0, False  # no keyframe came: the picture goes on as it is
+            log.info("phone camera: no keyframe came within %.0f s after a dropout; the picture goes on", SKIP_FOR_S)
+        if not sample and not skipping and self.video_pid >= 0 and (self.hevc is not None or self._map_looks >= 200):
+            return data, whole
+        kept = bytearray() if skipping else None
+        view = memoryview(data)
+        for at in range(0, whole, TS_PACKET):
+            packet = view[at:at + TS_PACKET]
+            start = pes_start(packet) if packet[1] & 0x40 else None
+            if start is None and self.hevc is None and packet[1] & 0x40:
+                found = pmt_video(packet)
+                if found is not None:
+                    self.video_pid, self.hevc = found
+            if start is not None:
+                pid, stream_id, pts = start
+                video = 0xE0 <= stream_id <= 0xEF
+                if video and self.video_pid < 0:
+                    self.video_pid = pid
+                if sample and pts is not None and (video or 0xC0 <= stream_id <= 0xDF or stream_id == 0xBD):
+                    self._times["video" if video else "audio"] = (pts, now)
+            if kept is not None:
+                pid = ((packet[1] & 0x1F) << 8) | packet[2]
+                if skipping and pid == self.video_pid:
+                    if start is not None and starts_keyframe(packet, self.hevc):
+                        skipping = False
+                        self._skip_until = 0.0
+                        log.info("phone camera: the picture starts again at a keyframe after a dropout "
+                                 "(%d KB of damaged picture left out)", self.skipped // 1024)
+                    else:
+                        self.skipped += TS_PACKET
+                        continue
+                kept += packet
+        if kept is None:
+            return data, whole
+        return bytes(kept), len(kept)
+
+    def sound_behind_ms(self) -> int | None:
+        """How much later the phone's sound arrives than its picture of the same moment (ms; negative: earlier),
+        from the newest times sampled; None without both in the last 3 s."""
+        video, audio = self._times.get("video"), self._times.get("audio")
+        now = time.monotonic()
+        if video is None or audio is None or now - video[1] > 3.0 or now - audio[1] > 3.0:
+            return None
+        # Each stream's moment 0 arrived at (when it came - its time): the gap between those two.
+        gap = (audio[1] - audio[0] / 90000.0) - (video[1] - video[0] / 90000.0)
+        if abs(gap) > 60.0:  # times that wrapped or restarted: nothing sensible to say
+            return None
+        return int(round(gap * 1000))
+
+    def paused(self) -> bool:
+        """A camera stream still open but quiet: the phone paused it (its app went to the background, the camera
+        was taken). A screen sends nothing while it doesn't change, so it is never said to be paused."""
+        return self.open > 0 and self.kind == "camera" and self.last > 0 and \
+            time.monotonic() - self.last >= PAUSED_AFTER_S
 
     def _said_drop(self, dropped: int, waited: float, no_reader: bool) -> None:
         """Dropped stream in the log: the first drop at once, then a total at most every STREAM_DROP_LOG_S."""
@@ -423,6 +593,11 @@ class PhoneServer:
         # that same first frame. Waiting for its 250 ms look and then a whole save left an iPhone's turned picture in
         # the old box for 0.5-0.7 s (Hawthorn/user, 0.6 build 5: "vertical for a second holds horizontal").
         self.on_new_size = None
+        # on_event(name, data): a phone-link event for the apps (phone.keyframe, phone.health), from any thread; the
+        # window queues it to the Control API. None: nobody is told (the phones fall back to asking).
+        self.on_event = None
+        self._keyframe_at: dict[str, float] = {}
+        self._fingerprint = ""
         self.phone_port = 0
         self.view_port = 0
         self.address = None
@@ -477,9 +652,10 @@ class PhoneServer:
         self.address = lan_address()
         cert, key = self._certificate()
         context.load_cert_chain(cert, key)
-        phone = self._listen("0.0.0.0", PHONE_PORT, context)
+        phone = self._listen("0.0.0.0", self._kept_port(), context)
         view = self._listen("127.0.0.1", VIEW_PORT, None)
         self.phone_port, self.view_port = phone.server_address[1], view.server_address[1]
+        self._keep(port=self.phone_port)
         for server, name in ((phone, "phone page"), (view, "phone view")):
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, name=name,
                              daemon=True).start()
@@ -503,6 +679,12 @@ class PhoneServer:
     def phone_url(self, code: str) -> str:
         """What the QR code says: this PC's page for the phone (empty without a home network)."""
         return f"https://{self.address}:{self.phone_port}/phone/{code}" if self.address and self.phone_port else ""
+
+    def qr_url(self, code: str) -> str:
+        """phone_url with the certificate's fingerprint after # (never sent over the network: an app scanning it
+        pins it, a browser ignores it). Apps given url by the Control API get fingerprint beside it instead."""
+        url, fp = self.phone_url(code), self.fingerprint()
+        return f"{url}#fp={fp}" if url and fp else url
 
     def view_url(self, code: str, screen: bool = False) -> str:
         """The leaf's page. screen: a Phone Screen leaf, whose page keeps the last picture while the link holds."""
@@ -612,6 +794,12 @@ class PhoneServer:
                 return None
             return s.video
 
+    def paused(self, code: str) -> bool:
+        """Its phone paused the camera (still connected, sending nothing): said on the leaf's pop-up."""
+        with self.lock:
+            relay = self.relays.get(code)
+        return relay is not None and relay.paused()
+
     def connected(self, code: str) -> bool:
         with self.lock:
             s = self.sessions.get(code)
@@ -631,27 +819,90 @@ class PhoneServer:
             return server
         raise last or OSError("no free port")
 
+    def _note(self) -> dict:
+        """phone.json: the certificate's end, the port it last had, this PC's id for the apps."""
+        try:
+            about = json.loads((self.folder / "phone.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return about if isinstance(about, dict) else {}
+
+    def _keep(self, **values) -> None:
+        about = {**self._note(), **values}
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / "phone.json").write_text(json.dumps(about), "utf-8")
+        except OSError as exc:
+            log.warning("phone camera: couldn't keep %s: %s", ", ".join(values), exc)
+
+    def _kept_port(self) -> int:
+        """The phone page's port from last time (a linked phone finds it there), else PHONE_PORT."""
+        port = self._note().get("port")
+        return port if isinstance(port, int) and 1024 <= port <= 65535 else PHONE_PORT
+
+    def pc_id(self) -> str:
+        """This PC's id for the apps (pcId, mDNS id=): 16 hex, made once and kept."""
+        kept = self._note().get("pcId")
+        if isinstance(kept, str) and re.fullmatch(r"[0-9a-f]{16}", kept):
+            return kept
+        made = secrets.token_hex(8)
+        self._keep(pcId=made)
+        return made
+
+    def fingerprint(self) -> str:
+        """SHA-256 of the page's certificate (DER) as lowercase hex: the apps pin it. "" before the first start."""
+        if self._fingerprint:
+            return self._fingerprint
+        try:
+            pem = (self.folder / "phone.crt").read_text("ascii")
+        except OSError:
+            return ""
+        self._fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+        return self._fingerprint
+
     def _certificate(self) -> tuple[Path, Path]:
-        """The kept certificate, made again when it's missing, near its end, or for another home address."""
+        """The kept certificate, made again only when it's missing or near its end: not when the home address
+        changes, since the apps pin it (phone-link-protocol.md) and a new one meant linking the phone again. It
+        stays under 398 days (phones refuse longer ones), and the apps learn a renewed one from phone.cameras."""
         from sprigcast.core import selfsigned
 
         self.folder.mkdir(parents=True, exist_ok=True)
-        cert, key, note = self.folder / "phone.crt", self.folder / "phone.key", self.folder / "phone.json"
+        cert, key = self.folder / "phone.crt", self.folder / "phone.key"
         want = self.address or ""
-        try:
-            about = json.loads(note.read_text("utf-8"))
-            fresh = about.get("address") == want and about.get("until", 0) > time.time() + 7 * 86400
-        except (OSError, ValueError):
-            fresh = False
+        until = self._note().get("until", 0)
+        fresh = isinstance(until, (int, float)) and until > time.time() + 7 * 86400
         if not (fresh and cert.is_file() and key.is_file()):
             pem, private = selfsigned.make([want] if want else [])
             cert.write_text(pem, "ascii")
             key.write_text(private, "ascii")
-            note.write_text(json.dumps({"address": want, "until": time.time() + 390 * 86400}), "utf-8")
+            self._keep(address=want, until=time.time() + 390 * 86400)
+            self._fingerprint = ""
             log.info("phone camera: made the page's certificate")
         return cert, key
 
     # Requests (server threads) ------------------------------------------------------------------------
+
+    def note_status(self, code: str, battery: tuple[int, bool] | None) -> None:
+        """What the companion app says about its phone (phone.update): its battery for now."""
+        with self.lock:
+            session = self.sessions.setdefault(code, Session())
+            low_before = session.battery is not None and session.battery[0] <= LOW_BATTERY and not session.battery[1]
+            session.battery = battery
+            low = battery is not None and battery[0] <= LOW_BATTERY and not battery[1]
+        if low and not low_before:
+            log.info("phone camera: the phone's battery is low (%d%%, not charging)", battery[0])
+
+    def battery_words(self, code: str) -> str:
+        """"Battery 54%", "Battery 54%, charging" or "" (the app hasn't said), for the leaf's pop-up."""
+        with self.lock:
+            session = self.sessions.get(code)
+            battery = session.battery if session is not None else None
+        if battery is None:
+            return ""
+        from sprigcast.core.lang import tr
+
+        pct, charging = battery
+        return tr("Battery {pct}%, charging", pct=pct) if charging else tr("Battery {pct}%", pct=pct)
 
     def stream_port(self, code: str) -> int | None:
         """The 127.0.0.1 port the engine reads this leaf's phone stream from, or None while none was sent."""
@@ -663,8 +914,27 @@ class PhoneServer:
         """This leaf's stream relay, made the first time its phone streams (call with self.lock held)."""
         relay = self.relays.get(code)
         if relay is None:
-            relay = self.relays[code] = StreamRelay()
+            relay = self.relays[code] = StreamRelay(on_open=lambda: self.ask_keyframe(code))
         return relay
+
+    def tell(self, name: str, data: dict) -> None:
+        """A phone-link event to the apps (any thread)."""
+        send = self.on_event
+        if send is not None:
+            try:
+                send(name, data)
+            except Exception:  # noqa: BLE001 (the window is closing)
+                pass
+
+    def ask_keyframe(self, code: str) -> None:
+        """The engine just opened this leaf's stream: its phone sends a keyframe now, so the picture shows at once
+        instead of at the phone's next one (up to 2 s). At most once every KEYFRAME_EVERY_S per leaf."""
+        now = time.monotonic()
+        with self.lock:
+            if now - self._keyframe_at.get(code, -KEYFRAME_EVERY_S) < KEYFRAME_EVERY_S:
+                return
+            self._keyframe_at[code] = now
+        self.tell("phone.keyframe", {"code": code})
 
     def turned_away(self, code: str, status: int, what: str) -> None:
         """Log a phone's request turned away (an unknown leaf code, 404, or a key this computer didn't pair, 401),
@@ -798,19 +1068,30 @@ def _handler(server: PhoneServer, phone: bool):
                          "(401); the phone pairs again")
                 self._refuse_stream(401)
                 return
+            said = (self.headers.get("X-Stream") or "").strip().lower()
+            what = said if said in STREAM_KINDS else "picture"  # (apps before X-Stream sent their screen)
             mine = relay.begin()
             with server.lock:
                 relay.open += 1
-            log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
+                relay.kind = what
+            log.info("phone camera: a phone is streaming its %s to the engine (port %d)", what, relay.port)
             sent = 0
             began = time.monotonic()
+            told, told_at = 0, began
             try:
                 for piece in self._pieces():
                     if not relay.send(mine, piece):
                         log.info("phone camera: a newer stream from the phone took over")
                         break
                     sent += len(piece)
-                    session.seen = time.monotonic()
+                    session.seen = now = time.monotonic()
+                    if now - told_at >= HEALTH_EVERY_S:  # phone.health: pushed, so the phone needn't ask
+                        told_at, behind = now, relay.behind_ms()
+                        gap = relay.sound_behind_ms()
+                        apart = gap is not None and abs(gap) >= SOUND_GAP_SAY_MS
+                        if behind or told or apart:
+                            server.tell("phone.health", {"code": code, "behindMs": behind, "soundBehindMs": gap})
+                        told = behind or apart
             except (OSError, ValueError) as exc:
                 log.info("phone camera: the phone's stream ended after %.1f s (%s: %s)", time.monotonic() - began,
                          type(exc).__name__, str(exc)[:120])
@@ -862,13 +1143,15 @@ def _handler(server: PhoneServer, phone: bool):
                         session.seen = time.monotonic()
                     ready = known and what == "answer" and session.answer_id == after and session.answer
                 if known and what == "caps":  # what this SprigCast takes at /stream (Hawthorn, Briar)
-                    self._send(200, json.dumps(STREAM_CAPS).encode(), "application/json")
+                    self._send(200, json.dumps(stream_caps()).encode(), "application/json")
                     return
                 if known and what == "health":  # how far behind the engine side is, so the phone can ease off
                     with server.lock:
                         relay = server.relays.get(code)
                     behind = relay.behind_ms() if relay is not None else 0
-                    self._send(200, json.dumps({"behindMs": behind}).encode(), "application/json")
+                    gap = relay.sound_behind_ms() if relay is not None else None
+                    self._send(200, json.dumps({"behindMs": behind, "soundBehindMs": gap}).encode(),
+                               "application/json")
                     return
                 with server.lock:
                     answer = session.answer

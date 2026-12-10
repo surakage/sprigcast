@@ -220,7 +220,7 @@ class AppSoundPicker(CardDialog):
             f"#pickTabs {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE}; border-radius: 17px; }}"
             f"QPushButton {{ background: transparent; border: none; border-radius: 13px; color: {theme.LABEL};"
             " font-weight: 700; min-height: 26px; max-height: 26px; }"
-            f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}")
+            + theme.pick_checked("QPushButton"))  # the brand's silver pick (user 2026-12-10)
         row = QHBoxLayout(tabs)
         row.setContentsMargins(4, 4, 4, 4)
         row.setSpacing(4)

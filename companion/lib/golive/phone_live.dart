@@ -1,0 +1,403 @@
+// Go Live On Phone: stream straight from the phone to up to 3 places with the streamer's own keys. No PC and no
+// relay: the phone's own encoder (Android: PhoneLive.kt) sends RTMP/RTMPS to each place.
+import 'dart:async';
+import 'dart:io' show HttpClient, Platform;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// A place the phone can stream to. The servers are the same ones the PC app uses.
+class GoPlace {
+  const GoPlace(this.id, this.name, this.server);
+  final String id, name, server;
+}
+
+const goPlaces = [
+  GoPlace('twitch', 'Twitch', 'rtmp://live.twitch.tv/app'),
+  GoPlace('youtube', 'YouTube', 'rtmps://a.rtmps.youtube.com:443/live2'),
+  GoPlace('kick', 'Kick', 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/'),
+];
+
+GoPlace goPlace(String id) => goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
+
+/// A stream size and speed. The long side follows how the phone is held when you go live.
+class GoQuality {
+  const GoQuality(this.id, this.label, this.fps, this.long, this.short, this.kbps);
+  final String id, label;
+  final int fps, long, short, kbps;
+}
+
+const goQualities = [
+  GoQuality('720p30', '720p', 30, 1280, 720, 3000),
+  GoQuality('720p60', '720p', 60, 1280, 720, 4500),
+  GoQuality('1080p30', '1080p', 30, 1920, 1080, 6000),
+];
+
+GoQuality goQuality(String id) => goQualities.firstWhere((q) => q.id == id, orElse: () => goQualities[1]);
+
+/// The upload a stream needs: each place gets its own copy, plus room for the ups and downs of a phone network.
+int needsMbps(int kbps, int places) => (kbps * (places < 1 ? 1 : places) * 1.3 / 1000).ceil();
+
+/// What's picked, kept on the phone. Keys live in the Android Keystore / iOS Keychain (flutter_secure_storage).
+class GoSetup extends ChangeNotifier {
+  GoSetup({FlutterSecureStorage? store}) : _store = store ?? const FlutterSecureStorage();
+  final FlutterSecureStorage _store;
+
+  /// 'pc' (the PC streams, the phone is a remote) or 'phone' (Go Live On Phone).
+  String mode = 'pc';
+  String source = 'camera'; // camera | screen | both
+  String quality = '720p60';
+  final Map<String, String> keys = {};
+  final Map<String, String> servers = {}; // only when the streamer set their own
+  final Set<String> on = {};
+  bool loaded = false;
+
+  /// Both (screen with a face bubble) is Android only: an iPhone screen share can't open the camera.
+  static bool get bothAllowed => testAndroid ?? (!kIsWeb && Platform.isAndroid);
+
+  /// Tests: act as an Android phone (true) or an iPhone (false).
+  @visibleForTesting
+  static bool? testAndroid;
+
+  /// The phone side is built for Android; the iPhone's comes from the iPhone office.
+  static bool get supported => testAndroid ?? (!kIsWeb && Platform.isAndroid);
+
+  Future<void> load() async {
+    try {
+      final all = await _store.readAll();
+      mode = all['golive.mode'] ?? 'pc';
+      source = all['golive.source'] ?? 'camera';
+      if (source == 'both' && !bothAllowed) source = 'camera';
+      quality = all['golive.quality'] ?? '720p60';
+      for (final p in goPlaces) {
+        final k = all['golive.key.${p.id}'];
+        if (k != null && k.isNotEmpty) keys[p.id] = k;
+        final s = all['golive.server.${p.id}'];
+        if (s != null && s.isNotEmpty) servers[p.id] = s;
+        if (all['golive.on.${p.id}'] == 'on' && keys.containsKey(p.id)) on.add(p.id);
+      }
+    } catch (_) {}
+    loaded = true;
+    notifyListeners();
+  }
+
+  void _keep(String key, String? value) {
+    (value == null ? _store.delete(key: key) : _store.write(key: key, value: value)).catchError((_) {});
+  }
+
+  void setMode(String m) {
+    mode = m;
+    _keep('golive.mode', m);
+    notifyListeners();
+  }
+
+  void setSource(String s) {
+    source = s;
+    _keep('golive.source', s);
+    notifyListeners();
+  }
+
+  void setQuality(String q) {
+    quality = q;
+    _keep('golive.quality', q);
+    notifyListeners();
+  }
+
+  void setOn(String place, bool yes) {
+    if (yes && !keys.containsKey(place)) return;
+    yes ? on.add(place) : on.remove(place);
+    _keep('golive.on.$place', yes ? 'on' : 'off');
+    notifyListeners();
+  }
+
+  /// Save a key (and the server, null = the place's own). A new key turns the place on.
+  void saveKey(String place, String key, String? server) {
+    final k = key.trim();
+    if (k.isEmpty) {
+      keys.remove(place);
+      on.remove(place);
+      _keep('golive.key.$place', null);
+    } else {
+      keys[place] = k;
+      on.add(place);
+      _keep('golive.key.$place', k);
+      _keep('golive.on.$place', 'on');
+    }
+    final s = server?.trim();
+    if (s == null || s.isEmpty || s == goPlace(place).server) {
+      servers.remove(place);
+      _keep('golive.server.$place', null);
+    } else {
+      servers[place] = s;
+      _keep('golive.server.$place', s);
+    }
+    notifyListeners();
+  }
+
+  List<GoPlace> get picked => [
+    for (final p in goPlaces)
+      if (on.contains(p.id) && keys.containsKey(p.id)) p,
+  ];
+
+  String serverFor(String place) => servers[place] ?? goPlace(place).server;
+}
+
+/// One place while live: its state from the phone's sender.
+class PlaceNow {
+  PlaceNow(this.name, {this.state = 'connecting', this.words = 'Connecting'});
+  final String name;
+  String state; // connecting | live | retrying | failed | stopped
+  String words;
+  int dropped = 0;
+}
+
+/// The phone's own battery, heat and saver, for the Ready Check.
+class PhoneStatus {
+  const PhoneStatus({this.battery = -1, this.charging = false, this.heatC = 0, this.saver = false});
+  final int battery;
+  final bool charging, saver;
+  final double heatC;
+
+  /// Battery heat the phone itself starts slowing down at is ~40 °C; past 43 °C it gets hot to hold.
+  String get heatWord => heatC <= 0
+      ? 'Unknown'
+      : heatC >= 43
+      ? 'Hot'
+      : heatC >= 40
+      ? 'Warm'
+      : 'Normal';
+}
+
+/// The live stream: talks to the phone's encoder, keeps the numbers the live screen shows.
+class PhoneLive extends ChangeNotifier {
+  PhoneLive({MethodChannel? channel, MethodChannel? direct, MethodChannel? device})
+    : _ch = channel ?? const MethodChannel('sprigcast/phoneLive'),
+      _direct = direct ?? const MethodChannel('sprigcast/direct'),
+      _device = device ?? const MethodChannel('sprigcast/device') {
+    _ch.setMethodCallHandler(_onCall);
+  }
+  final MethodChannel _ch, _direct, _device;
+
+  bool live = false;
+  bool starting = false;
+  int textureId = -1;
+  String source = 'camera';
+  bool muted = false, bubbleOn = true, popupsHidden = false;
+  int seconds = 0, kbps = 0, targetKbps = 0, dropped = 0, battery = -1, startKbps = 0;
+  double heatC = 0;
+  String health = 'good';
+  final Map<String, PlaceNow> places = {};
+
+  /// A step-down note ("Upload is slow: quality lowered to 3.4 Mbps."), shown for a few seconds.
+  String? toast;
+  Timer? _toastTimer;
+
+  /// Set when the stream ends (by the streamer or by the phone): what the Stream Ended screen shows.
+  Map<String, dynamic>? summary;
+  String? endedWhy;
+  final _ended = StreamController<void>.broadcast();
+  Stream<void> get ended => _ended.stream;
+
+  Future<dynamic> _onCall(MethodCall call) async {
+    if (call.method != 'event') return null;
+    final e = Map<String, dynamic>.from(call.arguments as Map);
+    onEvent(e);
+    return null;
+  }
+
+  @visibleForTesting
+  void onEvent(Map<String, dynamic> e) {
+    switch (e['type']) {
+      case 'place':
+        final name = '${e['name']}';
+        final p = places.putIfAbsent(name, () => PlaceNow(name));
+        p.state = '${e['state']}';
+        p.words = '${e['words'] ?? p.state}';
+      case 'stats':
+        seconds = (e['seconds'] as num?)?.toInt() ?? seconds;
+        kbps = (e['kbps'] as num?)?.toInt() ?? kbps;
+        targetKbps = (e['targetKbps'] as num?)?.toInt() ?? targetKbps;
+        dropped = (e['dropped'] as num?)?.toInt() ?? dropped;
+        health = '${e['health'] ?? health}';
+        heatC = (e['heat'] as num?)?.toDouble() ?? heatC;
+        battery = (e['battery'] as num?)?.toInt() ?? battery;
+        for (final raw in (e['places'] as List?) ?? const []) {
+          final m = Map<String, dynamic>.from(raw as Map);
+          final p = places.putIfAbsent('${m['name']}', () => PlaceNow('${m['name']}'));
+          p.dropped = (m['dropped'] as num?)?.toInt() ?? p.dropped;
+        }
+      case 'stepdown':
+        targetKbps = (e['kbps'] as num?)?.toInt() ?? targetKbps;
+        _say('Lowered to ${(targetKbps / 1000).toStringAsFixed(1)} Mbps Until It Recovers');
+      case 'ended':
+        endedWhy = e['why'] as String?;
+        _finish(Map<String, dynamic>.from(e)..remove('type'));
+    }
+    notifyListeners();
+  }
+
+  void _say(String words) {
+    toast = words;
+    _toastTimer?.cancel();
+    _toastTimer = Timer(const Duration(seconds: 6), () {
+      toast = null;
+      notifyListeners();
+    });
+  }
+
+  /// Camera and mic (and on Android 13+ the notification). Returns null when allowed, else what's missing.
+  Future<String?> allow(String source) async {
+    try {
+      final r = await _ch.invokeMapMethod<String, dynamic>('allow', {'camera': source != 'screen'});
+      if (source != 'screen' && r?['camera'] != true) return 'The camera isn\'t allowed for SprigCast Companion.';
+      if (r?['mic'] != true) return 'The microphone isn\'t allowed, so the stream would have no voice.';
+      return null;
+    } on PlatformException catch (e) {
+      return e.message ?? 'Couldn\'t ask for the camera and microphone.';
+    }
+  }
+
+  Future<PhoneStatus> status() async {
+    try {
+      final r = await _ch.invokeMapMethod<String, dynamic>('status');
+      return PhoneStatus(
+        battery: (r?['battery'] as num?)?.toInt() ?? -1,
+        charging: r?['charging'] == true,
+        heatC: (r?['heat'] as num?)?.toDouble() ?? 0,
+        saver: r?['saver'] == true,
+      );
+    } catch (_) {
+      return const PhoneStatus();
+    }
+  }
+
+  /// Start the stream. Throws a plain-words message when it can't.
+  Future<void> start(GoSetup setup, {required bool upright, bool hidePopups = false}) async {
+    if (live || starting) return;
+    starting = true;
+    notifyListeners();
+    try {
+      final q = goQuality(setup.quality);
+      source = setup.source;
+      if (source != 'camera') {
+        // Android's own "Start now" for the screen; the phone's sound comes with it
+        final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
+        if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
+      }
+      places
+        ..clear()
+        ..addAll({for (final p in setup.picked) p.name: PlaceNow(p.name)});
+      final r = await _ch.invokeMapMethod<String, dynamic>('start', {
+        'source': source,
+        'width': upright ? q.short : q.long,
+        'height': upright ? q.long : q.short,
+        'fps': q.fps,
+        'kbps': q.kbps,
+        'front': true,
+        'mic': !muted,
+        'line': 'Live on ${setup.picked.map((p) => p.name).join(', ')}',
+        'places': [
+          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},
+        ],
+      });
+      textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
+      live = true;
+      seconds = 0;
+      dropped = 0;
+      startKbps = q.kbps;
+      targetKbps = q.kbps;
+      summary = null;
+      endedWhy = null;
+      bubbleOn = true;
+      if (hidePopups && !kIsWeb && Platform.isAndroid) {
+        popupsHidden = await _device.invokeMethod<bool>('popups', {'hide': true}).catchError((_) => false) == true;
+      }
+    } on PlatformException catch (e) {
+      throw e.message ?? 'The stream didn\'t start.';
+    } finally {
+      starting = false;
+      notifyListeners();
+    }
+  }
+
+  /// End the stream (Hold to End).
+  Future<void> stop() async {
+    if (!live) return;
+    Map<String, dynamic> s = {};
+    try {
+      s = await _ch.invokeMapMethod<String, dynamic>('stop') ?? {};
+    } catch (_) {}
+    _finish(s);
+  }
+
+  void _finish(Map<String, dynamic> s) {
+    if (!live) return;
+    live = false;
+    textureId = -1;
+    summary = {'seconds': seconds, ...s};
+    if (popupsHidden) {
+      popupsHidden = false;
+      _device.invokeMethod('popups', {'hide': false}).catchError((_) => null);
+    }
+    notifyListeners();
+    _ended.add(null);
+  }
+
+  Future<void> setMuted(bool on) async {
+    muted = on;
+    notifyListeners();
+    await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
+  }
+
+  /// Camera off for a moment (the picture holds dark), sound keeps going.
+  Future<void> pause(bool on) => _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
+
+  Future<void> flip() => _ch.invokeMethod('flip').catchError((_) => null);
+
+  /// Both: move the face bubble (x, y = its centre, 0-1 of the picture) or show/hide it.
+  Future<void> bubble({double? x, double? y, bool? show}) async {
+    if (show != null) {
+      bubbleOn = show;
+      notifyListeners();
+    }
+    await _ch.invokeMethod('bubble', {'x': x, 'y': y, 'show': show}).catchError((_) => null);
+  }
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    _ended.close();
+    super.dispose();
+  }
+}
+
+/// A quick upload check: time sending a few MB to Cloudflare's public speed test. Null when it couldn't check.
+Future<double?> uploadMbps({Duration limit = const Duration(seconds: 8)}) async {
+  if (kIsWeb) return null;
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  try {
+    final body = Uint8List(3 * 1024 * 1024);
+    final watch = Stopwatch()..start();
+    final req = await client.postUrl(Uri.parse('https://speed.cloudflare.com/__up')).timeout(limit);
+    req.contentLength = body.length;
+    req.add(body);
+    final res = await req.close().timeout(limit);
+    await res.drain<void>().timeout(limit);
+    watch.stop();
+    if (res.statusCode >= 400 || watch.elapsedMilliseconds < 50) return null;
+    return body.length * 8 / watch.elapsedMicroseconds; // bits per microsecond = Mbps
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+GoSetup? _setup;
+PhoneLive? _live;
+
+/// The one setup and the one live stream the app has (the screens share them).
+GoSetup get goSetup => _setup ??= (GoSetup()..load());
+PhoneLive get phoneLive => _live ??= PhoneLive();

@@ -140,6 +140,7 @@ struct ItemShader {
     bool plain_timing = false;
     double plain_ms = 0;  // eased average
     int timed = 0;
+    int warming = 0;  // timings left out of the averages so far (gl_compositor.cpp SHADER_WARMING)
     bool too_slow = false;
 };
 
@@ -149,12 +150,21 @@ struct Shaded {
     Target flat, out;
     double started = -1;
     double used = 0;
+    uint64_t frame = 0;    // the engine frame `out` was drawn in, and with what (compositor.cpp's the same)
+    uint64_t stamp = 0;
 };
 
 struct Compositor {
     Program program;
     std::unordered_map<uint64_t, ItemShader> shaders;   // sc_shader_set, by id
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
+    // As the Direct3D compositor's (internal.h): the engine's frame count, the frame each source last changed in,
+    // and the last frame everything changed. 0 frames (a device used on its own): pictures are shaded every time.
+    uint64_t frame = 0;
+    std::unordered_map<uint64_t, uint64_t> changed_at;
+    uint64_t all_changed_at = 0;
+    std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
     GLuint shade_sampler = 0;                            // past a picture's edge is see-through (shaders read it)
     Program transition, nv12;                            // NV12_VERTEX with TRANSITION_FRAGMENT / NV12_FRAGMENT
     std::unordered_map<uint64_t, Source> sources;
@@ -197,6 +207,11 @@ int draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, i
 
 // Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current.
 int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time);
+
+// compositor.cpp sc::canvas_moved: where scene `scene` changed since engine frame `since`, for the encoder. On the
+// frame thread; makes no GL calls.
+bool canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uint64_t since, std::vector<float> &out,
+                  uint64_t &now);
 
 // One frame of a Move (move.h) onto the canvas, `progress` 0 .. 1 of the way through, its sprigs drawn first. The
 // context must be current.

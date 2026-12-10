@@ -75,6 +75,10 @@
     {
       "group": "chat",
       "highVolume": true
+    },
+    {
+      "group": "phone",
+      "highVolume": true
     }
   ],
   "events": [
@@ -956,6 +960,58 @@
       }
     },
     {
+      "name": "phone.health",
+      "group": "phone",
+      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way.",
+      "fields": [
+        "code",
+        "behindMs",
+        "soundBehindMs"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "behindMs": "integer",
+        "soundBehindMs": "integer"
+      }
+    },
+    {
+      "name": "phone.keyframe",
+      "group": "phone",
+      "about": "The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf).",
+      "fields": [
+        "code"
+      ],
+      "fieldTypes": {
+        "code": "string"
+      }
+    },
+    {
+      "name": "phone.tally",
+      "group": "phone",
+      "about": "A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot.",
+      "fields": [
+        "code",
+        "onAir"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "onAir": "boolean"
+      }
+    },
+    {
+      "name": "phone.usb",
+      "group": "phone",
+      "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look.",
+      "fields": [
+        "usb",
+        "model"
+      ],
+      "fieldTypes": {
+        "usb": "boolean",
+        "model": "string"
+      }
+    },
+    {
       "name": "place.changed",
       "group": "output",
       "about": "One place started, dropped, is trying again, came back or stopped.",
@@ -1402,7 +1458,15 @@
     "app.checkUpdates",
     "sound.ducking",
     "phone.log",
+    "sound.musicMode",
+    "item.transition",
     "phone.cameras",
+    "phone.link",
+    "phone.usb",
+    "phone.update",
+    "phone.tally",
+    "phone.thumb",
+    "stream.marker",
     "events.chat",
     "actions.chat",
     "actions.rewards",
@@ -4247,6 +4311,60 @@
       "oneStep": true
     },
     {
+      "name": "item.transition",
+      "group": "item",
+      "about": "How something inside a bloom or sprig shows or hides: none (it pops), fade, slide or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        },
+        {
+          "name": "onShow",
+          "required": false,
+          "about": "{kind: none/fade/slide/swipe, direction: left/right/up/down, ms}",
+          "type": "object"
+        },
+        {
+          "name": "onHide",
+          "required": false,
+          "about": "the same, for hiding",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "items.list",
       "group": "item",
       "about": "What's inside a bloom or sprig, per shape.",
@@ -4833,13 +4951,23 @@
           "name": "key",
           "type": "string",
           "about": "send it as X-Key, as a phone that typed the pairing code would"
+        },
+        {
+          "name": "fingerprint",
+          "type": "string",
+          "about": "SHA-256 of the page's certificate (DER, hex): trust only that one"
+        },
+        {
+          "name": "pcId",
+          "type": "string",
+          "about": "this PC's id"
         }
       ]
     },
     {
       "name": "phone.cameras",
       "group": "phone",
-      "about": "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).",
+      "about": "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
@@ -4847,7 +4975,17 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
+        },
+        {
+          "name": "pcId",
+          "type": "string",
+          "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
+        },
+        {
+          "name": "usb",
+          "type": "boolean",
+          "about": "an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first"
         }
       ]
     },
@@ -4879,6 +5017,65 @@
           "about": "how many lines were kept"
         }
       ]
+    },
+    {
+      "name": "phone.thumb",
+      "group": "phone",
+      "about": "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "maxSide",
+          "required": false,
+          "about": "its longer side at most this many pixels (default 160, 32-480)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "jpeg",
+          "type": "string",
+          "about": "the picture, JPEG as base64"
+        },
+        {
+          "name": "width",
+          "type": "integer",
+          "about": "its width"
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "about": "its height"
+        }
+      ]
+    },
+    {
+      "name": "phone.update",
+      "group": "phone",
+      "about": "The companion app says how its phone is doing, when it changes (at most every 30 s): its battery, shown on the Phone leaf's pop-up.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "battery",
+          "required": false,
+          "about": "{pct: 0-100, charging: true/false}",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "pin.clear",
@@ -5765,6 +5962,28 @@
       "oneStep": false
     },
     {
+      "name": "sound.musicMode",
+      "group": "sound",
+      "about": "Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": true,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sound.mute",
       "group": "sound",
       "about": "Mute or unmute a sound (no muted: toggle).",
@@ -6132,6 +6351,33 @@
           "name": "sprigs",
           "type": "array",
           "about": "{id, name, state, states, shapes}"
+        }
+      ]
+    },
+    {
+      "name": "stream.marker",
+      "group": "stream",
+      "about": "Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. where says which got it.",
+      "fields": [
+        {
+          "name": "label",
+          "required": false,
+          "about": "the mark's name (default: Chapter 1, 2...)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "about": "marked"
+        },
+        {
+          "name": "where",
+          "type": "array",
+          "about": "what got it: recording, twitch"
         }
       ]
     },

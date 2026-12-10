@@ -3,6 +3,7 @@ sent over Wi-Fi (app/phone_server.py), and its pop-up with the QR code to scan."
 
 from __future__ import annotations
 
+import sys
 import time
 
 import logging
@@ -26,10 +27,53 @@ _server = None
 
 KIND_KEY = "phone_kind"  # settings: "camera" (or missing: leaves made before) or "screen" (user 2026-12-09, Briar)
 SCREEN = "screen"
+TEST_S = 8.0  # Test Phone: how long it watches the phone
 
 
 def is_phone(config) -> bool:
     return config.kind == "browser" and bool((config.settings or {}).get("phone"))
+
+
+def on_air_codes(col, sending: bool) -> set[str]:
+    """The codes of Phone leaves showing in a bloom on air now (sprigs too), while live or recording: their
+    phones show On Air (phone.tally, phone.cameras onAir)."""
+    if not sending:
+        return set()
+    from sprigcast.plugin_hooks import on_air_sources
+
+    shown = on_air_sources(col)
+    return {s.settings["phone"] for s in col.sources if is_phone(s) and s.id in shown}
+
+
+def blooms_of(col, source_ids) -> dict[str, str]:
+    """For the companion app's leaf cards (phone.cameras bloom): the bloom each of these sources shows in, by name.
+    A bloom on air showing it wins; else the first bloom in the list holding it, however deep in sprigs. Sources in
+    no bloom are left out. Each bloom and sprig is walked once per bloom (as plugin_hooks._walk_on_air)."""
+    wanted = set(source_ids)
+    if not wanted:
+        return {}
+    configs = {s.id: s for s in col.sources}
+    scenes = {s.id: s for s in col.scenes}
+    on_air = [scenes[i] for i in col.active_scenes.values() if i in scenes]
+    blooms = on_air + [s for s in col.scenes if s.kind == "show" and s not in on_air]
+    found: dict[str, str] = {}
+    for bloom in blooms:
+        stack, walked = [bloom], set()
+        while stack and len(found) < len(wanted):
+            scene = stack.pop()
+            if scene is None or scene.id in walked:
+                continue
+            walked.add(scene.id)
+            for item in scene.items:
+                if item.source in wanted and item.source not in found:
+                    found[item.source] = bloom.name
+                config = configs.get(item.source)
+                part = col.part_of(config) if config is not None else None
+                if part is not None:
+                    stack.append(col.shape_for(part, scene.canvas))
+        if len(found) == len(wanted):
+            break
+    return found
 
 
 def phone_kind(settings: dict[str, Any] | None) -> str:
@@ -318,10 +362,46 @@ class PhoneDialog(CardDialog):
         columns.addLayout(right, 1)
         self.body.addLayout(columns)
 
+        # (user 2026-12-10: "since we have a companion app that does not need qr or code rework the page") the
+        # Companion app first: it finds this PC and lists this leaf on its own; the browser's QR and code fold away
+        self.screen = phone_kind(settings) == "screen"
+        frame, app = section(tt("Your Phone"))
+        frame.setFixedWidth(326)
+        left.addWidget(frame)
+        self.phones_box = QVBoxLayout()
+        self.phones_box.setSpacing(8)
+        app.addLayout(self.phones_box)
+        self.app_step = QLabel()
+        self.app_step.setWordWrap(True)
+        self.app_step.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        app.addWidget(self.app_step)
+        self.link_app = QPushButton(tt("Link a Phone…"))
+        self.link_app.setStyleSheet(theme.button_style(12, "6px 16px") + theme.SAVE_COLORS)  # a link made: green
+        self.link_app.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link_app.setAutoDefault(False)
+        self.link_app.setToolTip(tr("Tools → Phone Companion: link the SprigCast Companion app once"))
+        self.link_app.clicked.connect(self._open_companion)
+        app.addWidget(self.link_app, 0, Qt.AlignmentFlag.AlignLeft)
+        self.fold = QPushButton()
+        self.fold.setCheckable(True)
+        self.fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fold.setAutoDefault(False)
+        self.fold.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.LABEL};"
+                                f" font-weight: 700; text-align: left; padding: 2px 4px; }}"
+                                f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        self.fold.toggled.connect(self._show_browser)
+        left.addWidget(self.fold, 0, Qt.AlignmentFlag.AlignLeft)
+        self.browser = QWidget()
+        self.browser.setStyleSheet("background: transparent;")
+        browser = QVBoxLayout(self.browser)
+        browser.setContentsMargins(0, 0, 0, 0)
+        browser.setSpacing(14)
+        left.addWidget(self.browser)
+
         # (mockup 47) the code left, "Same Wi-Fi as this PC" and Copy Address beside it
         frame, scan = section(tt("Scan with your phone"))
         frame.setFixedWidth(326)
-        left.addWidget(frame)
+        browser.addWidget(frame)
         holder = QHBoxLayout()
         holder.setSpacing(14)
         self.qr = QLabel()
@@ -349,7 +429,7 @@ class PhoneDialog(CardDialog):
 
         frame, pair = section(tt("Then enter this code"))
         frame.setFixedWidth(326)
-        left.addWidget(frame)
+        browser.addWidget(frame)
         # (mockup 47) each digit in its own box; self.pin keeps the whole code for copying and screen readers
         self.pin = QLabel()
         self.pin.setAccessibleName(tr("Pairing code"))
@@ -389,15 +469,16 @@ class PhoneDialog(CardDialog):
         self.dot.setFixedSize(12, 12)
         self.status = QLabel()
         self.status.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        self.status.setWordWrap(True)  # (health words and the battery: never wider than the card)
         row.addWidget(self.dot)
         row.addSpacing(8)
         row.addWidget(self.status, 1)
         self.forget = QPushButton(tt("Forget phones"))
-        self.forget.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.forget.setStyleSheet(theme.REMOVE_PILL)  # a link undone: red (colour per job), on its own line
         self.forget.setCursor(Qt.CursorShape.PointingHandCursor)
         self.forget.setAutoDefault(False)
+        self.forget.setToolTip(tr("Unlink every phone from this leaf: they need linking again to send"))
         self.forget.clicked.connect(self._forget)
-        row.addWidget(self.forget)
         state.addLayout(row)
         label = field_label(tr("Shape"))
         self.shape = combo(10)
@@ -409,17 +490,59 @@ class PhoneDialog(CardDialog):
         state.addWidget(label)
         # (mockup 47) the three shapes side by side in one pill
         self.shape_segments = ComboSegments(self.shape, lambda i: tt(("Follow phone", "Landscape", "Portrait")[i]))
-        state.addWidget(self.shape_segments)
+        shapes = QHBoxLayout()
+        shapes.addWidget(self.shape_segments)
+        shapes.addStretch(1)
+        state.addLayout(shapes)
         state.addWidget(self.shape)
+        state.addWidget(self.forget, 0, Qt.AlignmentFlag.AlignLeft)
         self.note = QLabel(tr("Use the same Wi-Fi as this PC. The first time, your phone warns that the connection "
                            "isn't private: tap Show details (or Advanced), then visit the page."))
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         right.addWidget(self.note)  # until the phone connects: it's for the first time
+        # Windows Firewall keeping phones out (a closed "Allow access?" box, a Public network): said, with the fix
+        self.wall = QLabel()
+        self.wall.setWordWrap(True)
+        self.wall.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
+        self.wall.hide()
+        right.addWidget(self.wall)
+        self.wall_fix = QPushButton()
+        self.wall_fix.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.wall_fix.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.wall_fix.setAutoDefault(False)
+        self.wall_fix.clicked.connect(self._fix_wall)
+        self.wall_fix.hide()
+        right.addWidget(self.wall_fix, 0, Qt.AlignmentFlag.AlignLeft)
+        self._wall = None  # firewall.look's Future, then its Verdict
+        if sys.platform == "win32" and url:
+            from sprigcast.app import firewall
+            from sprigcast.core import workers
+
+            self._wall = workers.run(firewall.look, name="firewall-look")
+        # Test Phone: picture, sound, sync and turning in one go (a phone streaming to the engine)
+        self.test = QPushButton(tt("Test Phone"))
+        self.test.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.test.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test.setAutoDefault(False)
+        self.test.setToolTip(tr("Watches the phone for {s} seconds. Turn it once while it does.", s=int(TEST_S)))
+        self.test.clicked.connect(self._start_test)
+        self.test.hide()
+        right.addWidget(self.test, 0, Qt.AlignmentFlag.AlignLeft)
+        self.result = QLabel()
+        self.result.setWordWrap(True)
+        self.result.setTextFormat(Qt.TextFormat.RichText)
+        self.result.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
+        self.result.hide()
+        right.addWidget(self.result)
+        self._test = None  # a PhoneTest running, and when it ends
+        self._test_ends = 0.0
+        self._test_timer = QTimer(self, interval=500)
+        self._test_timer.timeout.connect(self._test_tick)
         right.addStretch(1)
 
         if url:
-            self.qr.setPixmap(qr_picture(url, 132))
+            self.qr.setPixmap(qr_picture(srv.qr_url(self.code) or url, 132))  # (with the fingerprint, for the apps)
             self.address.setText(tr("Same Wi-Fi as this PC"))
         else:
             self.qr.hide()
@@ -428,23 +551,167 @@ class PhoneDialog(CardDialog):
             self.address.setText(tr("Connect this PC to your home network (Wi-Fi or a cable) to use a phone."))
 
         self.add_buttons(tr("Done"))
+        self._show_browser(False)
         self._look()
         self._timer = QTimer(self, interval=1000)
         self._timer.timeout.connect(self._look)
         self._timer.start()
 
+    def _companions(self) -> list:
+        """The Companion apps linked to this PC (Tools → Phone Companion), newest first."""
+        from sprigcast.app.phone_chat_window import PHONE_NAMES
+
+        pairing = getattr(getattr(self.parent(), "control", None), "pairing", None)
+        devices = list(getattr(pairing, "devices", None) or [])
+        return [d for d in reversed(devices) if d.name in PHONE_NAMES and PHONE_NAMES[d.name] == "Companion App"]
+
+    def _fill_app(self, on: bool) -> None:
+        """Your Phone: each linked Companion app as a green chip and what to tap in it; none, Link a Phone."""
+        from html import escape
+
+        from sprigcast.app.stream_dialog import CONNECTED_CHIP
+
+        apps = self._companions()
+        names = ([tr("Companion App linked")] if len(apps) == 1 else
+                 [tr("{n} Companion Apps linked", n=len(apps))] if apps else [])
+        if names != getattr(self, "_shown_apps", None):
+            self._shown_apps = names
+            while self.phones_box.count():
+                item = self.phones_box.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            for name in names:
+                chip = QLabel(f"✓&nbsp; <b>{escape(name)}</b>")
+                chip.setTextFormat(Qt.TextFormat.RichText)
+                chip.setStyleSheet(CONNECTED_CHIP)
+                self.phones_box.addWidget(chip, 0, Qt.AlignmentFlag.AlignLeft)
+        tab = tr("Screen") if self.screen else tr("Camera")
+        if on:
+            words = tr("Your phone is sending to this leaf.")
+        elif apps:
+            words = tr("In the app, open the {tab} tab and tap “{leaf}”.", tab=tab, leaf=self.windowTitle())
+        else:
+            words = tr("Get the free SprigCast Companion app, then link it once: it finds this PC on your Wi-Fi, "
+                       "no code to type here.")
+        self.app_step.setText(words)
+        self.link_app.setVisible(not apps)
+
+    def _open_companion(self) -> None:
+        opener = getattr(self.parent(), "open_phone_chat", None)
+        if opener is not None:
+            opener()
+
+    def _show_browser(self, on: bool) -> None:
+        """No app: the phone's browser page, by its QR and code (folded away until asked for)."""
+        self.browser.setVisible(bool(on))
+        self.fold.setText(("▾  " if on else "▸  ") + tr("No app? Use your phone's browser"))
+        if self.isVisible():
+            self.adjustSize()
+
     def _look(self) -> None:
         srv = server()
         on = srv.connected(self.code)
+        self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
-        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone")))
+        battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
+        words = tr("Waiting for your phone") if not on else tr("Connected, camera paused on the phone") \
+            if srv.paused(self.code) else tr("Connected and sending")
+        self.status.setText(words
+                            + (f" · {battery}" if battery else ""))
         pin = srv.pin(self.code)  # a new one after too many wrong tries
         self.pin.setText(_pin_text(pin))
         for box, digit in zip(self.digits, pin.ljust(6)):
             box.setText(digit)
         self.note.setVisible(not on and bool(self.address.text()) and self.qr.isVisibleTo(self))
         self.forget.setVisible(srv.paired(self.code))
+        from sprigcast.sources import phone_stream
+
+        h = phone_stream.health(self.view.source_id) if on else None
+        if h is not None:  # the engine reads the phone's own stream: how it's coming, measured
+            self.status.setText(phone_stream.health_words(h))
+            self.status.setToolTip(tr("The ms is how long SprigCast holds the phone's pictures before showing them."))
+        self.test.setVisible(h is not None and self._test is None)
+        self._show_wall(on)
+
+    def _show_wall(self, on: bool) -> None:
+        wall = self._wall
+        if wall is not None and hasattr(wall, "done"):
+            if not wall.done():
+                return
+            self._wall = wall = wall.result() if wall.exception() is None else None
+        trouble = wall is not None and wall.trouble and not on  # a phone that connects says enough
+        if trouble and wall.public:
+            self.wall.setText(tr("Windows treats this network as Public, so phones can't reach this PC. Set this "
+                                 "network to Private in Windows' network settings (your home Wi-Fi or cable)."))
+            self.wall_fix.setText(tr("Open network settings"))
+        elif trouble:
+            self.wall.setText(tr("Windows Firewall is keeping phones out of SprigCast (the Allow access box was "
+                                 "probably closed once). Let them in on your home network: Windows asks first."))
+            self.wall_fix.setText(tr("Allow phones"))
+        self.wall.setVisible(trouble)
+        self.wall_fix.setVisible(trouble)
+
+    def _fix_wall(self) -> None:
+        wall = self._wall
+        if wall is None or hasattr(wall, "done"):
+            return
+        if wall.public:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl("ms-settings:network-status"))
+            return
+        from sprigcast.app import firewall
+        from sprigcast.core import workers
+
+        srv = server()
+        ports = [srv.phone_port]
+        mdns = sys.modules.get("sprigcast.app.phone_mdns")  # the Control API port phones are told about, if any
+        advert = getattr(mdns, "_advert", None)
+        if advert is not None and advert.port:
+            ports.append(advert.port)
+        if firewall.allow(ports):
+            self.wall.setText(tr("Asked Windows to let phones in. Scan the code again once it's done."))
+            self.wall_fix.hide()
+            self._wall = workers.run(_look_after, name="firewall-look")
+
+    def _start_test(self) -> None:
+        from sprigcast.sources import phone_stream
+
+        self._test = phone_stream.PhoneTest()
+        self._test_ends = time.monotonic() + TEST_S
+        self.test.hide()
+        self.result.setText(tr("Testing for {s} seconds. Turn your phone once now.", s=int(TEST_S)))
+        self.result.show()
+        self._test_timer.start()
+
+    def _test_tick(self) -> None:
+        from sprigcast.sources import phone_stream
+
+        test = self._test
+        if test is None:
+            self._test_timer.stop()
+            return
+        stream = phone_stream.for_source(self.view.source_id)
+        test.take(phone_stream.health(self.view.source_id), stream.size if stream is not None else None)
+        if time.monotonic() < self._test_ends:
+            return
+        self._test_timer.stop()
+        self._test = None
+        self._show_test(test.lines())
+        self._look()
+
+    def _show_test(self, lines: list[tuple[bool | None, str]]) -> None:
+        from html import escape
+
+        def mark(fine):
+            colour, sign = (theme.ACCENT, "●") if fine else (theme.MUTED, "○") if fine is None else (theme.WARN, "▲")
+            return f'<span style="color: {colour};">{sign}</span>'
+
+        rows = "".join(f"<div>{mark(fine)}&nbsp; {escape(words)}</div>" for fine, words in lines)
+        self.result.setText(rows)
+        self.result.show()
 
     def _forget(self) -> None:
         server().forget(self.code)
@@ -461,3 +728,13 @@ class PhoneDialog(CardDialog):
             return {FOLLOW: True}
         w, h = size
         return {"width": w, "height": h, FOLLOW: False}
+
+
+def _look_after():
+    """Windows' answer again, once the allow had a moment to run."""
+    import time
+
+    from sprigcast.app import firewall
+
+    time.sleep(4.0)
+    return firewall.look()

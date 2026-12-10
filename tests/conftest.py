@@ -18,6 +18,9 @@ os.environ.setdefault("SPRIGCAST_PLUGINS_IN_PROCESS", "1")
 os.environ.setdefault("SPRIGCAST_CAPTURE_IN_ENGINE", "1")
 # So is the program that copies the settings while SprigCast runs (tests/test_settings_keeper.py starts it).
 os.environ.setdefault("SPRIGCAST_SETTINGS_COPY_HERE", "1")
+# Phones find the PC by mDNS while the API listens on the home network: tests don't answer on the machine's network
+# (tests/test_phone_mdns.py starts it itself).
+os.environ.setdefault("SPRIGCAST_NO_MDNS", "1")
 os.environ["SPRIGCAST_LANGUAGE"] = "en"  # tests read the English text (core/lang.py); tests of a language pick it
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
@@ -126,6 +129,14 @@ def _no_profile_pictures(monkeypatch):
 
     monkeypatch.setattr(avatars, "ON", [False])
     avatars.forget()
+
+
+@pytest.fixture(autouse=True)
+def _category_read_afresh():
+    """The shared channel category (sprigcast/channel_info.py) is kept for a minute: each test reads its own."""
+    from sprigcast import channel_info
+
+    channel_info.forget()
 
 
 @pytest.fixture(autouse=True)
@@ -290,3 +301,12 @@ def store_imports_undone():
     for name in set(sys.modules) - kept[3]:
         if name.startswith("sprigcast.store."):
             del sys.modules[name]
+
+
+@pytest.fixture(autouse=True)
+def _pc_never_too_busy_to_send(monkeypatch):
+    """Auto-pilot keeps the bitrate when the whole PC is busy and the sender barely sent (output/autopilot.py
+    BUSY_CPU): a loaded CI runner would hold the steps the steering tests expect. tests/test_autopilot.py sets it."""
+    from sprigcast.output import autopilot
+
+    monkeypatch.setattr(autopilot, "BUSY_CPU", 2.0)

@@ -1,8 +1,9 @@
 // The phone's link to one Phone Camera leaf in SprigCast (app/phone_server.py): its page address
 // https://<PC>:<port>/phone/<code>, the key this phone got for it, and the PC's certificate fingerprint.
 //
-// SprigCast's phone server uses its own self-signed certificate (phones only give the camera to a secure page), so
-// this trusts that one certificate on first use, only for a home-network address, and refuses any other after.
+// SprigCast's phone server uses its own self-signed certificate (phones only give the camera to a secure page). Newer
+// PCs give its fingerprint with the link (QR #fp=, phone.cameraKey), and only that certificate is trusted; with an
+// older PC this trusts the first certificate seen, only for a home-network address, and refuses any other after.
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,8 +25,12 @@ class CameraLink {
     final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
     if (parts.length != 2 || parts[0] != 'phone' || !RegExp(r'^[A-Za-z0-9_-]{6,}$').hasMatch(parts[1])) return null;
     if (!isHomeAddress(uri.host)) return null;
+    // newer PCs put their certificate's SHA-256 in the QR (#fp=<hex>, Root 2026-12-10): pinned from the start,
+    // instead of trusting whichever certificate answers first
+    final fp = Uri.splitQueryString(uri.fragment)['fp']?.toLowerCase();
     return CameraLink(
       url: uri.replace(query: '', fragment: ''),
+      fingerprint: fp != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(fp) ? fp : null,
     );
   }
 
@@ -64,7 +69,7 @@ class CameraError implements Exception {
 
 /// Talks to the leaf's phone server: pair, send the offer, wait for SprigCast's answer, say live/ended.
 class CameraSignal {
-  CameraSignal(this.link, {HttpClient? client}) : _client = client ?? HttpClient() {
+  CameraSignal(this.link, {HttpClient? client, this.usb}) : _client = client ?? HttpClient() {
     _client
       ..connectionTimeout = const Duration(seconds: 5)
       ..badCertificateCallback = _trust;
@@ -72,10 +77,17 @@ class CameraSignal {
 
   final CameraLink link;
   final HttpClient _client;
+
+  /// True while the phone reaches SprigCast over the USB cable (adb reverse): the leaf is then at 127.0.0.1, same
+  /// port, same pinned certificate. The kept link keeps the home address.
+  final bool Function()? usb;
+
+  Uri get url => usb?.call() == true ? link.url.replace(host: '127.0.0.1') : link.url;
   bool _certificateChanged = false;
 
   bool _trust(X509Certificate cert, String host, int port) {
-    if (host != link.url.host || port != link.url.port || !isHomeAddress(host)) return false;
+    final at = url;
+    if (host != at.host || port != at.port || !isHomeAddress(host)) return false;
     final seen = sha256.convert(cert.der).toString();
     if (link.fingerprint == null) {
       link.fingerprint = seen; // first use: remember this PC's certificate
@@ -87,7 +99,7 @@ class CameraSignal {
   }
 
   Uri _at(String what, [Map<String, String>? query]) =>
-      link.url.replace(path: '${link.url.path}/$what', queryParameters: query);
+      url.replace(path: '${link.url.path}/$what', queryParameters: query);
 
   Future<(int, String)> _call(String method, String what, {String? body, Map<String, String>? query}) async {
     try {

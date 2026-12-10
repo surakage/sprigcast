@@ -534,3 +534,28 @@ def test_freed_memory_is_handed_back_only_on_linux(monkeypatch):
     monkeypatch.setattr(pacing, "_trim_libc", [lambda pad: calls.append(pad) or 1])
     assert pacing.give_back_freed() >= 0.0
     assert calls == [0]
+
+
+def test_a_ui_burst_never_starts_a_thread_of_its_own(monkeypatch):
+    """E2-7110 log: starting the burst's end-timer thread made the window thread wait 1.0 s for it to come up.
+    One watcher thread, started once, ends every burst."""
+    import sys
+    import threading
+    import time
+
+    from sprigcast.app import theme
+
+    theme.start_burst_guard()
+    usual = sys.getswitchinterval()
+    monkeypatch.setattr(theme, "BURST_MAX_S", 0.05)
+    monkeypatch.setattr(theme, "BURST_HOLD_S", 0.05)
+    started = []
+    real_start = threading.Thread.start
+    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self) or real_start(self))
+    for _ in range(3):
+        theme.ui_burst()
+        deadline = time.monotonic() + 3
+        while theme.bursting() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert not theme.bursting() and sys.getswitchinterval() == usual
+    assert started == []

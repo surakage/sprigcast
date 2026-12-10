@@ -45,8 +45,10 @@ def devices(player_lib):  # noqa: F811
     return True
 
 
-def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0, hevc: bool = False) -> bytes:
-    """MPEG-TS as a phone sends it: H.264 (or HEVC) with no B-frames, headers before each keyframe, AAC 48 kHz."""
+def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0, hevc: bool = False,
+        split: bool = False) -> bytes:
+    """MPEG-TS as a phone sends it: H.264 (or HEVC) with no B-frames, headers before each keyframe, AAC 48 kHz.
+    split: the left half at `level`, the right half at 255 - level (to see which way a picture is turned)."""
     import av
 
     out = io.BytesIO()
@@ -62,6 +64,8 @@ def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int =
     audio = box.add_stream("aac", rate=48000) if sound else None
     for i in range(count):
         img = np.full((h, w, 3), level, np.uint8)
+        if split:
+            img[:, w // 2:] = 255 - level
         frame = av.VideoFrame.from_ndarray(img, format="rgb24").reformat(format="yuv420p")
         frame.pts = start + i
         frame.time_base = Fraction(1, 30)
@@ -330,6 +334,306 @@ def test_a_phone_stream_in_hevc_shows_and_turns(devices):
         assert player.info().status_text == "ok"
     finally:
         player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_the_report_says_how_far_behind_its_picture_the_phones_sound_plays(devices, caplog):
+    """Picture and sound on the stream's one clock (next-level phone item 2): while the leaf is shown and heard, the
+    10 s report says how far behind its picture the sound plays, so lip sync can be checked from a log."""
+    import re
+    import threading
+
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    stop = threading.Event()
+    try:
+        server, conn = _open(player)
+        pieces = [_ts(320, 176, 30, 120, start=30 * i) for i in range(12)]
+
+        def send():
+            for piece in pieces:  # a second of stream each second, as a phone sends it (in bursts)
+                if stop.is_set():
+                    return
+                conn.sendall(piece)
+                time.sleep(1.0)
+
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        lines = []
+        end = time.monotonic() + 14
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            while time.monotonic() < end and not lines:
+                player.read_audio(960)  # heard, as the mixer asks
+                player.video_frame()  # shown, as the engine asks
+                time.sleep(0.02)
+                sprigcore.drain_log()
+                lines = [r.getMessage() for r in caplog.records if "behind its picture" in r.getMessage()]
+        assert lines, "no lip sync in the phone's sound report"
+        found = re.search(r"about (-?\d+) ms behind its picture \(at most (-?\d+) ms\)", lines[0])
+        assert found, lines[0]
+        assert -200 <= int(found.group(1)) <= 1500 and int(found.group(2)) <= 1500, lines[0]
+    finally:
+        stop.set()
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def _first_kind(player, seconds=6.0) -> str | None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        picture = player.video_frame()
+        if isinstance(picture, tuple):
+            return picture[1]
+        time.sleep(0.02)
+    return None
+
+
+@pytest.mark.parametrize(("size", "off", "want"), [((720, 1280), False, "I420/709/tv"),  # a tall HD screen
+                                                   ((320, 176), False, "I420/601/tv"),  # small: as before
+                                                   ((720, 1280), True, "I420/601/tv")])  # the off switch
+def test_a_phones_untagged_hd_pictures_are_read_as_hd_colours(devices, monkeypatch, caplog, size, off, want):
+    """Next-level phone item 4: Android's encoder often leaves the colours out of its stream. An untagged HD picture
+    is read as BT.709 (as players read one), not BT.601, which turned reds and greens a little off on the PC."""
+    if off:
+        monkeypatch.setenv("SPRIGCAST_NO_PHONE_HD_COLOURS", "1")
+    else:
+        monkeypatch.delenv("SPRIGCAST_NO_PHONE_HD_COLOURS", raising=False)
+    caplog.set_level("INFO", logger="sprigcast.native")
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(size[0], size[1], 45, 90, sound=False))
+        assert _first_kind(player) == want
+        sprigcore.drain_log()
+        said = "don't say their colours; read as HD (BT.709, TV range)" in caplog.text
+        assert said == want.startswith("I420/709")
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phones_health_numbers_say_how_its_pictures_and_sound_are_coming(devices, monkeypatch):
+    """Phone item 5: the numbers behind a phone's health line (live, pictures each second, sound waiting, cushion,
+    lip sync), counted in the engine; nothing for 2 s is not live. SPRIGCAST_NO_PHONE_HEALTH=1 turns it off."""
+    import threading
+
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    stop = threading.Event()
+    try:
+        assert player.live_health()["pictures"] == 0  # not a camera or phone yet: all zero
+        server, conn = _open(player)
+        before = player.live_health()
+        assert not before["live"] and before["pictures"] == 0, before
+        assert before["since_picture_ms"] == -1 and before["sound_behind_ms"] is None, before
+        pieces = [_ts(320, 176, 10, 120, start=10 * i) for i in range(12)]
+
+        def send():
+            for piece in pieces:  # a third of a second of stream each third of a second
+                if stop.is_set():
+                    return
+                conn.sendall(piece)
+                time.sleep(1 / 3)
+
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        end = time.monotonic() + 3.2
+        while time.monotonic() < end:
+            player.read_audio(960)  # heard, as the mixer asks
+            player.video_frame()  # shown, as the engine asks
+            time.sleep(0.02)
+        now = player.live_health()
+        assert now["live"] and now["sound"], now
+        assert 15 <= now["fps"] <= 45, now
+        assert 0 < now["shown"] <= now["pictures"], now
+        assert 0 <= now["since_picture_ms"] < 2000, now
+        assert now["cushion_ms"] >= 60, now
+        assert now["sound_behind_ms"] is not None and -500 <= now["sound_behind_ms"] <= 1500, now
+        sender.join(5)
+        time.sleep(2.3)  # nothing more came
+        quiet = player.live_health()
+        assert not quiet["live"] and quiet["fps"] == 0 and quiet["since_picture_ms"] >= 2000, quiet
+        assert quiet["pictures"] >= now["pictures"]  # kept from the start
+        monkeypatch.setenv("SPRIGCAST_NO_PHONE_HEALTH", "1")
+        assert player.live_health() is None
+    finally:
+        stop.set()
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def _crc32_mpeg(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for b in data:
+        crc ^= b << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return crc
+
+
+def _with_turns(ts: bytes, turns: dict[int, int], pid: int = 0x102) -> bytes:
+    """``ts`` with SprigCast's turn-note track added as the iPhone sends it (Hawthorn, PR 1463; phone_turn.h): stream
+    type 0x06 with registration "SPRG" in the PMT, and before picture ``n`` of ``turns`` an 8-byte note at its time."""
+
+    def pid_of(p):
+        return ((p[1] & 0x1F) << 8) | p[2]
+
+    def payload_at(p):
+        afc = (p[3] >> 4) & 3
+        at = 4 + (1 + p[4] if afc & 2 else 0)
+        return at if afc & 1 else 188
+
+    packets = [ts[i:i + 188] for i in range(0, len(ts) - len(ts) % 188, 188)]
+    pmt_pid = video_pid = None
+    for p in packets:
+        if pid_of(p) == 0 and p[1] & 0x40:
+            at = payload_at(p)
+            section = p[at + 1 + p[at]:]
+            n = ((section[1] & 0x0F) << 8) | section[2]
+            body = section[8:3 + n - 4]
+            for i in range(0, len(body), 4):
+                if body[i] << 8 | body[i + 1]:
+                    pmt_pid = ((body[i + 2] & 0x1F) << 8) | body[i + 3]
+            break
+    out, counter, picture = [], 0, -1
+    for p in packets:
+        if pid_of(p) == pmt_pid and p[1] & 0x40:
+            at = payload_at(p)
+            begin = at + 1 + p[at]
+            section = bytearray(p[begin:])
+            n = ((section[1] & 0x0F) << 8) | section[2]
+            i = 12 + (((section[10] & 0x0F) << 8) | section[11])
+            while i < 3 + n - 4:
+                if section[i] in (0x1B, 0x24):
+                    video_pid = ((section[i + 1] & 0x1F) << 8) | section[i + 2]
+                i += 5 + (((section[i + 3] & 0x0F) << 8) | section[i + 4])
+            body = bytearray(section[:3 + n - 4]) + bytes([0x06, 0xE0 | pid >> 8, pid & 0xFF, 0xF0, 6, 5, 4]) + b"SPRG"
+            length = len(body) - 3 + 4
+            body[1], body[2] = (body[1] & 0xF0) | length >> 8, length & 0xFF
+            body += _crc32_mpeg(bytes(body)).to_bytes(4, "big")
+            packet = bytes(p[:begin]) + bytes(body)
+            out.append(packet + b"\xff" * (188 - len(packet)))
+            continue
+        if pid_of(p) == video_pid and p[1] & 0x40:
+            picture += 1
+            if picture in turns:
+                pes = p[payload_at(p):]
+                pts = pes[9:14]
+                note = bytes([1, turns[picture] & 3, 0, 0]) + (picture + 1).to_bytes(4, "big")
+                body = bytes([0x80, 0x80, 5, (pts[0] & 0x0E) | 0x21]) + pts[1:] + note
+                pes_packet = b"\x00\x00\x01\xbd" + len(body).to_bytes(2, "big") + body
+                stuffing = 184 - len(pes_packet)
+                head = bytes([0x47, 0x40 | pid >> 8, pid & 0xFF, 0x30 | counter & 0xF])
+                counter += 1
+                out.append(head + bytes([stuffing - 1, 0]) + b"\xff" * (stuffing - 2) + pes_packet)
+        out.append(p)
+    return b"".join(out)
+
+
+def _each_keyframe(count: int, turns: int) -> dict[int, int]:
+    """A note with every keyframe (every 15th picture in _ts), as the phone sends them: what the player reads while
+    it opens isn't kept (fflags=nobuffer), so the first picture it decodes is a keyframe with its note before it."""
+    return {i: turns for i in range(0, count, 15)}
+
+
+def test_a_phone_on_its_side_says_so_and_the_player_turns_its_pictures(devices, caplog):
+    """The phone sends its pictures as its screen makes them (tall) with a note that a quarter turn clockwise stands
+    them upright: the player says the picture is wide, Python's pictures come turned (the right half of what the
+    phone sent is the bottom), and turning back upright needs no new size from the phone."""
+    caplog.set_level("INFO", logger="sprigcast.native")
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_with_turns(_ts(64, 128, 90, 30, split=True), _each_keyframe(90, 1)))
+        assert _wait(lambda: (player.info().width, player.info().height) == (128, 64)), player.info()
+        got = None
+        deadline = time.monotonic() + 5
+        while got is None and time.monotonic() < deadline:
+            picture = player.video_frame()
+            got = picture if isinstance(picture, tuple) else None
+            time.sleep(0.02)
+        assert got is not None
+        pixels, kind = got
+        assert kind.startswith("I420") and pixels.shape == (96, 128)
+        y = pixels[:64].astype(int)
+        assert y[4:28].mean() < 60 and y[36:60].mean() > 190, (y[4:28].mean(), y[36:60].mean())
+        conn.sendall(_with_turns(_ts(64, 128, 90, 30, split=True, start=90), _each_keyframe(90, 0)))
+        assert _wait(lambda: (player.info().width, player.info().height) == (64, 128)), player.info()
+        sprigcore.drain_log()
+        assert "stand upright after 1 quarter turn(s)" in caplog.text
+        assert not player.info().faulted
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+
+
+def test_the_engine_draws_a_phone_on_its_side_turned(devices):
+    """The engine takes the picture straight from the player and draws it turned on the card (phone_turn.h): the
+    canvas shows the phone's right half at the bottom; once the phone stands upright again its picture is drawn as
+    it comes."""
+    if not sprigcore.available():
+        pytest.skip("the engine isn't built here")
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+    from sprigcast.render import native_bridge
+
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=128, height=64)],
+        sources=[SourceConfig(id="phone", kind="media", name="Phone", settings={})],
+        scenes=[Scene(id="a", name="A", canvas="h", items=[SceneItem(source="phone", x=0, y=0, align="top_left")])],
+        active_scenes={"h": "a"},
+    )
+    player = sprigcore.MediaPlayer(playing=True)
+    bridge = native_bridge.NativeCanvases(col, warp=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        assert bridge.attach_media("phone", player)
+        bridge.sync(col, {}, lambda collection, layout: (layout, None), False)
+        bridge.watch("h", (128, 64), 0)
+
+        def canvas(check, seconds=6.0):
+            deadline = time.monotonic() + seconds
+            img = None
+            while time.monotonic() < deadline:
+                player.read_audio(240)
+                got = bridge.take("h")
+                if got is not None:
+                    img = np.frombuffer(got[0], np.uint8).reshape(64, 128, 4).astype(int)
+                    if check(img):
+                        return img
+                time.sleep(0.01)
+            return img
+
+        conn.sendall(_with_turns(_ts(64, 128, 90, 30, split=True), _each_keyframe(90, 1)))
+        img = canvas(lambda i: i[4:28, 8:120, :3].mean() < 60 and i[36:60, 8:120, :3].mean() > 190)
+        assert img is not None and not bridge.failed
+        assert img[4:28, 8:120, :3].mean() < 60 and img[36:60, 8:120, :3].mean() > 190, (
+            img[4:28, 8:120, :3].mean(), img[36:60, 8:120, :3].mean())
+        conn.sendall(_with_turns(_ts(64, 128, 90, 30, split=True, start=90), _each_keyframe(90, 0)))
+        # upright: drawn as it comes, 64 wide at the top left (left half dark, right half light)
+        img = canvas(lambda i: i[8:56, 4:28, :3].mean() < 60 and i[8:56, 36:60, :3].mean() > 190
+                     and i[8:56, 70:120, 3].max() == 0)
+        assert img[8:56, 4:28, :3].mean() < 60 and img[8:56, 36:60, :3].mean() > 190, (
+            img[8:56, 4:28, :3].mean(), img[8:56, 36:60, :3].mean())
+        assert img[8:56, 70:120, 3].max() == 0  # nothing right of the upright picture
+        assert not bridge.failed
+    finally:
+        player.close()
+        bridge.close()
         for s in (conn, server):
             if s is not None:
                 s.close()

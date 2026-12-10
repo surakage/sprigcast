@@ -106,6 +106,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Priority", "General", False), ("Graphics card", "General", False),
     ("Hidden sources", "General", False),
     ("Preview", "General", False), ("Preview while live", "General", False), ("Preview speed", "General", False),
+    ("Plugin motion", "General", False),
     ("Places to stream", "Stream/Destinations", False), ("Stream key", "Stream/Destinations", False),
     ("Server", "Stream/Destinations", False), ("Resolution", "Stream/Destinations", False),
     ("Frame rate (stream)", "Stream/Destinations", False), ("Bitrate (stream)", "Stream/Destinations", False),
@@ -631,6 +632,7 @@ class _Picks(Segmented):
 
 
 PLACE_ROW_HEIGHT = 66  # Stream → Places: the row of place cards along the top
+PLACE_GAP = 6  # between place cards
 THEME_TILES_ACROSS = 3  # theme tiles a row: the Theme card is half the page (two columns)
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
@@ -648,6 +650,8 @@ class SettingsWindow(QDialog):
     applied = Signal()
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
+    back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
+    go_back_requested = Signal()  # (S3) Go Back to the version kept by the last update: the window closes SprigCast
 
     def __init__(
         self,
@@ -1266,7 +1270,12 @@ class SettingsWindow(QDialog):
                 channel_row = QHBoxLayout()
                 channel_row.setSpacing(12)
                 channel_row.addWidget(QLabel(tr("Get")))
-                channel_row.addWidget(self.update_channel, 1)
+                # (user 2026-12-10, "is the length needed") as wide as its longest choice, not the whole card
+                from sprigcast.app.card import snug_combo
+
+                snug_combo(self.update_channel)
+                channel_row.addWidget(self.update_channel)
+                channel_row.addStretch(1)
                 up_box.addLayout(channel_row)
             up_row = QHBoxLayout()
             up_row.setSpacing(12)
@@ -1289,6 +1298,7 @@ class SettingsWindow(QDialog):
             up_row.addWidget(self.check_updates_button)
             up_row.addStretch(1)
             up_box.addLayout(up_row)
+            self._add_go_back(up_box)
 
             safety = QGroupBox(tt("Going live"))
             box = QVBoxLayout(safety)
@@ -1700,6 +1710,12 @@ class SettingsWindow(QDialog):
         speed_row = form.rowCount() - 1
         self.preview_live_on.toggled.connect(lambda on: form.setRowVisible(speed_row, on))
         form.setRowVisible(speed_row, now != "off")
+        from sprigcast.core import motion
+
+        self.plugin_motion = _Picks([(k, tr(v)) for k, v in motion.PICKS.items()], motion.chosen())
+        self.plugin_motion.setToolTip(tr("Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, "
+                                         "Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC."))
+        form.addRow(tt("Plugin motion"), self.plugin_motion)
         from sprigcast.app.preview import show_overflow_setting
 
         self.show_overflow = Switch()
@@ -1761,24 +1777,43 @@ class SettingsWindow(QDialog):
         places.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         places.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         places.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustIgnored)
-        def fit_row() -> None:  # as wide as its cards, so the add tile sits just after the last one
-            QTimer.singleShot(0, places, lambda: places.setFixedWidth(min(
-                sum(places.visualItemRect(places.item(i)).width() + 2 * places.spacing()
-                    for i in range(places.count())) + 6, max(200, holder.width() - 60))))
+        def row_width() -> int:
+            """Every card at the width its words need (the delegate's own measure, which counts the card's padding
+            and the bold-free text), plus their gaps: a card was cut off ("Horizontal · Enhanced · Test" lost its
+            end on Windows, user 2026-12-10) when the row was measured before its words changed or were laid out."""
+            model, total = places.model(), 0
+            for i in range(places.count()):
+                hint = places.sizeHintForIndex(model.index(i, 0)).width()
+                total += max(hint, places.visualItemRect(places.item(i)).width()) + 2 * places.spacing()
+            return total + 4
+
+        def fit_row(*_args) -> None:  # as wide as its cards, so the Add Place button sits just after the last one
+            QTimer.singleShot(0, places, lambda: places.setFixedWidth(min(row_width(), max(200, holder.width() - 180))))
 
         page._fit_list = fit_row  # (it fitted the list's height to a column of cards)
         places.setMaximumHeight(16777215)
         places.setFixedHeight(PLACE_ROW_HEIGHT)
-        places.setStyleSheet("#placeCards::item { margin-bottom: 0px; margin-right: 6px; min-width: 150px; }")
+        places.setStyleSheet(f"#placeCards::item {{ margin-bottom: 0px; margin-right: {PLACE_GAP}px; min-width: 150px; }}")
+        places.model().dataChanged.connect(fit_row)  # a card's words changed (Enhanced, Test): it's measured again
         top.addWidget(places)
-        page.add_button.setText("")
-        page.add_button.setObjectName("")
-        page.add_button.setIcon(icons.tile_icon("add", size=30))
-        page.add_button.setIconSize(QSize(30, 30))
-        page.add_button.setFixedSize(34, 34)
-        page.add_button.setStyleSheet(theme.BARE_ICON_STYLE)
+        # Add Place: a button of its own beside the cards, not a green tile glued to them (user 2026-12-10). A dashed
+        # outline in the card's shape says "a new card goes here"; no fill colour, so no colour of another job.
+        page.add_button.setText(tt("Add Place"))
+        page.add_button.setObjectName("streamAdd")
+        page.add_button.setIcon(icons.icon("plus", theme.LABEL, 16))
+        page.add_button.setIconSize(QSize(16, 16))
+        page.add_button.setMinimumSize(0, 0)
+        page.add_button.setMaximumSize(16777215, 16777215)
+        page.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        page.add_button.setStyleSheet(
+            f"QPushButton#streamAdd {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.FIELD_EDGE};"
+            f" border-radius: 14px; padding: 0px 18px; font-weight: 600;"
+            f" min-height: {PLACE_ROW_HEIGHT - 14}px; max-height: {PLACE_ROW_HEIGHT - 14}px; }}"
+            f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL};"
+            f" background: {theme.RAISED_HOVER}; }}")
         page.add_button.setToolTip(tr("Add place"))
         page.add_button.setAccessibleName(tr("Add place"))
+        top.addSpacing(4)
         top.addWidget(page.add_button, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
         column.addLayout(top)
@@ -2274,6 +2309,9 @@ class SettingsWindow(QDialog):
                 msgbox.warning(self, tr("Startup"), tr("That couldn't be changed: {exc}", exc=exc))
         settings.setValue(SLEEP_SETTING, self.sleep_sources.currentData())
         settings.setValue(PREVIEW_LIVE, self.preview_live.currentData() if self.preview_live_on.isChecked() else "off")
+        from sprigcast.core import motion
+
+        motion.save(self.plugin_motion.currentData())
         from sprigcast.app import features
 
         features.set_off({name for name, tick in self.feature_ticks.items() if not tick.isChecked()}, settings)
@@ -2344,6 +2382,75 @@ class SettingsWindow(QDialog):
         self.restart_note.setText((tr(text) if waiting else ""))
         self.restart_note.setVisible(waiting)
         self.restart_button.setVisible(waiting and not (self.streaming or self.recording))
+
+    def _add_go_back(self, box: QVBoxLayout) -> None:
+        """(S3, user 2026-12-09) one click back to the version the last update replaced: shown only when one is kept
+        (Windows installs), never while live or recording."""
+        from sprigcast import go_back
+
+        try:
+            kept = go_back.kept()
+        except Exception:  # noqa: BLE001 - a folder we can't read: no button, never a broken page
+            log.debug("go back: couldn't look at the kept version", exc_info=True)
+            kept = None
+        self.go_back_button = None
+        self.stable_button = None
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        from sprigcast import update
+
+        if update.is_test_copy() and not update.private_copy():
+            # (user 2026-12-10 "add rollback to stable build") a test build can go back to the newest stable
+            # version: the update pop-up offers it, and updates follow Stable after
+            stable = self.stable_button = QPushButton(tt("Go Back to Stable"))
+            stable.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)
+            stable.setCursor(Qt.CursorShape.PointingHandCursor)
+            stable.setAutoDefault(False)
+            busy = self.streaming or self.recording
+            stable.setEnabled(not busy and self.check_updates is not None)
+            stable.setToolTip(tr("Stop streaming and recording first") if busy else
+                              tr("Install the newest stable version over this test build. Your gardens and settings "
+                                 "stay, and updates follow Stable from then on."))
+            stable.clicked.connect(self._back_to_stable)
+            row.addWidget(stable)
+        if kept is None:
+            if self.stable_button is not None:
+                row.addStretch(1)
+                box.addLayout(row)
+            return
+        row.setSpacing(12)
+        button = self.go_back_button = QPushButton(tt("Go Back to {label}", label=kept.label))
+        button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)  # amber: "put it back", like Defaults
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setAutoDefault(False)
+        busy = self.streaming or self.recording
+        button.setEnabled(not busy)
+        button.setToolTip(tr("Stop streaming and recording first") if busy else
+                          tr("SprigCast closes, swaps back to {label} and opens again. Your gardens and settings stay.",
+                             label=kept.label))
+        button.clicked.connect(lambda: self._go_back(kept.label))
+        row.addWidget(button)
+        if kept.kept_on:
+            row.addWidget(_hint(tr("Kept {when}", when=kept.kept_on[:10])))
+        row.addStretch(1)
+        box.addLayout(row)
+
+    def _back_to_stable(self) -> None:
+        if self.streaming or self.recording:
+            return
+        self.back_to_stable_requested.emit()
+        self.reject()
+
+    def _go_back(self, label: str) -> None:
+        from sprigcast.app.message import confirm
+
+        if self.streaming or self.recording:
+            return
+        if confirm(self, "Go Back a Version", tr("SprigCast will close and open again as {label}. Your gardens, paths "
+                   "and settings stay as they are. You can go forward again the same way.", label=label),
+                   tt("Go Back"), tt("Stay"), danger=False, log_as="go back a version"):
+            self.go_back_requested.emit()
+            self.reject()
 
     def _restart(self) -> None:
         if self.apply():

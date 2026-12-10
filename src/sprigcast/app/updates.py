@@ -134,7 +134,7 @@ class UpdatePrompt(QWidget):
         words = QVBoxLayout()
         words.setSpacing(4)
         words.addStretch(1)
-        title = QLabel(tr("SprigCast {label} is ready", label=release.label))
+        title = self.title = QLabel(tr("SprigCast {label} is ready", label=release.label))
         title.setObjectName("updateTitle")
         title.setWordWrap(True)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 800;")
@@ -278,6 +278,7 @@ class Updater(QObject):
     checked = Signal(object, bool, str)  # Release or None, manual, error text ("" when it worked)
     progressed = Signal(int, int)
     downloaded = Signal(str, str)  # installer path, problem ("" when it's safe to run)
+    stable_found = Signal(object, str)  # back to stable: the newest stable release or None, error text
 
     def __init__(self, window: QWidget, busy: Callable[[], bool], installed: Path | None | bool = None):
         super().__init__(window)
@@ -300,6 +301,8 @@ class Updater(QObject):
         self.checked.connect(self._on_checked)
         self.progressed.connect(self._on_progress)
         self.downloaded.connect(self._on_downloaded)
+        self.stable_found.connect(self._on_stable_found)
+        self._pinned = False  # back to stable: install exactly that release, never a newer test build instead
         self._opened = False  # the check when SprigCast opens: made once a run
         self._busy_timer = QTimer(self, interval=BUSY_RETRY_MS)
         self._busy_timer.timeout.connect(self._show_waiting)
@@ -383,6 +386,35 @@ class Updater(QObject):
             return
         self.show_prompt(release)
 
+    # Back to stable (user 2026-12-10) ----------------------------------------------------------------------
+
+    def back_to_stable(self) -> None:
+        """A test build's Settings > Updates > Go Back to Stable: the newest stable version, offered in the update
+        pop-up and installed over this test build (older is fine: Setup replaces what's there). Updates then follow
+        Stable, so the next check doesn't put the test build back."""
+        if self._checking or self._dialog is not None:
+            return
+        self._checking = True
+        if hasattr(self.window, "statusBar"):
+            self.window.statusBar().showMessage(tr("Looking for the newest stable version…"), 4000)
+
+        def look() -> None:
+            try:
+                self.stable_found.emit(update.fetch_newest(update.STABLE), "")
+            except Exception as exc:  # noqa: BLE001
+                log.info("back to stable: the check failed: %s", exc)
+                self.stable_found.emit(None, update.trouble(exc))
+
+        threading.Thread(target=look, name="update-stable", daemon=True).start()
+
+    def _on_stable_found(self, release: update.Release | None, error: str) -> None:
+        self._checking = False
+        if error or release is None:
+            self._message("Couldn't go back to stable", error or "No stable version was found.")
+            return
+        log.info("back to stable: offering %s (you have %s)", release.label, this_build())
+        self.show_prompt(release, back=True)
+
     def offer(self, release: update.Release) -> None:
         """A newer release found for a connected app (app.checkUpdates): its pop-up, as a check by hand shows it,
         except while live or recording, when it waits until both are off."""
@@ -440,16 +472,22 @@ class Updater(QObject):
         finally:
             self._dialog = None
 
-    def show_prompt(self, release: update.Release) -> None:
+    def show_prompt(self, release: update.Release, back: bool = False) -> None:
+        """back: Go Back to Stable, the same pop-up for an older stable version (no Skip, "Go Back" on the button)."""
         dialog = self._popup("Update")
         prompt = UpdatePrompt(release, self.busy(), self.installed)
+        if back:
+            prompt.title.setText(tr("Go back to SprigCast {label}", label=release.label))
+            prompt.skip_button.hide()
+            if self.installed and not self.busy():
+                prompt.go_button.setText(tt("Go Back"))
         if not self.installed and update_unix_hint(self.why_not):
             prompt.show_status(update_unix_hint(self.why_not))
         dialog.add_tab("update", tr("Update"), prompt)
         fit_to(dialog, prompt)
         prompt.later_button.clicked.connect(dialog.reject)
         prompt.skip_button.clicked.connect(lambda: (QSettings().setValue(SKIPPED, release.skip_id), dialog.reject()))
-        prompt.go_button.clicked.connect(lambda: self._go(release))
+        prompt.go_button.clicked.connect(lambda: self._go(release, pinned=back))
         dialog.finished.connect(lambda _code: setattr(self, "_cancel", self._downloading()))
         self._dialog, self._prompt = dialog, prompt
         from sprigcast.core import pacing
@@ -463,7 +501,10 @@ class Updater(QObject):
     def _downloading(self) -> bool:
         return getattr(self, "_download_thread", None) is not None and self._download_thread.is_alive()
 
-    def _go(self, release: update.Release) -> None:
+    def _go(self, release: update.Release, pinned: bool = False) -> None:
+        self._pinned = pinned
+        if pinned:  # updates follow Stable from now on: a test build isn't offered back at the next start
+            QSettings().setValue(CHANNEL, update.STABLE)
         if not self.installed:
             QDesktopServices.openUrl(QUrl(release.page_url))
             if self._dialog is not None:
@@ -484,7 +525,7 @@ class Updater(QObject):
         # the newest build. (PC 2026-12-02: build 33 was offered at 04:00 and taken at 17:35, after 34 came out; it
         # installed 33, started, and at once offered 34.) No answer: the one that was offered.
         try:
-            newest = update.fetch_newest(channel())
+            newest = None if self._pinned else update.fetch_newest(channel())
             if newest is not None and newest.key > release.key:
                 log.info("update: %s came out since %s was offered; getting it instead", newest.label, release.label)
                 release = newest

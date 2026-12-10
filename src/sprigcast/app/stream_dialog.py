@@ -65,10 +65,10 @@ PLACE_CARDS_STYLE = (
     f" border-radius: 14px; padding: 10px 14px; margin-bottom: 8px; }}"
     f"#placeCards::item:hover {{ background: {theme.RAISED_HOVER}; }}"
     f"#placeCards::item:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-    f" border-color: {theme.ACCENT}; }}"
+    f" border-color: {theme.LABEL}; }}"  # (picks are gray, never green: user 2026-12-03, again 2026-12-10)
     f"QPushButton#streamAdd {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.FIELD_EDGE};"
     f" border-radius: 14px; padding: 10px 14px; font-weight: 600; }}"
-    f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.ACCENT}; }}"
+    f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL}; }}"
     f"#streamListTitle {{ color: {theme.MUTED}; font-size: 12px; font-weight: 600; letter-spacing: 1px; }}"
 )
 
@@ -88,6 +88,15 @@ CONNECTED_CHIP = ("QLabel { background: " + theme.pearl_fill("#5fdd97") + ";"  #
                   " color: #0c2b1a; border: 1px solid #2a9a5c; border-radius: 15px; padding: 5px 14px; }")
 _GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
             + theme.SAVE_COLORS)
+
+ACCOUNT_LETTERS = 26  # a longer account name is shortened in its chip (the tooltip has it whole)
+
+
+def _short_name(name: str) -> str:
+    """The account chip's words: the name, cut with "…" when it's long, so the account line never pushes the card
+    wider than the screen."""
+    return name if len(name) <= ACCOUNT_LETTERS else name[:ACCOUNT_LETTERS - 1].rstrip() + "…"
+
 
 class Segment(QFrame):
     """A row of choices in one dark rounded strip (V1): Horizontal | Vertical, or Qualities 1 to 5.
@@ -114,6 +123,10 @@ class Segment(QFrame):
             button.clicked.connect(lambda _=False, v=value: self._clicked(v))
             if fill:
                 button.setFixedWidth(34)
+            else:
+                from sprigcast.app.segmented import room_for_bold
+
+                room_for_bold(button)  # (the picked one is bolder: its words never lose their edges)
             row.addWidget(button)
             self.buttons[value] = button
         self._restyle()
@@ -136,19 +149,21 @@ class Segment(QFrame):
             self._restyle()
 
     def _restyle(self) -> None:
-        picked = theme.SELECT_BG
-        text = theme.SELECT_TEXT
-        fade = "0.55" if self._dim else "1"
-        self.setStyleSheet(
-            f"#streamSeg {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; }}"
-            f"#streamSeg QPushButton {{ background: transparent; border: none; border-radius: 9px; padding: 5px 14px;"
-            f" color: {theme.LABEL}; font-weight: 600; min-height: 20px; }}"
-            f"#streamSeg QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-            f"#streamSeg QPushButton:checked {{ background: {picked}; color: {text}; }}"
-            f"#streamSeg QPushButton:disabled {{ color: {theme.MUTED}; }}"
-            + (f"#streamSeg QPushButton:checked {{ background: {theme.RAISED}; color: {theme.MUTED}; }}"
-               if fade != "1" else ""))
-
+        """The brand's quick picks (segmented.py): the same field, words and silver pick as every other one in
+        Settings (user 2026-12-10: Stream's Canvas pick didn't follow the brand style)."""
+        t = theme
+        style = (
+            f"#streamSeg {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 12px; }}"
+            f"#streamSeg QPushButton {{ background: transparent; color: {t.TEXT_BRIGHT}; border: none;"
+            f" border-radius: 9px; padding: 5px 14px; min-height: 18px; font-weight: 500; }}"
+            f"#streamSeg QPushButton:hover {{ color: {t.TEXT_BRIGHT}; background: {t.RAISED}; }}"
+            + t.pick_checked("#streamSeg QPushButton")
+            + f"#streamSeg QPushButton:disabled {{ color: {t.LABEL}; }}"
+        )
+        if self._dim:  # Let Twitch choose: the picks fade while Twitch decides
+            style += (f"#streamSeg QPushButton {{ color: {t.MUTED}; }}"
+                      f"#streamSeg QPushButton:checked {{ background: {t.RAISED}; color: {t.MUTED}; }}")
+        self.setStyleSheet(style)
 
 LABEL_W = 104  # every card's labels share one column, so the fields line up down the page
 LABEL_W_MAX = 104  # longer labels wrap: a wider column pushed a French page past a 1024x768 window
@@ -488,7 +503,8 @@ class StreamPage(QWidget):
             lambda on: self.key.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         )
         self.show_key = eye
-        key_row.addWidget(self.key, 1)
+        key_row.addWidget(self.key)
+        key_row.addStretch(1)
         # YouTube and Kick: sign in to fetch the key; the place then says who it's signed in as.
         self.signin_row = QWidget()
         signin = QHBoxLayout(self.signin_row)
@@ -532,6 +548,13 @@ class StreamPage(QWidget):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         _FORMS.append(form)
         self._key_form = form
+        from sprigcast.app.card import snug_text
+
+        # (user 2026-12-10) the server box as wide as its address, not across the card; the key box beside the
+        # same width, so the two line up
+        snug_text(self.server, least=320, most=420)
+        self.server.textChanged.connect(lambda *_: self.key.setFixedWidth(self.server.minimumWidth()))
+        self.key.setFixedWidth(self.server.minimumWidth())
         form.addRow(tt("Server"), self.server)
         self.key_label = QLabel(tt("Stream key"))
         form.addRow(tr(self.key_label), self.key_row)
@@ -571,8 +594,9 @@ class StreamPage(QWidget):
         sl = QHBoxLayout(size_row)
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(8)
-        sl.addWidget(self.size_box, 4)
-        sl.addWidget(self.fps, 3)
+        sl.addWidget(self.size_box)  # (snug to their choices, as every short drop-down: _fill_size_and_fps)
+        sl.addWidget(self.fps)
+        sl.addStretch(1)
         self.size_box.setAccessibleName(tr("Resolution"))
         self.fps.setAccessibleName(tr("Frame rate"))
         form.addRow(tt("Size"), size_row)
@@ -593,7 +617,10 @@ class StreamPage(QWidget):
         bl = QHBoxLayout(bitrate_row)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(10)
-        bl.addWidget(self.bitrate, 3)
+        from sprigcast.app.card import snug_number, snug_text
+
+        snug_number(self.bitrate, "50000", least=96)  # snug to its biggest number, not across the card
+        bl.addWidget(self.bitrate)
         kbps = QLabel(tr("kbps"))  # brand: units sit outside the box
         kbps.setStyleSheet("font-weight: 600;")
         bl.addWidget(kbps)
@@ -699,11 +726,17 @@ class StreamPage(QWidget):
         self.extra_canvas.currentIndexChanged.connect(self._edited)
         self.size_box.currentIndexChanged.connect(self._name_extra_canvas)
         self.canvas.currentIndexChanged.connect(self._name_extra_canvas)
-        form.addRow(tt("Extra canvas"), self.extra_canvas)
+        extra_row = QWidget()  # snug to its choices (_name_extra_canvas), not across the card
+        xl = QHBoxLayout(extra_row)
+        xl.setContentsMargins(0, 0, 0, 0)
+        xl.addWidget(self.extra_canvas)
+        xl.addStretch(1)
+        self._extra_row = extra_row
+        form.addRow(tt("Extra canvas"), extra_row)
         # Twitch's vertical (dual format): hidden when it's switched off (SPRIGCAST_TWITCH_VERTICAL=0).
         from sprigcast.output.enhanced import vertical_allowed
 
-        form.setRowVisible(self.extra_canvas, vertical_allowed())
+        form.setRowVisible(extra_row, vertical_allowed())
         self.enhanced_note = QLabel(
             tr("Twitch sets sizes and bitrates; the Video settings above are the fallback. Needs an NVIDIA or Intel Arc GPU.")
         )
@@ -965,6 +998,9 @@ class StreamPage(QWidget):
                 continue
             w, h = (extra_size(size, main, canvas) if main is not None else None) or (canvas.width, canvas.height)
             self.extra_canvas.setItemText(row, tr("{value} ({w}×{h})", value=canvas.id.capitalize(), w=w, h=h))
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.extra_canvas, 120)
 
     def _fill_size_and_fps(self, size: tuple[int, int] | None, fps: int | None) -> None:
         """Offer sizes that keep the canvas shape and frame rates up to the canvas's."""
@@ -980,6 +1016,10 @@ class StreamPage(QWidget):
         for rate in sorted({canvas.fps, 30} if canvas.fps > 30 else {canvas.fps}, reverse=True):
             self.fps.addItem(f"{rate} fps", (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
         self.fps.setCurrentIndex(max(0, self.fps.findData(fps or 0)))
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.size_box, 120)  # snug to their choices, as every short drop-down (user 2026-12-10)
+        snug_combo(self.fps, 90)
         self._loading = loading
 
     def _show_service(self, output: Output) -> None:
@@ -1032,7 +1072,7 @@ class StreamPage(QWidget):
             gives_key = (output.service or "") in service_signin.GIVES_KEY
             # A key's account outlives a sign-out (the key still works); TikTok's sign-in is the whole story.
             name = central or (output.account if gives_key else "")
-            self.signin_state.setText(f"✓&nbsp; <b>{html.escape(name)}</b>" if name else "")
+            self.signin_state.setText(f"✓&nbsp; <b>{html.escape(_short_name(name))}</b>" if name else "")
             self.signin_state.setToolTip(tr("Signed in as {name}", name=name) if name else "")
             self.signin_state.setStyleSheet(CONNECTED_CHIP if name else "")
             self.signin_state.setVisible(bool(name))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
@@ -1049,7 +1089,7 @@ class StreamPage(QWidget):
             # V1: a green dot and the account, or "Not connected"
             # (user 2026-12-02: "red for not connected and green when connected ... so it's a visual": the red
             # Connect button alone when not connected; a green chip with the account when it is.)
-            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(account)}</b>" if account else "")
+            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(_short_name(account))}</b>" if account else "")
             self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
             self.twitch_label.setStyleSheet(CONNECTED_CHIP if account else "")
             self.twitch_label.setVisible(bool(account))

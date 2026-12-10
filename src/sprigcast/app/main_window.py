@@ -283,7 +283,10 @@ def sample_image(kind: str, settings: dict):
     """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
     try:
         cls = source_class(kind)
-        frame = cls.sample(dict(getattr(cls, "defaults", {}) or {}) | dict(settings)) if cls is not None else None
+        full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
+        # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
+        make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
+        frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
@@ -609,6 +612,7 @@ MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
+    _phone_event = Signal(str, object)  # a phone-link event (phone server threads) for the Control API's apps
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
     _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
     muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
@@ -851,6 +855,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.settings_window import apply_naming, sleep_policy
 
         self.engine.sleep_policy = sleep_policy()
+        from sprigcast.core import motion
+
+        motion.load()  # Plug-in motion: Smooth or Light (Settings → General)
         self._apply_preview_settings()
         apply_naming()  # file-name patterns from Settings → Recording
         # Nothing is on screen yet: don't copy full-size frames back until _poll_engine says which
@@ -2094,6 +2101,10 @@ class MainWindow(QMainWindow):
             order = menu.addMenu(tt("Order"))
             for key in ("front", "up", "down", "back"):
                 order.addAction(tt(acts[key]))
+            if item is not None:  # (user 2026-12-09) how this placement shows and hides (Root's leaf transitions)
+                from sprigcast.app.transition_card import menu as transition_menu
+
+                transition_menu(menu, [item], self._changed)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -4109,6 +4120,7 @@ class MainWindow(QMainWindow):
         file_menu.heading(tt("Recordings"))
         entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
         entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        entry(file_menu, "clip", tt("Trim and Export…")).triggered.connect(lambda: self._ask_trim())
         # (creator list R2) one click: your screen and mic, with your own recording settings, garden untouched
         self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
         self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
@@ -4177,6 +4189,7 @@ class MainWindow(QMainWindow):
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
+        entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -4185,6 +4198,9 @@ class MainWindow(QMainWindow):
 
         help_menu = menu(tr("&Help"))
         help_menu.heading(tt("Learn"))
+        help_entry = entry(help_menu, "search", tt("Search Help…"))  # A3: offline, from docs/help
+        help_entry.setShortcut("F1")
+        help_entry.triggered.connect(lambda: self.open_help())
         entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
         entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
         entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
@@ -4334,6 +4350,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app import feedback_card
 
         return feedback_card.ask(self)
+
+    def _ask_trim(self) -> None:
+        """File → Trim and Export (C1): cut a recording or replay down and save it as an MP4, or as a vertical clip."""
+        from sprigcast.app.trim_window import ask_trim
+
+        ask_trim(self, self._recordings_folder())
 
     def _ask_repot(self) -> None:
         """File → Repot as MP4: pick recordings (MKV, FLV, MOV, TS) and copy each into an MP4 beside it."""
@@ -5505,18 +5527,36 @@ class MainWindow(QMainWindow):
 
     def _refresh_sources(self, keep_row: int | None = None) -> None:
         self._updating = True
-        scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
-        self.source_list.clear()
         scene = self._scene()
-        if scene is not None:
-            for item in reversed(scene.items):  # top-most first, like OBS
+        items = list(reversed(scene.items)) if scene is not None else []  # top-most first, like OBS
+        ids = [(scene.id, item.source) for item in items] if scene is not None else []
+        if ids and ids == getattr(self, "_inside_ids", None) and self.source_list.count() == len(ids):
+            # The same leaves in the same order: each row updated where it is. Rebuilding cleared the list, so a
+            # plugin saving its settings through the Control API (many times a minute) threw the scroll back to
+            # the top and the picked row back into view: the wheel stopped at Text to Speech and the list jumped
+            # (Dew, 0.6 build 7, T Plugins with 15 sprigs).
+            for row, item in zip((self.source_list.item(i) for i in range(len(ids))), items):
+                text = self._source_label(item.source)
+                if row.text() != text:
+                    row.setText(text)
+                self._inside_roles(row, item.source, scene.canvas)
+                check = Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
+                if row.checkState() != check:
+                    row.setCheckState(check)
+                if row.data(ROLE_LOCKED) != bool(item.locked):
+                    row.setData(ROLE_LOCKED, bool(item.locked))
+        else:
+            scrolled = self.source_list.verticalScrollBar().value()  # kept: a drop or a rename rebuilds the list
+            self.source_list.clear()
+            for item in items:
                 row = QListWidgetItem(self._source_label(item.source))
                 self._inside_roles(row, item.source, scene.canvas)
                 row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsDragEnabled)
                 row.setCheckState(Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked)
                 row.setData(ROLE_LOCKED, bool(item.locked))
                 self.source_list.addItem(row)
-        keep_scroll(self.source_list, scrolled)
+            keep_scroll(self.source_list, scrolled)
+        self._inside_ids = ids
         if keep_row is not None and 0 <= keep_row < self.source_list.count():
             self.source_list.setCurrentRow(keep_row)  # scrolls only if that row is out of view
         empty = self.source_list.count() == 0
@@ -5644,9 +5684,12 @@ class MainWindow(QMainWindow):
         """Record My Screen, or Stop Recording My Screen while it runs (the menu and the tray say the same)."""
         on = getattr(self, "_screen_session", None) is not None
         text = tt("Stop Recording My Screen") if on else tt("Record My Screen")
+        from shiboken6 import isValid
+
         for action in (getattr(self, "screen_record_action", None),
                        getattr(getattr(self, "tray", None), "screen_action", None)):
-            if action is not None:
+            # (Dew, build 7) a menu rebuilt since let its action go: "Internal C++ object already deleted"
+            if action is not None and isValid(action):
                 action.setText(text)
 
     def _end_screen_recording(self) -> None:
@@ -5709,6 +5752,18 @@ class MainWindow(QMainWindow):
                 self._phone_turn_wired = True
                 self._phone_turn_wake.connect(self._phone_turn_tick, Qt.ConnectionType.QueuedConnection)
             server.on_new_size = self._phone_turn_wake.emit  # queued to this thread: refit on the first new frame
+        if server is not None and getattr(server, "on_event", 1) is None:
+            if not getattr(self, "_phone_event_wired", False):
+                self._phone_event_wired = True
+                self._phone_event.connect(self._tell_phone_apps, Qt.ConnectionType.QueuedConnection)
+            server.on_event = self._phone_event.emit  # phone.keyframe, phone.health: queued to this thread
+        if has_phone or "sprigcast.app.phone_usb" in sys.modules:
+            from sprigcast.app import phone_usb
+
+            # A phone plugged in by cable reaches the page and the Control API through adb reverse (only while
+            # adb already runs on this PC: app/phone_usb.py)
+            control = getattr(self, "control", None)
+            phone_usb.sync([getattr(server, "phone_port", 0), getattr(control, "port", 0)] if has_phone else [])
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -5721,7 +5776,29 @@ class MainWindow(QMainWindow):
             elif not has_phone:
                 timer.stop()
 
+    def _phone_tally(self) -> None:
+        """phone.tally when a Phone leaf goes on or off air (showing in a bloom on air while live or recording),
+        so the phone shows its On Air dot."""
+        from sprigcast.app import phone_camera
+
+        sending = self.streaming is not None or self.recording is not None
+        now = phone_camera.on_air_codes(self.collection, sending)
+        was = getattr(self, "_phones_on_air", None)
+        self._phones_on_air = now
+        if was is None:
+            was = set()
+        for code in sorted(now ^ was):
+            self._tell_phone_apps("phone.tally", {"code": code, "onAir": code in now})
+
+    def _tell_phone_apps(self, name: str, data: object) -> None:
+        control = getattr(self, "control", None)
+        if control is not None and isinstance(data, dict):
+            control.native_broadcast(name, data)
+
     def _phone_turn_tick(self) -> None:
+        self._phone_tally_ticks = getattr(self, "_phone_tally_ticks", 0) + 1
+        if self._phone_tally_ticks % 4 == 0:  # once a second: phones show On Air
+            self._phone_tally()
         if self._turn_phone_cameras():
             # The new shape goes to the engine at once; saving, undo and the rest follow a moment later (a whole
             # _changed() first held the refit back behind serialising the garden).
@@ -6100,6 +6177,7 @@ class MainWindow(QMainWindow):
                     if config.kind in ("audio_input", "audio_output") else None),
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
+            music=bool(st.get("music_mode", False)),
         )
 
     def _sound_source_text(self, config) -> str | None:
@@ -6239,6 +6317,11 @@ class MainWindow(QMainWindow):
             self._refresh_audio_soon()
         if changes.get("hidden"):
             self.statusBar().showMessage(tr("Hid {name} from the mixer. It still plays.", name=repr(config.name)), 5000)
+
+    def _on_audio_changed_now(self, source_id: str, changes: dict) -> None:
+        """A mixer change made for you (Stream doctor's Fix Level): saved, and the mixer shows it at once."""
+        self._on_audio_changed(source_id, changes)
+        self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
         # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
@@ -8768,6 +8851,13 @@ class MainWindow(QMainWindow):
             else:
                 leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
+                from sprigcast.app.transition_card import placements
+
+                # (user 2026-12-09) a plugin's own page picks how its leaf shows and hides (every placement)
+                from sprigcast.app.settings_dialog import _store_plugin
+
+                if _store_plugin(cls):
+                    more["transitions"] = placements(self.collection, config.id)
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
             try:
@@ -8778,6 +8868,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if getattr(dialog, "transitions", None) is not None:
+                dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":
                 self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following
@@ -8935,6 +9027,15 @@ class MainWindow(QMainWindow):
             return shot
 
         return Later(partial(screenshot.take_one, self.engine, source_id, name, folder, width, as_data), then)
+
+    def _phone_thumb_later(self, source_id: str, max_side: int):
+        """phone.thumb: a small JPEG of a Phone leaf, made on a worker."""
+        from functools import partial
+
+        from sprigcast.app import screenshot
+        from sprigcast.control.native import Later
+
+        return Later(partial(screenshot.thumb, self.engine, source_id, max_side), lambda future: future.result())
 
     def _bloom_shots_later(self, scene_ids: list[str], name: str, width: int | None, save: bool, as_data: bool):
         """Blooms off air (each shape of one bloom), pictured together: one wait for their sources to wake."""
@@ -9589,22 +9690,29 @@ class MainWindow(QMainWindow):
     def mark_chapter(self, name: str = "") -> str | None:
         """A chapter mark in the recording at this moment (hotkey, Stream Deck, API). Editors and players
         list them, so a long VOD can jump straight to the good parts. Returns a problem, or None."""
+        return self.mark_moment(name)[0]
+
+    def mark_moment(self, name: str = "") -> tuple[str | None, list[str]]:
+        """mark_chapter, saying where the mark went: (problem or None, ["recording", "twitch"])."""
         session = self.recording
         on_twitch = self.streaming is not None and getattr(self, "_live_on_twitch", False)
         if session is None and not on_twitch:
-            return "Not recording."
+            return "Not recording.", []
         self._chapters_marked = getattr(self, "_chapters_marked", 0) + 1
         name = (name or "").strip()[:80] or f"Chapter {self._chapters_marked}"
+        where: list[str] = []
         if session is not None:
             if not getattr(session, "mark_chapter", lambda _n: False)(name):
                 if not on_twitch:
-                    return "The recording hasn't started writing yet."
+                    return "The recording hasn't started writing yet.", []
             else:
+                where.append("recording")
                 log.info("chapter mark %r at %.0f s", name, session.elapsed)
         if on_twitch:
             self._twitch_marker(name)  # the same moment marked on the Twitch VOD (upgrade list Q5)
+            where.append("twitch")
         self._say(tr("Marked: {name}", name=name))
-        return None
+        return None, where
 
     def _twitch_marker(self, name: str) -> None:
         """A Twitch stream marker, on a worker (a web call). A problem is said once, plainly."""
@@ -10553,6 +10661,8 @@ class MainWindow(QMainWindow):
         window.on_import = import_from
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
+        window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
+        window.back_to_stable_requested.connect(lambda: QTimer.singleShot(0, self, self.back_to_stable))
         modal(window)
         from sprigcast.app.settings_window import language_waiting
 
@@ -10696,6 +10806,18 @@ class MainWindow(QMainWindow):
 
         open_audio_split(self)
 
+    def open_help(self, words: str = "") -> None:
+        """Help → Search Help (A3): SprigCast's help, searched and read offline (app/help_window.py)."""
+        from sprigcast.app.help_window import open_help
+
+        open_help(self, words)
+
+    def open_loudness(self) -> None:
+        """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
+        from sprigcast.app.loudness_window import open_loudness
+
+        open_loudness(self)
+
     def open_seeds(self) -> None:
         """Tools → Seeds."""
         if self.seeds is None:
@@ -10704,6 +10826,32 @@ class MainWindow(QMainWindow):
         from sprigcast.app.seeds_window import SeedsWindow
 
         modal(SeedsWindow(self.seeds, self.collection, self))
+
+    def back_to_stable(self) -> None:
+        """A test build's Settings > Updates > Go Back to Stable (user 2026-12-10): the updater offers the newest stable
+        version and installs it over this one. Never while live or recording."""
+        if self.streaming is not None or self.recording is not None:
+            self.statusBar().showMessage(tr("Stop streaming and recording first, then go back."), 10000)
+            return
+        self.updater.back_to_stable()
+
+    def go_back_a_version(self) -> None:
+        """(S3) Settings' Go Back: the swap helper waits for this copy to close, swaps the program folders and opens
+        the kept version. Never while live or recording."""
+        if self.streaming is not None or self.recording is not None:
+            self.statusBar().showMessage(tr("Stop streaming and recording first, then go back."), 10000)
+            return
+        from sprigcast import go_back
+
+        try:
+            started = go_back.start(os.getpid())
+        except OSError:
+            log.warning("go back: the helper didn't start", exc_info=True)
+            started = False
+        if not started:
+            self.statusBar().showMessage(tr("Couldn't go back: the earlier version isn't there any more."), 10000)
+            return
+        self.close()
 
     def restart_app(self) -> None:
         """Close and start again (Settings' Restart now, for canvas changes). Never while live or recording."""
@@ -11100,6 +11248,8 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
+        if event.type() == QEvent.Type.ThemeChange:
+            theme.keep_own_look()  # Windows' look changed: SprigCast's font in menus and tips again (U4)
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and sys.platform == "win32":
             # Back to the front (often after plugging something in): the sound pickers' list is rescanned on a
             # worker, so they open at once with it (sources/audio.py rescan_in_background).
@@ -11270,6 +11420,9 @@ class MainWindow(QMainWindow):
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
         why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        eased = int(getattr(event, "preview_fps", 0) or 0)
+        if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
+            why += tr("Previews eased to {fps} pictures a second to protect the stream", fps=eased) + "\n"
         self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
@@ -12344,6 +12497,7 @@ class MainWindow(QMainWindow):
             camera_sizes=self._camera_sizes(),
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
+            set_sound=self._on_audio_changed_now,
         )
 
     def _follow_hdr(self) -> bool:

@@ -24,7 +24,11 @@ class _Player:
     closed = False
 
     def __init__(self, playing=True):
-        self.device, self.decode = None, None
+        self.device, self.decode, self.holds = None, None, []
+        self.size = (590, 1280)
+
+    def set_hold(self, on):
+        self.holds.append(on)
 
     def set_decode(self, on):
         self.decode = on
@@ -33,7 +37,7 @@ class _Player:
         self.device = (fmt, choices)
 
     def info(self):
-        return type("I", (), {"width": 590, "height": 1280})()
+        return type("I", (), {"width": self.size[0], "height": self.size[1]})()
 
     def close(self):
         self.closed = True
@@ -111,3 +115,34 @@ def test_the_page_comes_back_when_the_phone_stops_streaming_itself(leaf):
     assert player.closed and host.opened == ["phone-1", "phone-1"] and source.native_sound() is None
     srv.live = True
     assert isinstance(source.engine_player, _Player) and host.closed == ["phone-1", "phone-1"]
+
+
+def test_a_turned_phones_new_shape_waits_for_its_leaf_to_turn(leaf, monkeypatch):
+    """(user 2026-12-10) the picture and its box change in one step: while the phone's pictures come in the new
+    shape and the leaf hasn't turned yet, the engine holds the last picture; at most FIT_HOLD_S."""
+    from sprigcast.sources import phone_stream
+
+    source, _host, srv = leaf
+    srv.port = 5555
+    source.update({**source.settings, "width": 590, "height": 1280})
+    source.start()
+    player = source._phone_stream.player
+    source.engine_tick()
+    assert player.holds == []  # the same shape: nothing held
+    player.size = (1280, 590)  # the phone turned: a keyframe in the new shape
+    source.engine_tick()
+    assert player.holds == [True]
+    source.update({**source.settings, "width": 1280, "height": 590})  # the window turned the leaf
+    source.engine_tick()
+    assert player.holds == [True, False]
+    clock = [100.0]
+    monkeypatch.setattr(phone_stream.time, "monotonic", lambda: clock[0])
+    player.size = (590, 1280)
+    source.engine_tick()
+    assert player.holds[-1] is True
+    clock[0] += phone_stream.FIT_HOLD_S + 0.1  # the leaf never turns (a fixed shape set by hand meanwhile)
+    source.engine_tick()
+    assert player.holds[-1] is False
+    source.update({**source.settings, "follow": False})
+    source.engine_tick()
+    assert player.holds[-1] is False

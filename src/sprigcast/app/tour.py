@@ -333,14 +333,18 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream. When it's saved, "
                                        "a note has {reveal} to jump straight to the file. Settings → Recording can save just the sound, and each "
                                        "mic as its own WAV.",
-             computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())),
+             computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())
+             # (C1) File > Trim and Export
+             ) + " " + tr("File → Trim and Export cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok."),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
         Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
-             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button."),
+             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
+             # (tour rule) Music Mode switch, PR 1657
+             "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),
@@ -355,7 +359,9 @@ def _stops() -> list[Stop]:
              "it's made."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
-             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more."), _named("leavesCard"),
+             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(
+             # (tour rule) leaf Show/Hide transitions, PR 1656
+             "Show Transition and Hide Transition there fade or slide a leaf in and out."), _named("leavesCard"),
              mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
@@ -388,7 +394,9 @@ def _stops() -> list[Stop]:
         # Settings
         Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
-             computer2=_computer()),
+             computer2=_computer()) + (
+             # (S3) Go Back a version, Windows installs only
+             " " + tr("After an update, Updates on this page has Go Back, to return to the version before.") if _on_windows() else ""),
              _settings_tab("General"), settings="General/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
@@ -411,7 +419,9 @@ def _stops() -> list[Stop]:
              "pictures so every overlay matches.", where=_menus_at())
              # (user 2026-12-09, Instant Replay overhaul + Root's Save This Replay, PRs 1575/1576)
              + " " + tr("From the store, Instant Replay plays your last seconds back with one hotkey, and Save This "
-                        "Replay keeps the moment in your Clips folder."), _menu(tr("Tools")),
+                        "Replay keeps the moment in your Clips folder.")
+             # (P3) Tools > Loudness Meter
+             + " " + tr("Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
              "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
@@ -423,7 +433,10 @@ def _stops() -> list[Stop]:
              where=_menus_at()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
         Stop(tr("Menus"), tr("Help"), tr("{where} Help has shortcuts, help on Discord, reporting a problem, and this tour "
-             "again.", where=_menus_at()), _menu(tr("Help")),
+             "again.", where=_menus_at())
+             # (A3) Help > Search Help
+             + " " + tr("Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about."),
+             _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
              "with Pip shows it again."), pip="pip-live"),

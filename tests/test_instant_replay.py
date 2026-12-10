@@ -608,8 +608,14 @@ def test_a_replay_saved_by_hand_shows_the_windows_saved_note(ir, app, monkeypatc
         def _saved_note(self, title, folder=None, **more):
             self.said.append((title, more))
 
+    from PySide6.QtWidgets import QApplication
+
     window = Window()
     window.show()
+    # (main's full run: a window left over from another test, hidden, was told instead) only windows on screen
+    hidden = Window()
+    hidden.said = []  # its own list: a note told to it is not counted as told to the window
+    monkeypatch.setattr(QApplication, "topLevelWidgets", staticmethod(lambda: [hidden, window]))
     ir._saved_note({"file": "/clips/Replay.mkv"})
     ir._saved_note({"file": "", "error": "disk full"})
     assert window.said[0] == ("Replay saved", {"file": "/clips/Replay.mkv"})

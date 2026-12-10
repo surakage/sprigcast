@@ -21,19 +21,19 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
-  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`items.list`](#itemslist)
+  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
-  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
+  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
-  - **stream**: [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
+  - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
@@ -91,6 +91,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - [alert](#alert-events)
   - [meters](#meters-events)
   - [chat](#chat-events)
+  - [phone](#phone-events)
 - [Error codes](#error-codes)
 - [Error reasons](#error-reasons)
 - [Close codes](#close-codes)
@@ -796,6 +797,23 @@ Lock it if unlocked, unlock it if locked. *(can be in one_step)*
 {"id": "1", "do": "item.toggleLock", "item": "Name"}
 ```
 
+#### `item.transition`
+
+How something inside a bloom or sprig shows or hides: none (it pops), fade, slide or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | name or id |
+| `bloom` | no | string | bloom it's in (name or id) |
+| `sprig` | no | string | sprig it's in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
+| `onShow` | no | object | {kind: none/fade/slide/swipe, direction: left/right/up/down, ms} |
+| `onHide` | no | object | the same, for hiding |
+
+```json
+{"id": "1", "do": "item.transition", "item": "Name"}
+```
+
 #### `items.list`
 
 What's inside a bloom or sprig, per shape. *(looks only, can be in one_step)*
@@ -1027,6 +1045,8 @@ A new phone key for a Phone Camera leaf, as typing its pairing code gives: an ap
 | --- | --- | --- |
 | `url` | string | the phone's page for this leaf (https; empty without a home network) |
 | `key` | string | send it as X-Key, as a phone that typed the pairing code would |
+| `fingerprint` | string | SHA-256 of the page's certificate (DER, hex): trust only that one |
+| `pcId` | string | this PC's id |
 
 ```json
 {"id": "1", "do": "phone.cameraKey", "source": "Name"}
@@ -1034,11 +1054,13 @@ A new phone key for a Phone Camera leaf, as typing its pairing code gives: an ap
 
 #### `phone.cameras`
 
-The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).
+The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired} |
+| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)} |
+| `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=) |
+| `usb` | boolean | an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first |
 
 ```json
 {"id": "1", "do": "phone.cameras"}
@@ -1059,6 +1081,38 @@ Save the companion app's log lines on this PC (one rolling file per paired devic
 
 ```json
 {"id": "1", "do": "phone.log", "lines": []}
+```
+
+#### `phone.thumb`
+
+A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `code` | yes | string | the leaf's code (phone.cameras) |
+| `maxSide` | no | integer | its longer side at most this many pixels (default 160, 32-480) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `jpeg` | string | the picture, JPEG as base64 |
+| `width` | integer | its width |
+| `height` | integer | its height |
+
+```json
+{"id": "1", "do": "phone.thumb", "code": "Name"}
+```
+
+#### `phone.update`
+
+The companion app says how its phone is doing, when it changes (at most every 30 s): its battery, shown on the Phone leaf's pop-up.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `code` | yes | string | the leaf's code (phone.cameras) |
+| `battery` | no | object | {pct: 0-100, charging: true/false} |
+
+```json
+{"id": "1", "do": "phone.update", "code": "Name"}
 ```
 
 ### place
@@ -1316,6 +1370,19 @@ Who hears a sound: off (the stream only), on (the stream and your headphones) or
 {"id": "1", "do": "sound.monitor", "sound": "Name", "mode": "off"}
 ```
 
+#### `sound.musicMode`
+
+Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sound` | yes | string | name or id |
+| `on` | yes | boolean | true or false |
+
+```json
+{"id": "1", "do": "sound.musicMode", "sound": "Name", "on": true}
+```
+
 #### `sound.mute`
 
 Mute or unmute a sound (no muted: toggle). *(can be in one_step)*
@@ -1536,6 +1603,23 @@ Every sprig, its Live states and the state showing. *(looks only)*
 ```
 
 ### stream
+
+#### `stream.marker`
+
+Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. where says which got it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `label` | no | string | the mark's name (default: Chapter 1, 2...) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `ok` | boolean | marked |
+| `where` | array | what got it: recording, twitch |
+
+```json
+{"id": "1", "do": "stream.marker"}
+```
 
 #### `stream.start`
 
@@ -3315,6 +3399,17 @@ High volume: only when asked for by name.
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+
+### phone events
+
+High volume: only when asked for by name.
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `phone.health` | `code` string, `behindMs` integer, `soundBehindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way. |
+| `phone.keyframe` | `code` string | The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf). |
+| `phone.tally` | `code` string, `onAir` boolean | A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot. |
+| `phone.usb` | `usb` boolean, `model` string | A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look. |
 
 ## Error codes
 

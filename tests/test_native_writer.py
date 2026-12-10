@@ -869,3 +869,51 @@ def test_closed_captions_go_into_the_video_one_pair_a_picture(player_lib, tmp_pa
                         if blob[i] & 0x03 == 0 and blob[i] & 0x04:  # field 1, valid
                             got += blob[i + 1:i + 3]
     assert bytes(got) == pairs
+
+
+def test_the_video_encoder_switches_mid_recording_and_nothing_drops(player_lib, tmp_path):  # noqa: F811
+    """N16: the new encoder opens beside the old one and takes over at its first keyframe; a name that isn't an
+    encoder, or one that makes another codec, is refused and the old one carries on."""
+    path = tmp_path / "switched.mkv"
+    writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=30,
+                              video_options={"preset": "ultrafast"}, audio_tracks=0, queue_frames=120)
+    try:
+        for n in range(30):
+            assert writer.video(nv12(16 + 3 * n), n) == sprigcore.SC_OK
+        assert writer.switch_encoder("no_such_encoder") is False
+        assert writer.switch_encoder("libvpx-vp9") is False  # another codec: the file can't change codec midway
+        assert writer.switch_encoder("libx264", {"preset": "superfast"}) is True
+        for n in range(30, 60):
+            assert writer.video(nv12(16 + 3 * n), n) == sprigcore.SC_OK
+        stats = finished(writer)
+        assert stats.state_name == "finished", stats.error_text
+        assert stats.frames_written == 60 and stats.frames_dropped == 0
+    finally:
+        writer.close()
+    with av.open(str(path)) as f:
+        assert len(list(f.decode(video=0))) == 60
+
+
+@pytest.mark.parametrize("big", ["", "1"])
+def test_big_writes_make_the_same_files_and_seek_back_for_the_index(player_lib, tmp_path, monkeypatch, big):  # noqa: F811
+    """N20: recordings go to the disk in 4 MB steps with room reserved ahead (kinder to a hard disk). A file whose
+    index is written back at the start (MP4 faststart reads the file again and moves it) and one written straight
+    through come out whole and the right size, with and without SPRIGCAST_NO_BIG_WRITES."""
+    monkeypatch.setenv("SPRIGCAST_NO_BIG_WRITES", big)
+    for name, options in (("faststart.mp4", {"movflags": "+faststart"}), ("plain.mkv", None)):
+        path = tmp_path / name
+        writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_options={"preset": "ultrafast"},
+                                  audio_tracks=1, queue_frames=120, container_options=options)
+        try:
+            for n in range(90):
+                assert writer.video(nv12(16 + 2 * n), n) == sprigcore.SC_OK
+                writer.audio(np.zeros((1600, 2), np.float32), 0)
+            stats = finished(writer)
+            assert stats.state_name == "finished", stats.error_text
+        finally:
+            writer.close()
+        with av.open(str(path)) as f:
+            assert len(list(f.decode(video=0))) >= 89  # an MP4 may hide the first picture behind its edit list
+        assert path.stat().st_size < 4 << 20  # the reserved room isn't left in the file's size
+    data = (tmp_path / "faststart.mp4").read_bytes()
+    assert data.index(b"moov") < data.index(b"mdat")  # the index was moved to the front

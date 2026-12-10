@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/camera/camera_link.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/api/pairing.dart';
 
@@ -23,7 +24,17 @@ void main() {
     await settle();
     expect(pc.got.first['pair'], '123456');
     expect(pc.got.first['api'], 1);
-    expect(pc.got.first['events'], ['chat', 'output', 'bloom', 'sound']);
+    expect(pc.got.first['events'], [
+      'chat',
+      'output',
+      'bloom',
+      'sound',
+      'alert',
+      'phone.keyframe',
+      'phone.health',
+      'phone.usb',
+      'phone.tally',
+    ]);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
 
@@ -167,4 +178,102 @@ void main() {
     expect(model.live, isFalse);
     model.dispose();
   });
+
+  test('finds the PC again at its new address after the saved one fails twice', () async {
+    final pc = FakeSprigCast();
+    String? movedTo;
+    final client = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) => uri.host == '192.168.1.20' ? DeadSocket(pc) : pc.connect(uri),
+    );
+    var looked = 0;
+    client.refind = () async {
+      looked++;
+      return (host: '192.168.1.44', port: 4455, phonePort: 4466);
+    };
+    client.onMoved = (host, port, phone) => movedTo = '$host:$port:$phone';
+    client.connect();
+    await Future.delayed(const Duration(milliseconds: 1600));
+    expect(looked, 1, reason: 'looks only after two failures');
+    expect(movedTo, '192.168.1.44:4455:4466');
+    expect(client.host, '192.168.1.44');
+    expect(client.state, Link.connected);
+    client.close();
+  });
+
+  test('USB first: no cable goes straight to Wi-Fi, a cable is used, the leaf follows', () async {
+    final pc = FakeSprigCast();
+    var cable = false;
+    final tried = <String>[];
+    final client = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) {
+        tried.add(uri.host);
+        return uri.host == '127.0.0.1' && !cable ? DeadSocket(pc) : pc.connect(uri);
+      },
+    )..usbFirst = true;
+    client.connect();
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(tried, ['127.0.0.1', '192.168.1.20'], reason: 'no cable: Wi-Fi at once, no wait');
+    expect(client.state, Link.connected);
+    expect(client.viaUsb, isFalse);
+
+    // the cable goes in; SprigCast says so (phone.cameras usb: true), and the link moves over
+    cable = true;
+    tried.clear();
+    client.preferUsb();
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(tried, ['127.0.0.1']);
+    expect(client.viaUsb, isTrue);
+    expect(client.host, '192.168.1.20', reason: 'the kept address stays the home one');
+
+    final signal = CameraSignal(
+      CameraLink(url: Uri.parse('https://192.168.1.20:4466/phone/abc'), key: 'k'),
+      usb: () => client.viaUsb,
+    );
+    expect(signal.url.toString(), 'https://127.0.0.1:4466/phone/abc');
+    client.close();
+  });
+
+  test('a cable that missed is not tried again for a minute (no loop)', () async {
+    final pc = FakeSprigCast();
+    final tried = <String>[];
+    final client = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) {
+        tried.add(uri.host);
+        return uri.host == '127.0.0.1' ? DeadSocket(pc) : pc.connect(uri);
+      },
+    )..usbFirst = true;
+    client.connect();
+    await Future.delayed(const Duration(milliseconds: 50));
+    tried.clear();
+    client.preferUsb(); // another phone is on the cable: one try, back on Wi-Fi
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(tried, ['127.0.0.1', '192.168.1.20']);
+    tried.clear();
+    client.preferUsb(); // SprigCast still says usb: true after the reconnect: not again
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(tried, isEmpty);
+    expect(client.state, Link.connected);
+    client.close();
+  });
+}
+
+/// A PC that isn't at this address any more: the connection drops at once.
+class DeadSocket extends FakeSocket {
+  DeadSocket(super.server) {
+    hangUp(1006);
+  }
+  @override
+  void push(Map<String, dynamic> message) {}
 }

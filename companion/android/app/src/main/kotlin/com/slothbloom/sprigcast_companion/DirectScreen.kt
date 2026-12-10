@@ -62,6 +62,9 @@ object DirectScreen {
     private class Chunk(val bytes: ByteArray, val video: Boolean, val key: Boolean, val at: Long = System.nanoTime())
 
     @Volatile private var running = false
+
+    /** Sending over the USB cable (adb reverse to 127.0.0.1, Root PR 1617): leaving Wi-Fi doesn't matter then. */
+    @Volatile private var overUsb = false
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var video: MediaCodec? = null
@@ -87,8 +90,13 @@ object DirectScreen {
     private var width = 0
     private var height = 0
     private var rotation = -1
+    @Volatile private var holdUntilNs = 0L
+    private const val TURN_HOLD_MS = 450L
     private var baseUs = 0L
     private val main = Handler(Looper.getMainLooper())
+
+    /** Mute from the app or the notification: the phone's sound goes as silence, the screen keeps going. */
+    @Volatile var muted = false
     private var quietContext: Context? = null
 
     private fun tell(state: String, note: String, stopped: Boolean = false, forget: Boolean = false) =
@@ -111,37 +119,65 @@ object DirectScreen {
         consentData = null // each yes is good for one share
         projection = p
         running = true
+        holdUntilNs = 0L
         baseUs = System.nanoTime() / 1000
+        ChatBubble.sharing(context, true)
         p.registerCallback(object : MediaProjection.Callback() {
+            // Android 14+: a single app shared from here is out of sight at first (false); the entire screen never is
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                ChatBubble.captured(isVisible)
+            }
+
             override fun onStop() {
                 if (running) {
+                    // A single-app share ends when that app closes (many games close on Back)
+                    val note = if (ChatBubble.singleApp) {
+                        "The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing."
+                    } else {
+                        "Android stopped the screen share."
+                    }
                     stop()
-                    tell("ended", "Android stopped the screen share.", stopped = true)
+                    tell("ended", note, stopped = true)
                 }
             }
         }, main)
         useHevc = hevc && hardwareHevc()
         mux = TsMuxer(false, useHevc)
+        pauseContext = context.applicationContext
+        pauseMax = maxLongSide
+        pauseFps = fps
+        paused = false
         openVideo(context, maxLongSide, fps)
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         displayListener = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(id: Int) {}
             override fun onDisplayRemoved(id: Int) {}
             override fun onDisplayChanged(id: Int) {
-                if (running && currentRotation(context) != rotation) openVideo(context, maxLongSide, fps)
+                if (running && currentRotation(context) != rotation) {
+                    // The turn animation draws the screen sideways inside the old shape: send nothing until it
+                    // settles, then a fresh keyframe at the new size (the PC keeps showing the last picture)
+                    holdUntilNs = System.nanoTime() + TURN_HOLD_MS * 1_000_000
+                    openVideo(context, maxLongSide, fps)
+                    main.postDelayed({ if (running) askKeyframe() }, TURN_HOLD_MS)
+                }
             }
         }
         dm.registerDisplayListener(displayListener, main)
         displays = dm
         quietContext = context.applicationContext
         if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && startSound(p)) PhoneQuiet.quiet(context)
+        overUsb = android.net.Uri.parse(url).host == "127.0.0.1"
         startSending(url, key, fingerprint)
+        PhoneWatch.sharing(context, true)
+        stepDown(PhoneWatch.steppedDown)
         Log.i(TAG, "started ${if (useHevc) "HEVC" else "H.264"} ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
         return true
     }
 
     @Synchronized
     fun stop() {
+        muted = false
+        ChatBubble.ended()
         if (!running && projection == null) return
         running = false
         displayListener?.let { l -> displays?.unregisterDisplayListener(l) }
@@ -160,7 +196,63 @@ object DirectScreen {
         projection = null
         queue.clear()
         quietContext?.let { PhoneQuiet.restore(it) }
+        quietContext?.let { PhoneWatch.sharing(it, false) }
+        stepDown(false)
         Log.i(TAG, "stopped")
+    }
+
+    // Privacy Pause (a text, a bank app): the screen leaves the virtual display and a "paused" card is drawn on the
+    // encoder's surface instead (the encoder repeats it); the phone's sound goes as silence. Resuming opens a fresh
+    // encoder surface (a canvas-drawn surface can't be handed back to the display), at the same size.
+    @Volatile private var paused = false
+    private var pauseContext: Context? = null
+    private var pauseMax = 1280
+    private var pauseFps = 30
+
+    @Synchronized
+    fun pause(on: Boolean) {
+        if (!running || on == paused) return
+        paused = on
+        if (on) {
+            display?.surface = null
+            paintPaused()
+        } else {
+            val ctx = pauseContext ?: return
+            openVideo(ctx, pauseMax, pauseFps)
+        }
+        askKeyframe()
+        Log.i(TAG, if (on) "privacy pause" else "resumed")
+    }
+
+    private fun paintPaused() {
+        val surface = inputSurface ?: return
+        try {
+            val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) surface.lockHardwareCanvas() else surface.lockCanvas(null)
+            canvas.drawColor(android.graphics.Color.rgb(0x0A, 0x0E, 0x0C))
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(0xE3, 0xEB, 0xE6)
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = min(width, height) / 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            canvas.drawText("Screen paused", width / 2f, height / 2f, paint)
+            surface.unlockCanvasAndPost(canvas)
+        } catch (e: Exception) {
+            Log.w(TAG, "pause card: $e")
+        }
+    }
+
+    /** Wi-Fi has been gone for 3 s (PhoneWatch): stop with a clear note instead of a minute of retries. */
+    fun leftWifi() {
+        if (!running || overUsb) return
+        stop()
+        tell("ended", PhoneWatch.LEFT_WIFI_NOTE)
+    }
+
+    /** Lighter or back to normal; the note says why while it's lighter. */
+    fun lighter(on: Boolean, why: String) {
+        stepDown(on)
+        if (running && connected) tell("live", if (on) why else "Live in SprigCast")
     }
 
     // Video ----------------------------------------------------------------------------------------------------
@@ -212,12 +304,13 @@ object DirectScreen {
             display = p.createVirtualDisplay("SprigCast", width, height, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
         } else {
             d.resize(width, height, dpi)
-            d.surface = surface
+            d.surface = if (paused) null else surface
         }
         if (old !== surface) old?.release() // the display has moved off it
         val thread = Thread({ drainVideo(codec) }, "SprigCastDirectVideo")
         thread.start()
         videoThread = thread
+        if (paused) paintPaused() // turned while paused: the card at the new shape
         Log.i(TAG, "screen ${width}x$height (rotation $rotation)")
     }
 
@@ -226,6 +319,7 @@ object DirectScreen {
         val mime = if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val full = (width.toLong() * height * fps / 10).toInt().coerceIn(1_500_000, 8_000_000)
         target = if (hevc) (full * 6 / 10).coerceAtLeast(1_000_000) else full
+        if (cut) target = target * 6 / 10
         if (bitrate == 0 || bitrate > target) bitrate = target
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -233,13 +327,21 @@ object DirectScreen {
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            // a still screen gives no new pictures: repeat the last one every 250 ms so SprigCast keeps showing it
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L)
+            // a still screen gives no new pictures: repeat the last one every 500 ms so SprigCast keeps showing it
+            // (same as the iPhone; SprigCast holds the last picture for 2 s, so 2 per second is plenty)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
             if (hevc) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
             } else {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline) // no B-frames
                 setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                // say the colours in the stream (Oak PR 1611): HD BT.709, TV (limited) range, so the PC reads them
+                // exactly instead of guessing (washed-out or crushed pictures)
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // the engine's player wants pictures in order
@@ -326,6 +428,10 @@ object DirectScreen {
     private fun ticks(us: Long): Long = max(0L, us - baseUs) * 9 / 100 + 90_000 // 90 kHz, one second in hand
 
     private fun sendVideo(unit: ByteArray, us: Long, key: Boolean) {
+        if (System.nanoTime() < holdUntilNs) {
+            waitKey = true // after the turn settles, start again on a keyframe
+            return
+        }
         if (!connected || (waitKey && !key)) return
         if (key) waitKey = false
         val bytes = synchronized(muxLock) { mux.video(unit, ticks(us), key) }
@@ -345,6 +451,51 @@ object DirectScreen {
         try {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next) })
         } catch (_: Exception) {}
+    }
+
+
+
+    @Volatile private var cut = false
+
+    /** Hot phone or Battery Saver (PhoneWatch): about 40% less bitrate until it passes. */
+    fun stepDown(on: Boolean) {
+        if (on == cut) return
+        cut = on
+        if (on) {
+            target = target * 6 / 10
+            setBitrate(min(bitrate, target))
+        } else {
+            target = target * 10 / 6 // calm() climbs back up to it
+        }
+    }
+
+    // SprigCast's own word (Root: phone.keyframe / phone.health on the Control API socket) -----------------------
+
+    /** The engine just opened this stream: a keyframe now, so the picture shows at once. */
+    fun keyframe() {
+        try {
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {}
+    }
+
+    @Volatile private var lowTimes = 0
+    @Volatile private var lastCut = 0L
+
+    /** How far behind SprigCast is: past 500 ms the bitrate drops 25% (not below 40%), three calm reads raise 10%. */
+    fun health(behindMs: Int) {
+        val now = System.nanoTime()
+        if (behindMs > 500) {
+            lowTimes = 0
+            if (now - lastCut < 2_000_000_000L) return
+            lastCut = now
+            setBitrate(max(target * 4 / 10, (bitrate * 0.75).toInt()))
+            Log.i(TAG, "SprigCast ${behindMs} ms behind: ${bitrate / 1000} kbps")
+        } else if (behindMs < 100 && bitrate < target) {
+            if (++lowTimes >= 3) {
+                lowTimes = 0
+                setBitrate(min(target, (bitrate * 1.1).toInt()))
+            }
+        }
     }
 
     // Sound ----------------------------------------------------------------------------------------------------
@@ -392,6 +543,7 @@ object DirectScreen {
         synchronized(muxLock) { mux.hasAudio = true }
         record.startRecording()
         soundRecord = record
+        val level = SoundLevel(rate * channels * 2 / 10) { tell("level", "%.3f".format(java.util.Locale.ROOT, it)) }
         val thread = Thread({
             val pcm = ByteArray(1024 * channels * 2) // one AAC frame of samples
             val info = MediaCodec.BufferInfo()
@@ -404,13 +556,14 @@ object DirectScreen {
                         if (soundRecord !== record) break
                         continue
                     }
-                    headroom(pcm, got)
+                    if (paused || muted) java.util.Arrays.fill(pcm, 0, got, 0.toByte()) else headroom(pcm, got)
                     val us = System.nanoTime() / 1000 - got.toLong() * 1_000_000 / (rate * channels * 2)
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
                         codec.getInputBuffer(inIndex)?.apply { clear(); put(pcm, 0, got) }
                         codec.queueInputBuffer(inIndex, 0, got, us, 0)
                     }
+                    level.look(pcm, got)
                     for (i in 0 until got / 2 step 64) peak = max(peak, kotlin.math.abs(((pcm[i * 2 + 1].toInt() shl 8) or (pcm[i * 2].toInt() and 0xFF)).toShort().toInt()))
                     while (true) {
                         val out = codec.dequeueOutputBuffer(info, 0)
