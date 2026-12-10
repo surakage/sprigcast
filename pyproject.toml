@@ -48,6 +48,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/sprigcast"]
 
+# A3: the help's one source (docs/help) ships inside the app for the offline Help search
+[tool.hatch.build.targets.wheel.force-include]
+"docs/help" = "sprigcast/data/help"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]  # "." lets tests import shared helpers from other test files

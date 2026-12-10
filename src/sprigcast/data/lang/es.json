@@ -4648,5 +4648,16 @@
  "Unlink every phone from this leaf: they need linking again to send": "Desvincula todos los teléfonos de esta hoja: tendrán que vincularse de nuevo para enviar",
  "Add Pictures": "Añadir imágenes",
  "Show More Sounds": "Mostrar más sonidos",
- "Search Blooms and Sprigs": "Buscar blooms y sprigs"
+ "Search Blooms and Sprigs": "Buscar blooms y sprigs",
+ "Search Help": "Buscar ayuda",
+ "Search Help…": "Buscar ayuda…",
+ "Search help: bloom, mic, record, OBS…": "Buscar ayuda: bloom, micro, grabar, OBS…",
+ "Go There": "Ir allí",
+ "Read Online": "Leer en línea",
+ "Open Settings → {tab}": "Abrir Ajustes → {tab}",
+ "Go to Live": "Ir a En vivo",
+ "Go to Build": "Ir a Construir",
+ "Open It": "Abrirlo",
+ "Nothing found. Try another word, or ask on Discord (Help → Get Help on Discord).": "No se encontró nada. Prueba otra palabra o pregunta en Discord (Ayuda → Obtener ayuda en Discord).",
+ "Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about.": "Buscar ayuda (F1) encuentra cualquier página de ayuda mientras escribes, incluso sin conexión, e Ir allí abre lo que explica."
 }

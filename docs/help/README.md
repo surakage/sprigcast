@@ -2,7 +2,7 @@
 
 One Markdown file per help topic. These files are the single source for:
 
-- the in-app help (SprigCast builds `help-index.json` from them at build time and searches it offline), and
+- the in-app help (Help → Search Help, F1: the files ship inside SprigCast and are searched offline), and
 - the guide and help search on https://sprigcast.slothbloom.com (the website syncs this folder).
 
 The file name is the page's address: `sound.md` is https://sprigcast.slothbloom.com/guide/sound.

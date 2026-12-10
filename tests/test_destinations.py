@@ -731,7 +731,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
                             "Chat Bot…",
                             "Audio Split…", "Loudness Meter…",
                             "Check for Updates…"]
-        assert texts(6) == ["Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
+        assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
         assert {"Optimize for this PC", "Starter kit", "Check for updates", "Stats", "Main", "Stream details"} <= palette
