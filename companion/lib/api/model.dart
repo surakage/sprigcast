@@ -1,6 +1,7 @@
 // What the phone shows, kept up to date from SprigCast's answers and events. Light on purpose: one connection,
 // events instead of polling, and a single slow health check (every 5 s) only while live.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
@@ -168,7 +169,17 @@ class CompanionModel extends ChangeNotifier {
 
   // phone.keyframe / phone.health (Root 2026-12-10, by name) for the leaves this phone sends to; older PCs skip them
   // "alert": follows, subs, raids and cheers as cards in the chat feed
-  static const wanted = ['chat', 'output', 'bloom', 'sound', 'alert', 'phone.keyframe', 'phone.health', 'phone.usb'];
+  static const wanted = [
+    'chat',
+    'output',
+    'bloom',
+    'sound',
+    'alert',
+    'phone.keyframe',
+    'phone.health',
+    'phone.usb',
+    'phone.tally',
+  ];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -293,10 +304,47 @@ class CompanionModel extends ChangeNotifier {
   }
 
   /// Newer PCs list their id and each phone leaf's certificate fingerprint; a renewed one is pinned for the links.
+  /// Phone leaves on air now, by leaf code (phone.cameras onAir + phone.tally): the On Air tally on the tabs.
+  final Map<String, bool> onAir = {};
+
+  /// Small pictures of phone leaves as they are now on the PC (phone.thumb), kept 10 s so lists don't ask again.
+  final Map<String, ({Uint8List jpeg, DateTime at})> _thumbs = {};
+
+  void _readTally(Map<String, dynamic> cameras) {
+    if (!features.contains('phone.tally')) return;
+    for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      if (code.isNotEmpty) onAir[code] = c['onAir'] == true;
+    }
+    notifyListeners();
+  }
+
+  /// The leaf's picture from the PC (null: not drawing, or an older PC). Never more often than every 10 s per leaf.
+  Future<Uint8List?> thumb(String code, {int maxSide = 160}) async {
+    if (code.isEmpty || !features.contains('phone.thumb')) return null;
+    final kept = _thumbs[code];
+    if (kept != null && DateTime.now().difference(kept.at) < const Duration(seconds: 10)) return kept.jpeg;
+    try {
+      final got = await client.ask('phone.thumb', {'code': code, 'maxSide': maxSide});
+      final jpeg = base64Decode('${got['jpeg']}');
+      _thumbs[code] = (jpeg: jpeg, at: DateTime.now());
+      return jpeg;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The kept picture, if any, so a list shows it at once instead of blinking while it asks again.
+  Uint8List? cachedThumb(String code) => _thumbs[code]?.jpeg;
+
+  /// The leaf a slot sends to is on air now.
+  bool slotOnAir(CameraSlot slot) => onAir[slot.link?.url.pathSegments.lastOrNull ?? ''] == true;
+
   Future<void> _refreshPins() async {
     if (!features.contains('phone.cameras')) return;
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
+    _readTally(got);
     // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
     if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
@@ -484,6 +532,19 @@ class CompanionModel extends ChangeNotifier {
         if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
+        return;
+      case 'phone.tally':
+        // a phone leaf went on or off air (Root PR 1636: checked once a second, sent on change only)
+        final code = '${e.data['code'] ?? ''}';
+        if (code.isEmpty) return;
+        final on = e.data['onAir'] == true;
+        final was = onAir[code] == true;
+        onAir[code] = on;
+        // this phone's own leaf just went on air: one light buzz, like a camera's red tally light
+        if (on && !was && _slots.values.any((s) => s.link?.url.pathSegments.lastOrNull == code)) {
+          HapticFeedback.mediumImpact();
+        }
+        notifyListeners();
         return;
       case 'phone.usb':
         // a phone was just plugged in and linked by cable (Root PR 1617; the PC looks every 5 s): try moving over.

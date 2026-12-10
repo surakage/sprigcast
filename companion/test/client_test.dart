@@ -33,6 +33,7 @@ void main() {
       'phone.keyframe',
       'phone.health',
       'phone.usb',
+      'phone.tally',
     ]);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
