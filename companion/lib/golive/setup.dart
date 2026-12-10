@@ -249,13 +249,6 @@ class GoLiveSetup extends StatelessWidget {
               ],
             ],
           ),
-          if (setup.source == 'both') ...[
-            SizedBox(height: 6),
-            Text(
-              'Your screen with your face in a round bubble you can drag.',
-              style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
-            ),
-          ],
           SizedBox(height: 8),
           Row(
             children: [
@@ -545,11 +538,6 @@ class _KeySheetState extends State<KeySheet> {
                 decoration: _box(hint: p.server),
               ),
             ],
-            SizedBox(height: 8),
-            Text(
-              'Your key stays on this phone, locked in its secure storage.',
-              style: TextStyle(color: Canopy.muted, fontSize: 13),
-            ),
             if (saved)
               Align(
                 alignment: Alignment.centerLeft,

@@ -23,6 +23,7 @@ import 'first_run.dart';
 import 'live_tab.dart';
 import '../whats_new.dart';
 import 'menu_sheet.dart';
+import '../golive/live_screens.dart' show goForget;
 import 'theme.dart';
 import 'tip.dart';
 
@@ -291,6 +292,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final m = widget.model;
+    goForget = widget.onForget; // the Go Live pages' menus forget through Home too
     final media = MediaQuery.of(context);
     final shape = Shape.of(media);
     // the Deck turns the phone sideways and takes the whole width (no Chat pane beside it), unless a hinge splits it

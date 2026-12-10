@@ -65,8 +65,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     @Volatile var cameraSensorSideways = true
 
     /** The bubble's centre (0..1 of the picture) and size (share of the picture's short side); shown or hidden. */
-    @Volatile var bubbleX = 0.82f
-    @Volatile var bubbleY = 0.78f
+    @Volatile var bubbleX = 0.18f // top-left under the LIVE chips (Petal golbothlive); the app snaps it to corners
+    @Volatile var bubbleY = 0.17f
     @Volatile var bubbleSize = 0.30f
     @Volatile var bubbleOn = true
 
@@ -243,7 +243,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glUniform2f(loc("uCrop"), cropX, cropY)
         GLES20.glUniform1f(loc("uMirror"), if (mirror) -1f else 1f)
         GLES20.glUniform1f(loc("uCircle"), if (circle) 1f else 0f)
-        GLES20.glUniform1f(loc("uRim"), if (circle) 0.035f else 0f)
+        GLES20.glUniform1f(loc("uRim"), if (circle) 3f / max(rw, 1f) else 0f) // a 3 px white rim
         // NDC: y up; our rectangle has y down
         val quad = floats(
             x0 * 2 - 1, 1 - y1 * 2, x1 * 2 - 1, 1 - y1 * 2,
@@ -360,10 +360,16 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             uniform float uRim;
             void main() {
                 if (uCircle > 0.5) {
+                    // the face inside r, a white rim, then a soft shadow out to the quad's edge
                     float d = distance(vLocal, vec2(0.5));
+                    float r = 0.46;
                     if (d > 0.5) discard;
-                    float edge = smoothstep(0.5, 0.49, d);
-                    if (d > 0.5 - uRim) { gl_FragColor = vec4(1.0, 1.0, 1.0, edge); return; }
+                    if (d > r) {
+                        float a = 1.0 - (d - r) / (0.5 - r);
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.35 * a * a);
+                        return;
+                    }
+                    if (d > r - uRim) { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); return; }
                     gl_FragColor = vec4(texture2D(uSampler, vUv).rgb, 1.0);
                     return;
                 }

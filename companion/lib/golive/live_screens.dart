@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
+import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'phone_live.dart';
@@ -17,9 +18,15 @@ import 'setup.dart';
 const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
 
 /// The bar at the top of a Go Live page: the logo, the page name and the Tip heart (Petal: same as the tabs').
+/// Forget this PC (the menu's red Forget), set by Home so the Go Live pages' menus can do it too.
+VoidCallback? goForget;
+
 class GoHeader extends StatelessWidget {
-  const GoHeader(this.title, {super.key});
+  const GoHeader(this.title, {super.key, this.model});
   final String title;
+
+  /// The linked PC: the violet menu needs it (a phone that isn't linked has no menu yet).
+  final CompanionModel? model;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +53,16 @@ class GoHeader extends StatelessWidget {
             ),
           ),
           const TipButton(),
+          if (model != null)
+            IconButton(
+              tooltip: 'Menu',
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              onPressed: () => showMenuSheet(context, model!, () {
+                Navigator.of(context).popUntil((r) => r.isFirst);
+                goForget?.call();
+              }),
+              icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
+            ),
         ],
       ),
     );
@@ -63,7 +80,7 @@ class GoLivePage extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            const GoHeader('Go Live On Phone'),
+            GoHeader('Go Live On Phone', model: model),
             Expanded(
               child: ListView(
                 padding: snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(16, 14, 16, 20),
@@ -253,7 +270,7 @@ class ReadyCheckState extends State<ReadyCheck> {
       body: SafeArea(
         child: Column(
           children: [
-            const GoHeader('Ready Check'),
+            GoHeader('Ready Check', model: widget.model),
             Expanded(
               child: ListView(
                 padding: tight ? EdgeInsets.fromLTRB(10, 10, 10, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -354,19 +371,8 @@ class ReadyCheckState extends State<ReadyCheck> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(height: 20),
+                SizedBox(height: 16),
                 Icon(_sourceIcon(s.source), size: tight ? 40 : 54, color: Canopy.camera),
-                SizedBox(height: 8),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    s.source == 'camera'
-                        ? 'Turn the phone the way you want the stream.'
-                        : 'After Go Live, Android asks which screen to share.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                ),
               ],
             ),
           ),
@@ -484,7 +490,8 @@ class LiveScreen extends StatefulWidget {
 class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMixin {
   late final hold = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
   StreamSubscription<void>? _endSub;
-  bool chatOn = true, cameraPaused = false;
+  bool chatOn = true, cameraPaused = false, _placed = false;
+  Offset? _drag;
   int mostViewers = 0, chatLines = 0, _chatSeen = 0;
 
   PhoneLive get live => widget.live;
@@ -534,6 +541,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           fps: goQuality(widget.setup.quality).fps,
           mostViewers: widget.model?.viewers == null && mostViewers == 0 ? null : mostViewers,
           chatLines: widget.model == null ? null : chatLines,
+          model: widget.model,
         ),
       ),
     );
@@ -597,15 +605,36 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
         child: SizedBox(width: 1080, height: 1920, child: Texture(textureId: live.textureId)),
       );
       if (live.source != 'both') return child;
-      // Both: drag anywhere to move the face bubble
+      // Both: drag the face bubble; on letting go it snaps to the nearest clear corner
       return LayoutBuilder(
-        builder: (context, box) => GestureDetector(
-          onPanUpdate: (d) => live.bubble(
-            x: (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0),
-            y: (d.localPosition.dy / box.maxHeight).clamp(0.0, 1.0),
-          ),
-          child: child,
-        ),
+        builder: (context, box) {
+          final corners = bubbleCorners(
+            box.biggest,
+            sideways: box.maxWidth > box.maxHeight,
+            chat: chatOn && _connected,
+          );
+          if (!_placed) {
+            _placed = true;
+            live.bubble(x: corners.first.dx, y: corners.first.dy);
+          }
+          return GestureDetector(
+            onPanUpdate: (d) {
+              _drag = Offset(
+                (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0),
+                (d.localPosition.dy / box.maxHeight).clamp(0.0, 1.0),
+              );
+              live.bubble(x: _drag!.dx, y: _drag!.dy);
+            },
+            onPanEnd: (_) {
+              final at = _drag;
+              if (at == null) return;
+              final near = corners.reduce((a, b) => (a - at).distanceSquared <= (b - at).distanceSquared ? a : b);
+              live.bubble(x: near.dx, y: near.dy);
+              _drag = null;
+            },
+            child: child,
+          );
+        },
       );
     }
     return Container(
@@ -622,10 +651,14 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
             style: TextStyle(color: nightCanopy.bright, fontWeight: FontWeight.w800, fontSize: 20),
           ),
           SizedBox(height: 6),
-          Text(
-            'Open the app you want to share with Home, not Back. Come back here to end.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'Use Home to Leave · Come Back to End',
+              maxLines: 1,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
+            ),
           ),
         ],
       ),
@@ -704,7 +737,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                 SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    live.toast!,
+                    tight ? 'Quality Lowered' : live.toast!,
                     style: TextStyle(color: Canopy.pearlText, fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                 ),
@@ -880,6 +913,17 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 }
 
+/// Where the Both bubble may sit (its centre, 0-1 of the picture): the 4 corners clear of the LIVE chips, the right
+/// column of buttons, the chat glance and Hold to End. The first is the start spot (top-left, Petal golbothlive).
+List<Offset> bubbleCorners(Size box, {required bool sideways, required bool chat}) {
+  final half = 0.30 * (box.width < box.height ? box.width : box.height) / 2; // LiveGl bubbleSize 0.30 of the short side
+  final left = 12 + half, right = box.width - (sideways ? 100 : 80) - half;
+  final top = (sideways ? 56 : (box.width < 360 ? 100 : 64)) + half; // small phones: the chips take 2 rows
+  final bottom = box.height - (sideways ? 76 : (chat ? 230 : 84)) - half;
+  Offset at(double x, double y) => Offset(x / box.width, y / box.height);
+  return [at(left, top), at(right, top), at(left, bottom), at(right, bottom)];
+}
+
 /// A round live button with its word under it (the right column).
 class _LiveButton extends StatelessWidget {
   const _LiveButton({
@@ -955,7 +999,9 @@ class StreamEnded extends StatelessWidget {
     this.why,
     this.mostViewers,
     this.chatLines,
+    this.model,
   });
+  final CompanionModel? model;
   final Map<String, dynamic> summary;
   final Map<String, PlaceNow> places;
   final int fps;
@@ -982,7 +1028,7 @@ class StreamEnded extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            const GoHeader('Stream Ended'),
+            GoHeader('Stream Ended', model: model),
             Expanded(
               child: ListView(
                 padding: tight ? EdgeInsets.fromLTRB(10, 10, 10, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),

@@ -145,15 +145,36 @@ void main() {
         Canopy.use(dark);
       }
 
-      Future<void> show(WidgetTester tester, Widget page) => tester.pumpWidget(
-        RepaintBoundary(
-          key: const ValueKey('shot'),
-          child: MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: Canopy.theme(),
-            builder: fitTextToScreen,
-            home: page,
+      Future<void> show(WidgetTester tester, Widget page) async {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: page,
+            ),
           ),
+        );
+        // the logos load before the picture
+        await tester.runAsync(() async {
+          final at = tester.element(find.byType(Scaffold).first);
+          for (final a in [Canopy.logo, for (final p in goPlaces) 'assets/brand/${p.id}.png']) {
+            await precacheImage(AssetImage(a), at);
+          }
+        });
+        await tester.pump();
+      }
+
+      // a linked PC that isn't connected: enough for the violet menu
+      CompanionModel pcModel() => CompanionModel(
+        SprigCastClient(
+          host: 'pc',
+          port: 4455,
+          key: 'k',
+          events: CompanionModel.wanted,
+          socket: FakeSprigCast().connect,
         ),
       );
 
@@ -190,7 +211,7 @@ void main() {
             body: SafeArea(
               child: Column(
                 children: [
-                  const GoHeader('Go Live On Phone'),
+                  GoHeader('Go Live On Phone', model: pcModel()),
                   Expanded(
                     child: ListView(
                       padding: w < 340
@@ -215,14 +236,6 @@ void main() {
             ),
           ),
         );
-        await tester.pump();
-        // the place logos load before the picture
-        await tester.runAsync(() async {
-          final at = tester.element(find.byType(GoLiveSetup));
-          for (final p in goPlaces) {
-            await precacheImage(AssetImage('assets/brand/${p.id}.png'), at);
-          }
-        });
         await tester.pump();
         expect(find.text('Both'), findsOneWidget);
         expect(find.text('Add Key'), findsNWidgets(2));
@@ -255,7 +268,7 @@ void main() {
         await size(tester);
         final s = await tester.runAsync(setup);
         final live = PhoneLive();
-        await show(tester, ReadyCheck(setup: s!, live: live, check: false));
+        await show(tester, ReadyCheck(setup: s!, live: live, check: false, model: pcModel()));
         tester
             .state<ReadyCheckState>(find.byType(ReadyCheck))
             .show(upload: 12.4, status: const PhoneStatus(battery: 64, heatC: 33));
@@ -317,27 +330,36 @@ void main() {
               stand: source == 'screen'
                   ? null
                   : source == 'both'
-                  ? Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Container(color: const Color(0xFF203A5A)),
-                        Positioned(
-                          right: 24,
-                          bottom: 220,
-                          width: 120,
-                          height: 120,
-                          child: ClipOval(
-                            child: DecoratedBox(
-                              position: DecorationPosition.foreground,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 4),
+                  ? LayoutBuilder(
+                      builder: (context, box) {
+                        final c = bubbleCorners(box.biggest, sideways: false, chat: true).first;
+                        final side = 0.30 * box.maxWidth;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Container(color: const Color(0xFF203A5A)),
+                            Positioned(
+                              left: c.dx * box.maxWidth - side / 2,
+                              top: c.dy * box.maxHeight - side / 2,
+                              width: side,
+                              height: side,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 3),
+                                  boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 8)],
+                                ),
+                                child: ClipOval(
+                                  child: FittedBox(
+                                    fit: BoxFit.cover,
+                                    child: SizedBox(width: 300, height: 420, child: person()),
+                                  ),
+                                ),
                               ),
-                              child: person(),
                             ),
-                          ),
-                        ),
-                      ],
+                          ],
+                        );
+                      },
                     )
                   : person(),
             ),
@@ -375,6 +397,7 @@ void main() {
             fps: 60,
             mostViewers: 52,
             chatLines: 318,
+            model: pcModel(),
           ),
         );
         await tester.pump();

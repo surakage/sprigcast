@@ -230,7 +230,7 @@ class PhoneLive extends ChangeNotifier {
         }
       case 'stepdown':
         targetKbps = (e['kbps'] as num?)?.toInt() ?? targetKbps;
-        _say('${e['words'] ?? 'Upload is slow: quality lowered.'}');
+        _say('Lowered to ${(targetKbps / 1000).toStringAsFixed(1)} Mbps Until It Recovers');
       case 'ended':
         endedWhy = e['why'] as String?;
         _finish(Map<String, dynamic>.from(e)..remove('type'));
