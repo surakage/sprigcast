@@ -23,7 +23,7 @@ if(NOT WIN32)
   # packaging/build_unix.sh puts libsprigcore.dylib / libsprigcore.so in sprigcast/engine.
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
-              src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp src/power.cpp
+              src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp src/speed_test.cpp src/power.cpp
               src/camera_reader_v4l2.cpp src/asio_host.cpp)
   target_include_directories(sprigcore PUBLIC include)
   target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include ../third_party/khronos)
@@ -44,7 +44,7 @@ if(NOT WIN32)
   return()
 endif()
 
-add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/power.cpp src/transition.cpp
+add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/speed_test.cpp src/power.cpp src/transition.cpp
             src/nv12.cpp src/nv12_source.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/page_texture.cpp
             src/mixer.cpp src/capture.cpp src/playback.cpp src/visual.cpp src/capture_wgc.cpp src/move.cpp
             src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp)

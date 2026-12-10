@@ -253,6 +253,8 @@ class NativeCanvases:
         self._link_resets = weakref.WeakKeyDictionary()  # linked recording -> (outputs made again while linked, when last)
         self.output_drops = 0
         self.pace: tuple | None = None  # (engine clock, frames drawn, frame times missed, ms a frame) at the last check
+        # Previews the engine slowed to protect the stream (frame budget, interface 52): pictures a second, 0 = not
+        self.preview_cap_fps = 0
         self._late: dict[str, int] = {}  # output ("horizontal 1280x720 on the card") -> frames not taken, since said
         self.lost = 0  # frames of the output take_outputs last looked at that the engine let go of
         self._wipe_maps: set[str] = set()
@@ -452,6 +454,18 @@ class NativeCanvases:
     def _forget_arts(self, source_id: str) -> None:
         for art_id, *_rest in self._arts.pop(source_id, {}).values():
             self._guard("forget", self.engine.forget, art_id)
+
+    def forget_asleep(self, source_id: str) -> None:
+        """A source put to sleep (off screen a while): the engine lets go of its pictures, as the Python compositor
+        does (compositor.forget). A drawn source's art and a still picture stayed on the card until the source was
+        removed, so a garden switch or a plugin's bloom left them held (Dew, 0.6 build 7: Emote Wall +62 MB, Chat
+        Walkers +74 MB, Main 820 MB after switching back). It sends them again when it wakes. A source whose
+        pictures the engine takes itself (a player, a page's or capture's block) keeps its link."""
+        if self.failed or source_id in self._media:
+            return
+        self._forget_arts(source_id)
+        if self._last_upload.pop(source_id, None) is not None:
+            self._guard("forget", self.engine.forget, source_id)
 
     def forget_gone(self, source_ids) -> None:
         for gone in (set(self._last_upload) | set(self._media) | set(self._arts)) - set(source_ids):
@@ -1112,6 +1126,11 @@ class NativeCanvases:
             return
         # The engine's own pace, for the frame rate SprigCast shows (render/engine.py _engine_pace).
         self.pace = (stats.get("time", now), stats.get("ticks", 0), stats.get("late", 0), stats.get("render_ms_avg", 0.0))
+        eased = int(stats.get("preview_cap_fps", 0) or 0)  # (an older engine has no such field: 0)
+        if eased != self.preview_cap_fps:
+            log.info("native engine: %s", f"previews eased to {eased} pictures a second to protect the stream"
+                     if eased else "previews back to full speed")
+            self.preview_cap_fps = eased
         if stats["rebuilds"] != self._rebuilds:
             self._rebuilds = stats["rebuilds"]
             log.warning("native engine: rebuilt its device (%d so far)", self._rebuilds)

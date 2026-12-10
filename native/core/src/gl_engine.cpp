@@ -14,6 +14,7 @@
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
 // Python's engine takes over.
+#include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"
 #include "compose_math.h"
 #include "frame_budget.h"
@@ -541,6 +542,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
     std::unordered_map<uint64_t, std::pair<int, int>> media_sized;  // frame thread: the size its picture has now
     std::unordered_map<uint64_t, sc::TurnHold> turns;  // turned videos held a moment (turn_hold.h)
+    std::unordered_map<uint64_t, sc::TurnDraw> turn_draws;  // phones that say which way they're turned (phone_turn.h)
     const bool turn_hold_on = sc::turn_hold_allowed();
     std::unordered_map<uint64_t, std::string> shareds;           // sources shown from another process's memory
     std::set<uint64_t> shared_held;  // shareds held still (a freeze): their pictures taken, not shown
@@ -568,6 +570,11 @@ struct sc_engine {
     int read_code[SC_ENGINE_CANVASES] = {};
     uint64_t read_ticket = 0;
     std::unordered_map<uint64_t, uint32_t> redrawn_by;  // sc_engine_redraws_take
+    // Next-level item 15: the frame thread's own time on each source's pictures (sc_engine_costs_take). cost_*
+    // are the frame thread's; costs is under `state`, added to once a frame.
+    uint64_t cost_id = 0;
+    int64_t cost_from = 0;
+    std::unordered_map<uint64_t, int64_t> cost_run, costs;
     int made = 1;  // sc_engine_create's answer from the frame thread: 1 until it has tried to make the device
 
     // ---- the frame thread's own (canvas reads borrow them under `frame`) ----
@@ -645,8 +652,21 @@ void at(sc_engine &e, const char *what, uint64_t id = 0) {
     }
     e.step_what = what;
     e.step_start = now;
+    if (e.cost_id) {
+        e.cost_run[e.cost_id] += now - e.cost_from;
+        e.cost_id = 0;
+    }
     e.doing_id.store(id, std::memory_order_relaxed);
     e.doing.store(what, std::memory_order_release);
+}
+
+// A step for one source: its time until the next step is put down to it (sc_engine_costs_take).
+void at_source(sc_engine &e, const char *what, uint64_t id) {
+    at(e, what, id);
+    if (sc::source_costs_on()) {
+        e.cost_id = id;
+        e.cost_from = e.step_start;
+    }
 }
 
 // An engine call's answer, from the frame thread: a bad value was already logged and the frame goes on; a
@@ -687,6 +707,7 @@ void wake(sc_engine *e) {
 // Lets go of the device and everything made on it. Runs with no frame under way.
 void drop_gpu(sc_engine &e) {
     e.media_seen.clear();  // a new device gets each player's picture again
+    e.turn_draws.clear();  // and turned phones go through a hidden source on it again
     for (auto &[id, block] : e.shared_open) block.seen = 0;
     if (e.dev) {
         {
@@ -1218,7 +1239,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
 
     if (!forgets.empty() || !looks.empty() || !masks.empty() || !shaders.empty() || snapshot) all_changed = true;
     for (uint64_t id : forgets) {
-        at(e, "letting a source go", id);
+        at_source(e, "letting a source go", id);
         e.kept_sources.erase(id);
         e.kept_draws.erase(id);
         check(sc_source_forget(e.dev, id));
@@ -1238,6 +1259,15 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         const auto same = [&](const auto &m) { return m.first == found->first; };
         found = std::any_of(medias.begin(), medias.end(), same) ? std::next(found) : e.turns.erase(found);
     }
+    for (auto found = e.turn_draws.begin(); found != e.turn_draws.end();) {
+        const auto same = [&](const auto &m) { return m.first == found->first; };
+        if (std::any_of(medias.begin(), medias.end(), same)) {
+            ++found;
+            continue;
+        }
+        if (found->second.raw) check(sc_source_forget(e.dev, sc::turn_raw_id(found->first)));
+        found = e.turn_draws.erase(found);
+    }
     for (auto &[id, player] : medias) {
         auto &seen = e.media_seen[id];
         if (seen.first != player.get()) seen = {player.get(), 0};
@@ -1249,8 +1279,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
             seen.second = 0;
         }
         MediaDue due;
-        at(e, "asking a video for its picture", id);
+        at_source(e, "asking a video for its picture", id);
         media_due(player, &seen.second, &due);
+        const int own_w = due.how.layout_width, own_h = due.how.layout_height;  // the picture as it comes
         if (due.what == SC_MEDIA_PICTURE && size.first > 0 && size.second > 0) {
             due.how.layout_width = size.first;
             due.how.layout_height = size.second;
@@ -1262,7 +1293,10 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
             const double now_s = static_cast<double>(now) / static_cast<double>(qpf());
             const bool was = turn.until >= 0;
             const double began = was ? turn.until - sc::TURN_HOLD_S : now_s;
-            const bool hold = turn.feed(due.how.width, due.how.height, box, now_s);
+            // Its shape as it shows: a phone on its side (phone_turn.h) is drawn turned.
+            const int shown_w = own_w > 0 ? own_w : due.how.width, shown_h = own_h > 0 ? own_h : due.how.height;
+            const bool hold = due.turn & 1 ? turn.feed(shown_h, shown_w, box, now_s)
+                                           : turn.feed(shown_w, shown_h, box, now_s);
             if (was && !hold)
                 log_line(SC_LOG_INFO, "engine: a turned video's last picture stayed " +
                                           std::to_string(static_cast<int>(1000 * (now_s - began))) +
@@ -1274,11 +1308,27 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
                 continue;
             }
         }
+        // A phone on its side (phone_turn.h): its picture goes to a hidden source, and its own source is drawn from
+        // that, turned (easing round for a moment after each turn).
+        sc::TurnDraw &turned = e.turn_draws[id];
+        const double turn_now = static_cast<double>(now) / static_cast<double>(qpf());
+        if (due.what == SC_MEDIA_PICTURE) turned.take(due.turn, turn_now, true);
+        const bool to_raw = due.what == SC_MEDIA_PICTURE && (turned.turns != 0 || turned.spinning(turn_now));
+        const uint64_t to = to_raw ? sc::turn_raw_id(id) : id;
+        if (to_raw) {
+            turned.pic_w = own_w > 0 ? own_w : due.how.width;
+            turned.pic_h = own_h > 0 ? own_h : due.how.height;
+            const bool odd = turned.turns & 1;
+            turned.box_w = size.first > 0 && size.second > 0 ? size.first : odd ? turned.pic_h : turned.pic_w;
+            turned.box_h = size.first > 0 && size.second > 0 ? size.second : odd ? turned.pic_w : turned.pic_h;
+            due.how.layout_width = turned.pic_w;  // the hidden picture is laid out as it comes
+            due.how.layout_height = turned.pic_h;
+        }
         if (due.what == SC_MEDIA_PICTURE && due.data) {
             changed.insert(id);
-            at(e, "uploading a video's picture", id);
+            at_source(e, "uploading a video's picture", id);
             e.kept_sources.erase(id);
-            check(sc_source_upload(e.dev, id, due.data, &due.how));
+            check(sc_source_upload(e.dev, to, due.data, &due.how));
         } else if (due.what == SC_MEDIA_BLANK) {
             static const uint8_t nothing[16] = {};
             sc_upload how{};
@@ -1289,12 +1339,25 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
             e.kept_sources.erase(id);
             check(sc_source_upload(e.dev, id, nothing, &how));
         }
+        if (to_raw || (turned.raw && turned.started >= 0)) {  // drawn turned: each new picture, and while easing
+            turned.raw = true;
+            const double degrees = turned.angle(turn_now);
+            if (turned.started >= 0 && turn_now - turned.started >= sc::TURN_SPIN_S) turned.started = -1;
+            const sc_item item = sc::turn_item(sc::turn_raw_id(id), turned.pic_w, turned.pic_h, turned.box_w,
+                                               turned.box_h, degrees);
+            at(e, "turning a phone's picture", id);
+            check(sc_source_draws(e.dev, id, turned.box_w, turned.box_h, &item, 1));
+            changed.insert(id);
+        } else if (turned.raw && due.what != SC_MEDIA_NO_PICTURE) {  // upright again: shown straight from here on
+            turned.raw = false;
+            check(sc_source_forget(e.dev, sc::turn_raw_id(id)));
+        }
     }
     for (auto &[id, drawings] : visuals) {
         auto &seen = e.media_seen[id];
         if (seen.first != drawings.get()) seen = {drawings.get(), 0};
         MediaDue due;
-        at(e, "a visualizer's drawing", id);
+        at_source(e, "a visualizer's drawing", id);
         visual_due(drawings, &seen.second, &due);
         if (due.what == SC_MEDIA_PICTURE && due.data) {
             changed.insert(id);
@@ -1309,7 +1372,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         found = here ? std::next(found) : e.shared_open.erase(found);
     }
     for (auto &[id, name] : shareds) {
-        at(e, "a browser page or helper's picture", id);
+        at_source(e, "a browser page or helper's picture", id);
         SharedPictures &block = e.shared_open[id];
         if (block.name != name || !block.view) {
             if (block.name == name && block.said) continue;  // said once already: it doesn't open
@@ -1340,7 +1403,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     }
     std::vector<std::pair<uint64_t, std::vector<uint8_t>>> used;
     for (auto &[id, pic] : uploads) {
-        at(e, "uploading a picture from Python", id);
+        at_source(e, "uploading a picture from Python", id);
         check(sc_source_upload(e.dev, id, pic.data.data(), &pic.how));
         changed.insert(id);
         e.kept_draws.erase(id);
@@ -1353,7 +1416,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     }
     const double list_clock = static_cast<double>(now) / static_cast<double>(qpf());  // Python's perf_counter()
     for (auto &[id, d] : draws) {
-        at(e, "drawing a source's list", id);
+        at_source(e, "drawing a source's list", id);
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
         if (d.count < 0) {
@@ -1370,7 +1433,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         double moved = std::fabs(sc::marquee_shift(d.marquee, list_clock) - d.shift_drawn);
         if (d.marquee.period > 0.0f) moved = std::min(moved, static_cast<double>(d.marquee.period) - moved);
         if (!std::isnan(d.shift_drawn) && moved < sc::MARQUEE_STEP_PX) continue;
-        at(e, "sliding a source's list", id);
+        at_source(e, "sliding a source's list", id);
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
     }
@@ -1404,7 +1467,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     for (const auto &[id, want] : holds) {
         auto made = e.holds_made.find(id);
         if (made != e.holds_made.end() && made->second == want.serial) continue;
-        at(e, "copying a frozen item's picture", id);
+        at_source(e, "copying a frozen item's picture", id);
         const int code = sc_source_hold(e.dev, id, want.source, want.scene, seconds);
         if (code == SC_NOT_YET) continue;
         check(code);
@@ -1420,6 +1483,11 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     for (int i = 0; i < SC_ENGINE_CANVASES; ++i) {
         for (int o = 0; o < SC_ENGINE_OUTPUTS; ++o)
             due[i][o] = !(held && !read_asked[i]) && output_due(e, i, o, outputs[i][o], clock);
+    }
+    {  // what changed this frame, for pictures through a shader that stand while their source does (shade_still)
+        auto &comp = e.dev->comp;  // the frame thread's own (the GL device has no lock)
+        ++comp.frame;
+        sc::note_changes(comp.changed_at, comp.all_changed_at, comp.frame, changed, all_changed);
     }
     for (int i = 0; i < SC_ENGINE_CANVASES; ++i) {
         const CanvasCfg &cfg = canvases[i];
@@ -1527,6 +1595,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     glFlush();  // the fences and copies go to the card now, not when the driver gets round to them
 
     std::lock_guard<std::mutex> lock(e.state);
+    for (const auto &[id, ticks] : e.cost_run)  // this frame's time on each source (sc_engine_costs_take)
+        if (e.costs.size() < 4096 || e.costs.count(id)) e.costs[id] += ticks;
+    e.cost_run.clear();
     for (auto &[id, buffer] : used) {
         if (!e.uploads.count(id) && !e.forgets.count(id)) e.spare[id] = std::move(buffer);
     }
@@ -1536,6 +1607,8 @@ void tick(sc_engine &e) {
     std::lock_guard<std::timed_mutex> frame(e.frame);
     const int64_t start = qpc();
     e.tick_started.store(start);
+    e.cost_id = 0;  // (a frame that ended early left one open: the time between frames is nobody's)
+    e.cost_run.clear();
     e.step_what = e.slowest_what = nullptr;
     e.slowest = 0;
     const double seconds = static_cast<double>(start - e.born) / static_cast<double>(qpf());
@@ -2266,6 +2339,28 @@ SC_API int sc_engine_stats_get(sc_engine *engine, sc_engine_stats *out) {
         out->time = static_cast<double>(qpc() - engine->born) / static_cast<double>(qpf());
         out->hung = engine->hung.load() ? 1 : 0;
         out->faulted = engine->dead.load() ? 1 : 0;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_engine_costs_take(sc_engine *engine, uint64_t *ids, float *ms, int max, int *count) {
+    return guarded("sc_engine_costs_take", [&]() -> int {
+        if (!engine || !count || max < 0 || (max > 0 && (!ids || !ms)))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_costs_take: no engine or room");
+        std::vector<std::pair<uint64_t, int64_t>> all;
+        {
+            std::lock_guard<std::mutex> lock(engine->state);
+            all.assign(engine->costs.begin(), engine->costs.end());
+            engine->costs.clear();
+        }
+        std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+        const int n = std::min(max, static_cast<int>(all.size()));
+        for (int i = 0; i < n; ++i) {
+            ids[i] = all[static_cast<size_t>(i)].first;
+            ms[i] = static_cast<float>(1000.0 * static_cast<double>(all[static_cast<size_t>(i)].second) /
+                                       static_cast<double>(qpf()));
+        }
+        *count = n;
         return SC_OK;
     });
 }
