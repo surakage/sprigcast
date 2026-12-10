@@ -100,3 +100,21 @@ def test_an_app_sound_keeps_change(app):
         assert not pop.device.isVisible() and pop.change.isVisible() and pop.tune.apps.isVisible()
     finally:
         pop.close()
+
+
+def test_low_delay_for_mics_and_instruments_only_while_heard(app):
+    """Creator list M3 (Oak's PR 1546): Low Delay (Instruments) beside Monitor, saved as "monitor_low_delay"."""
+    pop, changes = _pop(Sound(id="gtr", name="Guitar", group="Voice", device="default", low_delay=False))
+    try:
+        assert pop.low_delay_row.isVisible() and not pop.low_delay.isEnabled()  # Monitor Off: nothing to hear
+        pop.tune.hear[True].click()
+        assert pop.low_delay.isEnabled() and pop.low_delay_hint.text() == "Hears it before filters"
+        pop.low_delay.setChecked(True)
+        assert {"monitor_low_delay": True} in changes
+    finally:
+        pop.deleteLater()
+    pop, _changes = _pop(Sound(id="m", name="Music"))  # not a mic: not offered
+    try:
+        assert not pop.low_delay_row.isVisible()
+    finally:
+        pop.deleteLater()
