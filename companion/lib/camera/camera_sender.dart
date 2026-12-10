@@ -198,6 +198,13 @@ class CameraSender extends ChangeNotifier {
   /// this: it stops from the red bar or Control Center.
   bool direct = false;
 
+  /// The extension's phone sound level (Hawthorn: extension -> App Group -> Darwin note -> app), for the meter.
+  Future<void> _onShare(MethodCall call) async {
+    if (call.method != 'event' || !direct) return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    if (args['state'] == 'level') heard(double.tryParse('${args['note'] ?? ''}'));
+  }
+
   Future<bool> _iPhoneDirect() async {
     direct = false;
     final caps = await signal.caps();
@@ -207,6 +214,7 @@ class CameraSender extends ChangeNotifier {
         await _share.invokeMethod('clearDirectLink');
         return false;
       }
+      _share.setMethodCallHandler(_onShare);
       await _share.invokeMethod('setDirectLink', {
         'url': signal.url.toString(),
         'key': signal.link.key,
