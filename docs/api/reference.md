@@ -56,7 +56,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
-  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.stop`](#replaystop)
+  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
   - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
@@ -2387,6 +2387,30 @@ Play the last seconds back on stream (every Instant replay, or one).
 {"id": "1", "do": "replay.play"}
 ```
 
+#### `replay.save`
+
+Save This Replay: the replay that just played (or the last seconds) as a file in the recordings folder's Clips. Answers with the file names; replay.saved says when each is written.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id of an Instant replay (default: all) |
+
+```json
+{"id": "1", "do": "replay.save"}
+```
+
+#### `replay.status`
+
+Each Instant replay: on air, seconds ready, playing, and chat's cooldown left. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id of an Instant replay (default: all) |
+
+```json
+{"id": "1", "do": "replay.status"}
+```
+
 #### `replay.stop`
 
 End a replay that's playing (it wipes out).
@@ -3239,6 +3263,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `plugins.changed` | `plugins` array, `added` array, `removed` boolean | A plugin was added or removed. |
 | `pngtuber.expression` | `expression` string | The expression changed. (PNGtuber plugin) |
 | `replay.ended` | `source` string, `sourceId` string, `reason` string | A replay ended. (Instant replay plugin) |
+| `replay.saved` | `source` string, `sourceId` string, `file` string | Save This Replay wrote its file (file is empty, with error, when it couldn't). (Instant replay plugin) |
 | `replay.started` | `source` string, `sourceId` string, `seconds` number, `speed` number | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | none | A screenshot became a polaroid on stream. (Snap plugin) |
 | `stream.limit` | none | The stream limit is close. (Break & End Guard plugin) |
