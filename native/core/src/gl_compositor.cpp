@@ -86,6 +86,8 @@ struct Piece {
     float yuv[3] = {0, 0, 0};
     double detail = 0;            // picture pixels per layout pixel, 0 = none
     int size_w = 0, size_h = 0;   // the size the item is laid out with
+    bool opaque = false;          // a source with no see-through pixels (sc::opaque_format)
+    uint64_t from = 0;            // the source it is (0: a sprig's or a list's picture)
 };
 
 // render/compositor.py SWIZZLES: a source's bytes as they came, read in the right order when sampled.
@@ -228,6 +230,8 @@ struct Renderer {
         p.pic_w = s.pic_w;
         p.pic_h = s.pic_h;
         p.planar = s.planar;
+        p.opaque = sc::opaque_format(s.format, s.planar);
+        p.from = it.source;
         std::memcpy(p.yuv, s.yuv, sizeof p.yuv);
         p.premul = s.format == SC_FMT_PBGRA || s.premultiplied;
         p.size_w = s.layout_w;
@@ -387,6 +391,32 @@ struct Renderer {
         Shaded &s = comp.shaded[std::make_pair(source, fx.shader)];
         if (s.started < 0) s.started = time;
         s.used = seconds_steady();
+        uint64_t key = 1469598103934665603ull;  // FNV-1a over what the shaded picture is made from
+        const auto key_in = [&key](const void *data, size_t size) {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            for (size_t i = 0; i < size; ++i) key = (key ^ bytes[i]) * 1099511628211ull;
+        };
+        key_in(fx.shader_numbers, sizeof fx.shader_numbers);
+        if (fx.shader_live) key_in(&time, sizeof time);  // one that reads no time draws the same picture each frame
+        key_in(&p.texture, sizeof p.texture);
+        const auto shaded_piece = [&] {
+            out = Piece{};
+            out.texture = s.out.texture.id;
+            out.tex_w = w;
+            out.tex_h = h;
+            out.premul = true;
+            out.detail = stretched ? 0 : p.detail;  // stretched: drawn at its laid-out size already
+            out.size_w = p.size_w;
+            out.size_h = p.size_h;
+        };
+        if (comp.frame && s.stamp == key && s.out.texture.id && s.out.width() == w && s.out.height() == h &&
+            (s.frame == comp.frame ||
+             (p.from && sc::shade_still(comp.changed_at, comp.all_changed_at, p.from, s.frame, comp.frame,
+                                        fx.shader_live)))) {
+            // drawn already this frame (the same item on another canvas), or its picture and look still stand
+            shaded_piece();
+            return true;
+        }
         GLint was = 0;  // before make_target, which binds the framebuffer it makes
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
         const bool plain = !stretched && !p.planar && p.premul;
@@ -471,14 +501,9 @@ struct Renderer {
         set_compositor_state(dev);
         bind_target(static_cast<GLuint>(was), was_w, was_h);
 
-        out = Piece{};
-        out.texture = s.out.texture.id;
-        out.tex_w = w;
-        out.tex_h = h;
-        out.premul = true;
-        out.detail = stretched ? 0 : p.detail;  // stretched: drawn at its laid-out size already
-        out.size_w = p.size_w;
-        out.size_h = p.size_h;
+        s.frame = comp.frame;
+        s.stamp = key;
+        shaded_piece();
         return true;
     }
 
@@ -639,11 +664,42 @@ struct Renderer {
         glViewport(0, 0, width, height);
     }
 
+    // The item covers the whole width x height target with no see-through pixel, so nothing under it shows
+    // (sc::covers_target, compose_math.h).
+    bool covers_all(const sc_item &it, int width, int height) {
+        if (it.fade < 1.0f || lean || laid_over(it, width, height)) return false;
+        const sc_item &shown = shown_by(it);
+        if (shown.part) return false;
+        Piece p;
+        if (!piece_for(shown, p) || !p.texture || !p.opaque) return false;
+        const sc_effects &fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size())
+                                   ? snap.effects[static_cast<size_t>(it.effects)] : no_effects();
+        if (!sc::keeps_opaque(fx)) return false;
+        Corner q[4];
+        return item_quad(it, p.size_w, p.size_h, q) && sc::covers_target(q, width, height);
+    }
+
+    // The first item that shows: the top one that covers everything (covers_all), or the bottom one.
+    int first_shown(const sc_item *items, int count, int width, int height) {
+        if (!sc::hidden_skip_on()) return 0;
+        for (int i = count - 1; i > 0; --i) {
+            if (covers_all(items[i], width, height)) {
+                if (!dev.comp.hidden_said) {
+                    dev.comp.hidden_said = true;
+                    sc::log_line(SC_LOG_INFO, "engine: a picture covers the whole canvas, so what's under it isn't "
+                                              "drawn (SPRIGCAST_NO_HIDDEN_SKIP=1 draws it all)");
+                }
+                return i;
+            }
+        }
+        return 0;
+    }
+
     void draw_items(const sc_item *items, int count, GLuint fbo, int width, int height) {
         bind_target(fbo, width, height);
         glClearColor(0, 0, 0, 0);
         glClear(GL_COLOR_BUFFER_BIT);
-        for (int i = 0; i < count; ++i) draw_item(items[i], width, height);
+        for (int i = first_shown(items, count, width, height); i < count; ++i) draw_item(items[i], width, height);
     }
 
     void draw_scene(const sc_scene &scene, GLuint fbo, int width, int height) {

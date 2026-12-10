@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 53  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 54  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -340,6 +340,29 @@ _WINDOWS_ONLY = frozenset({
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 
+def shader_cache_folder() -> Path | None:
+    """Where the engine keeps compiled looks between runs (native/core/src/shader_cache.h, next-level item 12): the
+    app's "Shader cache" folder, or None with SPRIGCAST_NO_SHADER_CACHE=1."""
+    if os.environ.get("SPRIGCAST_NO_SHADER_CACHE", "") not in ("", "0"):
+        return None
+    try:
+        from PySide6.QtCore import QStandardPaths
+
+        base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation))
+    except Exception:  # noqa: BLE001
+        base = Path.home() / ".sprigcast"
+    return base / "Shader cache"
+
+
+def _tell_shader_cache() -> None:
+    """Sets SPRIGCAST_SHADER_CACHE for the engine before it loads (one set by hand wins)."""
+    if os.environ.get("SPRIGCAST_SHADER_CACHE"):
+        return
+    folder = shader_cache_folder()
+    if folder is not None and str(folder) not in ("", "Shader cache"):
+        os.environ["SPRIGCAST_SHADER_CACHE"] = str(folder)
+
+
 @functools.cache
 def _lib():
     """The loaded DLL with its functions typed, or None (not built, or an older interface). macOS and Linux: the
@@ -352,6 +375,7 @@ def _lib():
     if not path.is_file():
         log.info("native engine: %s isn't there; using the Python engine", path)
         return None
+    _tell_shader_cache()
     try:
         lib = ctypes.CDLL(str(path))
     except OSError as e:
@@ -1540,6 +1564,16 @@ class MediaLook(ctypes.Structure):
                 ("bottom", ctypes.c_int32), ("brightest", ctypes.c_int32)]
 
 
+class MediaLive(ctypes.Structure):
+    """include/sprigcore.h sc_media_live: how a camera's or phone's live pictures and sound are coming."""
+
+    _fields_ = [("live", ctypes.c_int), ("sound", ctypes.c_int), ("fps", ctypes.c_double),
+                ("pictures", ctypes.c_uint64), ("shown", ctypes.c_uint64), ("since_picture_ms", ctypes.c_double),
+                ("sound_waiting_ms", ctypes.c_double), ("cushion_ms", ctypes.c_double),
+                ("sound_ran_dry", ctypes.c_uint64), ("sync_measured", ctypes.c_int),
+                ("sound_behind_ms", ctypes.c_double)]
+
+
 class MediaPicture(ctypes.Structure):
     _fields_ = [("format", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int), ("stride", ctypes.c_int),
                 ("matrix", ctypes.c_int), ("full_range", ctypes.c_int), ("bytes", ctypes.c_uint64),
@@ -1757,6 +1791,7 @@ def _media_sigs() -> dict:
         "sc_media_look_get": (c_int, [vp, ctypes.POINTER(MediaLook)]),
         "sc_media_set_shrink": (c_int, [vp, ctypes.c_float]),
         "sc_media_info_get": (c_int, [vp, ctypes.POINTER(MediaInfo)]),
+        "sc_media_live_get": (c_int, [vp, ctypes.POINTER(MediaLive)]),
         "sc_media_video_frame": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(MediaPicture), vp,
                                          ctypes.c_size_t]),
         "sc_media_read_audio": (c_int, [vp, vp, c_int, c_int]),
@@ -2086,6 +2121,22 @@ class MediaPlayer:
         info = MediaInfo()
         _check(self._call(self._lib.sc_media_info_get, ctypes.byref(info)))
         return info
+
+    def live_health(self) -> dict | None:
+        """How a camera's or phone's pictures and sound are coming (sc_media_live_get), for its health line: live,
+        fps, pictures, shown, since_picture_ms, sound, sound_waiting_ms, cushion_ms, sound_ran_dry and
+        sound_behind_ms (None until measured). None when SPRIGCAST_NO_PHONE_HEALTH=1."""
+        if os.environ.get("SPRIGCAST_NO_PHONE_HEALTH") == "1":
+            return None
+        got = MediaLive()
+        _check(self._call(self._lib.sc_media_live_get, ctypes.byref(got)))
+        return {
+            "live": bool(got.live), "fps": round(got.fps, 1), "pictures": int(got.pictures), "shown": int(got.shown),
+            "since_picture_ms": round(got.since_picture_ms, 1), "sound": bool(got.sound),
+            "sound_waiting_ms": round(got.sound_waiting_ms, 1), "cushion_ms": round(got.cushion_ms, 1),
+            "sound_ran_dry": int(got.sound_ran_dry),
+            "sound_behind_ms": round(got.sound_behind_ms, 1) if got.sync_measured else None,
+        }
 
     def video_frame(self):
         """The picture on screen now, if it isn't the one this took last: (array, channel order), with the order as the compositors

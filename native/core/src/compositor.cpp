@@ -5,6 +5,7 @@
 #include "segmenter.h"
 #include "compose_math.h"
 #include "shader_compositor.h"
+#include "shader_cache.h"
 
 #include <algorithm>
 #include <chrono>
@@ -59,6 +60,8 @@ struct Piece {
     float yuv[3] = {0, 0, 0};
     double detail = 0;            // picture pixels per layout pixel, 0 = none
     int size_w = 0, size_h = 0;   // the size the item is laid out with
+    bool opaque = false;          // a source with no see-through pixels (sc::opaque_format)
+    uint64_t from = 0;            // the source it is (0: a sprig's or a list's picture)
 };
 
 void set_compositor_state(sc_device &dev);  // below: what every piece is drawn with
@@ -180,6 +183,8 @@ struct Renderer {
         p.pic_w = s.pic_w;
         p.pic_h = s.pic_h;
         p.planar = s.planar;
+        p.opaque = sc::opaque_format(s.format, s.planar);
+        p.from = it.source;
         std::memcpy(p.yuv, s.yuv, sizeof p.yuv);
         p.premul = s.format == SC_FMT_PBGRA || s.premultiplied;
         switch (s.format) {
@@ -307,7 +312,7 @@ struct Renderer {
             for (size_t i = 0; i < size; ++i) stamp = (stamp ^ bytes[i]) * 1099511628211ull;
         };
         mix(fx.shader_numbers, sizeof fx.shader_numbers);
-        mix(&time, sizeof time);
+        if (fx.shader_live) mix(&time, sizeof time);  // one that reads no time draws the same picture each frame
         mix(&p.view, sizeof p.view);
 
         out = Piece{};
@@ -317,9 +322,12 @@ struct Renderer {
         out.detail = stretched ? 0 : p.detail;  // stretched: drawn at its laid-out size already
         out.size_w = p.size_w;
         out.size_h = p.size_h;
-        if (comp.frame && s.frame == comp.frame && s.stamp == stamp && s.out.view && s.out.width == w &&
-            s.out.height == h) {
-            out.view = s.out.view.Get();  // drawn already this frame (the same item on another canvas)
+        if (comp.frame && s.stamp == stamp && s.out.view && s.out.width == w && s.out.height == h &&
+            (s.frame == comp.frame ||
+             (p.from && sc::shade_still(comp.changed_at, comp.all_changed_at, p.from, s.frame, comp.frame,
+                                        fx.shader_live)))) {
+            // drawn already this frame (the same item on another canvas), or its picture and look still stand
+            out.view = s.out.view.Get();
             return true;
         }
 
@@ -594,11 +602,42 @@ struct Renderer {
         target = nullptr;
     }
 
+    // The item covers the whole width x height target with no see-through pixel, so nothing under it shows
+    // (sc::covers_target, compose_math.h).
+    bool covers_all(const sc_item &it, int width, int height) {
+        if (it.fade < 1.0f || lean || laid_over(it, width, height)) return false;
+        const sc_item &shown = shown_by(it);
+        if (shown.part) return false;
+        Piece p;
+        if (!piece_for(shown, p) || !p.view || !p.opaque) return false;
+        const sc_effects &fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size())
+                                   ? snap.effects[static_cast<size_t>(it.effects)] : no_effects();
+        if (!sc::keeps_opaque(fx)) return false;
+        Corner q[4];
+        return item_quad(it, p.size_w, p.size_h, q) && sc::covers_target(q, width, height);
+    }
+
+    // The first item that shows: the top one that covers everything (covers_all), or the bottom one.
+    int first_shown(const sc_item *items, int count, int width, int height) {
+        if (!sc::hidden_skip_on()) return 0;
+        for (int i = count - 1; i > 0; --i) {
+            if (covers_all(items[i], width, height)) {
+                if (!dev.comp.hidden_said) {
+                    dev.comp.hidden_said = true;
+                    sc::log_line(SC_LOG_INFO, "engine: a picture covers the whole canvas, so what's under it isn't "
+                                              "drawn (SPRIGCAST_NO_HIDDEN_SKIP=1 draws it all)");
+                }
+                return i;
+            }
+        }
+        return 0;
+    }
+
     void draw_items(const sc_item *items, int count, ID3D11RenderTargetView *to, int width, int height) {
         const float clear[4] = {0, 0, 0, 0};
         c->ClearRenderTargetView(to, clear);
         bind_target(to, width, height);
-        for (int i = 0; i < count; ++i) draw_item(items[i], width, height);
+        for (int i = first_shown(items, count, width, height); i < count; ++i) draw_item(items[i], width, height);
         unbind();
     }
 
@@ -807,8 +846,23 @@ int sc::compile_shader(const char *hlsl, size_t size, ComPtr<ID3DBlob> &out) {
         }
     }
     ComPtr<ID3DBlob> code, errors;
+    // Compiled at an earlier start (shader_cache.h): read back, not compiled again. The key holds what it was
+    // compiled as and by, so a new compiler or other settings compile it afresh.
+    const std::string key = "ps_4_0 L1 " + std::to_string(D3D_COMPILER_VERSION) + "\n" + text;
+    std::vector<uint8_t> kept;
+    if (sc::shader_cache::load(key, kept) && SUCCEEDED(D3DCreateBlob(kept.size(), code.GetAddressOf()))) {
+        std::memcpy(code->GetBufferPointer(), kept.data(), kept.size());
+        std::lock_guard<std::mutex> lock(cache_lock);
+        if (cache.size() >= 64) cache.clear();
+        cache[text] = code;
+        out = code;
+        return SC_OK;
+    }
+    code.Reset();
     const HRESULT hr = D3DCompile(text.data(), text.size(), "shader", nullptr, nullptr, "sc_main", "ps_4_0",
                                   D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, code.GetAddressOf(), errors.GetAddressOf());
+    if (SUCCEEDED(hr) && code)
+        sc::shader_cache::save(key, static_cast<const uint8_t *>(code->GetBufferPointer()), code->GetBufferSize());
     if (FAILED(hr) || !code) {
         std::string said = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()),
                                                 errors->GetBufferSize()) : std::string("no message");
