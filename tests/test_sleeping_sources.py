@@ -4,7 +4,7 @@ import numpy as np
 
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.core.source import Source
-from sprigcast.render.engine import CAMERA_SLEEP_AFTER, SLEEP_AFTER, Engine
+from sprigcast.render.engine import CAMERA_SLEEP_AFTER, SLEEP_AFTER, UNTAKEN_SLEEP_AFTER, Engine
 
 
 class FakeCompositor:
@@ -58,7 +58,7 @@ def _engine():
         active_scenes={"h": "a"},
     )
     engine = Engine(col)
-    engine.previews = frozenset()
+    engine.previews = frozenset({"h"})  # the canvas is shown: its sources count as seen
     engine._sources = {i: Sleeper(i) for i in ("game", "soon", "cam")}
     engine._sources["cam"].kind = "camera"
     return engine, engine._collection
@@ -433,7 +433,7 @@ def test_a_bloom_coming_back_spreads_its_first_pictures_over_a_few_ticks(caplog)
         active_scenes={"h": "heavy"},
     )
     engine = Engine(col)
-    engine.previews = frozenset()
+    engine.previews = frozenset({"h"})  # the canvas is shown: its sources count as seen
     engine._sources = {i: Big(i) for i in ids} | {"other": Sleeper("other")}
     col = engine._collection
 
@@ -630,3 +630,53 @@ def test_a_garden_switch_cuts_and_leaves_nothing_of_the_old_garden_drawn():
     engine.commands.put(ReplaceCollection(same))  # a switch in the same garden still fades
     engine._drain_commands(fake)
     assert "h" in engine._transitions
+
+
+# ---- a canvas nobody takes a picture of (next-level item 2) --------------------------------------------------------
+
+def test_sources_on_a_canvas_nobody_shows_or_sends_rest_after_a_while_and_wake_when_it_is_shown(caplog):
+    engine, col = _engine()
+    fake = FakeCompositor()
+    engine.previews = frozenset()  # the window minimised, nothing going out
+    caplog.set_level("INFO", logger="sprigcast.render.engine")
+    engine._tick(fake, 1.0)
+    engine._tick(fake, 1.0 + SLEEP_AFTER + 0.1)
+    assert not engine._sources["game"].asleep  # a quick minimise and restore wakes nothing
+    engine._tick(fake, 1.0 + UNTAKEN_SLEEP_AFTER + 0.1)
+    assert engine._sources["game"].asleep and not engine._sources["cam"].asleep  # cameras keep their own wait
+    assert any("nothing shows or sends the h canvas" in r.message for r in caplog.records)
+    engine._tick(fake, 1.0 + CAMERA_SLEEP_AFTER + 0.1)
+    assert engine._sources["cam"].asleep
+    engine.previews = frozenset({"h"})  # shown again
+    engine._tick(fake, 40.0)
+    assert not engine._sources["game"].asleep and not engine._sources["cam"].asleep
+    assert any("every canvas is shown or sent again" in r.message for r in caplog.records)
+
+
+def test_a_recording_or_stream_of_the_canvas_keeps_its_sources_awake():
+    engine, col = _engine()
+    fake = FakeCompositor()
+    engine.previews = frozenset()
+    engine.add_frame_tap("h", lambda frame: None)
+    engine._tick(fake, 1.0)
+    engine._tick(fake, 1.0 + UNTAKEN_SLEEP_AFTER + 0.1)
+    assert not engine._sources["game"].asleep
+
+
+def test_staged_previews_and_clean_copies_count_as_taking_the_canvas():
+    engine, _col = _engine()
+    engine.previews = frozenset({"next:h"})
+    assert engine._untaken_canvases() == frozenset()
+    engine.previews = frozenset()
+    engine.add_frame_tap("clean:h", lambda frame: None)
+    assert engine._untaken_canvases() == frozenset()
+
+
+def test_the_off_switch_keeps_sources_on_an_untaken_canvas_awake(monkeypatch):
+    monkeypatch.setenv("SPRIGCAST_NO_SLEEP_UNTAKEN", "1")
+    engine, _col = _engine()
+    fake = FakeCompositor()
+    engine.previews = frozenset()
+    engine._tick(fake, 1.0)
+    engine._tick(fake, 1.0 + UNTAKEN_SLEEP_AFTER + 0.1)
+    assert not engine._sources["game"].asleep
