@@ -49,3 +49,42 @@ def test_the_helpers_words_are_read_once(tmp_path):
     (tmp_path / "previous" / go_back.LOG_NAME).write_text("going back: swapped\n")
     assert go_back.report(tmp_path) == "going back: swapped"
     assert go_back.report(tmp_path) is None
+
+
+def test_the_window_starts_the_swap_then_closes(monkeypatch):
+    """(S3) MainWindow.go_back_a_version: refuses while live or recording; otherwise starts the helper and closes."""
+    import os
+
+    from sprigcast import go_back
+    from sprigcast.app.main_window import MainWindow
+
+    class Bar:
+        said = []
+
+        def showMessage(self, text, ms=0):  # noqa: N802
+            self.said.append(text)
+
+    class Fake:
+        streaming = recording = None
+        closed = False
+        bar = Bar()
+
+        def statusBar(self):  # noqa: N802
+            return self.bar
+
+        def close(self):
+            self.closed = True
+
+    started = []
+    monkeypatch.setattr(go_back, "start", lambda pid, restart=True, app=None: started.append(pid) or True)
+    live = Fake()
+    live.streaming = object()
+    MainWindow.go_back_a_version(live)
+    assert not started and not live.closed and live.bar.said
+    ok = Fake()
+    MainWindow.go_back_a_version(ok)
+    assert started == [os.getpid()] and ok.closed
+    monkeypatch.setattr(go_back, "start", lambda pid, restart=True, app=None: False)
+    gone = Fake()
+    MainWindow.go_back_a_version(gone)
+    assert not gone.closed
