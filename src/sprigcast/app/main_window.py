@@ -5718,6 +5718,13 @@ class MainWindow(QMainWindow):
                 self._phone_event_wired = True
                 self._phone_event.connect(self._tell_phone_apps, Qt.ConnectionType.QueuedConnection)
             server.on_event = self._phone_event.emit  # phone.keyframe, phone.health: queued to this thread
+        if has_phone or "sprigcast.app.phone_usb" in sys.modules:
+            from sprigcast.app import phone_usb
+
+            # A phone plugged in by cable reaches the page and the Control API through adb reverse (only while
+            # adb already runs on this PC: app/phone_usb.py)
+            control = getattr(self, "control", None)
+            phone_usb.sync([getattr(server, "phone_port", 0), getattr(control, "port", 0)] if has_phone else [])
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
@@ -6253,6 +6260,11 @@ class MainWindow(QMainWindow):
             self._refresh_audio_soon()
         if changes.get("hidden"):
             self.statusBar().showMessage(tr("Hid {name} from the mixer. It still plays.", name=repr(config.name)), 5000)
+
+    def _on_audio_changed_now(self, source_id: str, changes: dict) -> None:
+        """A mixer change made for you (Stream doctor's Fix Level): saved, and the mixer shows it at once."""
+        self._on_audio_changed(source_id, changes)
+        self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
         # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
@@ -12358,6 +12370,7 @@ class MainWindow(QMainWindow):
             camera_sizes=self._camera_sizes(),
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
+            set_sound=self._on_audio_changed_now,
         )
 
     def _follow_hdr(self) -> bool:
