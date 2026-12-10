@@ -10614,6 +10614,7 @@ class MainWindow(QMainWindow):
         window.on_import = import_from
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
+        window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
         modal(window)
         from sprigcast.app.settings_window import language_waiting
 
@@ -10765,6 +10766,24 @@ class MainWindow(QMainWindow):
         from sprigcast.app.seeds_window import SeedsWindow
 
         modal(SeedsWindow(self.seeds, self.collection, self))
+
+    def go_back_a_version(self) -> None:
+        """(S3) Settings' Go Back: the swap helper waits for this copy to close, swaps the program folders and opens
+        the kept version. Never while live or recording."""
+        if self.streaming is not None or self.recording is not None:
+            self.statusBar().showMessage(tr("Stop streaming and recording first, then go back."), 10000)
+            return
+        from sprigcast import go_back
+
+        try:
+            started = go_back.start(os.getpid())
+        except OSError:
+            log.warning("go back: the helper didn't start", exc_info=True)
+            started = False
+        if not started:
+            self.statusBar().showMessage(tr("Couldn't go back: the earlier version isn't there any more."), 10000)
+            return
+        self.close()
 
     def restart_app(self) -> None:
         """Close and start again (Settings' Restart now, for canvas changes). Never while live or recording."""

@@ -4586,5 +4586,16 @@
  "Off while Music Mode is on": "Desactivado mientras el Modo música está activo",
  "For music or an instrument: stays in stereo, skips the filters made for speech and never lowers other sounds. Recordings keep it at 320 kbps.": "Para música o un instrumento: se queda en estéreo, omite los filtros hechos para la voz y nunca baja otros sonidos. Las grabaciones lo guardan a 320 kbps.",
  "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.": "El Modo música, en la ventana de cada sonido, mantiene la música o un instrumento en estéreo completo.",
- "Show Transition and Hide Transition there fade or slide a leaf in and out.": "Mostrar transición y Ocultar transición ahí hacen que un leaf aparezca y desaparezca con fundido o deslizado."
+ "Show Transition and Hide Transition there fade or slide a leaf in and out.": "Mostrar transición y Ocultar transición ahí hacen que un leaf aparezca y desaparezca con fundido o deslizado.",
+ "Go Back to {label}": "Volver a {label}",
+ "Stop streaming and recording first": "Primero deja de transmitir y grabar",
+ "SprigCast closes, swaps back to {label} and opens again. Your gardens and settings stay.": "SprigCast se cierra, vuelve a {label} y se abre de nuevo. Tus gardens y ajustes se quedan.",
+ "Kept {when}": "Guardada el {when}",
+ "Go Back a Version": "Volver a una versión anterior",
+ "SprigCast will close and open again as {label}. Your gardens, paths and settings stay as they are. You can go forward again the same way.": "SprigCast se cerrará y se abrirá como {label}. Tus gardens, paths y ajustes se quedan como están. Puedes volver a avanzar de la misma forma.",
+ "Go Back": "Volver",
+ "Stay": "Quedarme",
+ "Stop streaming and recording first, then go back.": "Primero deja de transmitir y grabar, luego vuelve.",
+ "Couldn't go back: the earlier version isn't there any more.": "No se pudo volver: la versión anterior ya no está.",
+ "After an update, Updates on this page has Go Back, to return to the version before.": "Tras una actualización, Actualizaciones en esta página tiene Volver, para regresar a la versión anterior."
 }

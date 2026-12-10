@@ -650,6 +650,7 @@ class SettingsWindow(QDialog):
     applied = Signal()
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
+    go_back_requested = Signal()  # (S3) Go Back to the version kept by the last update: the window closes SprigCast
 
     def __init__(
         self,
@@ -1291,6 +1292,7 @@ class SettingsWindow(QDialog):
             up_row.addWidget(self.check_updates_button)
             up_row.addStretch(1)
             up_box.addLayout(up_row)
+            self._add_go_back(up_box)
 
             safety = QGroupBox(tt("Going live"))
             box = QVBoxLayout(safety)
@@ -2374,6 +2376,48 @@ class SettingsWindow(QDialog):
         self.restart_note.setText((tr(text) if waiting else ""))
         self.restart_note.setVisible(waiting)
         self.restart_button.setVisible(waiting and not (self.streaming or self.recording))
+
+    def _add_go_back(self, box: QVBoxLayout) -> None:
+        """(S3, user 2026-12-09) one click back to the version the last update replaced: shown only when one is kept
+        (Windows installs), never while live or recording."""
+        from sprigcast import go_back
+
+        try:
+            kept = go_back.kept()
+        except Exception:  # noqa: BLE001 - a folder we can't read: no button, never a broken page
+            log.debug("go back: couldn't look at the kept version", exc_info=True)
+            kept = None
+        self.go_back_button = None
+        if kept is None:
+            return
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        button = self.go_back_button = QPushButton(tt("Go Back to {label}", label=kept.label))
+        button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)  # amber: "put it back", like Defaults
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setAutoDefault(False)
+        busy = self.streaming or self.recording
+        button.setEnabled(not busy)
+        button.setToolTip(tr("Stop streaming and recording first") if busy else
+                          tr("SprigCast closes, swaps back to {label} and opens again. Your gardens and settings stay.",
+                             label=kept.label))
+        button.clicked.connect(lambda: self._go_back(kept.label))
+        row.addWidget(button)
+        if kept.kept_on:
+            row.addWidget(_hint(tr("Kept {when}", when=kept.kept_on[:10])))
+        row.addStretch(1)
+        box.addLayout(row)
+
+    def _go_back(self, label: str) -> None:
+        from sprigcast.app.message import confirm
+
+        if self.streaming or self.recording:
+            return
+        if confirm(self, "Go Back a Version", tr("SprigCast will close and open again as {label}. Your gardens, paths "
+                   "and settings stay as they are. You can go forward again the same way.", label=label),
+                   tt("Go Back"), tt("Stay"), danger=False, log_as="go back a version"):
+            self.go_back_requested.emit()
+            self.reject()
 
     def _restart(self) -> None:
         if self.apply():

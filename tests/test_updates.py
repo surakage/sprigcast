@@ -614,3 +614,38 @@ def test_a_staged_release_reaches_testers_first():
     assert update.pick([plain, test, r], update.BOTH) is r
     assert update.pick([plain, test, r], update.TESTS) is r
     assert update.pick([plain, test, r], update.STABLE) is plain
+
+
+def test_settings_offers_go_back_when_a_version_is_kept(qt, monkeypatch):
+    """(S3) Updates shows Go Back to <the kept version>, asks first, then the window closes SprigCast and swaps;
+    off while live or recording, hidden when nothing is kept."""
+    import keyring
+
+    from sprigcast import go_back
+    from sprigcast.app import message
+    from sprigcast.app.settings_window import SettingsWindow
+    from sprigcast.core.scene import Canvas, SceneCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+
+    def window(kept, **kw):
+        monkeypatch.setattr(go_back, "kept", lambda app=None: kept)
+        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", audio_devices={}, **kw)
+        w.check_updates_button  # noqa: B018 - makes the Updates card
+        return w
+
+    assert window(None).go_back_button is None
+    kept = go_back.Kept("Beta 0.6 test build 7", "2026-12-10 05:40:00")
+    w = window(kept)
+    assert w.go_back_button.text() == "Go Back to Beta 0.6 test build 7" and w.go_back_button.isEnabled()
+    asked, wanted = [], []
+    w.go_back_requested.connect(lambda: wanted.append(1))
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: asked.append(a[1]) or False)
+    w.go_back_button.click()
+    assert asked == ["Go Back a Version"] and not wanted  # Stay: nothing happens
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: True)
+    w.go_back_button.click()
+    assert wanted == [1]
+    live = window(kept, streaming=True)
+    assert not live.go_back_button.isEnabled()
