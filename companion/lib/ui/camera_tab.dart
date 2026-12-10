@@ -236,7 +236,8 @@ class _CameraTabState extends State<CameraTab> {
           ),
         ),
         const SizedBox(height: 10),
-        Row(
+        Wrap(
+          runSpacing: 7,
           children: [
             if (!screen) ...[
               Chip2(label: s.back ? 'Back' : 'Front', on: true, onTap: s.flip),
@@ -254,6 +255,10 @@ class _CameraTabState extends State<CameraTab> {
                 on: s.mic,
                 onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
               ),
+              const SizedBox(width: 7),
+            ],
+            if (screen && !s.iPhone) ...[
+              Chip2(label: 'Hide Pop-ups', on: slot.hidePopups, onTap: () => slot.setHidePopups(!slot.hidePopups)),
               const SizedBox(width: 7),
             ],
             Chip2(
