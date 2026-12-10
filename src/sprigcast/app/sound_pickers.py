@@ -121,7 +121,9 @@ def search_field(placeholder: str) -> QLineEdit:
     edit.setMinimumHeight(36)
     edit.setClearButtonEnabled(True)
     edit.addAction(QAction(icons.icon("search", theme.LABEL, 16), "", edit), QLineEdit.ActionPosition.LeadingPosition)
-    return edit
+    from sprigcast.app import a11y
+
+    return a11y.name_field(edit)
 
 
 class PillGrid(QScrollArea):

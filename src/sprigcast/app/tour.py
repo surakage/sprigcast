@@ -439,7 +439,8 @@ def _stops() -> list[Stop]:
              _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
-             "with Pip shows it again."), pip="pip-live"),
+             "with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them."),
+             pip="pip-live"),
     ]
 
 
