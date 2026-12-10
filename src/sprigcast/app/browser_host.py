@@ -25,6 +25,8 @@ from sprigcast.app import theme
 from sprigcast.sources import browser
 from sprigcast.core.lang import tr
 
+from sprigcast.app.page_requests import NET_JS
+
 log = logging.getLogger(__name__)
 
 # Settings that need the page loaded again when they change. Size, fps and mute apply in place.
@@ -561,6 +563,7 @@ class _Page:
             ("sprigcast-obs", shim(), S.InjectionPoint.DocumentCreation),
             ("sprigcast-media", MEDIA_JS, S.InjectionPoint.DocumentCreation),
             ("sprigcast-css", css_script(str(self.settings.get("css", "") or "")), S.InjectionPoint.DocumentReady),
+            ("sprigcast-net", NET_JS, S.InjectionPoint.DocumentCreation),
         ]
         if self.sound is not None:
             from sprigcast.app.browser_audio import CAPTURE_JS, qwebchannel_js
@@ -702,7 +705,7 @@ class _Page:
         self.timer.stop()
         self.host.set_sound(self.id, None)
         if self.interacting is not None:
-            self.interacting.scroll.takeWidget()
+            self.interacting.scroller.takeWidget()
             self.interacting.close()
         # Deleted now, not later: Chromium complains (and can crash on exit) if the profile goes first.
         shiboken6.delete(self.page)
@@ -729,22 +732,22 @@ class InteractWindow(QWidget):
         note = QLabel(tr("Click and type in the page here. Everything you do shows on stream too."))
         note.setStyleSheet(f"color: {theme.MUTED};")
         layout.addWidget(note)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(False)
-        self.scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
-        layout.addWidget(self.scroll, 1)
+        self.scroller = QScrollArea()
+        self.scroller.setWidgetResizable(False)
+        self.scroller.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+        layout.addWidget(self.scroller, 1)
         view = page.view
         size = view.size()
         view.hide()
         view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
-        self.scroll.setWidget(view)
+        self.scroller.setWidget(view)
         view.resize(size)
         view.show()
         view.setFocus()
         self.resize(min(size.width() + 40, 1400), min(size.height() + 80, 900))
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        view = self.scroll.takeWidget()
+        view = self.scroller.takeWidget()
         if view is not None:
             size = view.size()
             view.hide()

@@ -39,6 +39,7 @@ CONSENT_DATE = "sharing/consent_date"
 INSTALL = "sharing/install_id"
 VERSION = 2  # 1: stream summaries only; 2: also crashes and imports
 MIN_SECONDS = 60  # a quick test that never really went out isn't worth a report
+PHONE_LOG_TAIL = 256 * 1024  # the end of each companion app log (phone.log)
 DAY_LOG_TAIL = 4 * 2**20  # the end of today's log: the whole stream for a long day, well under the inbox's 8 MB
 KIND = "stream"
 
@@ -137,6 +138,15 @@ def make(target: Path, stream_report: Path | None, *, collection=None, log_folde
         logbook.flush()  # the lines still on their way to the file go in too
         if day_log.is_file():
             tester_report._copy_scrubbed(z, f"logs/{day_log.name}", day_log, scrub, DAY_LOG_TAIL)
+        from sprigcast.app.phone_logs import GLOB as PHONE_LOGS
+
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        for phone_log in folder.glob(PHONE_LOGS):  # the companion app's logs from today, with the PC's
+            try:
+                if phone_log.stat().st_mtime >= day_start:
+                    tester_report._copy_scrubbed(z, f"logs/{phone_log.name}", phone_log, scrub, PHONE_LOG_TAIL)
+            except OSError:
+                pass
     return target
 
 

@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -130,6 +130,8 @@ class Sound:
     apps: str | None = None  # where it comes from: its apps, device or file; None when there's nothing to change
     desktop: bool = False  # a page whose sound plays on desktop audio: SprigCast can't mix or measure it
     device: str | None = None  # a mic's or desktop sound's device ("default" or its name); None for other sounds
+    low_delay: bool | None = None  # (creator list M3) heard straight from its capture while monitored; None: a sound
+    #                                that can't (only mics and instruments can)
 
 
 def note_text(sound: Sound) -> str:
@@ -881,7 +883,7 @@ class SoundCard(QWidget):
         sound = self.sounds.get(sound_id)
         if sound is not None:
             for key, value in changes.items():
-                attr = {"volume_db": "volume_db", "muted": "muted", "monitor": "monitor", "mono": "mono",
+                attr = {"volume_db": "volume_db", "muted": "muted", "monitor": "monitor", "mono": "mono", "monitor_low_delay": "low_delay",
                         "balance": "balance", "delay_ms": "delay_ms", "duck_voice": "voice",
                         "group": "group", "pinned": "pinned", "tracks": "tracks"}.get(key)
                 if attr:
@@ -900,19 +902,31 @@ class PillPick(QPushButton):
         self._text = self.choices[0]
         self.setStyleSheet(CHIP_STYLE + "QPushButton::menu-indicator { width: 0; image: none; }")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMenu(V1Menu("", self))
+        # (E2-7110 report, 0.6 test build 5: opening a sound's Tune pop-up while live froze the window, its menu
+        # being made first) the list is made when it's first clicked, not with the pop-up
+        self._menu: V1Menu | None = None
+        self.clicked.connect(self._open)
         self.set_choices(self.choices)
 
     def set_choices(self, choices) -> None:
         """New choices (sound types you added or renamed); the shown one stays when it's still there."""
         self.choices = list(choices)
-        menu = self.menu()
-        menu.clear()
-        for choice in self.choices:
-            menu.addAction(tr(choice), lambda c=choice: self.setCurrentText(c))
+        if self._menu is not None:
+            self._fill(self._menu)
         if self._text not in self.choices and self.choices:
             self._text = self.choices[0]
         self._show()
+
+    def _fill(self, menu: V1Menu) -> None:
+        menu.clear()
+        for choice in self.choices:
+            menu.addAction(tr(choice), lambda c=choice: self.setCurrentText(c))
+
+    def _open(self) -> None:
+        if self._menu is None:
+            self._menu = V1Menu("", self)
+            self._fill(self._menu)
+        self._menu.exec(self.mapToGlobal(QPoint(0, self.height())))
 
     def currentText(self) -> str:  # noqa: N802
         return self._text

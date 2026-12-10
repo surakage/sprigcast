@@ -58,6 +58,12 @@ def to_db(value: float) -> float:
     return FLOOR_DB if value <= 10 ** (FLOOR_DB / 20) else max(FLOOR_DB, 20 * math.log10(value))
 
 
+def _asleep_silent(source) -> bool:
+    """Put to sleep by the engine (not on screen) and so making no sound: skipped by the mix. A web page kept
+    running can still play while hidden, so pages are always read."""
+    return bool(getattr(source, "asleep", False)) and getattr(source, "kind", "") != "browser"
+
+
 def levels(block: np.ndarray, gain: float = 1.0) -> tuple[float, float]:
     """(peak dBFS, RMS dBFS) of a block, as if multiplied by gain (without making that copy)."""
     if not len(block):
@@ -89,9 +95,25 @@ class Ducking:
     hold_ms: float = 400.0  # how long to wait after you stop before coming back up (no pumping between words)
 
 
+def is_music(source) -> bool:
+    """Music Mode (M1, user 2026-12-09): one switch on a sound for music. It stays stereo (its Mono is ignored),
+    skips the filters made for speech (core/filters.MUSIC_SKIPS), never leads ducking, and recordings carry its
+    sound at 320 kbps."""
+    return bool((getattr(source, "settings", {}) or {}).get("music_mode"))
+
+
+def is_mono(source_or_settings) -> bool:
+    settings = source_or_settings if isinstance(source_or_settings, dict) else \
+        (getattr(source_or_settings, "settings", {}) or {})
+    return bool(settings.get("mono")) and not settings.get("music_mode")
+
+
 def is_voice(source) -> bool:
-    """Whether a source leads ducking: mics do unless switched off ("duck_voice": False)."""
+    """Whether a source leads ducking: mics do unless switched off ("duck_voice": False). A sound in Music Mode
+    never does (an instrument on a mic input would duck the game under the music)."""
     settings = getattr(source, "settings", {}) or {}
+    if settings.get("music_mode"):
+        return False
     kind = getattr(source, "kind", "")
     # A Phone Camera's sound is the phone's mic: a voice too, even one added before new ones were marked so
     # (26r, 2026-11-26: the recording's voice track, named "Mic", stayed silent with only the phone's mic).
@@ -191,7 +213,7 @@ def shape(block: np.ndarray, settings: dict, pending: dict, key: str) -> np.ndar
 
     settings: "mono" (bool), "balance" (-1 left .. 0 centre .. 1 right), "delay_ms" (0..2000).
     pending[key] holds the delayed samples between blocks."""
-    if settings.get("mono"):
+    if is_mono(settings):
         both = block.mean(axis=1, keepdims=True)
         block = np.repeat(both, 2, axis=1)
     balance = max(-1.0, min(1.0, float(settings.get("balance", 0.0) or 0.0)))
@@ -391,6 +413,10 @@ class Mixer:
         heard = listen.LISTENERS  # plugins hearing a sound (the audio visualizer); usually empty
         voice_db = FLOOR_DB
         for source in sources:
+            if _asleep_silent(source):
+                if measure:  # off screen: nothing to read, mix or measure (40 sleeping plugin leaves cost ~5% CPU)
+                    meters[source.id] = (FLOOR_DB, FLOOR_DB)
+                continue
             block = self._read(source)
             watchers = peek.WATCHERS.get(source.id) if peek.WATCHERS else None
             if watchers:  # the Filters window hears it before its filters
@@ -403,7 +429,7 @@ class Mixer:
                     log.exception("audio filters on %s failed; turning them off", source.id)
                     source.audio_chain = None
             settings = getattr(source, "settings", {}) or {}
-            if settings.get("mono") or settings.get("balance") or settings.get("delay_ms") \
+            if is_mono(settings) or settings.get("balance") or settings.get("delay_ms") \
                     or source.id in self._delays:
                 block = shape(block, settings, self._delays, source.id)
             gate = self._bloom_gate(source.id) if (self.bloom_out or self._bloom_gates) else 1.0

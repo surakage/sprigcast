@@ -293,3 +293,21 @@ def test_start_up_cleans_the_logs_already_there(tmp_path, monkeypatch):
         logbook._handler.close()
         logbook._handler = None
     assert path == today
+
+
+def test_a_browser_version_is_not_an_address():
+    """Dew 2026-12-09: the log's "web pages say they are" line read "Chrome/[ip]"."""
+    from sprigcast.core.privacy import Scrubber
+
+    scrub = Scrubber()
+    assert scrub("Mozilla/5.0 (Windows NT 10.0) Chrome/130.0.0.0 Safari/537.36").endswith("Chrome/130.0.0.0 Safari/537.36")
+    assert scrub("from 8.8.8.8.") == "from [ip]." and scrub("https://8.8.8.8/x").startswith("https://[ip]")
+
+
+def test_a_sign_ins_dates_and_numbers_are_never_taken_for_secrets():
+    """A date in a secret-sounding field (a token's expiry) hid today's date in every log line (0.6 test build 5)."""
+    privacy.remember_secret('{"access_token": "abcd1234efgh5678ijkl", "token_expiry": "2026-12-09", '
+                            '"auth_time": "18:30:42", "key_count": "12345678"}')
+    line = privacy.scrub("2026-12-09 18:30:42 INFO sign-in abcd1234efgh5678ijkl ok, 12345678 bytes")
+    assert line.startswith("2026-12-09 18:30:42 ")
+    assert "abcd1234efgh5678ijkl" not in line and "12345678 bytes" in line

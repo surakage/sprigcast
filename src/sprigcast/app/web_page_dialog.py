@@ -56,6 +56,25 @@ def _muted(text: str) -> QLabel:
     return label
 
 
+def _metrics_w(box) -> int:
+    """The widest choice's words in a drop-down."""
+    from PySide6.QtGui import QFontMetrics
+
+    metrics = QFontMetrics(box.font())
+    return max((metrics.horizontalAdvance(box.itemText(i)) for i in range(box.count())), default=0)
+
+
+def _roomy(parent: QWidget | None) -> bool:
+    """Room for two columns: a screen at least 820 points wide."""
+    from sprigcast.app.card import screen_room
+
+    try:
+        room = screen_room(parent)
+        return room is None or room.width() >= 820
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _section(title: str = "") -> tuple[QFrame, QVBoxLayout]:
     return card_section(tr(title), 10)
 
@@ -74,7 +93,10 @@ class WebPageDialog(CardDialog):
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None,
                  on_reload: Callable[[], None] | None = None, primary: str = "Save",
                  on_interact: Callable[[QWidget], Any] | None = None):
-        super().__init__(title, parent, width=460)
+        # (user 2026-12-09 "organize this as well") two columns like the Camera pop-up when the screen has room:
+        # where it comes from and its size on the left, how it behaves and its CSS on the right
+        self.wide = _roomy(parent)  # (else one column, as before)
+        super().__init__(title, parent, width=760 if self.wide else 460)
         from sprigcast.app import icons
         from sprigcast.app.by_bloom import title_icon
         from sprigcast.app.card import section_title
@@ -201,9 +223,8 @@ class WebPageDialog(CardDialog):
         font = self.rate.font()
         font.setPixelSize(15)
         self.rate.setFont(font)
-        from sprigcast.app.card import snug_combo
-
-        snug_combo(self.rate, 64)  # (user 2026-12-03 "still too wide") as wide as its longest rate, no wider
+        # (user 2026-12-09 "way too long") its padding (10 a side), the chevron (30) and two digits
+        self.rate.setFixedWidth(_metrics_w(self.rate) + 10 * 2 + 30 + 2 + 6)
         rate.addWidget(self.rate)
         rate.addStretch(1)
         grid.addLayout(rate, 1, 1)
@@ -245,6 +266,22 @@ class WebPageDialog(CardDialog):
 
         yes = self.add_buttons(tr(primary))
         self.yes = yes
+        if self.wide:
+            self._two_columns((where, look), (how, css_card))
+
+    def _two_columns(self, left_frames, right_frames) -> None:
+        at = self.body.indexOf(left_frames[0])
+        row = QHBoxLayout()
+        row.setSpacing(self.body.spacing())
+        for frames in (left_frames, right_frames):
+            col = QVBoxLayout()
+            col.setSpacing(self.body.spacing())
+            for frame in frames:
+                self.body.removeWidget(frame)
+                col.addWidget(frame)
+            col.addStretch(1)
+            row.addLayout(col, 1)
+        self.body.insertLayout(at, row)
 
     # Pieces -----------------------------------------------------------------------
 

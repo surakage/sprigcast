@@ -41,7 +41,8 @@ _KNOWN_KEYS = [
 _USER_FOLDER = re.compile(r"(?i)([A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)([^\\/\s\"'<>|:*?]+)")
 _UNIX_HOME = re.compile(r"(/(?:home|Users)/)([^/\s\"']+)")
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
-_IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+# An address, not a version number: "Chrome/130.0.0.0" (a user agent) stays as it is (Dew 2026-12-09: "Chrome/[ip]")
+_IPV4 = re.compile(r"(?<![A-Za-z]/)(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\w|\.\d)")
 # A device's instance path ("@device_pnp_\\?\usb#vid_0fd9&pid_0078&mi_00#7&2c3e9b1&0&0000#{...}\global"): the part
 # after the vendor and product ids is the device's serial number or where it's plugged in.
 _DEVICE_PATH = re.compile(r"(?i)(\\\\\?\\[a-z]+#(?:vid_[0-9a-f]{4}&pid_[0-9a-f]{4}(?:&mi_[0-9a-f]{2})?)?)[^\s\]\"']*")
@@ -129,7 +130,12 @@ def _forms(value: str) -> set[str]:
     for part in re.split(r"[?&=]", value):
         if len(part) >= 20 or (len(part) >= 12 and any(c.isdigit() for c in part)):
             forms.add(part)
-    return {f for f in forms if len(f) >= 4}
+    return {f for f in forms if len(f) >= 4 and not _TIME_OR_NUMBER.fullmatch(f)}
+
+
+# A date, time or plain number is never a secret, even in a secret-sounding field (a sign-in's expiry): one taken
+# for a secret hid today's date in every log line and crash.log ("started [hidden] 18:30:42", 0.6 test build 5).
+_TIME_OR_NUMBER = re.compile(r"[\d\s:.,/+\-TZ]+")
 
 
 _SECRET_FIELD = re.compile(r"(?i)key|token|secret|password|auth|code")

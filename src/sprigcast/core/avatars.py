@@ -22,6 +22,8 @@ _LOCK = threading.Lock()
 _PICTURES: OrderedDict[tuple[str, str], Any] = OrderedDict()  # (platform, who) -> QImage, or None: none to be had
 _ASKED: set[tuple[str, str]] = set()
 ON = [True]  # tests turn it off: nothing is fetched
+_NAMES: dict[str, tuple[str, str]] = {}  # a viewer's shown name (lower case) -> their key: cards that know only names
+LANDED = [0]  # counts pictures as they arrive: a card that shows pictures redraws when it changes
 
 
 def _key(event) -> tuple[str, str]:
@@ -38,12 +40,27 @@ def ready(event):
         return picture
 
 
+def by_name(name: str):
+    """The picture of a viewer known only by their shown name (First Five's places, Roll Call's top three, the
+    Fan Crown holder), else None. Nothing is fetched here: the plugin asks with want(event) when the viewer redeems."""
+    if not name:
+        return None
+    with _LOCK:
+        key = _NAMES.get(name.lower())
+        picture = _PICTURES.get(key) if key else None
+    return picture
+
+
 def want(event) -> None:
     """Start reading the viewer's picture (once per viewer), if it can be had."""
     key = _key(event)
     if not ON[0] or not key[1] or getattr(event, "test", False):
         return
     with _LOCK:
+        if event.user:
+            _NAMES[str(event.user).lower()] = key
+            while len(_NAMES) > KEEP * 4:
+                _NAMES.pop(next(iter(_NAMES)))
         if key in _ASKED or key in _PICTURES:
             return
         _ASKED.add(key)
@@ -88,6 +105,7 @@ def _fetch(event, key: tuple[str, str]) -> None:
     with _LOCK:
         if picture is not None:
             _PICTURES[key] = picture
+            LANDED[0] += 1
             while len(_PICTURES) > KEEP:
                 old, _ = _PICTURES.popitem(last=False)
                 _ASKED.discard(old)
@@ -98,3 +116,4 @@ def forget() -> None:
     with _LOCK:
         _PICTURES.clear()
         _ASKED.clear()
+        _NAMES.clear()

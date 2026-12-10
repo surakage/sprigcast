@@ -289,6 +289,9 @@ class FitScroll(QScrollArea):
     def __init__(self, chrome: int, parent: QWidget | None = None):
         super().__init__(parent)
         self.chrome = chrome  # the window's height around this scroll area (margins, shadow)
+        # (U1 size check: Help SprigCast Grow ran 5 px under a 768 screen's taskbar) rows under the scrolling part,
+        # measured as they are now: a button row that grows after it's added (a taller Send) still leaves its room
+        self.below: list[tuple[QWidget, int]] = []
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -367,7 +370,14 @@ class FitScroll(QScrollArea):
 
     def _room(self) -> int:
         room = screen_room(self.window())
-        return room.height() - self.chrome if room is not None and not room.isEmpty() else 100_000
+        if room is None or room.isEmpty():
+            return 100_000
+        return room.height() - self.around()
+
+    def around(self) -> int:
+        """The window's height around this scroll area: margins, shadow and the rows under it as they are now."""
+        return self.chrome + sum(max(w.sizeHint().height(), w.height() if w.isVisible() else 0) + gap
+                                 for w, gap in self.below if not w.isHidden())
 
     def sizeHint(self) -> QSize:  # noqa: N802
         inner = self.widget()
@@ -380,6 +390,7 @@ class FitScroll(QScrollArea):
 
 
 class CardDialog(QDialog):
+    GIVES_BACK = False  # a big one (Rewards) gives its memory back when it closes (pacing.popup_closed)
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt(title))
@@ -418,6 +429,13 @@ class CardDialog(QDialog):
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         self.body.addWidget(heading)
 
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if self.GIVES_BACK and self.isWindow() and not event.spontaneous():  # closed: hand its memory back (U3)
+            from sprigcast.core import pacing
+
+            pacing.popup_closed(type(self).__name__)
     def add_close(self, icon: str | None = None, icon_colour: str | None = None) -> QPushButton:
         """The mockups' top line: the heading (with its own little icon after it, if given), then the red × at
         the far right, which closes as Cancel does. Returns the ×."""
@@ -539,7 +557,7 @@ class CardDialog(QDialog):
         row.setContentsMargins(24, 10, 24, 0)
         bar.setLayout(row)
         self._card.layout().addWidget(bar)
-        self._scroll.chrome += bar.sizeHint().height() + max(0, self._card.layout().spacing())
+        self._scroll.below.append((bar, max(0, self._card.layout().spacing())))
         self.button_row = row
         return yes
 
@@ -660,6 +678,7 @@ class CardWindow(QDialog):
     """
 
     MARGINS = (20, 14, 20, 26)  # room for the shadow
+    GIVES_BACK = True  # big windows give their memory back when they close (pacing.popup_closed)
 
     def __init__(self, title: str, parent: QWidget | None = None, size: tuple[int, int] | None = None,
                  name: str = "windowCard"):
@@ -681,6 +700,13 @@ class CardWindow(QDialog):
             left, top, right, bottom = self.MARGINS
             self.resize(size[0] + left + right, size[1] + top + bottom)
 
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if self.GIVES_BACK and self.isWindow() and not event.spontaneous():  # closed: hand its memory back (U3)
+            from sprigcast.core import pacing
+
+            pacing.popup_closed(type(self).__name__)
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self.card)  # drawn once per size, not blurred on every paint
 

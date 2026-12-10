@@ -15,6 +15,7 @@ from sprigcast.app import theme
 
 MARGIN = 16  # from the window's bottom edge
 MAX_WIDTH = 640  # long notes wrap rather than cross the whole window
+TITLE_LINE = 26  # the canvas title line along the top of the canvas card (preview.canvas_rect's 24 px and a gap)
 
 
 class Notes(QFrame):
@@ -24,18 +25,25 @@ class Notes(QFrame):
         self.setObjectName("windowNotes")
         # (V1, user 2026-12-03) a raised pill like the app's buttons, the words bright and bold: it was a flat card
         # in the window's own colour with grey words, and always 640 px wide, however short the note
-        self.setStyleSheet(f"#windowNotes {{ background: {theme.raised(theme.RAISED)}; border: 1px solid {theme.CARD_EDGE};"
-                           f" border-bottom: 2px solid {theme.CARD_EDGE}; border-radius: 18px; }}"
+        # (user 2026-12-09) the one look every note and pop-up wears (app/notice.py): the card and the kind's disc
+        from sprigcast.app import notice
+
+        self.setStyleSheet(notice.card_style("windowNotes") +
                            f"#windowNotes QLabel {{ color: {theme.TEXT_BRIGHT}; background: transparent;"
                            " font-size: 14px; font-weight: 700; }")
         column = QVBoxLayout(self)
-        column.setContentsMargins(20, 9, 20, 9)
+        column.setContentsMargins(14, 10, 20, 10)
         column.setSpacing(4)
+        said = QHBoxLayout()
+        said.setSpacing(10)
+        self.mark = notice.disc("info", 24)
+        said.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
         self.message = QLabel()
         self.message.setWordWrap(True)
-        self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.message.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         self.message.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-        column.addWidget(self.message)
+        said.addWidget(self.message, 1)
+        column.addLayout(said)
         self.lasting = QHBoxLayout()
         self.lasting.setSpacing(12)
         column.addLayout(self.lasting)
@@ -66,6 +74,7 @@ class Notes(QFrame):
     def _refresh(self) -> None:
         said = bool(self.message.text())
         self.message.setVisible(said)
+        self.mark.setVisible(said)
         showing = said or any(not w.isHidden() for w in self._kept)
         if showing:
             self._place()
@@ -82,6 +91,8 @@ class Notes(QFrame):
                    or [0])
         want = max([want, *(w.sizeHint().width() for w in self._kept if not w.isHidden())])
         margins = self.layout().contentsMargins()
+        if self.message.text():
+            want += self.mark.width() + 10  # the kind's disc and its gap
         width = max(160, min(room, want + margins.left() + margins.right() + 2))
         self.setFixedWidth(width)  # as wide as its words
         # As tall as its lines at that width: adjustSize() asked the wrapping label for its height at its narrowest
@@ -96,7 +107,8 @@ class Notes(QFrame):
             from PySide6.QtCore import QPoint
 
             top = anchor.mapTo(window, QPoint(anchor.width() // 2, 0))
-            self.move(top.x() - self.width() // 2, top.y() + MARGIN)
+            # under the canvas's own title line ("Horizontal 1920×1080"), never over it (Lichen, 0.6 test build 5)
+            self.move(top.x() - self.width() // 2, top.y() + MARGIN + TITLE_LINE)
             return
         self.move((window.width() - self.width()) // 2, window.height() - self.height() - MARGIN)
 

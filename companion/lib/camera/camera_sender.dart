@@ -10,6 +10,7 @@ import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../log.dart';
 import 'camera_link.dart';
 
 enum Sending { off, starting, waiting, live, retrying, failed }
@@ -40,21 +41,52 @@ class CameraSender extends ChangeNotifier {
   bool _running = false;
   int _offer = 0;
   bool _ready = false;
+  Timer? _beat;
 
   Future<void> _set(Sending next, String text) async {
+    if (next != state || text != note) PhoneLog.add('${screen ? 'screen' : 'camera'}: ${next.name} ($text)');
     state = next;
     note = text;
     notifyListeners();
   }
 
-  Future<void> start() async {
+  /// [again]: a retry after the link to SprigCast dropped. An Android screen share that still runs is kept and only
+  /// reconnected, because a fresh capture needs a new "Start now" tap (Android gives each yes for one share), so a
+  /// retry while nobody looks at the phone used to sit in "starting" until someone tapped it.
+  Future<void> start({bool again = false}) async {
+    if (!again) _tries = 0;
+    if (again && screen && !iPhone && !androidDirect && _stream != null && _stream!.getVideoTracks().isNotEmpty) {
+      _running = true;
+      _beat?.cancel();
+      await _pc?.close();
+      _pc = null;
+      await _set(Sending.starting, 'Reconnecting the screen share…');
+      await _connect();
+      return;
+    }
     if (!_ready) {
       await preview.initialize();
       _ready = true;
     }
     _running = true;
+    lost = false;
     _again?.cancel();
+    _beat?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
+    // the leaf first, before the screen or camera is captured: a SprigCast that was reset or a deleted leaf stops
+    // here with "link it again", instead of capturing and retrying against a leaf that isn't there
+    if (!again) {
+      try {
+        await signal.check();
+      } on CameraError catch (e) {
+        lost = e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone';
+        _running = false;
+        await _set(Sending.failed, e.message);
+        return;
+      }
+    }
+    if (screen && iPhone && await _iPhoneDirect()) return;
+    if (screen && !iPhone && await _androidDirect()) return;
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
@@ -104,9 +136,172 @@ class CameraSender extends ChangeNotifier {
     // Android hands out each yes for one share only.
     if (!await Helper.requestCapturePermission()) throw StateError('screen capture refused');
     if (!await _background(true)) throw StateError('no foreground service');
-    final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    // Media mode, not call mode: call mode (flutter_webrtc's default) runs the phone's sound through call routing
+    // and volume, so quieting the speaker didn't hold, and adds echo cancelling. No audio focus either, so a game's
+    // music keeps playing.
+    await Helper.setAndroidAudioConfiguration(
+      AndroidAudioConfiguration(
+        manageAudioFocus: false,
+        androidAudioMode: AndroidAudioMode.normal,
+        androidAudioStreamType: AndroidAudioStreamType.music,
+        androidAudioAttributesUsageType: AndroidAudioAttributesUsageType.media,
+        androidAudioAttributesContentType: AndroidAudioAttributesContentType.unknown,
+      ),
+    ).catchError((_) {});
+    // The foreground service can take a moment to count as running; until then Android refuses the capture
+    // ("Media projections require a foreground service"), which made the first tap fail (S25, 2026-12-09).
+    MediaStream? display;
+    for (var i = 0; display == null; i++) {
+      try {
+        display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+      } catch (e) {
+        if (i >= 4 || !'$e'.toLowerCase().contains('foreground service')) rethrow;
+        debugPrint('CameraSender: waiting for the foreground service ($i)');
+        await Future.delayed(Duration(milliseconds: 300 * (i + 1)));
+      }
+    }
     if (mic) await _addPhoneSound(display);
     return display;
+  }
+
+  static const _share = MethodChannel('sprigcast/share');
+
+  /// iPhone screen straight from the ScreenShare extension to the leaf (H.264 + AAC in MPEG-TS, no WebRTC and no app
+  /// in the path), when the leaf's /caps offers it. Older PCs keep the WebRTC share. iOS owns the broadcast after
+  /// this: it stops from the red bar or Control Center.
+  bool direct = false;
+
+  Future<bool> _iPhoneDirect() async {
+    direct = false;
+    final caps = await signal.caps();
+    final formats = (caps?['stream'] as List?) ?? const [];
+    try {
+      if (!formats.contains('mpegts-h264')) {
+        await _share.invokeMethod('clearDirectLink');
+        return false;
+      }
+      await _share.invokeMethod('setDirectLink', {
+        'url': signal.link.url.toString(),
+        'key': signal.link.key,
+        'fingerprint': signal.link.fingerprint,
+        'audio': true,
+        // lighter on the PC and Wi-Fi when SprigCast plays HEVC; the extension falls back to H.264 by itself
+        if (formats.contains('mpegts-hevc')) 'video': 'hevc',
+      });
+      await _share.invokeMethod('showPicker');
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      debugPrint('CameraSender: direct iPhone share did not start: $e');
+      return false;
+    }
+    direct = true;
+    await _set(Sending.waiting, 'Tap Start Broadcast when your iPhone asks.');
+    _watch?.cancel();
+    _watch = Timer.periodic(const Duration(seconds: 1), (_) => _directStatus());
+    return true;
+  }
+
+  Timer? _watch;
+  bool _wasSharing = false;
+
+  /// The extension's own word on the direct share: sharing, and why it ended.
+  Future<void> _directStatus() async {
+    try {
+      final status = ((await _share.invokeMethod<Map>('status')) ?? const {}).cast<String, dynamic>();
+      final sharing = status['sharing'] == true;
+      if (sharing) {
+        _wasSharing = true;
+        if (state != Sending.live) await _set(Sending.live, 'Live in SprigCast');
+      } else if (status['state'] == 'ended' || _wasSharing) {
+        _watch?.cancel();
+        direct = false;
+        _wasSharing = false;
+        _running = false;
+        final note = '${status['note'] ?? ''}';
+        if (status['forget'] == true) lost = true; // the extension got 401/404: the link is dead
+        if (status['cancelled'] == true) {
+          // the Start Broadcast sheet was closed without starting: a quiet stop, not a failure
+          await _set(Sending.off, 'Not sending');
+        } else {
+          await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+        }
+      }
+    } catch (_) {}
+  }
+
+  static const _direct = MethodChannel('sprigcast/direct');
+
+  /// Android screen straight to SprigCast's engine (DirectScreen.kt: hardware H.264 + the phone's sound as AAC in
+  /// MPEG-TS, one long POST), when the leaf's /caps offers it. Lighter on the PC than WebRTC. Older PCs keep WebRTC.
+  bool androidDirect = false;
+
+  Future<bool> _androidDirect() async {
+    androidDirect = false;
+    final caps = await signal.caps();
+    final formats = (caps?['stream'] as List?) ?? const [];
+    if (!formats.contains('mpegts-h264')) return false;
+    try {
+      _direct.setMethodCallHandler(_onDirect);
+      if (await _direct.invokeMethod<bool>('consent', {'sound': mic}) != true) {
+        throw StateError('screen capture refused');
+      }
+      if (!await _background(true)) throw StateError('no foreground service');
+      // Android only hands out the capture once the foreground service has fully started, which can lag the start
+      // call a little (first tap failed on the S25 with "require a foreground service"); the "Start now" yes keeps.
+      var started = false;
+      for (var i = 0; i < 5 && !started; i++) {
+        if (i > 0) await Future.delayed(Duration(milliseconds: 300 * i));
+        started =
+            await _direct.invokeMethod<bool>('start', {
+              'url': signal.link.url.toString(),
+              'key': signal.link.key,
+              'fingerprint': signal.link.fingerprint,
+              'sound': mic,
+              'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
+              'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
+              // HEVC when SprigCast plays it and the phone has a hardware encoder (else H.264, decided on the phone)
+              'hevc': formats.contains('mpegts-hevc'),
+            }) ==
+            true;
+      }
+      if (!started) throw StateError('direct share did not start');
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      debugPrint('CameraSender: direct Android share did not start: $e');
+      _running = false;
+      await _background(false);
+      await _set(Sending.failed, "Screen sharing didn't start. Press Start Now when Android asks.");
+      return true;
+    }
+    androidDirect = true;
+    phoneSound = mic;
+    await _set(Sending.waiting, 'Waiting for SprigCast…');
+    return true;
+  }
+
+  Future<void> _onDirect(MethodCall call) async {
+    if (call.method != 'event' || !androidDirect) return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    final note = '${args['note'] ?? ''}';
+    switch (args['state']) {
+      case 'live':
+        await _set(Sending.live, 'Live in SprigCast');
+      case 'retrying':
+        await _set(Sending.retrying, note);
+      case 'ended':
+        androidDirect = false;
+        _running = false;
+        await _background(false);
+        if (args['forget'] == true) lost = true;
+        // stopped from Android's own controls (status bar chip, Quick Settings): a stop, not a failure
+        if (args['stopped'] == true) {
+          await _set(Sending.off, 'Screen sharing stopped.');
+        } else {
+          await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+        }
+    }
   }
 
   static const _sound = MethodChannel('sprigcast/screen_sound');
@@ -190,10 +385,18 @@ class CameraSender extends ChangeNotifier {
     }
     pc.onConnectionState = (s) {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _tries = 0;
         _set(Sending.live, 'Live in SprigCast');
         signal.state('live');
+        // SprigCast's leaf counts the phone as there only while it hears "live" every few seconds (6 s), like the
+        // browser page's 2 s check-in; without it the leaf said "Waiting for your phone" while showing the screen
+        _beat?.cancel();
+        _beat = Timer.periodic(const Duration(seconds: 2), (_) {
+          if (_running && state == Sending.live) signal.state('live');
+        });
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        _beat?.cancel();
         signal.state('ended');
         _retry('Lost SprigCast. Trying again…');
       }
@@ -218,20 +421,40 @@ class CameraSender extends ChangeNotifier {
       }
       if (_running && mine == _offer) _retry("SprigCast didn't answer. Is the Phone Camera leaf in a bloom?");
     } on CameraError catch (e) {
-      if (e.kind == 'unpaired' || e.kind == 'changedCertificate') {
+      if (e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone') {
+        // SprigCast was reset, the leaf deleted, or the PC forgot this phone: stop for good and drop the old link
+        // (CameraSlot forgets it), instead of retrying forever while the screen keeps being captured
+        lost = true;
         await stop(quiet: true);
         await _set(Sending.failed, e.message);
-        rethrow;
+        return;
       }
       _retry(e.message);
     }
   }
 
+  /// The leaf link no longer works (SprigCast reset, leaf deleted, phone forgotten): the slot forgets it.
+  bool lost = false;
+
+  /// Retries in a row without going live. Past [_mostTries] (about a minute) the share stops instead of capturing the
+  /// screen for nothing.
+  int _tries = 0;
+  static const _mostTries = 10;
+
   void _retry(String text) {
     debugPrint('CameraSender: retrying: $text');
+    if (++_tries > _mostTries) {
+      _tries = 0;
+      stop(quiet: true).then(
+        (_) =>
+            _set(Sending.failed, "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again."),
+      );
+      return;
+    }
     _set(Sending.retrying, text);
     _again?.cancel();
-    if (_running) _again = Timer(const Duration(seconds: 3), start);
+    _beat?.cancel();
+    if (_running) _again = Timer(const Duration(seconds: 3), () => start(again: true));
   }
 
   Future<void> _stopMedia() async {
@@ -247,8 +470,26 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> stop({bool quiet = false}) async {
+    if (androidDirect) {
+      androidDirect = false;
+      _running = false;
+      await _direct.invokeMethod('stop').catchError((_) => null);
+      await _background(false);
+      await _set(Sending.off, 'Not sending');
+      return;
+    }
+    if (direct) {
+      _watch?.cancel();
+      direct = false;
+      _wasSharing = false;
+      _running = false;
+      await _share.invokeMethod('stop').catchError((_) => null);
+      await _set(Sending.off, 'Not sending');
+      return;
+    }
     _running = false;
     _again?.cancel();
+    _beat?.cancel();
     await _stopMedia();
     await _background(false);
     if (_ready) preview.srcObject = null;
@@ -268,8 +509,11 @@ class CameraSender extends ChangeNotifier {
 
   @override
   void dispose() {
+    _watch?.cancel();
+    if (androidDirect) _direct.invokeMethod('stop').catchError((_) => null);
     _running = false;
     _again?.cancel();
+    _beat?.cancel();
     _stopMedia();
     _background(false);
     if (_ready) preview.dispose();

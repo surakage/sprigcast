@@ -149,7 +149,8 @@ def test_api_json_lets_apps_on_this_pc_connect_by_themselves(tmp_path):
     try:
         info = _json.loads(server.info_path.read_text(encoding="utf-8"))
         # This PC's own key, never the password (PC test 2026-11-15: the password sat in plain text).
-        assert info == {"app": "SprigCast", "port": server.port, "path": "/sprigcast", "password": server.local_key}
+        assert info == {"app": "SprigCast", "port": server.port, "path": "/sprigcast", "password": server.local_key,
+                        "pid": __import__("os").getpid()}  # the app itself, for the soak test (S1)
         assert server.local_key.startswith("sc_local_") and server.local_key in server.keys()
     finally:
         server.stop()

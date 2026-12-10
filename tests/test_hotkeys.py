@@ -190,3 +190,50 @@ def test_global_hook_hears_pressed_for_you_keys():
     any_keys._on_release("a", True)
     any_keys._on_press("b")  # pynput 1.7 sends no injected flag
     assert any_keys._hotkeys[0].seen == [("press", "a"), ("release", "a"), ("press", "b")]
+
+
+def test_a_garden_switch_hands_new_keys_to_the_running_hook(monkeypatch):
+    """A new pynput listener works out the keyboard layout on the window's thread: 725 ms of a garden switch (PC, 0.6
+    build 5). The running one takes the new keys instead."""
+    import sys
+    import types
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(sys, "platform", "win32")
+    made = []
+
+    class FakeHotKey:
+        def __init__(self, keys, call):
+            self.keys, self.call = keys, call
+
+        @staticmethod
+        def parse(text):
+            return text
+
+    class FakeGlobalHotKeys:
+        def __init__(self, mapping):
+            made.append(self)
+            self._hotkeys = [FakeHotKey(k, v) for k, v in mapping.items()]
+
+        def start(self):
+            pass
+
+        def is_alive(self):
+            return True
+
+        def stop(self):
+            pass
+
+    keyboard = types.SimpleNamespace(GlobalHotKeys=FakeGlobalHotKeys, HotKey=FakeHotKey)
+    monkeypatch.setitem(sys.modules, "pynput", types.SimpleNamespace(keyboard=keyboard))
+    hk = Hotkeys(QWidget())
+    fired = []
+    hk.triggered.connect(fired.append)
+    hk.apply({"toggle_stream": "Ctrl+Alt+L"})
+    hk.apply({"toggle_record": "Ctrl+Alt+R"})  # the next garden's keys
+    assert len(made) == 1 and hk.mode == "global"
+    assert [h.keys for h in made[0]._hotkeys] == ["<ctrl>+<alt>+r"]
+    made[0]._hotkeys[0].call()
+    assert fired == ["toggle_record"]
+    hk.apply({})  # a garden with no keys: the hook stops
+    assert hk._listener is None

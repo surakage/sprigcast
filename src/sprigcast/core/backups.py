@@ -73,3 +73,19 @@ def when(copy: Path) -> str:
     except OSError:
         return "an earlier copy"
     return f"the copy saved {stamp:%b} {stamp.day}, {stamp:%I:%M %p}".replace(" 0", " ")
+
+
+def versions(path: Path) -> list[tuple[Path, str]]:
+    """Earlier versions of a garden for Gardens > Restore Earlier Version, newest first, with words for each:
+    the save before the last one, then one copy a day (upgrade list Q4, user 2026-12-09)."""
+    out = []
+    first = last_good(path)
+    if first.exists():
+        out.append((first, f"Before the last save ({when(first).replace('the copy saved ', '')})"))
+    for copy in copies(path):
+        try:
+            day = datetime.strptime(copy.stem[-10:], "%Y-%m-%d")
+        except ValueError:
+            continue
+        out.append((copy, f"{day:%A}, {day:%b} {day.day} (first save that day)"))
+    return out

@@ -41,10 +41,12 @@ def _say(hub, text, user="leaf", platform="twitch", id="m1", user_id="u1"):
                                  badges=("vip",), amount="100 bits", kind="Cheer"))
 
 
-def test_nothing_is_read_or_kept_until_an_app_asks(wired):
+def test_nothing_is_read_or_sent_until_an_app_asks_but_lines_read_are_kept(wired):
+    """A phone opened mid-stream starts with the chat so far (user 2026-12-09: "the chat does not show on phone"):
+    lines the Chat panel read are kept for chat.recent, but no app is sent anything and nothing more is read."""
     hub, apps, sent = wired
     _say(hub, "hi")
-    assert not sent and not to_apps.LINES and not hub.reasons
+    assert not sent and not hub.reasons and [k["text"] for k in to_apps.LINES] == ["hi"]
     apps.wanted(True)
     assert hub.reasons == {"apps"}
     _say(hub, "hi")
@@ -52,7 +54,9 @@ def test_nothing_is_read_or_kept_until_an_app_asks(wired):
                                        "text": "hi", "color": "", "badges": ["vip"], "action": False,
                                        "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5})]
     apps.wanted(False)
-    assert not hub.reasons and not to_apps.LINES  # the last app left: reading stops and the lines go
+    assert not hub.reasons and len(to_apps.LINES) == 2  # the last app left: reading stops, the lines stay
+    _say(hub, "later")
+    assert len(sent) == 1  # nobody to send to
 
 
 def test_deletes_and_clears_follow_the_kept_lines(wired):
@@ -156,6 +160,16 @@ def test_window_shows_a_code_and_ends_it_on_close():
     code = Server.pairing.code
     assert len(code) == 6 and card.code.text() == f"{code[:3]} {code[3:]}"
     assert card.address.text() == "http://192.168.1.4:4455/phone" and not card.on_card.isHidden()
+    # The QR code is worked out on a worker (1.3 s on the window's thread on an AMD E2 laptop), then drawn
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.time() + 5
+    while (card.qr.pixmap() is None or card.qr.pixmap().isNull()) and time.time() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert not card.qr.pixmap().isNull()
     # A phone uses the code: the QR card gives way to Connected and the code ends
     Server.pairing.redeem(code, "Galaxy S25 Ultra")
     card._tick()
@@ -219,3 +233,72 @@ def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
 def test_phone_cameras_with_none():
     api = NativeApi(FakeHost(_collection()))
     assert api.run("phone.cameras", {}) == {"cameras": []}
+
+
+def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
+    """phone.log: the companion app's lines in its own rolling file, cleaned again, in the logs folder."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_logs
+    from sprigcast.control.pairing import Device
+
+    monkeypatch.setenv("SPRIGCAST_LOG_DIR", str(tmp_path))
+    api = NativeApi(FakeHost(_collection()))
+    pairing = SimpleNamespace(devices=[Device(id="d1", name="Companion", key="k1", added="2026-12-09")])
+    api.caller = SimpleNamespace(pairing=pairing, key="k1", name="Phone chat")
+    out = api.run("phone.log", {"lines": ["12:00:01 camera started", "two\nlines", "x" * 5000], "all": True})
+    assert out == {"saved": 3}
+    text = (tmp_path / "phone-companion.log").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert lines[0] == "12:00:01 camera started" and lines[1] == "two lines" and len(lines[2]) == phone_logs.MAX_CHARS
+    with pytest.raises(ApiError):
+        api.run("phone.log", {"lines": ["a"] * (phone_logs.MAX_LINES + 1)})
+    with pytest.raises(ApiError):
+        api.run("phone.log", {"lines": [1, 2]})
+    api.caller = None  # a web link: no paired name
+    api.run("phone.log", {"lines": ["from a link"]})
+    assert (tmp_path / "phone-app.log").is_file()
+    assert "phone.log" in FEATURES
+
+
+def test_phone_log_rolls_over_and_goes_into_reports(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from sprigcast.app import phone_logs, tester_report
+
+    monkeypatch.setattr(phone_logs, "MAX_BYTES", 100)
+    phone_logs.save("Companion", ["a" * 80, "b" * 80], tmp_path)
+    phone_logs.save("Companion", ["c"], tmp_path)  # past 100 bytes: the old file becomes .1
+    assert (tmp_path / "phone-companion.log.1").is_file()
+    assert (tmp_path / "phone-companion.log").read_text() == "c\n"
+    picked = tester_report._log_files(tmp_path, datetime.now(), 3)  # noqa: DTZ005 (the reports' own local time)
+    assert tmp_path / "phone-companion.log" in picked
+
+
+def test_the_window_sends_chat_to_apps(tmp_path, monkeypatch):
+    """The chat panel is built before the control server: wired then, there was no server, so the phone chat page
+    never got a line (user 2026-12-09: "the chat does not show on phone"). Wired once both are there."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    _qt()
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PhoneChatWireTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        assert w.control is not None and w.chat_to_apps is not None
+        assert w.control.on_chat_wanted == w.chat_to_apps.wanted
+        sent = []
+        monkeypatch.setattr(w.chat_to_apps, "send", lambda name, data: sent.append(name))
+        w.chat_to_apps.wanted(True)
+        assert "apps" in w.chat_panel.hub.reasons
+        w.chat_panel.hub.message.emit(ChatMessage(platform="twitch", user="leaf", text="hi", id="m9", user_id="u9"))
+        assert sent == ["chat.received"]
+        w.chat_to_apps.wanted(False)
+    finally:
+        w.close()
+        QSettings().clear()

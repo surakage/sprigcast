@@ -39,7 +39,7 @@ def test_every_event_sent_is_described():
         sent |= set(re.findall(r'(?:send_event|_event)\(api, "([a-z_]+\.[a-zA-Z_]+)"', text))
         sent |= set(re.findall(r'native_broadcast\("([a-z_.]+)"', text))
     sent |= {f"{k}.changed" for k in ("garden", "path")} | {f"{k}s.changed" for k in ("garden", "path")}
-    sent |= {"replay.started", "replay.ended"}
+    sent |= {"replay.started", "replay.ended", "replay.saved"}
     from sprigcast.events import KINDS
 
     sent |= {f"alert.{kind}" for kind in KINDS}  # main_window sends each stream event as alert.<kind>

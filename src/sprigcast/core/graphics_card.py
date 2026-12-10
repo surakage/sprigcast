@@ -22,6 +22,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -146,10 +147,24 @@ def linux_cards(drm: Path = DRM, namer=_lspci_name) -> list[Card]:
 
 
 _found: list[Card] | None = None
+_finding = threading.Lock()
+
+
+def warm() -> threading.Thread:
+    """Looks the cards up on a thread at start, so Settings never waits for it: lspci took 402 ms on the window's
+    thread while Settings warmed up (Ubuntu test PC, 0.6 test build 5)."""
+    thread = threading.Thread(target=cards, name="graphics-cards", daemon=True)
+    thread.start()
+    return thread
 
 
 def cards() -> list[Card]:
     """This PC's cards, looked up once a run (Settings asks each time it opens)."""
+    with _finding:
+        return _look_up()
+
+
+def _look_up() -> list[Card]:
     global _found
     if _found is None:
         if sys.platform == "win32":

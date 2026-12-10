@@ -29,10 +29,10 @@ import numpy as np
 
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "sponsors", "name": "Sponsors", "version": 1, "adds": "Source",
+PLUGIN = {"id": "sponsors", "name": "Sponsors", "version": 2, "adds": "Source",
           "works_with": "Your sponsors' banners",
           "about": "Your sponsor banners in a corner, one after another, all the same size, with a soft fade.",
-          "new": "New."}
+          "new": "An empty picture folder no longer shows pictures from another folder."}
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,8 @@ TRANSITIONS = (("fade", "Fade"), ("slide", "Slide"), ("cut", "Cut"))
 
 def banners_in(folder: str) -> list[Path]:
     """The pictures in the folder, by name; none if it can't be read."""
+    if not str(folder or "").strip():  # no folder picked: Path("") is the working folder, whose pictures aren't yours
+        return []
     try:
         files = [p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in PICTURES]
     except OSError:

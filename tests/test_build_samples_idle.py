@@ -35,9 +35,40 @@ def test_build_samples_use_the_idle_set(monkeypatch):
         source_idle=frozenset({"walkers"}),
         collection=SimpleNamespace(sources=[SimpleNamespace(id="walkers", kind="chat_walkers", name="Chat Walkers",
                                                             settings={}),
-                                            SimpleNamespace(id="cam", kind="camera", name="Cam", settings={})]))
+                                            SimpleNamespace(id="cam", kind="camera", name="Cam", settings={})]),
+        _build_drawn_sources=lambda: {"walkers", "cam"})
     got = main_window.MainWindow._idle_samples(window)
     assert got == {"walkers": ("sample of chat_walkers", "Chat Walkers")}
+
+
+def test_build_paints_samples_only_for_what_it_shows(monkeypatch):
+    """Maple, Mac 0.6 build 5: 37 plugin sprigs in a bloom nobody had open still had a sample painted and kept each
+    (+1 GB, +13% CPU idle). Only what Build's canvases and sprig editor show gets one."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import main_window
+    from sprigcast.core.scene import Canvas, PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
+
+    painted = []
+    monkeypatch.setattr(main_window, "sample_image", lambda kind, settings: painted.append(kind) or kind)
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=64, height=36)],
+        sources=[SourceConfig(id="a1", kind="alerts", name="Alerts"), SourceConfig(id="w1", kind="chat_walkers",
+                                                                                  name="Walkers"),
+                 SourceConfig(id="pa", kind=PART_KIND, name="Alerts", settings={"scene": "sa"}),
+                 SourceConfig(id="pw", kind=PART_KIND, name="Walkers", settings={"scene": "sw"})],
+        scenes=[Scene(id="open", name="Open", canvas="h", items=[SceneItem(source="pa")]),
+                Scene(id="shut", name="T Plugins", canvas="h", items=[SceneItem(source="pw")]),
+                Scene(id="sa", name="Alerts", canvas="h", kind="part", items=[SceneItem(source="a1")]),
+                Scene(id="sw", name="Walkers", canvas="h", kind="part", items=[SceneItem(source="w1")])])
+    shown = SimpleNamespace(scene=col.scene("open"), isVisible=lambda: True)
+    hidden = SimpleNamespace(scene=col.scene("shut"), isVisible=lambda: False)
+    window = SimpleNamespace(mode="build", collection=col, previews={"h": shown}, part_preview=hidden,
+                             source_statuses={}, source_idle=frozenset({"a1", "w1"}))
+    window._build_drawn_sources = lambda: main_window.MainWindow._build_drawn_sources(window)
+    assert main_window.MainWindow._idle_samples(window) == {"a1": ("alerts", "Alerts")} and painted == ["alerts"]
+    window.mode = "live"
+    assert main_window.MainWindow._idle_samples(window) == {} and window._samples_kept == {}  # let go in Live
 
 
 def test_empty_captions_are_marked_clear_at_their_own_size():

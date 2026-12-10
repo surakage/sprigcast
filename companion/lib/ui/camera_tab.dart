@@ -207,6 +207,27 @@ class _CameraTabState extends State<CameraTab> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        if (screen &&
+            s.phoneSound == true &&
+            s.state == Sending.live &&
+            Theme.of(context).platform != TargetPlatform.iOS)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Phone speaker is muted while you share. Your volume comes back when you stop.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+          ),
+        if (s.direct && s.state == Sending.live) ...[
+          const SizedBox(height: 6),
+          Text(
+            'You can leave the app now. Your screen keeps going to SprigCast. '
+            'Stop from the red bar, Control Center, or here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ],
         const SizedBox(height: 10),
         CanopyButton.job(
           sending ? Canopy.remove : Canopy.save,
@@ -219,8 +240,11 @@ class _CameraTabState extends State<CameraTab> {
           const SizedBox(height: 8),
           Text(
             Theme.of(context).platform == TargetPlatform.iOS
-                ? 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.'
-                : "The phone's sound goes too (Android 10 or later). Android shows a notification while you share.",
+                ? (s.direct
+                      ? "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. "
+                            "Apple Music can't be shared."
+                      : 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.')
+                : "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
           ),
@@ -270,6 +294,22 @@ class _CameraTabState extends State<CameraTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
+        // the old link stopped working (SprigCast reset, leaf deleted): say why it's asking again
+        if (slot.lostNote != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Canopy.section,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Canopy.warn, width: 1.5),
+            ),
+            child: Text(
+              slot.lostNote!,
+              style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700, height: 1.3),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Section(
           title: screen ? 'Pick a Screen Leaf' : 'Pick a Camera Leaf',
           child: Text(

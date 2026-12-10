@@ -4,8 +4,8 @@
   "dff1e5441472375f2a22b39f21fb286db7dbec6af43417f2fdc7fcfffc8595a4"
  ],
  "alerts": [
-  12,
-  "c2506718db96af71a5c4d7e9093c136a2c26aa620cdebc486bc6bba791cef3a1"
+  13,
+  "589f597d5d21833e3f00f6d9060aa0853fca6b498db00945de7f14de4f991ab1"
  ],
  "audio_visualizer": [
   4,
@@ -28,8 +28,8 @@
   "26ed938bf5e84b0b02fa56ccfb6d0d8fbd3e674b00e1c571452f52f8a0ffcb80"
  ],
  "countdown": [
-  12,
-  "23ff042f17d46261d17dcd29aca04ba3e457cdeaacfd879047289beecd9d11a8"
+  13,
+  "04ebead493b0629e8c13f3b1e88a8b155f38c3a4e873acd5fefcdae79f7b063d"
  ],
  "cover_art": [
   3,
@@ -52,20 +52,20 @@
   "cf27258d80b475d5df4eb5d6e84bdeb7f2030e54b3b40922eb0b5e7379339415"
  ],
  "fan_crown": [
-  15,
-  "170a1ea1820263bc86e73067ba41ce7bcff6c0032d51c30f800125157d9fcf80"
+  16,
+  "117a4c40627fb8b17bfd98825fce160caf1c166a515736aefe52bd5a668bc580"
  ],
  "first_five": [
-  15,
-  "65c74fc57742363b5b16ab0ccebd09ebb9717f3a46d708c1e547fa2e05fe7c79"
+  16,
+  "e73e1b3b4fc8324eefc6628484b64b7d8fb9ee9eb6833ec017a532554c69c449"
  ],
  "freeze": [
   3,
   "7709a61e1c0a55cda2786b5f8395acf4fb2cd38b616717d9a18cdd8aad226ae6"
  ],
  "goal_tracker": [
-  5,
-  "2b5d17b92a6e6f20dd60a8f8fec1851f133283c92ff959ad434a10372533aa93"
+  6,
+  "30ead8d9f655e9c2b3b6ba36359b085e3ff9ae586d11cc72b909bbf1356aa958"
  ],
  "gradient": [
   1,
@@ -84,8 +84,8 @@
   "1de589f975493e37381e6e986126aa136d76ad8da540d55a9c333fb27a9cbf58"
  ],
  "instant_replay": [
-  5,
-  "80a70ce47574c8fbeac65f80b90e6243e8a20c316ddcc03f1ce8b5ac374dbc84"
+  7,
+  "356518d97fc4d0eee026ed4261f4f7ad3a7ada7bc703415c819a20b5143eaa0b"
  ],
  "live_captions": [
   10,
@@ -136,12 +136,12 @@
   "74b9a3d99b9a146d9a4a85ac4d5c021f8bdcdff81dbd76d423685b0d2ff54791"
  ],
  "roll_call": [
-  15,
-  "7209e8c18f29cfcc9a8ac3b9273f03de1ad556743a552ad3a75e77fa4cce52a7"
+  16,
+  "221ce27fc158284082c84d0b5ead4c17ce5bd8c66963413907199ed1c727f65e"
  ],
  "slide_show": [
-  5,
-  "d0875e09e22e994d55b5628f32eaa2571f6db1181bb50e80c2166c4294823521"
+  6,
+  "1fb970dee0ef9678aa46e9ac50c9df00ef35c0dcd55b6ba46f552fc539ff71e7"
  ],
  "snap": [
   8,
@@ -152,8 +152,8 @@
   "97c103326d229a98777baec616eefa696ff8bbf6fedec1a55395eb1fe99c69b2"
  ],
  "sponsors": [
-  1,
-  "e16b10cf1a1d473d969db1f34e4cba4135ae470dbaeb7a6119e9aec0b783e59a"
+  2,
+  "0275655fd40b17f65989144272106aca96676263154b4fd9bb9e1f50912f9ad7"
  ],
  "stream_timer": [
   6,

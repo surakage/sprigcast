@@ -183,7 +183,7 @@ def test_a_new_leaf_is_a_page_of_its_own(monkeypatch, tmp_path):
     from sprigcast.core.scene import SourceConfig
 
     a, b = phone_camera.new_settings(), phone_camera.new_settings(vertical=True)
-    assert a["phone"] != b["phone"] and a["keep_running"] and a["audio_to_mixer"]
+    assert a["phone"] != b["phone"] and not a["keep_running"] and a["audio_to_mixer"]  # sleeps off screen
     assert (a["width"], a["height"]) == (1280, 720) and (b["width"], b["height"]) == (720, 1280)
     from sprigcast.audio.mixer import is_voice
 
@@ -371,6 +371,8 @@ def test_a_leaf_that_follows_the_phone_turns_with_it(server, monkeypatch):
     from sprigcast.core.scene import SourceConfig
 
     monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "TURN_SETTLE_S", 0.0)
+    monkeypatch.setattr(phone_camera, "_settling", {})
     view = server.view_url("code1")
     leaf = SourceConfig(id="browser-1", kind="browser", name="Phone Camera",
                         settings={**phone_camera.new_settings(vertical=True), "phone": "code1"})
@@ -414,12 +416,22 @@ def test_a_turned_phone_reshapes_without_waiting_for_the_source_report():
     from sprigcast.app.main_window import MainWindow
 
     calls = []
-    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _changed=lambda: calls.append("changed"))
+    win = SimpleNamespace(_turn_phone_cameras=lambda: True, _send_to_engine=lambda: calls.append("engine"),
+                          _changed_later=lambda: calls.append("saved later"))
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]  # the new shape reaches the engine first (Hawthorn, 0.6 build 5)
     win._turn_phone_cameras = lambda: False
     MainWindow._phone_turn_tick(win)
-    assert calls == ["changed"]
+    assert calls == ["engine", "saved later"]
+
+
+def test_a_new_stream_size_wakes_the_window_at_once(tmp_path):
+    """The refit runs on the first frame of the new size, not on the next quarter-second look."""
+    woke = []
+    server = phone_server.PhoneServer(tmp_path)
+    server.on_new_size = lambda: woke.append(1)
+    server.note_stream_size("nobody", (1920, 888))
+    assert woke == [1]
 
 
 def test_the_view_goes_blank_when_the_phone_stops_sending():
@@ -495,6 +507,28 @@ def test_a_phone_screen_leaf_is_a_phone_page_marked_screen():
     assert phone_camera.leaf_name(screen) == "Phone Screen" and phone_camera.leaf_name(camera) == "Phone Camera"
 
 
+def test_the_report_says_the_frame_rate_without_filling_the_log():
+    """Maple (Mac, 0.6 build 4): the leaf's report had no frame rate to measure the iPhone's screen by."""
+    line = phone_server._report_line(json.dumps({"connection": "connected", "frames": 90, "fps": 30, "dropped": 2,
+                                                 "width": 592, "height": 1280, "codec": "video/VP8"}))
+    assert "(592x1280, 30 fps, 2 dropped)" in line
+    other = line.replace("30 fps", "29 fps")
+    assert not phone_server.report_changed(other, line, 100.0, 130.0)  # only the rate: not yet
+    assert phone_server.report_changed(other, line, 100.0, 100.0 + phone_server.REPORT_EVERY_S)
+    assert phone_server.report_changed(other.replace("connected", "failed"), line, 100.0, 101.0)
+
+
+def test_a_first_picture_is_never_reported_as_cleared():
+    """Maple (Mac, 0.6 build 4): every connect logged "picture cleared" before the first picture."""
+    assert "seen = true; cleared = false;" in phone_server.VIEW_PAGE
+
+
+def test_a_turn_shows_one_picture_at_a_time():
+    """User (Mac, 0.6 build 4): on a turn the upright and the sideways picture showed together for a moment."""
+    page = phone_server.VIEW_PAGE
+    assert 'v.style.opacity = held.width ? "0" : "1";' in page and 'v.style.opacity = "1";' in page
+
+
 def test_an_offer_nobody_asks_for_is_said(server, caplog):
     """Maple (Mac, 0.6 build 4): the phone's offers went unanswered for good and the log only said "a phone is
     connecting". Whether the leaf's page asks for them is now in the log."""
@@ -535,3 +569,299 @@ def test_an_offer_sent_in_chunks_is_read_whole(server):
     assert reply.status == 200 and json.loads(reply.read()) == {"id": 1}
     conn.close()
     assert json.loads(_get(server.view_url("code1") + "/offer?after=0")[1])["sdp"] == "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n"
+
+
+def test_the_phone_learns_what_it_may_stream_and_how_far_behind_it_is(server):
+    """Hawthorn/Briar 2026-12-09: the app asks /caps before sending MPEG-TS, and /health to ease off."""
+    phone = f"https://127.0.0.1:{server.phone_port}/phone/code1"
+    assert _status(phone + "/caps") == 401
+    key = _pair(server)
+    caps = json.loads(_get(phone + "/caps", key=key)[1])
+    assert caps["stream"] == ["mpegts-hevc", "mpegts-h264"] and caps["maxLongSide"] == 1920 and caps["fps"] == 60
+    assert json.loads(_get(phone + "/health", key=key)[1]) == {"behindMs": 0}
+    assert _status(phone + "/health") == 401
+    assert _status(phone + "/stream", b"x") == 401
+    assert server.stream_port("code1") is None
+
+
+def _stream_to(server, key, pieces):
+    """POST a chunked stream the way the phone app does, one chunk per piece."""
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    raw = context.wrap_socket(socket.create_connection(("127.0.0.1", server.phone_port), timeout=5))
+    raw.sendall(b"POST /phone/code1/stream HTTP/1.1\r\nHost: x\r\nX-Key: " + key.encode()
+                + b"\r\nTransfer-Encoding: chunked\r\n\r\n")
+    for piece in pieces:
+        if callable(piece):
+            piece()
+            continue
+        raw.sendall(b"%x\r\n" % len(piece) + piece + b"\r\n")
+    raw.sendall(b"0\r\n\r\n")
+    reply = raw.recv(1024)
+    raw.close()
+    return reply
+
+
+def test_the_phones_stream_reaches_the_engine_as_it_comes(server, caplog):
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    key = _pair(server)
+    engine: list[socket.socket] = []
+    got = bytearray()
+
+    def connect():  # the engine joins once the relay exists (made by the stream's first request)
+        for _ in range(50):
+            if server.stream_port("code1"):
+                break
+            time.sleep(0.02)
+        engine.append(socket.create_connection(("127.0.0.1", server.stream_port("code1")), timeout=5))
+        time.sleep(0.1)
+
+    def read_some():
+        while len(got) < 3 * 188:
+            got.extend(engine[0].recv(4096))
+
+    reply = _stream_to(server, key, [b"\x47" * 188, connect, b"\x47" * 188 * 3, read_some, b"\x47" * 188])
+    assert reply.startswith(b"HTTP/1.1 200") or reply.startswith(b"HTTP/1.0 200")
+    assert bytes(got[:3 * 188]) == b"\x47" * 188 * 3  # the piece sent before the engine joined was dropped
+    assert server.connected("code1")
+    assert "a phone is streaming to the engine" in caplog.text and "stopped streaming" in caplog.text
+    engine[0].close()
+
+
+def test_a_newer_stream_from_the_phone_takes_over():
+    relay = phone_server.StreamRelay()
+    try:
+        old = relay.begin()
+        new = relay.begin()
+        assert relay.send(new, b"\x47" * 188) and not relay.send(old, b"b")
+        assert relay.dropped == 188  # no engine yet: dropped, not kept
+    finally:
+        relay.close()
+
+
+def test_a_phone_is_connected_while_its_pictures_arrive_whatever_sends_them(server):
+    """Briar 2026-12-09: the companion app's screen showed in the leaf while the pop-up said "Waiting for your
+    phone": the app posts no /state, so pictures arriving at the leaf's page count."""
+    view = server.view_url("code1")
+    report = lambda frames, **more: _get(view + "/report", json.dumps(
+        {"connection": "connected", "frames": frames, "width": 720, "height": 1280, **more}).encode())
+    report(0)
+    assert not server.connected("code1")
+    report(30)
+    assert server.connected("code1")
+    report(30)  # a still phone screen: no new pictures, but the link holds
+    assert server.connected("code1")
+    server.sessions["code1"].state = "ended"
+    report(30, cleared=True)  # blanked: doesn't count
+    report(60, connection="failed")
+    assert not server.connected("code1")
+
+
+def test_a_phone_screen_leaf_is_heard_here_but_a_camera_is_not():
+    from sprigcast.app import phone_camera
+    assert phone_camera.new_settings(screen=True)["monitor"] is True
+    assert "monitor" not in phone_camera.new_settings()
+
+
+def test_a_phone_screen_keeps_its_last_picture_while_the_link_holds(server, monkeypatch):
+    """User 2026-12-09: hands off the phone for a few seconds and the PC's picture vanished (a still screen sends
+    no new pictures). A Phone Screen leaf's page is told so and holds while connected."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    assert server.view_url("code1", True).endswith("/view/code1?screen=1")
+    assert phone_camera.new_settings(screen=True)["url"].endswith("?screen=1")
+    assert "screen=1" not in phone_camera.new_settings()["url"]
+    assert 'get("screen") === "1"' in phone_server.VIEW_PAGE and "holdStill" in phone_server.VIEW_PAGE
+    monkeypatch.setattr(phone_camera, "_server", server)
+    leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", phone_camera.KIND_KEY: "screen", "url": ""})
+    assert phone_camera.sync(SimpleNamespace(sources=[leaf]))
+    assert leaf.settings["url"] == server.view_url("code1", True)
+
+
+def test_a_streamed_phone_gives_the_engine_its_own_shape(server, monkeypatch):
+    """Oak 2026-12-09: the engine tells the size of the phone's /stream; the leaf takes the phone's own shape
+    while it streams, and stream_live() says when it stopped (so the leaf can go back to its page)."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    assert not server.stream_live("code1")
+    _get(server.view_url("code1") + "/offer?after=0")  # the leaf's page has asked: its session exists
+    relay = server.relays["code1"] = phone_server.StreamRelay()
+    relay.send(relay.begin(), b"\x47" * 188)
+    assert server.stream_live("code1")
+    server.note_stream_size("code1", (1080, 2340))
+    assert server.video_size("code1") == (1080, 2340)
+    monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "TURN_SETTLE_S", 0.0)
+    monkeypatch.setattr(phone_camera, "_settling", {})
+    leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", "width": 1280, "height": 720,
+                                                     phone_camera.FOLLOW: True})
+    assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
+        [((1280, 720), (590, 1280))]
+    assert phone_camera.turned(SimpleNamespace(sources=[leaf])) == []  # already that shape
+    relay.last -= phone_server.STREAM_LIVE_S + 1
+    assert not server.stream_live("code1") and server.video_size("code1") is None
+    assert phone_camera.fitted((2340, 1080)) == (1280, 590)
+
+
+def test_the_engine_gets_whole_ts_packets_only(caplog):
+    """Hawthorn 2026-12-09: static on the iPhone's sound. A piece cut mid-packet split AAC frames: the relay now
+    passes whole 188-byte packets, carries a split one over, drops whole packets for a slow reader and says so."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    relay = phone_server.StreamRelay()
+    try:
+        engine = socket.create_connection(("127.0.0.1", relay.port), timeout=5)
+        for _ in range(50):
+            if relay._client is not None:
+                break
+            time.sleep(0.02)
+        mine = relay.begin()
+        packet = bytes([0x47]) + bytes(range(187))
+        relay.send(mine, packet[:100])  # half a packet: held back
+        relay.send(mine, packet[100:] + packet[:50])
+        got = engine.recv(4096)
+        assert got == packet and relay.dropped == 0
+        engine.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        relay._client.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        big = packet * 20000  # far more than the socket holds: the reader isn't reading
+        relay.send(mine, packet[50:] + big)
+        assert relay.sent % 188 == 0 and relay.dropped % 188 == 0 and relay.dropped > 0
+        assert "dropped" in caplog.text and "the engine didn't take it" in caplog.text
+        engine.close()
+    finally:
+        relay.close()
+
+
+def test_quick_back_and_forth_turns_refit_the_leaf_once_it_settles(server, monkeypatch):
+    """User 2026-12-09 (S25): turning the phone was "chaotic": every size flip refit the leaf. The new shape now
+    has to hold TURN_SETTLE_S first."""
+    from sprigcast.app import phone_camera
+    from sprigcast.core.scene import SourceConfig
+
+    clock = [100.0]
+    monkeypatch.setattr(phone_camera.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "_settling", {})
+    monkeypatch.setattr(server, "video_size", lambda code: size[0])
+    monkeypatch.setattr(server, "stream_live", lambda code: False)
+    leaf = SourceConfig(id="browser-1", kind="browser", name="Phone Screen",
+                        settings={**phone_camera.new_settings(vertical=True), "phone": "code1"})
+    garden = type("Garden", (), {"sources": [leaf]})
+    size = [(2340, 1080)]
+    assert phone_camera.turned(garden) == []  # just turned: wait
+    clock[0] += 0.2
+    size[0] = (1080, 2340)  # turned back before it settled
+    assert phone_camera.turned(garden) == []
+    clock[0] += 0.2
+    size[0] = (2340, 1080)
+    assert phone_camera.turned(garden) == []
+    clock[0] += phone_camera.TURN_SETTLE_S
+    assert [(old, new) for _c, old, new in phone_camera.turned(garden)] == [((720, 1280), (1280, 720))]
+
+
+def test_a_phone_leafs_sound_shows_on_the_live_sound_card(server, monkeypatch):
+    """User 2026-12-09: "no sound shows in the sound area": the phone's sound reached the mix as a "Browser" sound,
+    which Live keeps under More. A Phone Screen's sound sits with Game (10 dB down: it comes at full volume), a
+    Phone Camera's mic with Voice; leaves made before get their home when the garden syncs."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    screen = phone_camera.new_settings(screen=True)
+    assert screen["group"] == "Game" and screen["volume_db"] == phone_camera.SCREEN_SOUND_DB
+    assert phone_camera.new_settings()["group"] == "Voice" and "volume_db" not in phone_camera.new_settings()
+    monkeypatch.setattr(phone_camera, "_server", server)
+    old = SimpleNamespace(kind="browser", settings={"phone": "code1", phone_camera.KIND_KEY: "screen",
+                                                    "url": server.view_url("code1", True)})
+    mine = SimpleNamespace(kind="browser", settings={"phone": "code1", "group": "Music",
+                                                     "url": server.view_url("code1")})
+    assert phone_camera.sync(SimpleNamespace(sources=[old, mine]))
+    assert old.settings["group"] == "Game" and "volume_db" not in old.settings  # its level stays as set
+    assert mine.settings["group"] == "Music"  # moved by hand: stays
+
+
+def test_the_relay_starts_at_the_first_ts_packet_and_says_when_it_isnt_ts(caplog):
+    """Dew 2026-12-09 (S25): the engine said "Invalid data found when processing input". Bytes before the first TS
+    packet are dropped (and said), and a stream that isn't MPEG-TS is said with its first bytes."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    relay = phone_server.StreamRelay()
+    try:
+        engine = socket.create_connection(("127.0.0.1", relay.port), timeout=5)
+        for _ in range(50):
+            if relay._client is not None:
+                break
+            time.sleep(0.02)
+        mine = relay.begin()
+        packet = bytes([0x47]) + bytes(187)
+        relay.send(mine, b"junk!" + packet[:100])
+        relay.send(mine, packet[100:] + packet * 3)
+        got = b""
+        while len(got) < 4 * 188:
+            got += engine.recv(4096)
+        assert got == packet * 4 and "5 bytes before its first TS packet" in caplog.text
+        other = relay.begin()
+        for _ in range(20):
+            relay.send(other, b"\x00\x00\x00\x01\x67" + bytes(4000))  # raw H.264, not TS
+        assert "isn't MPEG-TS" in caplog.text and "00 00 00 01 67" in caplog.text
+        engine.close()
+    finally:
+        relay.close()
+
+
+def test_a_streamed_phone_turns_the_leaf_at_once(server, monkeypatch):
+    """Maple 2026-12-09 (build 5, iPhone direct): the box turned 0.5-0.8 s after the picture, showing the new picture
+    squeezed into the old box. The engine's size is a real turn, not a page flicker: no settling wait."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import phone_camera
+    monkeypatch.setattr(phone_camera, "_server", server)
+    monkeypatch.setattr(phone_camera, "_settling", {})
+    monkeypatch.setattr(server, "stream_live", lambda code: True)
+    monkeypatch.setattr(server, "video_size", lambda code: (1920, 888))
+    leaf = SimpleNamespace(kind="browser", settings={"phone": "code1", "width": 592, "height": 1280,
+                                                     phone_camera.FOLLOW: True})
+    assert [(old, new) for _c, old, new in phone_camera.turned(SimpleNamespace(sources=[leaf]))] == \
+        [((592, 1280), (1280, 592))]
+
+
+@pytest.mark.parametrize(("path", "status"), [("code1", 401), ("nobody", 404)])
+def test_a_refused_stream_reads_its_answer_not_a_reset(server, path, status):
+    """Hawthorn 0.6 build 5: the iPhone's first stream got a reset 8 ms after connecting, never the 401/404, because
+    the answer was sent and the connection closed with the phone's video still unread."""
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    raw = socket.create_connection(("127.0.0.1", server.phone_port), timeout=5)
+    conn = context.wrap_socket(raw, server_hostname="127.0.0.1")
+    conn.sendall(f"POST /phone/{path}/stream HTTP/1.1\r\nHost: x\r\nX-Key: old\r\n"
+                 "Transfer-Encoding: chunked\r\n\r\n".encode())
+    piece = b"\x47" + bytes(187)
+    for _ in range(200):  # ~37 KB of video already on its way, as a phone sends before reading anything
+        conn.sendall(b"%x\r\n%s\r\n" % (len(piece), piece))
+    reply = b""
+    while b"\r\n" not in reply:
+        more = conn.recv(4096)
+        assert more, "closed with no answer"
+        reply += more
+    assert reply.startswith(f"HTTP/1.0 {status}".encode()) or reply.startswith(f"HTTP/1.1 {status}".encode())
+    conn.close()
+
+
+def test_a_phone_turned_away_on_signalling_is_logged_once_a_minute(server, caplog):
+    """Hawthorn, Mac 0.6 build 5: after a reset the phone looped against a gone leaf with nothing in the log."""
+    import logging
+    import urllib.error
+
+    base = f"https://127.0.0.1:{server.phone_port}/phone"
+    with caplog.at_level(logging.INFO, logger=phone_server.log.name):
+        for _ in range(3):
+            with pytest.raises(urllib.error.HTTPError) as gone:
+                _get(base + "/gonecode/answer?id=1", key="k")
+            assert gone.value.code == 404
+            with pytest.raises(urllib.error.HTTPError) as unpaired:
+                _get(base + "/code1/offer", b"sdp", key="wrong")
+            assert unpaired.value.code == 401
+    lines = [r.getMessage() for r in caplog.records if "turned away" in r.getMessage()]
+    assert len(lines) == 2  # one each, not one per request
+    assert any("(code gone…) was turned away (404)" in line for line in lines)
+    assert any("offer (code code…) was turned away (401)" in line for line in lines)
+    assert not any("gonecode" in line for line in lines)  # only the code's start

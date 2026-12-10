@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
 import secrets
 import socket
 import socketserver
@@ -46,6 +47,20 @@ log = logging.getLogger(__name__)
 PHONE_PORT = 4466  # the phone's page (HTTPS, home network); the next free one when taken
 VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
+STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
+# Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
+STREAM_PIECE = 64 * 1024  # the most read from the phone at once
+# A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
+# REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
+# saw "connection reset" 8 ms after connecting, never the 401/404 (Hawthorn, 0.6 build 5).
+REFUSE_DRAIN = 512 * 1024
+REFUSE_DRAIN_S = 1.0
+STREAM_LIVE_S = 5.0  # a phone stream with no piece for this long (and no request open) has stopped
+TS_PACKET = 188  # MPEG-TS packet size: the relay passes and drops whole packets only
+STREAM_SYNC_LOOK = 64 * 1024  # bytes looked through for the first TS packet before saying it isn't MPEG-TS
+STREAM_FINISH_S = 2.0  # how long a slow engine gets to take the rest of a packet it already has part of
+STREAM_DROP_LOG_S = 5.0  # dropped stream is logged at most this often (with totals)
+STREAM_SEND_S = 0.5  # the engine taking longer than this for a piece: that piece is dropped (the phone's newest wins)
 STOP_AFTER_S = 30.0  # a Phone Camera leaf gone this long: its phone is forgotten (and the server stops if none is left)
 SEEN_FOR_S = 6.0  # a phone not heard from in this long counts as gone
 HANDSHAKE_S = 15.0
@@ -54,6 +69,7 @@ TRIES = 5  # wrong pairing codes before a new code is made
 PAUSE_S = 30.0  # and pairing waits this long
 VIEW_QUIET_S = 5.0  # the leaf's page asks every half second: this long without, it isn't running
 WRONG_S = 1.0  # each wrong code is answered this late
+TURNED_SAY_S = 60.0  # a phone turned away (401/404) is logged at most this often per leaf code
 KEYS_KEPT = 8  # phones paired with one leaf
 
 
@@ -100,6 +116,9 @@ class Session:
         self.state = ""
         self.seen = 0.0  # when the phone last asked anything
         self.report = ""  # what the leaf's page last said it receives (logged when it changes)
+        self.report_at = 0.0  # when a report line was last logged
+        self.frames = 0  # pictures the leaf's page had decoded at its last report
+        self.stream_video: tuple[int, int] | None = None  # the engine's picture size of the phone's /stream
         self.video = (0, 0)  # the phone's picture as it arrives, turned the way the phone is held
         self.video_at = 0.0
         self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
@@ -139,9 +158,41 @@ def _report_line(text: str) -> str:
     pictures = number("frames")
     if r.get("cleared") is True:
         return "the phone stopped sending; picture cleared (nothing new for 2 s)"
+    rate = (f", {number('fps')} fps, {number('dropped')} dropped" if pictures and "fps" in r else "")  # (Maple: no fps to measure)
     return (f"connection {word('connection')}, video {word('codec')}, "
-            f"{'pictures arriving' if pictures else 'no pictures yet'} ({number('width')}x{number('height')}), "
+            f"{'pictures arriving' if pictures else 'no pictures yet'} ({number('width')}x{number('height')}{rate}), "
             f"sound {word('audio')} (heard by the page: {word('ears')}), player {word('player')}")
+
+
+_RATE = re.compile(r", \d+ fps, \d+ dropped")
+REPORT_EVERY_S = 60.0  # a report that changed only its frame rate is logged at most this often
+
+
+def report_changed(line: str, before: str, logged_at: float, now: float) -> bool:
+    """Log this report line? When something other than its rate changed, or its rate after REPORT_EVERY_S."""
+    if _RATE.sub("", line) != _RATE.sub("", before):
+        return True
+    return line != before and now - logged_at >= REPORT_EVERY_S
+
+
+def _report_frames(text: str) -> int:
+    try:
+        return int((json.loads(text) or {}).get("frames") or 0)
+    except (ValueError, TypeError, AttributeError):
+        return 0
+
+
+def _pictures_arriving(text: str, before: int) -> bool:
+    """The leaf's page says pictures were decoded on a link that is still connected: the phone is live,
+    from the browser page or the companion app alike (Briar 2026-12-09: the app's screen showed while the pop-up
+    still said "Waiting for your phone")."""
+    try:
+        report = json.loads(text) or {}
+    except ValueError:
+        return False
+    if not isinstance(report, dict) or report.get("connection") != "connected" or report.get("cleared"):
+        return False
+    return _report_frames(text) > 0  # a still phone screen sends no new pictures, but its link still holds
 
 
 def _report_size(text: str) -> tuple[int, int] | None:
@@ -194,7 +245,170 @@ class _Server(ThreadingHTTPServer):
             self.shutdown_request(request)
 
     def handle_error(self, request, client_address) -> None:  # never the address in the log
-        log.exception("phone camera: a request to the %s failed", "phone page" if self.context else "view page")
+        import sys
+
+        exc = sys.exc_info()[1]
+        page = "phone page" if self.context else "view page"
+        if isinstance(exc, (ConnectionError, TimeoutError)):  # the other end went away (a page helper closing)
+            log.info("phone camera: the %s's connection closed mid-request (%s)", page, type(exc).__name__)
+            return
+        log.exception("phone camera: a request to the %s failed", page)
+
+
+class StreamRelay:
+    """A phone's screen or camera stream (MPEG-TS) handed to the engine as it comes: a listener on 127.0.0.1 with
+    a port of its own that one client (the leaf's engine player) reads. Nothing is decoded or kept in Python: a
+    piece with no client to take it, or that the client doesn't take within STREAM_SEND_S, is dropped (Oak, 0.6:
+    the phone's video decoded in the native engine, not a browser page)."""
+
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self._listener.getsockname()[1]
+        self._client: socket.socket | None = None
+        self._lock = threading.Lock()
+        self.stream = 0  # the phone stream sending now: a newer one takes over
+        self.sent = self.dropped = 0
+        self._recent: list[tuple[float, int, int, float]] = []  # (when, bytes, dropped, seconds blocked) last 2 s
+        self.open = 0  # /stream requests sending now
+        self.last = 0.0  # when the last piece came (monotonic)
+        self._carry = b""  # the start of a TS packet that came split across pieces
+        self._synced = False  # found the stream's first TS packet
+        self._said_not_ts = False
+        self._looked = 0  # bytes looked through for the first packet
+        self._first = b""  # the stream's first bytes, for the log
+        self._drop_bytes = self._drop_count = 0
+        self._drop_wait = self._drop_logged = 0.0
+        threading.Thread(target=self._accept, name="phone stream relay", daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _addr = self._listener.accept()
+            except OSError:
+                return
+            client.settimeout(STREAM_SEND_S)
+            with self._lock:
+                old, self._client = self._client, client  # one reader: the newest
+            if old is not None:
+                old.close()
+
+    def begin(self) -> int:
+        with self._lock:
+            self.stream += 1
+            self._carry = b""
+            self._synced = False
+            self._looked, self._first = 0, b""
+            return self.stream
+
+    def send(self, stream: int, piece: bytes) -> bool:
+        """Hand on a piece of stream `stream`; False once a newer stream took over (the older one stops). Only
+        whole 188-byte MPEG-TS packets go to the engine, and a slow reader loses whole packets, never part of one
+        (Hawthorn 2026-12-09: a piece cut mid-packet split AAC frames, heard as crackle)."""
+        with self._lock:
+            if stream != self.stream:
+                return False
+            client = self._client
+            data = self._carry + piece
+            if not self._synced:
+                self._looked += len(piece)
+                data = self._find_sync(data)
+            if self._synced:
+                whole = len(data) - len(data) % TS_PACKET
+                self._carry = data[whole:]
+            else:
+                self._carry, whole = data, 0  # nothing to hand on until the first packet
+        data = memoryview(data)[:whole]
+        start = time.monotonic()
+        done = 0
+        if client is not None:
+            try:
+                while done < whole:
+                    try:
+                        done += client.send(data[done:])
+                    except socket.timeout:
+                        if done % TS_PACKET:  # finish the packet it's in, so the engine never gets half of one
+                            end = done + TS_PACKET - done % TS_PACKET
+                            client.settimeout(STREAM_FINISH_S)
+                            try:
+                                client.sendall(data[done:end])
+                            finally:
+                                client.settimeout(STREAM_SEND_S)
+                            done = end
+                        break
+            except OSError:
+                with self._lock:
+                    if self._client is client:
+                        self._client = None
+                client.close()
+                done -= done % TS_PACKET
+        now = time.monotonic()
+        dropped = whole - done
+        self.last = now
+        self.sent += done
+        self.dropped += dropped
+        with self._lock:
+            self._recent.append((now, whole, dropped, now - start))
+            while self._recent and self._recent[0][0] < now - 2.0:
+                self._recent.pop(0)
+        if dropped:
+            self._said_drop(dropped, now - start, client is None)
+        return True
+
+    def _said_drop(self, dropped: int, waited: float, no_reader: bool) -> None:
+        """Dropped stream in the log: the first drop at once, then a total at most every STREAM_DROP_LOG_S."""
+        self._drop_bytes += dropped
+        self._drop_count += 1
+        self._drop_wait = max(self._drop_wait, waited)
+        now = time.monotonic()
+        if self._drop_logged and now - self._drop_logged < STREAM_DROP_LOG_S:
+            return
+        why = "no engine reading yet" if no_reader else f"the engine didn't take it (waited up to {self._drop_wait * 1000:.0f} ms)"
+        log.info("phone camera: dropped %d KB of the phone's stream in %d pieces: %s (%d KB dropped in all)",
+                 self._drop_bytes // 1024, self._drop_count, why, self.dropped // 1024)
+        self._drop_logged = now
+        self._drop_bytes = self._drop_count = 0
+        self._drop_wait = 0.0
+
+    def _find_sync(self, data: bytes) -> bytes:
+        """The stream from its first TS packet: a sync byte with more 188 apart, as far as it has come (up to three). Bytes before it are dropped and said once,
+        and a stream that isn't MPEG-TS at all is said with its first bytes (Dew 2026-12-09, S25: the engine read
+        "Invalid data found when processing input"). Call with the lock held."""
+        for at in range(0, max(0, len(data) - TS_PACKET + 1)):
+            if all(data[k] == 0x47 for k in range(at, min(len(data), at + 3 * TS_PACKET), TS_PACKET)):
+                self._synced = True
+                if at:
+                    log.info("phone camera: the phone's stream had %d bytes before its first TS packet (dropped)", at)
+                return data[at:]
+        if not self._first:
+            self._first = bytes(data[:12])
+        if self._looked >= STREAM_SYNC_LOOK and not self._said_not_ts:
+            self._said_not_ts = True
+            log.warning("phone camera: the phone's stream isn't MPEG-TS (no TS packets in its first %d KB; it starts "
+                        "%s); the engine can't read it", self._looked // 1024, self._first.hex(" "))
+        return data[-3 * TS_PACKET:]  # enough to find a packet that starts across the next piece
+
+    def behind_ms(self) -> int:
+        """How far the engine side is behind the phone, from the last 2 s: time spent waiting on the reader plus
+        what was dropped, as time at the stream's own rate. 0 while it keeps up (Briar's /health)."""
+        now = time.monotonic()
+        with self._lock:
+            recent = [r for r in self._recent if r[0] >= now - 2.0]
+        if not recent:
+            return 0
+        took = sum(r[1] for r in recent)
+        rate = took / 2.0
+        lost = sum(r[2] for r in recent)
+        waited = sum(r[3] for r in recent) - 0.002 * len(recent)  # a couple of ms per piece is normal
+        behind = max(0.0, waited) * 1000 + (lost / rate * 1000 if rate else 0)
+        return int(min(behind, 10000))
+
+    def close(self) -> None:
+        with self._lock:
+            client, self._client = self._client, None
+            self.stream += 1
+        if client is not None:
+            client.close()
+        self._listener.close()
 
 
 class PhoneServer:
@@ -205,6 +419,10 @@ class PhoneServer:
         self.codes: set[str] = set()
         self.sessions: dict[str, Session] = {}
         self.lock = threading.Lock()
+        # Called (from the render thread) when a phone's stream picture changes size: the window refits the leaf on
+        # that same first frame. Waiting for its 250 ms look and then a whole save left an iPhone's turned picture in
+        # the old box for 0.5-0.7 s (Hawthorn/user, 0.6 build 5: "vertical for a second holds horizontal").
+        self.on_new_size = None
         self.phone_port = 0
         self.view_port = 0
         self.address = None
@@ -214,6 +432,8 @@ class PhoneServer:
         self._paused: dict[str, float] = {}
         self._keys: dict[str, list[str]] = self._read_keys()  # leaf code -> hashes of its phones' keys
         self._stop_later: threading.Timer | None = None
+        self.relays: dict[str, StreamRelay] = {}  # leaf code -> its phone's stream for the engine (made when asked)
+        self._turned_said: dict[tuple[str, int], float] = {}  # (leaf code, 401/404) -> when it was last logged
 
     # The window's side -----------------------------------------------------------------------------
 
@@ -241,6 +461,10 @@ class PhoneServer:
             self._stop_later = None
             for gone in [c for c in self.sessions if c not in self.codes]:
                 del self.sessions[gone]
+            gone_relays = [self.relays.pop(c) for c in list(self.relays) if c not in self.codes]
+        for relay in gone_relays:
+            relay.close()
+        with self.lock:
             unused = not self.codes
         if unused:
             self.stop()
@@ -267,6 +491,10 @@ class PhoneServer:
         if later is not None:
             later.cancel()
         servers, self._servers = self._servers, []
+        with self.lock:
+            relays, self.relays = list(self.relays.values()), {}
+        for relay in relays:
+            relay.close()
         for server in servers:
             threading.Thread(target=lambda s=server: (s.shutdown(), s.server_close()), daemon=True).start()
         if servers:
@@ -276,8 +504,9 @@ class PhoneServer:
         """What the QR code says: this PC's page for the phone (empty without a home network)."""
         return f"https://{self.address}:{self.phone_port}/phone/{code}" if self.address and self.phone_port else ""
 
-    def view_url(self, code: str) -> str:
-        return f"http://127.0.0.1:{self.view_port or VIEW_PORT}/view/{code}"
+    def view_url(self, code: str, screen: bool = False) -> str:
+        """The leaf's page. screen: a Phone Screen leaf, whose page keeps the last picture while the link holds."""
+        return f"http://127.0.0.1:{self.view_port or VIEW_PORT}/view/{code}" + ("?screen=1" if screen else "")
 
     def pin(self, code: str) -> str:
         """The leaf's pairing code, for its pop-up."""
@@ -349,8 +578,34 @@ class PhoneServer:
         except OSError as exc:
             log.warning("phone camera: couldn't keep the paired phones: %s", exc)
 
+    def note_stream_size(self, code: str, size: tuple[int, int]) -> None:
+        """The engine's word on the picture size of this leaf's phone stream (Oak: called from the render thread
+        with the decoded picture's real size), so the leaf turns and takes the phone's shape as with the page."""
+        with self.lock:
+            s = self.sessions.get(code)
+            if s is not None and size[0] > 0 and size[1] > 0:
+                s.stream_video = (int(size[0]), int(size[1]))
+        wake = self.on_new_size
+        if wake is not None:  # the window refits now, not on its next quarter-second look
+            try:
+                wake()
+            except Exception:  # noqa: BLE001 (render thread: never)
+                pass
+
+    def stream_live(self, code: str) -> bool:
+        """A phone is streaming this leaf's picture straight to the engine: a /stream request is open, or a piece
+        came within STREAM_LIVE_S. False lets the leaf go back to its page (an older app, another phone)."""
+        with self.lock:
+            relay = self.relays.get(code)
+        return relay is not None and (relay.open > 0 or time.monotonic() - relay.last < STREAM_LIVE_S)
+
     def video_size(self, code: str) -> tuple[int, int] | None:
         """The phone's picture as the leaf last received it (turned as the phone is held), while it's sending."""
+        if self.stream_live(code):
+            with self.lock:
+                s = self.sessions.get(code)
+                if s is not None and s.stream_video:
+                    return s.stream_video
         with self.lock:
             s = self.sessions.get(code)
             if s is None or not s.video_at or time.monotonic() - s.video_at > SEEN_FOR_S:
@@ -398,6 +653,32 @@ class PhoneServer:
 
     # Requests (server threads) ------------------------------------------------------------------------
 
+    def stream_port(self, code: str) -> int | None:
+        """The 127.0.0.1 port the engine reads this leaf's phone stream from, or None while none was sent."""
+        with self.lock:
+            relay = self.relays.get(code)
+        return relay.port if relay is not None else None
+
+    def relay(self, code: str) -> StreamRelay:
+        """This leaf's stream relay, made the first time its phone streams (call with self.lock held)."""
+        relay = self.relays.get(code)
+        if relay is None:
+            relay = self.relays[code] = StreamRelay()
+        return relay
+
+    def turned_away(self, code: str, status: int, what: str) -> None:
+        """Log a phone's request turned away (an unknown leaf code, 404, or a key this computer didn't pair, 401),
+        once a minute per code: build 5 said nothing while a phone looped against a leaf gone after a reset
+        (Hawthorn). Only the code's first 4 characters are logged."""
+        now = time.monotonic()
+        with self.lock:
+            if now - self._turned_said.get((code, status), -TURNED_SAY_S) < TURNED_SAY_S:
+                return
+            self._turned_said[(code, status)] = now
+        why = ("no Phone leaf has its code now (the leaf was removed or made again); link the phone again"
+               if status == 404 else "its key isn't one this computer paired; the phone pairs again")
+        log.info("phone camera: a phone's %s (code %s…) was turned away (%d): %s", what or "page", code[:4], status, why)
+
     def session(self, code: str) -> Session | None:
         if code not in self.codes:
             return None
@@ -424,6 +705,28 @@ def _handler(server: PhoneServer, phone: bool):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def _refuse_stream(self, code: int) -> None:
+            """Turn a /stream away so the phone reads the answer: send it, say we're done writing, read (and drop)
+            what the phone already sent for a moment, then close."""
+            self.close_connection = True
+            try:
+                self._send(code)
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                return
+            ends = time.monotonic() + REFUSE_DRAIN_S
+            left = REFUSE_DRAIN
+            try:
+                while left > 0 and time.monotonic() < ends:
+                    self.connection.settimeout(max(0.05, ends - time.monotonic()))
+                    piece = self.connection.recv(min(left, STREAM_PIECE))
+                    if not piece:
+                        break
+                    left -= len(piece)
+            except (OSError, ValueError):
+                pass
+
         def _route(self):
             if not is_home(self.client_address[0]):
                 self._send(403)
@@ -437,6 +740,12 @@ def _handler(server: PhoneServer, phone: bool):
             with server.lock:
                 session = server.session(parts[1])
             if session is None:
+                if len(parts) > 2 and parts[2] == "stream":  # said: a refused stream closed with nothing in the log
+                    log.info("phone camera: a phone's stream was turned away: no Phone leaf has its code now (404)")
+                    self._refuse_stream(404)
+                    return None
+                if phone:
+                    server.turned_away(parts[1], 404, parts[2] if len(parts) > 2 else "")
                 self._send(404)
                 return None
             return session, parts[1], parts[2] if len(parts) > 2 else "", parse_qs(url.query)
@@ -451,6 +760,69 @@ def _handler(server: PhoneServer, phone: bool):
                 self._send(413)
                 return None
             return self.rfile.read(size).decode("utf-8", errors="replace")
+
+        def _pieces(self):
+            """The request body as it comes, piece by piece: chunked (the phone's endless stream) or sized."""
+            if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                while True:
+                    size = int(self.rfile.readline(64).split(b";", 1)[0].strip() or b"0", 16)
+                    if size == 0:
+                        return
+                    while size > 0:
+                        piece = self.rfile.read(min(size, STREAM_PIECE))
+                        if not piece:
+                            return
+                        size -= len(piece)
+                        yield piece
+                    self.rfile.readline(8)
+            left = int(self.headers.get("Content-Length") or 0)
+            while left > 0:
+                piece = self.rfile.read1(min(left, STREAM_PIECE)) if hasattr(self.rfile, "read1") else \
+                    self.rfile.read(min(left, STREAM_PIECE))
+                if not piece:
+                    return
+                left -= len(piece)
+                yield piece
+
+        def _stream(self, session, code: str) -> None:
+            """The phone's video (and sound) as MPEG-TS, copied to the leaf's relay as each piece arrives."""
+            with server.lock:
+                known = server.knows(code, self.headers.get("X-Key", ""))
+                relay = server.relay(code) if known else None
+                if known:
+                    session.state, session.seen = "live", time.monotonic()
+            if relay is None:
+                # The Mac closed a phone's first stream 26 ms after it opened with no line saying why (Hawthorn,
+                # 0.6 build 5): a stream with an old key is turned away here.
+                log.info("phone camera: a phone's stream was turned away: its key isn't one this computer paired "
+                         "(401); the phone pairs again")
+                self._refuse_stream(401)
+                return
+            mine = relay.begin()
+            with server.lock:
+                relay.open += 1
+            log.info("phone camera: a phone is streaming to the engine (port %d)", relay.port)
+            sent = 0
+            began = time.monotonic()
+            try:
+                for piece in self._pieces():
+                    if not relay.send(mine, piece):
+                        log.info("phone camera: a newer stream from the phone took over")
+                        break
+                    sent += len(piece)
+                    session.seen = time.monotonic()
+            except (OSError, ValueError) as exc:
+                log.info("phone camera: the phone's stream ended after %.1f s (%s: %s)", time.monotonic() - began,
+                         type(exc).__name__, str(exc)[:120])
+            with server.lock:
+                relay.open -= 1
+            self.close_connection = True
+            log.info("phone camera: the phone stopped streaming after %.1f s (%.1f MB received)",
+                     time.monotonic() - began, sent / 1e6)
+            try:
+                self._send(200, b"{}", "application/json")
+            except OSError:
+                pass
 
         def _chunked(self) -> str | None:
             data = b""
@@ -489,8 +861,19 @@ def _handler(server: PhoneServer, phone: bool):
                     if known:
                         session.seen = time.monotonic()
                     ready = known and what == "answer" and session.answer_id == after and session.answer
+                if known and what == "caps":  # what this SprigCast takes at /stream (Hawthorn, Briar)
+                    self._send(200, json.dumps(STREAM_CAPS).encode(), "application/json")
+                    return
+                if known and what == "health":  # how far behind the engine side is, so the phone can ease off
+                    with server.lock:
+                        relay = server.relays.get(code)
+                    behind = relay.behind_ms() if relay is not None else 0
+                    self._send(200, json.dumps({"behindMs": behind}).encode(), "application/json")
+                    return
+                with server.lock:
                     answer = session.answer
                 if not known:
+                    server.turned_away(code, 401, what)
                     self._send(401)
                 elif ready:
                     self._send(200, json.dumps({"sdp": answer}).encode(), "application/json")
@@ -514,6 +897,9 @@ def _handler(server: PhoneServer, phone: bool):
             if route is None:
                 return
             session, code, what, query = route
+            if phone and what == "stream":
+                self._stream(session, code)
+                return
             text = self._body()
             if text is None:
                 return
@@ -527,6 +913,7 @@ def _handler(server: PhoneServer, phone: bool):
             with server.lock:
                 known = not phone or server.knows(code, self.headers.get("X-Key", ""))
             if not known:
+                server.turned_away(code, 401, what)
                 self._send(401)
                 return
             with server.lock:
@@ -546,8 +933,13 @@ def _handler(server: PhoneServer, phone: bool):
                     size = _report_size(text)
                     if size:
                         session.video, session.video_at = size, time.monotonic()
-                    changed = line != session.report
+                    if _pictures_arriving(text, session.frames):  # live by what arrives, whatever sends it (the
+                        session.state, session.seen = "live", time.monotonic()  # companion app posts no /state)
+                    session.frames = _report_frames(text)
+                    changed = report_changed(line, session.report, session.report_at, time.monotonic())
                     session.report = line
+                    if changed:
+                        session.report_at = time.monotonic()
                     reply = b"{}"
                     if line and changed:
                         log.info("phone camera: on this PC: %s", line)
@@ -823,23 +1215,32 @@ canvas { position: fixed; inset: 0; visibility: hidden; }</style></head>
   const wide = (w, h) => w > h * 1.05 ? 1 : h > w * 1.05 ? -1 : 0;
   // No new picture for STALE_MS (the phone's screen went off, its page closed): the leaf goes blank instead of
   // keeping the last picture frozen, and shows again with the next picture (26r, 2026-11-26).
-  const STALE_MS = 2000;
+  // A Phone Screen leaf keeps its last picture while the link holds: a phone sends its screen only when something
+  // on it changes, so a still screen went blank after 2 s (user 2026-12-09, Briar).
+  const STALE_MS = 2000, holdStill = new URLSearchParams(location.search).get("screen") === "1";
   let last = performance.now(), when = -1;
   setInterval(() => {
-    if (!v.requestVideoFrameCallback && v.currentTime !== when) { when = v.currentTime; last = performance.now(); seen = true; }
-    const stale = performance.now() - last > STALE_MS;
+    if (!v.requestVideoFrameCallback && v.currentTime !== when) { when = v.currentTime; last = performance.now(); seen = true; cleared = false; }
+    const stale = performance.now() - last > STALE_MS
+      && !(holdStill && typeof pc !== "undefined" && pc && pc.connectionState === "connected");
     v.style.visibility = stale ? "hidden" : "visible";
     if (stale) held.style.visibility = "hidden";
     if (stale !== cleared) { cleared = stale; report(); }  // said in SprigCast's log as it happens
   }, 250);
   const look = () => {
-    if (v.requestVideoFrameCallback) { last = performance.now(); seen = true; v.style.visibility = "visible"; }
+    // A picture: not cleared any more, before anything reports (the first picture's resize report said "cleared"
+    // on every connect, Maple 0.6 build 4).
+    if (v.requestVideoFrameCallback) { last = performance.now(); seen = true; cleared = false; v.style.visibility = "visible"; }
     const pic = wide(v.videoWidth, v.videoHeight), page = wide(innerWidth, innerHeight);
     const turning = pic !== 0 && page !== 0 && pic !== page;
+    // One picture at a time (user, Mac 0.6 build 4: on a turn the upright and sideways pictures showed together
+    // for a moment): the held one alone until the page has turned too, then the live one alone, in one step.
     if (turning) {
       held.style.visibility = held.width ? "visible" : "hidden";
+      v.style.opacity = held.width ? "0" : "1";
     } else {
       held.style.visibility = "hidden";
+      v.style.opacity = "1";
       if (v.videoWidth && n++ % 3 === 0) {  // every third picture: light, and at most a tenth of a second old
         if (held.width !== v.videoWidth || held.height !== v.videoHeight) {
           held.width = v.videoWidth; held.height = v.videoHeight;
@@ -892,7 +1293,10 @@ async function answer(offer) {
   await pc.setRemoteDescription({type: "offer", sdp: offer.sdp});
   try {  // VP8 first: decoded in software the same way everywhere (H.264's path varies with the page engine)
     const codecs = RTCRtpReceiver.getCapabilities("video").codecs;
-    const rank = (c) => /vp8/i.test(c.mimeType) ? 0 : /vp9/i.test(c.mimeType) ? 1 : 2;
+    // A Mac decodes H.264 on its own chip when the page engine has H.264 at all (iPhones encode it on theirs):
+    // then it goes first there (Maple: VP8 from an iPhone cost ~80% of a core on the 2018 MacBook Pro).
+    const mac = /Mac/.test(navigator.platform) && codecs.some((c) => /h264/i.test(c.mimeType));
+    const rank = (c) => mac && /h264/i.test(c.mimeType) ? -1 : /vp8/i.test(c.mimeType) ? 0 : /vp9/i.test(c.mimeType) ? 1 : 2;
     const ordered = codecs.slice().sort((a, b) => rank(a) - rank(b));
     for (const t of pc.getTransceivers()) {
       if (t.receiver.track && t.receiver.track.kind === "video") t.setCodecPreferences(ordered);
@@ -921,6 +1325,8 @@ async function report() {  // what this PC receives, for SprigCast's log
     stats.forEach((s) => {
       if (s.type === "inbound-rtp" && s.kind === "video") {
         out.frames = s.framesDecoded || 0;
+        out.fps = Math.round(s.framesPerSecond || 0);
+        out.dropped = s.framesDropped || 0;
         const c = s.codecId && stats.get(s.codecId);
         if (c) out.codec = c.mimeType;
       }

@@ -6,11 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import 'api/client.dart';
 import 'api/model.dart';
 import 'api/pairing.dart';
+import 'log.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 
-void main() => runApp(CompanionApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  PhoneLog.start();
+  runApp(CompanionApp());
+}
 
 /// Dark, Light, or follow the phone ("system"). The two looks are the main app's Night Canopy and its Light twin.
 final look = ValueNotifier<String>('system');
@@ -45,6 +50,9 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     store.keepLook(look.value);
     setState(() {});
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => PhoneLog.add('app: ${state.name}');
 
   @override
   void didChangePlatformBrightness() {

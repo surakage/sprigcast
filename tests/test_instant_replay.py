@@ -133,17 +133,65 @@ def test_badge_blends_onto_an_opaque_frame_and_is_cut_to_fit(ir):
     ir.blend(frame, badge, -100, -100)  # wholly off: nothing happens
 
 
-def test_badge_says_the_speed_only_when_slowed(ir):
-    normal, slow = ir.badge_image(720, 1.0), ir.badge_image(720, 0.5)
-    assert slow.width() > normal.width() and normal.height() == slow.height()
+def test_the_bar_says_the_speed_only_when_slowed_and_follows_the_look(ir):
+    from sprigcast.core import style
+
+    plain = ir.glass_colours(ir.look_of({}))
+    normal, slow = ir.image_array(ir.bar_image(720, 1.0, 20, plain)), ir.image_array(ir.bar_image(720, 0.5, 20, plain))
+    assert normal.shape == slow.shape and not np.array_equal(normal, slow)
+    neon = ir.glass_colours(ir.look_of(style.apply_look({}, style.LOOKS["Neon"])))
+    assert neon["accent"] != plain["accent"]
+    assert not np.array_equal(ir.image_array(ir.bar_image(720, 1.0, 20, neon)), normal)
 
 
-def test_progress_line_fills_from_the_left(ir):
-    frame = np.full((100, 200, 4), 200, dtype=np.uint8)
-    ir.progress_line(frame, 0.5)
-    assert tuple(frame[-1, 10, :3]) == (ir.LEAF[2], ir.LEAF[1], ir.LEAF[0])
-    assert frame[-1, 150, 0] == 120  # the track: darker
-    assert frame[50, 150, 0] == 200
+def test_the_bar_fills_its_track_from_the_left(ir):
+    frame = np.zeros((720, 1280, 4), dtype=np.uint8)
+    track = ir.bar_track(720)
+    ir.bar_progress(frame, 100, 100, track, 0.5, (1, 2, 3))
+    tx, ty, tw, th = track
+    assert tuple(frame[100 + ty + 1, 100 + tx + 5, :3]) == (3, 2, 1)
+    assert frame[100 + ty + 1, 100 + tx + tw * 3 // 4, 0] == 0
+
+
+def test_old_badge_places_still_place_the_bar(ir):
+    for at in ("top_left", "top_right", "bottom"):
+        x, y = ir.bar_place((1280, 720), (104, 540), at)
+        assert 0 <= x and x + 540 <= 1280 + 20 and 0 <= y <= 720
+
+
+@pytest.mark.parametrize("intro", ["glass", "leaf", "flash", "none"])
+def test_every_way_in_starts_see_through_and_ends_on_the_replay(ir, intro):
+    size = (320, 180)
+    show = ir._Show(None, 5, 0.5, size, None, "bottom", intro)
+    show.card = ir.image_array(ir.glass_title(180, True, show.colours))
+    replay = np.full((180, 320, 4), 255, dtype=np.uint8)
+    in_s, out_s, takes = ir.intro_times(intro)
+    if intro == "none":
+        assert in_s == out_s == 0
+        return
+    assert ir.intro_frame(show, None, 0.0)[..., 3].max() < 30  # the stream still shows
+    near_end = ir.intro_frame(show, replay, 0.999)
+    assert near_end[..., 3].min() >= 250  # the replay has taken over
+    assert ir.outro_frame(show, replay, 0.999)[..., 3].max() < 30  # and gives the stream back
+
+
+def test_glass_drop_is_the_new_default_and_keeps_the_stream_visible(ir):
+    assert ir.InstantReplaySource.defaults["intro"] == "glass"
+    show = ir._Show(None, 5, 1.0, (320, 180), None)
+    show.card = ir.image_array(ir.glass_title(180, False, show.colours))
+    middle = ir.intro_frame(show, None, 0.4)
+    assert middle[0, 0, 3] < 255  # a veil, not a black screen
+    assert middle[90, 160, 3] > 200  # the REPLAY card in the middle
+
+
+def test_leaf_wipe_takes_the_looks_colours_but_night_canopy_keeps_its_own(ir):
+    from sprigcast.core import style
+
+    assert ir.wipe_palette(ir.look_of({})) is None
+    neon = ir.wipe_palette(ir.look_of(style.apply_look({}, style.LOOKS["Neon"])))
+    assert neon["leaf"] == (255, 61, 242)
+    clean = ir.wipe_palette(ir.look_of(style.apply_look({}, style.LOOKS["Clean"])))
+    assert sum(clean["deep"]) < 200  # a light Look still hides the cut
 
 
 # Playing a replay ----------------------------------------------------------------------------------
@@ -277,7 +325,18 @@ def test_from_tapped_frames_to_a_replay_on_screen_and_back(ir, tmp_path, monkeyp
     assert [what for what, _ in source.outbox] == ["started", "ended"]
     assert source.outbox[1][1]["reason"] == "ended"
     assert not source.busy
-    assert _wait(lambda: not list((tmp_path / "SprigCast").glob("replay-*.mkv")))  # tidied away
+    kept = list((tmp_path / "SprigCast").glob("replay-*.mkv"))
+    assert len(kept) == 1  # kept a while for Save This Replay
+    col.recording.folder = str(tmp_path / "Videos")
+    saved = source.save_replay("Instant replay")
+    assert saved.parent == tmp_path / "Videos" / "Clips" and saved.name.startswith("Replay Instant replay ")
+    assert _wait(lambda: saved.exists() and saved.stat().st_size == kept[0].stat().st_size)
+    assert _wait(lambda: [what for what, _ in source.outbox] == ["started", "ended", "saved"])
+    assert source.outbox[2][1] == {"file": str(saved)}
+    source._keep_file(None)
+    monkeypatch.setattr(ir, "KEEP_LAST_S", 0.05)
+    source._keep_file(kept[0])  # (again, now with a short wait)
+    assert _wait(lambda: not list((tmp_path / "SprigCast").glob("replay-*.mkv")))  # then tidied away
     source.sleep()  # off air: the encoder stays a while (KEEP_WARM_S), then stops keeping replays
     assert source.play() == "Instant replay isn't on air."
     source.wake()  # back on air within that time: the same encoder goes on, nothing new is opened
@@ -347,3 +406,212 @@ def test_a_bad_pick_says_what_it_was_when_it_tries_to_play(ir):
     source._arm_now(1)
     assert source._buffer is None and "Camera" in source.status
     assert source.play() == "Instant replay: There's no sprig or source called 'Camera'."
+
+
+# The overhaul: vertical twin, More Angles, Save This Replay, chat --------------------------------------------
+
+
+class FakeBuffer:
+    """Stands in for ReplayBuffer when only arming is checked (no encoder opened)."""
+
+    made: list = []
+
+    def __init__(self, name, width, height, fps, rate, codec, start, seconds, container, out_size=None, tracks=()):
+        self.name, self.out_size, self.codec, self.running = name, out_size, codec, False
+        self.buffered_seconds = 10.0
+        self.tracks = tracks
+        FakeBuffer.made.append(self)
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+    def push_frame(self, frame):
+        pass
+
+    def push_audio(self, block):
+        pass
+
+    def gpu_size(self, *a):
+        return None
+
+
+@pytest.fixture
+def fake_buffers(monkeypatch):
+    from sprigcast.output import recorder, replay
+
+    FakeBuffer.made = []
+    monkeypatch.setattr(replay, "ReplayBuffer", FakeBuffer)
+    monkeypatch.setattr(recorder, "resolve_codec", lambda enc=None, streaming=False: "h264_nvenc")
+    return FakeBuffer.made
+
+
+def _leader_and_twin(ir, col, **settings):
+    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant replay"))
+    col.sources.append(SourceConfig(id="rp-v", kind=ir.KIND, name="Instant replay (vertical)",
+                                    settings={"follows": "rp"}))
+    leader = ir.InstantReplaySource("rp", {**ir.InstantReplaySource.defaults, "capture": "source:cam", **settings})
+    twin = ir.InstantReplaySource("rp-v", {"follows": "rp"})
+    engine = FakeEngine(col)
+    leader.engine = twin.engine = engine
+    return leader, twin, engine
+
+
+def test_a_vertical_twin_shows_its_leaders_replay_fitted_and_keeps_nothing(ir, fake_buffers):
+    col = _collection()
+    leader, twin, engine = _leader_and_twin(ir, col)
+    assert ir.InstantReplaySource.tall_twin == (ir.TALL_W, ir.TALL_H)
+    assert twin.size == (1080, 1920) and twin.out_size == (720, 1280) and leader.size == (1920, 1080)
+    assert twin.look["capture"] == "source:cam" and twin.fitted
+    leader.start()
+    twin.start()
+    assert _wait(lambda: leader._buffer is not None)
+    time.sleep(0.1)
+    assert twin._buffer is None and len(fake_buffers) == 1  # no second encoder
+    assert engine.views["replay-rp"][0] == "horizontal"
+    assert twin.ready_seconds == 10.0  # its leader's
+    leader.stop()
+    twin.stop()
+
+
+def test_a_vertical_twin_of_its_own_records_the_vertical_canvas(ir, fake_buffers):
+    col = _collection()
+    leader, twin, engine = _leader_and_twin(ir, col, vertical="own")
+    assert not twin.fitted
+    leader.start()
+    twin.start()
+    assert _wait(lambda: leader._buffer is not None and twin._buffer is not None)
+    assert engine.views["replay-rp"][0] == "horizontal" and engine.views["replay-rp-v"][0] == "vertical"
+    assert twin._buffer.out_size[0] < twin._buffer.out_size[1]  # portrait
+    leader.update({**leader.settings, "vertical": "fit"})  # the leader's change re-arms its twin: it lets go
+    assert _wait(lambda: twin._buffer is None)
+    leader.stop()
+    twin.stop()
+
+
+def test_more_angles_keep_one_more_buffer_each_and_none_without_a_graphics_card_encoder(ir, fake_buffers, monkeypatch):
+    col = _collection()
+    source = ir.InstantReplaySource("rp", {**ir.InstantReplaySource.defaults, "capture": "source:cam",
+                                           "angle_2": "source:alert"})
+    engine = FakeEngine(col)
+    source.engine = engine
+    source.start()
+    assert _wait(lambda: source._buffer is not None and len(source._angles) == 1)
+    assert "replay-rp-2" in engine.views and engine.taps["view:replay-rp-2"]
+    assert source.status == "ok"
+    source.KEEP_WARM_S = 0
+    source.sleep()
+    assert _wait(lambda: source._buffer is None and not source._angles)
+    assert "replay-rp-2" not in engine.views and not engine.audio
+    from sprigcast.output import recorder
+
+    monkeypatch.setattr(recorder, "resolve_codec", lambda enc=None, streaming=False: "libx264")
+    source.wake()
+    assert _wait(lambda: source._buffer is not None)
+    assert not source._angles and "graphics-card" in source.status
+    source.stop()
+
+
+def test_the_next_angle_wipes_in_when_one_ends_and_a_stop_drops_the_rest(ir, tmp_path):
+    source = ir.InstantReplaySource("rp", {**ir.InstantReplaySource.defaults})
+    source._want = True
+
+    class Player:
+        stopped = 0
+
+        def stop(self):
+            Player.stopped += 1
+
+    def show(angle):
+        made = ir._Show(Player(), 5.0, 1.0, (1280, 720), None)
+        made.angle, made.path = angle, tmp_path / f"a{angle}.mkv"
+        made.path.write_bytes(b"x")
+        return made
+
+    first, second, third = show(1), show(2), show(3)
+    source._show, source._busy = first, True
+    source._next.extend([second, third])
+    source._finish(first)
+    assert source._show is second and second.phase == "in" and source.busy
+    assert source._kept[0] == first.path  # the first angle stays for Save This Replay
+    second.reason = "stopped"
+    source._finish(second)
+    assert source._show is None and not source.busy and not source._next and Player.stopped == 3
+    assert [what for what, _ in source.outbox] == ["ended"]
+    source.stop()
+
+
+def test_save_and_status_actions_and_the_save_hotkey(ir, app, fake_buffers, tmp_path):
+    from sprigcast import plugin_hooks
+    from sprigcast.control.native import ApiError, NativeApi
+
+    col = _collection()
+    col.recording.folder = str(tmp_path)
+    leader, twin, engine = _leader_and_twin(ir, col)
+    host = Host(col)
+    host.source_instance = {"rp": leader, "rp-v": twin}.get
+    api = NativeApi(host)
+    with pytest.raises(ApiError, match="isn't on air"):
+        api.run("replay.save", {})
+    hotkeys = plugin_hooks.hotkey_actions(col)
+    assert ("plugin:replay-save:rp", "Save This Replay") in hotkeys
+    assert not any("rp-v" in hid for hid, _ in hotkeys)  # a twin plays with its leader: no hotkeys of its own
+    leader.start()
+    twin.start()
+    assert _wait(lambda: leader._buffer is not None and leader._want and twin._want)
+    saved = []
+    leader._buffer.save = lambda path, *a, **k: saved.append(path) or path.write_bytes(b"clip")
+    out = api.run("replay.save", {})
+    assert len(out["files"]) == 1 and out["files"][0].startswith(str(tmp_path / "Clips" / "Replay Instant replay "))
+    assert _wait(lambda: ("saved", {"file": out["files"][0]}) in leader.outbox)
+    status = api.run("replay.status", {})["replays"]
+    assert [r["sourceId"] for r in status] == ["rp"] and status[0]["onAir"] and status[0]["ready"] == 10.0
+    leader.stop()
+    twin.stop()
+
+
+def test_chat_plays_it_for_those_allowed_after_its_cooldown(ir, monkeypatch):
+    from sprigcast.chat import ChatMessage
+    from sprigcast.chat.feed import CHAT_READERS, FEED
+
+    source = ir.InstantReplaySource("rp", {**ir.InstantReplaySource.defaults, "capture": "source:cam"})
+    assert ir.KIND not in CHAT_READERS  # chat isn't read for it until Chat Can Play It is on
+    source.update({**source.settings, "chat_on": True, "cooldown": 30})
+    assert ir.KIND in CHAT_READERS
+    source._want = True
+    played = []
+    monkeypatch.setattr(source, "play", lambda *a, **k: played.append(1))
+    ir._CHAT_SEEN[:] = [None, None]
+    FEED.push(ChatMessage("twitch", "early", "!replay", badges=("moderator",)))
+    assert ir.read_chat(now=100.0) == []  # what chat said before it could hear isn't read
+    FEED.push(ChatMessage("twitch", "viewer", "!replay"))  # not a mod
+    FEED.push(ChatMessage("twitch", "mod", "!Replay please", badges=("moderator",)))
+    assert ir.read_chat(now=100.0) == ["rp"] and len(played) == 1
+    FEED.push(ChatMessage("twitch", "mod", "!replay", badges=("moderator",)))
+    assert ir.read_chat(now=110.0) == []  # cooling down
+    assert source.cooldown_left_at(110.0) == 20.0
+    source._chat_at = time.monotonic() - 31
+    FEED.push(ChatMessage("twitch", "mod", "!replay", badges=("moderator",)))
+    assert ir.read_chat() == ["rp"] and len(played) == 2
+    source.stop()
+    assert ir.KIND not in CHAT_READERS
+
+
+def test_a_replay_saved_by_hand_shows_the_windows_saved_note(ir, app, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    class Window(QWidget):
+        said = []
+
+        def _saved_note(self, title, folder=None, **more):
+            self.said.append((title, more))
+
+    window = Window()
+    window.show()
+    ir._saved_note({"file": "/clips/Replay.mkv"})
+    ir._saved_note({"file": "", "error": "disk full"})
+    assert window.said[0] == ("Replay saved", {"file": "/clips/Replay.mkv"})
+    assert window.said[1][0] == "Couldn't save the replay" and window.said[1][1]["kind"] == "warn"
+    window.close()

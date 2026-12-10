@@ -236,3 +236,166 @@ def test_linux_hands_the_engine_pulses_name_for_the_saved_label(monkeypatch):
     assert mic.native_capture() == ("alsa_input.usb-Mic", False)
     mic.settings = {"device": "Unplugged Mic"}
     assert mic.native_capture() == ("Unplugged Mic", False)  # the engine says not found; Python takes over
+
+
+# A stand-in for the Mac's desktop sound helper (packaging/unix/mac_desktop_audio.m): its format line on stderr,
+# then float stereo on stdout until its stdin closes; argv decides the rate, the exit code and a level.
+FAKE_HELPER = r"""#!{python}
+import sys, os, struct, time, select
+args = sys.argv[1:]
+rate = int(args[args.index("--rate") + 1]) if "--rate" in args else 48000
+level = float(args[args.index("--level") + 1]) if "--level" in args else 0.25
+if "--exit" in args:
+    sys.stderr.write("macOS said no\n"); sys.stderr.flush(); sys.exit(int(args[args.index("--exit") + 1]))
+with open(os.environ["SC_FAKE_HELPER_ARGS"], "a") as f:
+    f.write(" ".join(args) + "\n")
+sys.stderr.write(f"format {rate} 2\n"); sys.stderr.flush()
+piece = struct.pack("<f", level) * (2 * rate // 100)
+next_at = time.monotonic()
+while True:
+    if select.select([sys.stdin], [], [], 0)[0] and not sys.stdin.buffer.read1(1):
+        break  # stdin closed: SprigCast is done with it
+    try:
+        sys.stdout.buffer.write(piece); sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        break
+    next_at += 0.01
+    time.sleep(max(0.0, next_at - time.monotonic()))
+"""
+
+
+@pytest.fixture
+def fake_helper(tmp_path, monkeypatch):
+    import sys
+
+    path = tmp_path / "SprigCastDesktopAudio"
+    path.write_text(FAKE_HELPER.replace("{python}", sys.executable))
+    path.chmod(0o755)
+    monkeypatch.setenv("SC_FAKE_HELPER_ARGS", str(tmp_path / "args.txt"))
+    return path
+
+
+def _helper_device(path, *args):
+    return "\t".join(["helper", str(path), *args])
+
+
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="the Mac's helper (any POSIX system runs it)")
+@pytest.mark.parametrize("rate", [48000, 44100])
+def test_the_macs_desktop_sound_helper_is_run_and_heard_by_the_engine(player_lib, fake_helper, rate):  # noqa: F811
+    """Engine list item 6: the helper's sound goes straight into the mix (Python copied every 21 ms piece through
+    a reader thread, numpy and soxr). A 44.1 kHz Mac output is turned into 48 kHz."""
+    mixer = sprigcore.SoundMixer(clocked=False)
+    try:
+        sound = mixer.add_source(tracks=("stream",))
+        tap = mixer.add_tap([0])
+        capture = mixer.capture(sound, _helper_device(fake_helper, "--exclude-pid", "123", "--rate", str(rate)),
+                                sprigcore.OTHERS)
+        assert _wait(lambda: capture.stats()["frames"] >= 4 * sprigcore.MIXER_BLOCK, 5)
+        st = capture.stats()
+        assert st["state"] == "capturing" and st["rate"] == rate and "without SprigCast" in st["device"]
+        mixer.tick(1)
+        _, data, _ = mixer.take(tap, 1)
+        assert 0.2 < float(np.abs(data[0]).max()) <= 0.26
+        capture.close()
+        assert capture.stats()["state"] == "closed"
+    finally:
+        mixer.close()
+    import os
+
+    args = open(os.environ["SC_FAKE_HELPER_ARGS"]).read().split("\n")[0]
+    assert args.startswith("--exclude-pid 123")
+
+
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="the Mac's helper (any POSIX system runs it)")
+@pytest.mark.parametrize(("code", "said"), [(2, "macOS 14.2"), (3, "refused")])
+def test_a_helper_that_cant_tap_says_why(player_lib, fake_helper, code, said):  # noqa: F811
+    mixer = sprigcore.SoundMixer(clocked=False)
+    try:
+        sound = mixer.add_source(tracks=("stream",))
+        capture = mixer.capture(sound, _helper_device(fake_helper, "--exit", str(code)), sprigcore.OTHERS)
+        assert _wait(lambda: capture.stats()["state"] == "failed", 5)
+        assert said in capture.stats()["error"] and not capture.stats()["frames"]
+        capture.close()
+    finally:
+        mixer.close()
+
+
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="the Mac's helper (any POSIX system runs it)")
+def test_a_macs_desktop_sound_is_run_by_the_engine_and_a_new_left_out_list_starts_it_again(
+        player_lib, fake_helper, monkeypatch):  # noqa: F811
+    import os
+    import types
+
+    monkeypatch.setattr(native_mixer, "source_tracks", lambda s: ("stream",))
+    monkeypatch.setattr(native_mixer, "sys", types.SimpleNamespace(platform="darwin"))
+    m = NativeMixer(lambda levels: None, clocked=False)
+    try:
+        desk = _Mic(_helper_device(fake_helper, "--exclude-pid", "1"))
+        desk.leaves_out_sprigcast = True
+        desk.native_capture = lambda: (desk.device, sprigcore.OTHERS)
+        m.set_sources([desk])
+        m.tick()
+        assert desk.handed == [True]
+        sound = next(iter(m._known.values()))
+        assert _wait(lambda: sound.capture.stats()["frames"] > 0, 5)
+        first = sound.capture
+        desk.device = _helper_device(fake_helper, "--exclude-pid", "1", "--exclude-pid", "2")
+        m.tick()
+        assert sound.capture is not first and False not in desk.handed  # started again, never handed back
+        assert _wait(lambda: len(open(os.environ["SC_FAKE_HELPER_ARGS"]).read().splitlines()) == 2, 5)
+        m._watch_captures(m._sounds)
+        assert _wait(lambda: sound.capture.stats()["state"] == "capturing", 5)
+        m._watch_captures(m._sounds)
+        assert desk.status == "capturing the Mac's sound without SprigCast"
+    finally:
+        m.stop()
+
+
+def test_low_delay_monitoring_hands_a_captures_sound_straight_to_its_playback(player_lib):  # noqa: F811
+    """Creator list M3 (instruments): the capture's sound goes straight to a playback of its own, not through the
+    mix's 21 ms blocks, 120 ms queue and 50 ms card buffer; at most 20 ms waits there. Closing the playback first
+    lets go of the capture (no sound handed to a closed playback)."""
+    mixer = sprigcore.SoundMixer(clocked=True)
+    try:
+        sound = mixer.add_source(tracks=("stream",))
+        capture = mixer.capture(sound, sprigcore.CAPTURE_TEST_TONE)
+        direct = sprigcore.open_direct_playback(sprigcore.PLAYBACK_TEST_SINK)
+        capture.direct(direct, 0.5)
+        assert _wait(lambda: direct.stats()["state"] == "playing")
+        time.sleep(1.0)
+        st = direct.stats()
+        assert st["frames"] >= 40000 and st["rate"] == 48000, st
+        assert st["dropped"] < 2400, st  # 0.05 s at most over a second: it keeps up
+        direct.close()
+        assert capture.__dict__.get("_direct") is None
+        assert _wait(lambda: capture.stats()["frames"] > 0)  # the capture goes on into the mix
+        capture.close()
+    finally:
+        mixer.close()
+
+
+def test_a_monitored_instrument_with_low_delay_is_heard_straight_from_its_capture(player_lib, monkeypatch):  # noqa: F811
+    """settings "monitor_low_delay": the engine-captured sound gets a playback of its own on the monitor device, and
+    leaves the monitor mix meanwhile (not heard twice); turned off, it's heard through the mix again."""
+    monkeypatch.setattr(native_mixer, "source_tracks", lambda s: ("stream",))
+    m = NativeMixer(lambda levels: None, clocked=False)
+    monitor = native_mixer.EngineMonitor(m, sprigcore.PLAYBACK_TEST_SINK)
+    try:
+        m.add_monitor_tap(monitor.write if hasattr(monitor, "write") else monitor)
+        mic = _Mic(sprigcore.CAPTURE_TEST_TONE)
+        mic.settings = {"tracks": ["stream"], "monitor": True, "monitor_low_delay": True}
+        m.set_sources([mic])
+        m.tick()
+        m.tick()
+        sound = next(iter(m._known.values()))
+        assert sound.capture is not None and sound.direct is not None
+        assert dict(sound.settings)["monitor"] is False  # left out of the monitor mix
+        assert _wait(lambda: sound.direct.stats()["state"] == "playing")
+        assert _wait(lambda: sound.direct.stats()["frames"] > 4800)
+        mic.settings = {"tracks": ["stream"], "monitor": True}
+        m.tick()
+        m.tick()
+        assert sound.direct is None and dict(sound.settings)["monitor"] is True
+    finally:
+        m.stop()
+        monitor.stop()

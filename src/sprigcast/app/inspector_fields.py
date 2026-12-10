@@ -166,7 +166,7 @@ class Card(QFrame):
                            " border-radius: 20px; }")
         self.key = f"inspector/open/{title}"
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 8, 14, 14)
+        outer.setContentsMargins(14, 8, 12, 14)  # (room for the panel's scroll bar at 1280x800: Lichen, 0.6-5)
         outer.setSpacing(10)
         self.header = QPushButton(tt(title))
         self.header.setCursor(Qt.CursorShape.PointingHandCursor)

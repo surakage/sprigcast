@@ -57,18 +57,31 @@ def server():
 
 
 def new_settings(vertical: bool = False, screen: bool = False) -> dict[str, Any]:
-    """A new Phone Camera leaf's settings: a page of its own (the view on this PC), its sound to the mixer, kept
-    running while hidden (the phone stays connected between blooms). screen: a Phone Screen (Wi-Fi) leaf, which the
+    """A new Phone Camera leaf's settings: a page of its own (the view on this PC), its sound to the mixer, asleep
+    while no bloom on screen shows it (user 2026-12-09 "Sleep when off screen": nothing uses resources when it isn't
+    shown; the phone takes a few seconds to come back when shown again; Keep running per leaf for instant switches).
+    screen: a Phone Screen (Wi-Fi) leaf, which the
     companion app's Screen tab sends the phone's screen to; its sound is the phone's, not a mic."""
     from sprigcast.app.phone_server import VIEW_PORT, new_code
     from sprigcast.sources.browser import DEFAULTS
 
     code = new_code()
     w, h = SHAPES[1 if vertical else 0][1]
-    return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}", "width": w, "height": h,
-            FOLLOW: True, "keep_running": True, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
+    return {**DEFAULTS, "phone": code, "url": f"http://127.0.0.1:{VIEW_PORT}/view/{code}" + ("?screen=1" if screen else ""), "width": w, "height": h,
+            FOLLOW: True, "keep_running": False, "audio_to_mixer": True, "css": "body { background: transparent; margin: 0; }",
             "duck_voice": not screen,  # the phone's mic is a mic: on the Voice recording track, and Mic first ducks for it
-            KIND_KEY: SCREEN if screen else "camera"}
+            KIND_KEY: SCREEN if screen else "camera", **sound_home(screen),
+            **({"monitor": True} if screen else {})}  # the phone's game/app sound: heard here too, like a capture card
+
+
+def sound_home(screen: bool) -> dict[str, Any]:
+    """Where a phone leaf's sound sits on the Sound card: a phone's screen sound with Game (Live shows it, not
+    under More), its camera's mic with Voice; a screen's sound comes in at the phone's full volume, so it starts
+    10 dB down (user 2026-12-09: "no sound shows in the sound area"; Briar: peaks near -1 dB)."""
+    return {"group": "Game", "volume_db": SCREEN_SOUND_DB} if screen else {"group": "Voice"}
+
+
+SCREEN_SOUND_DB = -10.0
 
 
 def sync(collection) -> bool:
@@ -85,11 +98,26 @@ def sync(collection) -> bool:
         return False
     changed = False
     for config in phones:
-        url = srv.view_url(config.settings["phone"])
+        if not config.settings.get("group"):  # made before phone leaves had a sound home: under More as "Browser"
+            config.settings = {**config.settings, "group": sound_home(phone_kind(config.settings) == SCREEN)["group"]}
+            changed = True
+        url = srv.view_url(config.settings["phone"], phone_kind(config.settings) == SCREEN)
         if config.settings.get("url") != url:
             config.settings = {**config.settings, "url": url}
             changed = True
     return changed
+
+
+def fitted(video: tuple[int, int], long_side: int = 1280) -> tuple[int, int]:
+    """The phone's picture shape with its long side at long_side (even numbers): a 1080x2340 screen -> 590x1280."""
+    w, h = video
+    if w >= h:
+        return long_side, max(2, round(long_side * h / w / 2) * 2)
+    return max(2, round(long_side * w / h / 2) * 2), long_side
+
+
+TURN_SETTLE_S = 0.4  # a turned phone's new shape must hold this long before the leaf turns (Briar/user 2026-12-09)
+_settling: dict[str, tuple[tuple[int, int], float]] = {}  # leaf code -> (shape seen, since when)
 
 
 def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
@@ -105,20 +133,36 @@ def turned(collection) -> list[tuple[Any, tuple[int, int], tuple[int, int]]]:
         video = _server.video_size(config.settings["phone"])
         if video is None or video[0] == video[1]:
             continue
-        old = (int(config.settings.get("width", 1280)), int(config.settings.get("height", 720)))
-        if (old[0] > old[1]) == (video[0] > video[1]):
+        code = config.settings["phone"]
+        seen, since = _settling.get(code, (None, 0.0))
+        now = time.monotonic()
+        if video != seen:  # a new shape: wait until it holds, so quick back-and-forth turns don't refit each time
+            _settling[code] = (video, now)
+            since = now
+        live = _server.stream_live(code)  # the engine's own picture size: a turn is a new keyframe, never a flicker
+        if not live and now - since < TURN_SETTLE_S:  # of page reports, so it refits at once (Maple: 0.5-0.8 s late)
             continue
-        new = SHAPES[0][1] if video[0] > video[1] else SHAPES[1][1]
+        old = (int(config.settings.get("width", 1280)), int(config.settings.get("height", 720)))
+        if live:  # the engine draws the stream at the leaf's size: take
+            new = fitted(video)  # the phone's own shape, not 16:9 (Oak 2026-12-09)
+            if new == old:
+                continue
+        elif (old[0] > old[1]) == (video[0] > video[1]):
+            continue
+        else:
+            new = SHAPES[0][1] if video[0] > video[1] else SHAPES[1][1]
         config.settings = {**config.settings, "width": new[0], "height": new[1]}
         out.append((config, old, new))
     return out
 
 
-def qr_picture(text: str, size: int = 220) -> QPixmap:
-    """The QR code, dark on white with its quiet zone, sharp at any screen scale."""
-    from sprigcast.core.qr import encode
+def qr_picture(text: str, size: int = 220, modules: list | None = None) -> QPixmap:
+    """The QR code, dark on white with its quiet zone, sharp at any screen scale. modules: the code already worked
+    out (core/qr.encode, which can run on a worker: 1.3 s on the window's thread on an AMD E2 laptop)."""
+    if modules is None:
+        from sprigcast.core.qr import encode
 
-    modules = encode(text)
+        modules = encode(text)
     n = len(modules) + 8
     ratio = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
     pix = QPixmap(round(size * ratio), round(size * ratio))

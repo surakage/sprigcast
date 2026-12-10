@@ -72,6 +72,12 @@ namespace sc::gl {
     X(glUniform4uiv, PFNGLUNIFORM4UIVPROC)                                   \
     X(glGenSamplers, PFNGLGENSAMPLERSPROC)                                   \
     X(glDeleteSamplers, PFNGLDELETESAMPLERSPROC)                             \
+    X(glGenQueries, PFNGLGENQUERIESPROC)                                     \
+    X(glDeleteQueries, PFNGLDELETEQUERIESPROC)                               \
+    X(glBeginQuery, PFNGLBEGINQUERYPROC)                                     \
+    X(glEndQuery, PFNGLENDQUERYPROC)                                         \
+    X(glGetQueryObjectiv, PFNGLGETQUERYOBJECTIVPROC)                         \
+    X(glGetQueryObjectui64v, PFNGLGETQUERYOBJECTUI64VPROC)                   \
     X(glBindSampler, PFNGLBINDSAMPLERPROC)                                   \
     X(glSamplerParameteri, PFNGLSAMPLERPARAMETERIPROC)                       \
     X(glSamplerParameterfv, PFNGLSAMPLERPARAMETERFVPROC)                     \

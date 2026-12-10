@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 class CameraLink {
   CameraLink({required this.url, this.key = '', this.fingerprint});
@@ -101,11 +102,17 @@ class CameraSignal {
       }
       final response = await request.close().timeout(const Duration(seconds: 8));
       final text = await response.transform(utf8.decoder).join();
+      if (response.statusCode != 200) debugPrint('CameraSignal: $method $what -> ${response.statusCode}');
       if (response.statusCode == 401) throw CameraError('unpaired', 'SprigCast forgot this phone. Connect again.');
+      // the leaf (or the whole SprigCast setup) is gone: reset, deleted, or a new install
+      if (response.statusCode == 404 && what != 'caps') {
+        throw CameraError('gone', "This leaf isn't in SprigCast anymore. Link it again.");
+      }
       return (response.statusCode, text);
     } on CameraError {
       rethrow;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('CameraSignal: $method $what failed: ${e.runtimeType}');
       if (_certificateChanged) {
         throw CameraError(
           'changedCertificate',
@@ -138,6 +145,23 @@ class CameraSignal {
   Future<String?> answer(int id) async {
     final (status, text) = await _call('GET', 'answer', query: {'id': '$id'});
     return status == 200 ? (jsonDecode(text) as Map)['sdp'] as String : null;
+  }
+
+  /// What the leaf can take besides WebRTC (Oak's direct stream: {"stream": ["mpegts-h264"], ...}); null on an older
+  /// PC (404) or when it doesn't answer.
+  Future<Map<String, dynamic>?> caps() async {
+    try {
+      final (status, text) = await _call('GET', 'caps');
+      return status == 200 ? (jsonDecode(text) as Map).cast<String, dynamic>() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Before capturing anything: is the leaf still there and does it know this phone? Throws [CameraError] ('gone',
+  /// 'unpaired', 'changedCertificate', 'unreachable'). Every SprigCast with phone leaves takes /state.
+  Future<void> check() async {
+    await _call('POST', 'state', body: 'starting');
   }
 
   Future<void> state(String state) => _call('POST', 'state', body: state).then((_) {}, onError: (_) {});

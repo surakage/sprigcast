@@ -25,7 +25,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -56,7 +56,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
-  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.stop`](#replaystop)
+  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
   - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
@@ -185,6 +185,7 @@ Frames per second, render time and memory. *(looks only)*
 | `cpuUsage` | number | % of the whole PC |
 | `availableDiskSpace` | number | MB free where recordings go |
 | `recordDirectory` | string | where recordings go |
+| `helperRestarts` | integer | times SprigCast's helper programs restarted since it opened |
 
 ```json
 {"id": "1", "do": "app.stats"}
@@ -1041,6 +1042,23 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 
 ```json
 {"id": "1", "do": "phone.cameras"}
+```
+
+#### `phone.log`
+
+Save the companion app's log lines on this PC (one rolling file per paired device, about 1 MB, in SprigCast's logs folder), so they go into reports and opt-in log sharing with the PC's logs. Lines are cleaned again with the PC's privacy rules.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `lines` | yes | array | up to 500 lines, each up to 2000 characters |
+| `all` | no | boolean | true: a whole Send Logs Now batch (lines may repeat) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `saved` | integer | how many lines were kept |
+
+```json
+{"id": "1", "do": "phone.log", "lines": []}
 ```
 
 ### place
@@ -2369,6 +2387,30 @@ Play the last seconds back on stream (every Instant replay, or one).
 {"id": "1", "do": "replay.play"}
 ```
 
+#### `replay.save`
+
+Save This Replay: the replay that just played (or the last seconds) as a file in the recordings folder's Clips. Answers with the file names; replay.saved says when each is written.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id of an Instant replay (default: all) |
+
+```json
+{"id": "1", "do": "replay.save"}
+```
+
+#### `replay.status`
+
+Each Instant replay: on air, seconds ready, playing, and chat's cooldown left. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id of an Instant replay (default: all) |
+
+```json
+{"id": "1", "do": "replay.status"}
+```
+
 #### `replay.stop`
 
 End a replay that's playing (it wipes out).
@@ -3221,6 +3263,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `plugins.changed` | `plugins` array, `added` array, `removed` boolean | A plugin was added or removed. |
 | `pngtuber.expression` | `expression` string | The expression changed. (PNGtuber plugin) |
 | `replay.ended` | `source` string, `sourceId` string, `reason` string | A replay ended. (Instant replay plugin) |
+| `replay.saved` | `source` string, `sourceId` string, `file` string | Save This Replay wrote its file (file is empty, with error, when it couldn't). (Instant replay plugin) |
 | `replay.started` | `source` string, `sourceId` string, `seconds` number, `speed` number | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | none | A screenshot became a polaroid on stream. (Snap plugin) |
 | `stream.limit` | none | The stream limit is close. (Break & End Guard plugin) |

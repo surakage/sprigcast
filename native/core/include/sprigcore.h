@@ -1158,6 +1158,19 @@ typedef struct sc_playback_stats {
 SC_API int sc_playback_open(sc_mixer *mixer, int what, const wchar_t *device, sc_playback **out);
 SC_API int sc_playback_stats_get(sc_playback *playback, sc_playback_stats *out);
 SC_API void sc_playback_close(sc_playback *playback);
+/* Low delay (an instrument or mic heard as it's played): a playback with no mix, fed straight by a capture
+ * (sc_capture_direct) at the source's own volume; at most 20 ms waits and the card is kept 10 ms ahead (Windows,
+ * Linux; 2.5 ms buffers on a Mac). Unlink every capture (sc_capture_direct with NULL) before closing it. */
+SC_API int sc_playback_open_direct(const wchar_t *device, sc_playback **out);
+SC_API int sc_capture_direct(sc_capture *capture, sc_playback *playback, float gain);
+/* ASIO (Windows; an audio interface's own low-delay driver, Steinberg's ASIO SDK under GPLv3): the installed
+ * drivers' names, one per line, and a driver's channels ("in\t<name>" / "out\t<name>" lines; it's opened for a
+ * moment when nothing uses it). Each writes into out (cut at size, always ended) and returns the length it needed,
+ * or a negative error. A capture or playback device "asio\t<driver>\t<first channel from 0>\t<1 or 2>" reads
+ * an interface's inputs or plays to two of its outputs. Elsewhere there are none. ASIO is a trademark of Steinberg
+ * Media Technologies GmbH. */
+SC_API int sc_asio_drivers(wchar_t *out, int size);
+SC_API int sc_asio_channels(const wchar_t *driver, wchar_t *out, int size);
 
 /* Audio visualizer (visual.cpp, the store plugin store/audio_visualizer.py drawn in the engine): bars, a wave, a
  * circle or a line that move with one of a mixer's sounds. A thread of its own takes the sound from a mixer tap,

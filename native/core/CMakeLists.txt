@@ -24,7 +24,7 @@ if(NOT WIN32)
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
               src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp
-              src/camera_reader_v4l2.cpp)
+              src/camera_reader_v4l2.cpp src/asio_host.cpp)
   target_include_directories(sprigcore PUBLIC include)
   target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include ../third_party/khronos)
   target_compile_options(sprigcore PRIVATE -Wall -Wextra -Werror)
@@ -32,8 +32,12 @@ if(NOT WIN32)
   target_link_libraries(sprigcore PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   if(APPLE)
     set_target_properties(sprigcore PROPERTIES INSTALL_NAME_DIR "@loader_path")
-    # Microphones through Core Audio (capture.cpp).
-    target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+    # Microphones through Core Audio (capture.cpp); cameras through AVFoundation (camera_reader_mac.mm).
+    enable_language(OBJCXX)
+    target_sources(sprigcore PRIVATE src/camera_reader_mac.mm)
+    set_source_files_properties(src/camera_reader_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
+                          "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation")
   else()
     target_link_options(sprigcore PRIVATE -static-libstdc++ -static-libgcc)
   endif()
@@ -43,8 +47,16 @@ endif()
 add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/transition.cpp
             src/nv12.cpp src/nv12_source.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/page_texture.cpp
             src/mixer.cpp src/capture.cpp src/playback.cpp src/visual.cpp src/capture_wgc.cpp src/move.cpp
-            src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp)
+            src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp)
 target_include_directories(sprigcore PUBLIC include)
+
+# ASIO (an audio interface's own low-delay driver): Steinberg's official ASIO SDK headers, used under its GPLv3
+# option (native/third_party/asiosdk/README.md). Off: -DSPRIGCAST_ASIO=OFF (sources/asio.py then lists none).
+option(SPRIGCAST_ASIO "ASIO audio interfaces (Windows)" ON)
+if(SPRIGCAST_ASIO)
+  target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/asiosdk/common)
+  target_compile_definitions(sprigcore PRIVATE SC_HAS_ASIO)
+endif()
 
 # The Background filter's model (models/README.md), built into the DLL: nothing to download or find at run time.
 set(SEG_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/models/selfie-wide.scseg)

@@ -1049,6 +1049,22 @@
       }
     },
     {
+      "name": "replay.saved",
+      "group": "plugin",
+      "plugin": "Instant replay",
+      "about": "Save This Replay wrote its file (file is empty, with error, when it couldn't).",
+      "fields": [
+        "source",
+        "sourceId",
+        "file"
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "sourceId": "string",
+        "file": "string"
+      }
+    },
+    {
       "name": "replay.started",
       "group": "plugin",
       "plugin": "Instant replay",
@@ -1385,6 +1401,7 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "phone.log",
     "phone.cameras",
     "events.chat",
     "actions.chat",
@@ -1759,6 +1776,11 @@
           "name": "recordDirectory",
           "type": "string",
           "about": "where recordings go"
+        },
+        {
+          "name": "helperRestarts",
+          "type": "integer",
+          "about": "times SprigCast's helper programs restarted since it opened"
         }
       ]
     },
@@ -4830,6 +4852,35 @@
       ]
     },
     {
+      "name": "phone.log",
+      "group": "phone",
+      "about": "Save the companion app's log lines on this PC (one rolling file per paired device, about 1 MB, in SprigCast's logs folder), so they go into reports and opt-in log sharing with the PC's logs. Lines are cleaned again with the PC's privacy rules.",
+      "fields": [
+        {
+          "name": "lines",
+          "required": true,
+          "about": "up to 500 lines, each up to 2000 characters",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "all",
+          "required": false,
+          "about": "true: a whole Send Logs Now batch (lines may repeat)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "saved",
+          "type": "integer",
+          "about": "how many lines were kept"
+        }
+      ]
+    },
+    {
       "name": "pin.clear",
       "group": "pin",
       "about": "Take the pinned message down.",
@@ -5378,6 +5429,40 @@
         }
       ],
       "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Instant replay"
+    },
+    {
+      "name": "replay.save",
+      "group": "replay",
+      "about": "Save This Replay: the replay that just played (or the last seconds) as a file in the recordings folder's Clips. Answers with the file names; replay.saved says when each is written.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id of an Instant replay (default: all)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Instant replay"
+    },
+    {
+      "name": "replay.status",
+      "group": "replay",
+      "about": "Each Instant replay: on air, seconds ready, playing, and chat's cooldown left.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id of an Instant replay (default: all)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": true,
       "oneStep": false,
       "plugin": "Instant replay"
     },

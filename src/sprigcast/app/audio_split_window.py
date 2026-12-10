@@ -124,7 +124,7 @@ class Strip(QFrame):
         from sprigcast.app.segmented import Segmented
         from sprigcast.app.sound_card import group_dot_colour
 
-        self.window, self.name = window, channel.name
+        self.owner, self.name = window, channel.name
         self.setObjectName("splitStrip")
         colour = group_dot_colour(channel.name)
         self.setStyleSheet(
@@ -149,7 +149,7 @@ class Strip(QFrame):
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Put an app or a device in {name}", name=channel.name))
         add.setAccessibleName(tr("Add to {name}", name=channel.name))
-        add.clicked.connect(lambda: self.window.add_menu(self, add))
+        add.clicked.connect(lambda: self.owner.add_menu(self, add))
         top.addWidget(add)
         col.addLayout(top)
 
@@ -164,7 +164,7 @@ class Strip(QFrame):
             button.setToolTip(tr(WHERE_TIPS[key]))
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             button.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(button.text()) + 2 * PILL_PAD + 4)
-        self.where.picked.connect(lambda mode: self.window.set_mode(self.name, mode))
+        self.where.picked.connect(lambda mode: self.owner.set_mode(self.name, mode))
         col.addWidget(self.where)
 
         pair = QHBoxLayout()
@@ -178,6 +178,28 @@ class Strip(QFrame):
         self.stream.valueChanged.connect(self._stream_moved)
         self.ears.valueChanged.connect(self._ears_moved)
         col.addLayout(pair)
+
+        # (creator list M3) its mics and instruments heard straight from their capture while you hear them
+        from sprigcast.app.live_stage import Switch
+
+        self.low_delay_row = QWidget()
+        self.low_delay_row.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(self.low_delay_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        words = field_label(tt("Low Delay"))
+        words.setToolTip(tr("Hear its mics and instruments with almost no wait in your headphones. You hear them "
+                            "before their filters. The stream is the same."))
+        line.addWidget(words, 1)
+        self.low_delay = Switch()
+        self.low_delay.setAccessibleName(tr("Low Delay for {name}", name=channel.name))
+        self.low_delay.setToolTip(words.toolTip())
+        self.low_delay.toggled.connect(lambda on: self.owner.set_low_delay(self.name, on))
+        line.addWidget(self.low_delay)
+        keep = self.low_delay_row.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)  # every strip's sliders on one line, with or without the row
+        self.low_delay_row.setSizePolicy(keep)
+        col.addWidget(self.low_delay_row)
 
         members = QWidget()
         members.setStyleSheet("background: transparent;")
@@ -225,10 +247,15 @@ class Strip(QFrame):
                 item.widget().hide()
                 item.widget().deleteLater()
         self._lights(channel.mode)
+        inputs = self.owner.instruments(self.name)
+        self.low_delay_row.setVisible(bool(inputs))
+        self.low_delay.blockSignals(True)
+        self.low_delay.setChecked(bool(inputs) and all(s.settings.get("monitor_low_delay") for s in inputs))
+        self.low_delay.blockSignals(False)
         rows = [(app_name(a), "appsound", a) for a in channel.apps]
-        rows += [(self.window.device_name(d), "mic", None) for d in channel.devices]
+        rows += [(self.owner.device_name(d), "mic", None) for d in channel.devices]
         rows += [(name, "sound", None) for name in channel.others]  # browser pages, media, plugin sounds
-        if self.window.follows_game(channel.name):
+        if self.owner.follows_game(channel.name):
             rows.insert(0, (tr("Game in front"), "gamepad", None))
         for text, icon, app in rows:
             self.members.addWidget(self._member(text, icon, app))
@@ -264,7 +291,7 @@ class Strip(QFrame):
             out.setCursor(Qt.CursorShape.PointingHandCursor)
             out.setToolTip(tr("Take {app} out of {name}", app=text, name=self.name))
             out.setAccessibleName(tr("Take {app} out", app=text))
-            out.clicked.connect(lambda _=False, a=app: self.window.take_out(a))
+            out.clicked.connect(lambda _=False, a=app: self.owner.take_out(a))
             line.addWidget(out)
         return row
 
@@ -272,14 +299,15 @@ class Strip(QFrame):
         """Stream's slider is off for Me (it never reaches the stream), Me's for Stream (you don't hear it)."""
         self.stream.setEnabled(mode != "me")
         self.ears.setEnabled(mode != "stream")
+        self.low_delay.setEnabled(mode != "stream")  # only while you hear it
 
     def _stream_moved(self, value: int) -> None:
         self.stream_value.setText(_db_text(value))
-        self.window.set_stream(self.name, float(value))
+        self.owner.set_stream(self.name, float(value))
 
     def _ears_moved(self, value: int) -> None:
         self.ears_value.setText(_db_text(value))
-        self.window.set_headphones(self.name, float(value))
+        self.owner.set_headphones(self.name, float(value))
 
 
 class AudioSplitWindow(CardDialog):
@@ -379,6 +407,10 @@ class AudioSplitWindow(CardDialog):
     def _members(self, name: str) -> list:
         return [s for s in self.collection.sources if s.kind in split.SOUND_KINDS and split.channel_of(s) == name]
 
+    def instruments(self, name: str) -> list:
+        """The channel's mics and instruments: the sounds Low Delay can play straight from their capture."""
+        return [s for s in self._members(name) if s.kind == "audio_input"]
+
     def stream_db(self, channel: split.Channel) -> float:
         sounds = self._members(channel.name)
         return float(sounds[0].settings.get("volume_db", 0.0) or 0.0) if sounds else 0.0
@@ -415,6 +447,15 @@ class AudioSplitWindow(CardDialog):
             now = float(sound.settings.get("volume_db", 0.0) or 0.0)
             sound.settings = {**sound.settings, "volume_db": round(min(high, max(low, now + step)), 1)}
         self.changed()
+
+    def set_low_delay(self, name: str, on: bool) -> None:
+        """Low Delay on every mic and instrument in the channel (settings "monitor_low_delay")."""
+        sounds = [s for s in self.instruments(name) if bool(s.settings.get("monitor_low_delay")) != on]
+        for sound in sounds:
+            sound.settings = {**sound.settings, "monitor_low_delay": on}
+        if sounds:
+            log.info("audio split: low delay %s for %s", "on" if on else "off", name)
+            self.changed()
 
     def set_headphones(self, name: str, db: float) -> None:
         if split.set_headphones(self.collection, name, db):

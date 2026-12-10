@@ -483,6 +483,21 @@ def _twitch_save(details: Details) -> None:
     _twitch(call)
 
 
+MARKER_MAX = 140  # Twitch's longest marker description
+
+
+def twitch_marker(description: str) -> int | None:
+    """A stream marker on the live Twitch stream now (POST helix/streams/markers, channel:manage:broadcast, which
+    Stream details already asks for). Returns the marker's place in the stream (seconds), if Twitch says.
+    Raises NeedsSignIn or DetailsError (not live: Twitch answers 404)."""
+    def call(token, cid, user_id):
+        body = {"user_id": user_id, "description": (description or "").strip()[:MARKER_MAX]}
+        data = (_helix("POST", "/streams/markers", token, cid, body).get("data") or [{}])[0]
+        return data.get("position_seconds")
+
+    return _twitch(call)
+
+
 def _twitch_search(text: str) -> list[tuple[str, str]]:
     query = urllib.parse.quote(text.strip())
 

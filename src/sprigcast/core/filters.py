@@ -19,6 +19,7 @@ Plugins can add audio filters:
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import sys
@@ -1150,8 +1151,11 @@ class UpwardCompressor(FFmpegAudioFilter):
 NOISE_METHODS = (("standard", "Standard"), ("rnnoise", "RNNoise"))
 
 
+@functools.cache
 def rnnoise_model() -> str:
-    """The voice model RNNoise runs with (data/rnnoise), or "" when this FFmpeg can't run RNNoise."""
+    """The voice model RNNoise runs with (data/rnnoise), or "" when this FFmpeg can't run RNNoise. Looked up once:
+    it was asked on the sound thread, and the file check waited on a busy hard drive (AMD E2 laptop, 0.6 build 5:
+    the sound thread was caught in it 17 times in one session)."""
     from importlib import resources
 
     try:
@@ -1277,6 +1281,17 @@ class EchoReducer(AudioFilter):
         out = np.concatenate(done)
         self.ready = out[n:]
         return out[:n]
+
+
+# Filters made for speech, skipped on a sound in Music Mode (audio/mixer.is_music): they cut quiet notes, pump
+# sustained ones, dull cymbals or duck the music itself. Gain, EQ, compressor, limiter and polarity still run.
+MUSIC_SKIPS = frozenset({"noise_gate", "noise_suppression", "ducking", "de_esser", "echo_reducer", "low_cut",
+                         "expander", "upward_compressor"})
+
+
+def music_filters(filters: list, music: bool) -> list:
+    """The filters a sound runs: all of them, or in Music Mode those that aren't made for speech."""
+    return [f for f in filters if f.kind not in MUSIC_SKIPS] if music else filters
 
 
 class AudioChain:

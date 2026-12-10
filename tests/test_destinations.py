@@ -329,7 +329,9 @@ def test_build_edits_a_bloom_without_putting_it_on_air(app, tmp_path, monkeypatc
         # Inside lists top-most first; dragging Moss above Facecam puts it in front.
         assert [w.source_list.item(i).data(ROLE_NAME) for i in range(2)] == ["Facecam", "Moss"]
         assert w.source_list.item(0).data(ROLE_CHILDREN) == []
-        w._on_inside_moved(1, 0)
+        w.source_list.moved.emit(1, 0)  # what a drop does: the list isn't rebuilt inside Qt's drop (a crash)
+        assert [i.source for i in col.scene("h2").items] == ["a", "b"]
+        QCoreApplication.processEvents()  # right after it
         assert [i.source for i in col.scene("h2").items] == ["b", "a"]
         assert w.source_list.currentRow() == 0 and w._item().source == "a"
         # Build never changes what's on air (user, 2026-11-19): no Put on air button, double-click or menu item.
@@ -717,11 +719,12 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
             return [a.text() for a in menu.actions() if not a.isSeparator() and not a.property("menuGroup")]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
-        assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Export Settings…", "Import Settings…", "Quit"]
+        assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Record My Screen", "Export Settings…",
+                            "Import Settings…", "Quit"]
         assert texts(1) == ["Undo", "Redo"]
         assert texts(2)[-2:] == ["Web Panels…", "Reset Panels"]
         assert "Stats" not in texts(2) and "Projector" not in texts(2)
-        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing Files…",
+        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Restore Earlier Version", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
         assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Phone Companion…",

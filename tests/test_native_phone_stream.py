@@ -1,0 +1,335 @@
+"""A phone's own stream into the engine (/mnt/project-files/oak/phone-direct-stream.md): hardware H.264 and AAC in
+MPEG-TS, relayed by phone_server to a loopback socket the engine's player opens as a live input. A turn sends a new
+size inside the same stream (Hawthorn, Briar 2026-12-09): the player takes it without opening again."""
+
+from __future__ import annotations
+
+import io
+import socket
+import time
+from fractions import Fraction
+
+import numpy as np
+import pytest
+from test_native_media import (
+    player_lib,  # noqa: F401 (builds or finds the engine's media library)
+)
+
+from sprigcast import sprigcore
+
+PHONE_OPTIONS = "analyzeduration=0:probesize=32768:fflags=nobuffer"
+
+
+def _wait(check, seconds=8.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.02)
+    return check()
+
+
+def _listen(player, seconds: float) -> None:
+    """As the mixer does while the leaf is shown: its sound asked for all along (here a frame at a time, so what
+    waits isn't taken). Sound nobody asks for isn't kept."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        player.read_audio(1)
+        time.sleep(0.05)
+
+
+@pytest.fixture
+def devices(player_lib):  # noqa: F811
+    if not sprigcore.camera_ready():
+        pytest.skip("FFmpeg's input devices (libavdevice) aren't here")
+    return True
+
+
+def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0, hevc: bool = False) -> bytes:
+    """MPEG-TS as a phone sends it: H.264 (or HEVC) with no B-frames, headers before each keyframe, AAC 48 kHz."""
+    import av
+
+    out = io.BytesIO()
+    box = av.open(out, "w", format="mpegts")
+    video = box.add_stream("libx265" if hevc else "libx264", rate=30)
+    video.width, video.height, video.pix_fmt = w, h, "yuv420p"
+    if hevc:
+        video.options = {"preset": "ultrafast", "tune": "zerolatency",
+                         "x265-params": "keyint=15:bframes=0:repeat-headers=1:log-level=none"}
+    else:
+        video.options = {"preset": "ultrafast", "tune": "zerolatency", "bframes": "0",
+                         "x264-params": "keyint=15:repeat-headers=1"}
+    audio = box.add_stream("aac", rate=48000) if sound else None
+    for i in range(count):
+        img = np.full((h, w, 3), level, np.uint8)
+        frame = av.VideoFrame.from_ndarray(img, format="rgb24").reformat(format="yuv420p")
+        frame.pts = start + i
+        frame.time_base = Fraction(1, 30)
+        for packet in video.encode(frame):
+            box.mux(packet)
+        if audio is not None:
+            t = (np.arange(1600) + (start + i) * 1600) / 48000.0
+            tone = (0.25 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+            samples = np.repeat(tone, 2)[None, :]
+            a = av.AudioFrame.from_ndarray(samples, format="flt", layout="stereo")
+            a.sample_rate, a.pts, a.time_base = 48000, (start + i) * 1600, Fraction(1, 48000)
+            for packet in audio.encode(a):
+                box.mux(packet)
+    for packet in video.encode(None):
+        box.mux(packet)
+    if audio is not None:
+        for packet in audio.encode(None):
+            box.mux(packet)
+    box.close()
+    return out.getvalue()
+
+
+def _open(player):
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(2)
+    server.settimeout(5)
+    player.set_device("mpegts", [(f"tcp://127.0.0.1:{server.getsockname()[1]}", PHONE_OPTIONS)])
+    conn, _addr = server.accept()
+    return server, conn
+
+
+def test_a_phone_stream_shows_and_takes_a_turn_without_opening_again(devices):
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_decode(True)  # asked to decode on the card: falls back to the CPU where there is none
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200))
+        assert _wait(lambda: (player.info().width, player.info().height) == (320, 176)), player.info()
+        before = player.info().decoded
+        conn.sendall(_ts(176, 320, 30, 60, start=30))  # turned: a new size, same stream
+        assert _wait(lambda: (player.info().width, player.info().height) == (176, 320)), player.info()
+        info = player.info()
+        assert not info.faulted and info.status_text == "ok", info.status_text
+        assert info.decoded > before  # the same reader carried on
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phone_streams_sound_plays_as_it_comes(devices):
+    """The phone's sound (AAC in the same TS) is kept for a live input of this kind, played as it comes with at most
+    0.36 s waiting (a camera's stays out)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        got = []
+        assert _wait(lambda: got.append(float(np.abs(player.read_audio(960)).max())) or got[-1] > 0.1), max(got)
+        time.sleep(0.5)  # nothing read meanwhile: what waits stays short
+        waiting = 0
+        while float(np.abs(player.read_audio(480)).max()) > 0 and waiting < 100:
+            waiting += 1
+        assert waiting * 480 / 48000 <= 0.4, waiting  # 60 ms start wait + at most 0.3 s more
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phones_sound_counts_what_it_dropped_ran_dry_or_lost(devices, caplog):
+    """Static on the iPhone's sound (Hawthorn 2026-12-09): every 10 s the engine logs how many pieces it dropped for
+    being late, how often it ran dry and how many holes the times had, so a log says where the sound broke."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        assert _wait(lambda: float(np.abs(player.read_audio(960)).max()) > 0.1)
+        for _ in range(40):  # read past the end: it runs dry
+            player.read_audio(960)
+        _listen(player, 10.2)  # what waits isn't taken: the next pieces are dropped for being late, and the report is due
+        conn.sendall(_ts(320, 176, 60, 120, start=300))  # a hole in the times: 240 frames skipped
+        lines = []
+
+        def reported():
+            sprigcore.drain_log()
+            lines.extend(r.getMessage() for r in caplog.records if "a phone's sound" in r.getMessage())
+            return bool(lines)
+
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            assert _wait(reported), "no report of the phone's sound"
+        line = lines[0]
+        assert "ran dry 1 times" in line or "ran dry 2 times" in line, line
+        assert "0 holes" not in line, line
+        assert "plays once 100 ms waits" in line, line  # ran dry once: the wait grew by 40 ms (a busy Mac's stall)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_sound_sent_before_it_first_plays_is_told_apart_from_late_pieces(devices, caplog):
+    """An iPhone's share start (Hawthorn 2026-12-09): 4.16 s came at once before anything played, and the log called
+    it 195 pieces "dropped for being late". Sent before anyone listened, it's dropped (sound stays with the picture)
+    but said as such, with the longest wait between pieces and the least sound waiting, so a log tells a network
+    stall from too small a cushion."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        _listen(player, 0.05)
+        conn.sendall(_ts(320, 176, 60, 120))  # 2 s at once, before anything played
+        lines = []
+
+        def reported():
+            player.read_audio(480)
+            sprigcore.drain_log()
+            lines.extend(r.getMessage() for r in caplog.records if "a phone's sound" in r.getMessage())
+            return bool(lines)
+
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            _listen(player, 10.2)
+            conn.sendall(_ts(320, 176, 60, 30, start=200))
+            assert _wait(reported, 5), "no report of the phone's sound"
+        line = lines[0]
+        assert ", 0 dropped for being late" in line and "sent before it was played dropped" in line, line
+        assert " 0 sent before" not in line, line
+        assert "longest between pieces" in line and "least waiting" in line, line
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phones_sound_a_little_behind_catches_up_without_a_gap(devices):
+    """A backlog under the ceiling (a stall, clocks drifting) plays 1% fast instead of dropping 21 ms pieces, each a
+    blip you hear (Hawthorn 2026-12-09)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 120))  # 1 s of a steady tone at once: what waits is cut to the ceiling
+        _listen(player, 1.5)  # all of it arrives: a backlog over the start wait
+        blocks = []
+        for _ in range(30):
+            block = player.read_audio(480)
+            if float(np.abs(block).max()) == 0:
+                break
+            blocks.append(block)
+        sound = np.concatenate(blocks)
+        left = sound[:, 0] if sound.ndim == 2 else sound[0::2]
+        assert len(left) > 9600, len(left)  # over 0.2 s played, most of it fast (the backlog)
+        # a 440 Hz tone at 0.25: no step between neighbours bigger than a sine's own (no piece cut out)
+        assert float(np.abs(np.diff(left[2000:-2000])).max()) < 0.03, "a gap or a jump in the tone"
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def _left(player, blocks=60):
+    got = [player.read_audio(480) for _ in range(blocks)]
+    sound = np.concatenate(got)
+    return sound[:, 0] if sound.ndim == 2 else sound[0::2]
+
+
+def test_a_phones_sound_fades_where_it_stops_and_starts_again(devices):
+    """Sound that stops mid-wave (the phone's next piece late) fades out over 5 ms, and fades in when it comes again,
+    instead of a cut to zero and a burst from zero: each a click (Hawthorn 2026-12-09, recorded at a stop)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        stream = _ts(320, 176, 90, 120)
+        half = len(stream) // 2 // 188 * 188  # whole TS packets: the sound stops mid-tone
+        conn.sendall(stream[:half])
+        _listen(player, 1.5)
+        left = _left(player)
+        loud = np.flatnonzero(np.abs(left) > 0.2)
+        assert loud.size, "no sound"
+        end = np.flatnonzero(left)[-1]
+        assert float(np.abs(left[end - 4:end + 1]).max()) < 0.02, left[end - 10:end + 1]  # faded, not cut mid-wave
+        conn.sendall(stream[half:])
+        _listen(player, 1.5)
+        left = _left(player)
+        start = np.flatnonzero(left)[0]
+        assert float(np.abs(left[start:start + 20]).max()) < 0.05, left[start:start + 20]
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+
+def test_a_track_that_turns_up_later_opens_the_stream_again(devices):
+    """A phone that starts without sound and adds it later (its PMT gains the track) is opened again so the sound
+    is heard, instead of the track being left out until the leaf restarts (Dew 2026-12-09)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200, sound=False))
+        assert _wait(lambda: player.info().width == 320)
+        server.settimeout(10)
+        for i in range(12):  # sound from here on; the reopen connects again and gets the rest
+            chunk = _ts(320, 176, 30, 120, start=30 * (i + 1))
+            try:
+                conn.sendall(chunk)
+            except OSError:  # it let go: opened again
+                conn.close()
+                conn, _ = server.accept()
+                conn.sendall(chunk)
+            player.read_audio(1)
+            time.sleep(0.4)
+        heard = []
+        assert _wait(lambda: heard.append(float(np.abs(player.read_audio(960)).max())) or heard[-1] > 0.1, 3), max(heard)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_hidden_phone_leafs_sound_isnt_kept(devices, caplog):
+    """Sound nobody asks for (the leaf's bloom not shown) isn't kept or counted as late, and starts fresh when asked
+    for (Dew 2026-12-09: "470 pieces, 470 dropped for being late" every 10 s while hidden)."""
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 60, 120))
+        time.sleep(1.0)  # nobody listens
+        assert float(np.abs(player.read_audio(4800)).max()) == 0  # nothing kept: starts with the next piece
+        conn.sendall(_ts(320, 176, 30, 120, start=60))
+        heard = []
+        assert _wait(lambda: heard.append(float(np.abs(player.read_audio(960)).max())) or heard[-1] > 0.1), max(heard)
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
+def test_a_phone_stream_in_hevc_shows_and_turns(devices):
+    """\"mpegts-hevc\": HEVC instead of H.264 in the same stream, about 40% fewer bits for the same picture (less
+    Wi-Fi and phone battery). The engine decodes it the same way (on the card where there is one), turns included."""
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_decode(True)
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (320, 176)), player.info()
+        conn.sendall(_ts(176, 320, 30, 60, start=30, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (176, 320)), player.info()
+        assert player.info().status_text == "ok"
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()

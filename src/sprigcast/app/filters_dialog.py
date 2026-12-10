@@ -472,13 +472,14 @@ class FilterRow(QStyledItemDelegate):
                                              text.width())
         p.drawText(text, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
         # on the picked row's green (Light) the switch kept its shape only by a thin edge in the row's ink
-        p.setPen(QPen(QColor(theme.SELECT_TEXT), 1.5) if picked else Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.ACCENT if on else theme.BUTTON_EDGE))
+        # (user 2026-12-09 "toggles look too bright when selected") a calmer green, no white ring on the picked row
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.ACCENT).darker(135) if on else QColor(theme.BUTTON_EDGE))
         p.drawRoundedRect(QRectF(sw), sw.height() / 2, sw.height() / 2)
         p.setPen(Qt.PenStyle.NoPen)
         knob = sw.height() - 6
         x = sw.right() - 2 - knob if on else sw.left() + 3
-        p.setBrush(QColor("#ffffff" if on else theme.TEXT))  # (mockups 15, 42) a white knob on the green
+        p.setBrush(QColor(theme.TEXT_BRIGHT if on else theme.TEXT))  # (mockups 15, 42) a light knob on the green
         p.drawEllipse(QRectF(x, sw.top() + 3, knob, knob))
         p.restore()
 
@@ -549,11 +550,11 @@ class AddPicker(QFrame):
         self.search.textChanged.connect(self._narrow)
         self.search.returnPressed.connect(self._first)
         lay.addWidget(self.search)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        lay.addWidget(self.scroll, 1)
+        self.scroller = QScrollArea()
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroller.setFrameShape(QScrollArea.Shape.NoFrame)
+        lay.addWidget(self.scroller, 1)
         self.setFixedWidth(4 * self.TILE.width() + 3 * 8 + 32 + 4 + 24)  # 4 tiles, margins, the scroll bar
 
     def fill(self, kinds: list, used: set[str], media: str) -> None:
@@ -599,7 +600,7 @@ class AddPicker(QFrame):
             col.addLayout(grid)
             self._groups.append((heading, buttons))
         col.addStretch(1)
-        self.scroll.setWidget(inner)
+        self.scroller.setWidget(inner)
         self.search.clear()
         rows = sum((len(b) + 3) // 4 for _, b in self._groups)
         self.setFixedHeight(min(560, 16 * 2 + 40 + 10 + len(self._groups) * 30 + rows * (self.TILE.height() + 8) + 8))
@@ -1050,33 +1051,16 @@ class SoundView(QWidget):
         listen = QLabel(tt("Listen"))
         listen.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
         head.addWidget(listen)
-        seg = QFrame()
-        seg.setObjectName("listenSeg")
-        seg.setStyleSheet(
-            f"#listenSeg {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 17px; }}"
-            f"#listenSeg QPushButton {{ background: transparent; color: {theme.TEXT}; border: 1px solid transparent;"
-            " border-radius: 13px; padding: 3px 14px; min-height: 20px; font-weight: 700; }"
-            f"#listenSeg QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
-            f"#listenSeg QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-            f" border-color: {theme.SELECT_EDGE}; }}")
-        switch_row = QHBoxLayout(seg)
-        switch_row.setContentsMargins(3, 3, 3, 3)
-        switch_row.setSpacing(2)
-        self.listen_buttons: dict[str, QPushButton] = {}
-        for mode, text in (("off", "Off"), ("before", "Before"), ("after", "After")):
-            b = QPushButton(tt(text))
-            b.setCheckable(True)
-            b.setAutoDefault(False)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setAccessibleName((tr("Listen {value}", value=text.lower()) if mode != "off" else tr("Listen off")))
-            b.clicked.connect(lambda _=False, m=mode: self.set_listen(m))
-            # Never squeezed until its word is cut ("Afte", PC 2026-11-26), measured in its bold type.
-            bold = QFont(b.font())
-            bold.setWeight(QFont.Weight.Bold)
-            b.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(tt(text)) + 2 * 14 + 2 + 8)
-            self.listen_buttons[mode] = b
-            switch_row.addWidget(b)
-        self.listen_buttons["off"].setChecked(True)
+        # (user 2026-12-09) the brand's own quick-pick pill, snug to its words, silver pick: it was a box of its own,
+        # too big round its buttons, with a gray pick that read off-brand
+        from sprigcast.app.segmented import Segmented
+
+        seg = Segmented([("off", "Off"), ("before", "Before"), ("after", "After")], "off")
+        seg.picked.connect(self.set_listen)
+        self.listen_seg = seg
+        self.listen_buttons: dict[str, QPushButton] = seg.buttons
+        for mode, b in self.listen_buttons.items():
+            b.setAccessibleName(tr("Listen off") if mode == "off" else tr("Listen {value}", value=mode))
         head.addWidget(seg)
         card.addLayout(head)
         body = QHBoxLayout()
@@ -1098,8 +1082,7 @@ class SoundView(QWidget):
         self.timer.timeout.connect(self._tick)
 
     def set_listen(self, mode: str) -> None:
-        for m, b in self.listen_buttons.items():
-            b.setChecked(m == mode)
+        self.listen_seg.set_value(mode)
         self.preview.set_listen(mode)
 
     def showEvent(self, event) -> None:  # noqa: N802

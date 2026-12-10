@@ -86,6 +86,10 @@ def _keys_kept_in_memory(monkeypatch):
     monkeypatch.setattr(keyring, "delete_password", delete_password)
     from sprigcast.core import password_store
 
+    # The in-memory store answers at once, but a loaded CI runner once took over WAIT_S (1.5 s) to start and join
+    # its thread: "the password box is open", a critical box, and test_stream_dialog sat in it until the 5-minute
+    # timeout (PR 1584). Tests of the wait itself set their own.
+    monkeypatch.setattr(password_store, "WAIT_S", 30.0)
     password_store.reset()  # a store one test made say no is asked again by the next
     _forget_saved_list()  # the store starts empty here, so does the list of what's in it (Linux, macOS)
     yield

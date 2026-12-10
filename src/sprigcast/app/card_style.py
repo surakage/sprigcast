@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, ask_text, combo, section, section_title
+from sprigcast.app.card import CardDialog, ask_text, combo, section, section_title, snug_combo
 from sprigcast.core import style
 from sprigcast.core.lang import tr, tt
 
@@ -200,12 +200,15 @@ class StyleExtras:
         row.setSpacing(8)
         self.picker = combo()
         self.picker.setAccessibleName(tr("Looks"))
-        self.picker.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        # (Dew, build 6 on the PC: the grouped list ran past the screen's bottom) a list of 14 that scrolls: the
+        # style sheet's own popup ignored setMaxVisibleItems and opened over the box at full length
+        self.picker.setStyleSheet(self.picker.styleSheet() + " QComboBox { combobox-popup: 0; }")
         self.picker.activated.connect(lambda _i: self._use(self.picker.currentData()))
-        row.addWidget(self.picker, 1)
+        row.addWidget(self.picker)
         self.more = menu_button(tr("More for looks"))
         self.more.clicked.connect(self._menu)
         row.addWidget(self.more)
+        row.addStretch(1)  # (user 2026-12-09 "also the looks") the list as wide as its longest look, no wider
         box.addLayout(row)
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -215,24 +218,39 @@ class StyleExtras:
         self._fill_picker()
         return frame
 
+    def _heading(self, words: str) -> None:
+        """A group's name in the Looks list: small, grey and bold, and it can't be picked."""
+        self.picker.addItem(words.upper(), None)
+        item = self.picker.model().item(self.picker.count() - 1)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable & ~Qt.ItemFlag.ItemIsEnabled)
+        font = item.font()
+        font.setBold(True)
+        font.setPixelSize(11)
+        font.setLetterSpacing(font.SpacingType.AbsoluteSpacing, 1)
+        item.setFont(font)
+        item.setForeground(QColor(theme.LABEL))
+
     def _fill_picker(self, picked: str | None = None) -> None:
         self.picker.blockSignals(True)
         self.picker.clear()
         self.looks = every_look()
-        for name in self.looks:
-            if name in style.LOOKS or name == BRAND:
+        # (user 2026-12-09 "the looks dropdown organize them by category") a heading above each group
+        for group, names in style.LOOK_GROUPS.items():
+            self._heading(tr(group))
+            for name in names:
                 self.picker.addItem(tr(name), name)
         mine = [name for name in self.looks if name not in style.LOOKS and name != BRAND]
-        if mine:
-            self.picker.insertSeparator(self.picker.count())
-            for name in mine:
-                self.picker.addItem(name, name)
+        if mine or BRAND in self.looks:
+            self._heading(tr("Your Looks"))
+            for name in ([BRAND] if BRAND in self.looks else []) + mine:
+                self.picker.addItem(tr(name) if name == BRAND else name, name)
         current = picked or self._matching()
         index = self.picker.findData(current) if current else -1
         if index < 0:
             self.picker.insertItem(0, tr("Your Own"), None)  # what's set matches no look
             index = 0
         self.picker.setCurrentIndex(index)
+        snug_combo(self.picker, 160)
         self.picker.blockSignals(False)
 
     def settings(self) -> dict[str, Any]:

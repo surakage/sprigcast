@@ -786,7 +786,7 @@ def test_recording_ticks_line_up_with_the_boxes(app):
     from PySide6.QtWidgets import QCheckBox, QComboBox
 
     tick = next(t for t in w.findChildren(QCheckBox) if t.accessibleName() == "Same as Stream While Live")
-    size = w.recording_page.size  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
+    size = w.recording_page.size_box  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
     assert isinstance(size, QComboBox)
     assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - size.mapTo(w, size.rect().topLeft()).x()) <= 2
     w.close()
@@ -1345,3 +1345,15 @@ def test_apply_with_a_new_text_size_reopens_sprigcast_on_that_page(app):
     QSettings().setValue(theme.TEXT_SIZE_KEY, "normal")
     assert asked == [True] and QSettings().value(sw.REOPEN_AT) == "Appearance"
     QSettings().remove(sw.REOPEN_AT)
+
+
+def test_sound_only_and_mic_files_picks(app):
+    """Creator list P1 and P2: Settings → Recording picks a sound-only format and each mic as its own WAV."""
+    col = _collection()
+    w = _window(col, tab="Recording")
+    tabs = w.recording_tabs
+    assert tabs.sound_only.value() == "off" and not tabs.mic_files.isChecked()
+    tabs.sound_only._clicked("flac")
+    tabs.mic_files.setChecked(True)
+    assert w.apply()
+    assert col.recording.sound_only == "flac" and col.recording.mic_files

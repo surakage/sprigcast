@@ -255,6 +255,17 @@ def test_leaves_drops_land_anywhere_on_a_tall_sprig_row():
 
     view.dropEvent(Drop(tall.top() + tall.height() * 0.7))  # Cam dropped on the lower half of the sprig
     assert moved == [(0, 1)]
+    # One row down, dropped on the upper half of the row below: it goes below that row too (PC build 6: these
+    # did nothing), and dropped on its own row it stays.
+    moved.clear()
+    view.dropEvent(Drop(tall.top() + tall.height() * 0.3))
+    assert moved == [(0, 1)]
+    cam = view.visualItemRect(view.item(0))
+    view.dropEvent(Drop(cam.top() + cam.height() * 0.8))
+    assert moved == [(0, 1)]
+    view.setCurrentRow(2)  # Chat, going up onto the sprig's lower half: above it
+    view.dropEvent(Drop(tall.top() + tall.height() * 0.7))
+    assert moved == [(0, 1), (2, 1)]
 
 
 def test_live_never_shows_the_empty_card_of_a_bloom_picked_in_build(tmp_path, monkeypatch):

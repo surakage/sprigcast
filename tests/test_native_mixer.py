@@ -276,3 +276,35 @@ def test_the_clocked_mixer_mixes_on_its_own(player_lib):  # noqa: F811
             m.tick(1)  # it keeps its own time
     finally:
         m.close()
+
+
+def test_a_sound_system_pause_is_not_choppy_sound():
+    """PipeWire restarting gave nothing for about 2 s: that's a pause, not "delivers only ~38,000 of 48,000 (choppy
+    sound)" (Lichen, 0.6 build 5)."""
+    from sprigcast.audio.native_mixer import SlowDevice
+
+    watch, said, frames, t = SlowDevice(), [], 0, 0.0
+    for _ in range(50):  # 5 s at the full rate
+        t += 0.1
+        frames += 4800
+        said.append(watch.feed(t, frames, 48000))
+    for _ in range(20):  # 2 s of nothing
+        t += 0.1
+        said.append(watch.feed(t, frames, 48000))
+    for _ in range(120):  # 12 s at the full rate again
+        t += 0.1
+        frames += 4800
+        said.append(watch.feed(t, frames, 48000))
+    assert "paused" in said and "started" not in said and "reopen" not in said
+    assert 1.9 <= watch.paused_s <= 2.2
+
+
+def test_choppy_sound_is_still_said():
+    from sprigcast.audio.native_mixer import SlowDevice
+
+    watch, said, frames, t = SlowDevice(), [], 0, 0.0
+    for _ in range(150):  # 15 s at about 75%
+        t += 0.1
+        frames += 3600
+        said.append(watch.feed(t, frames, 48000))
+    assert "reopen" in said  # slow: said, then opened again

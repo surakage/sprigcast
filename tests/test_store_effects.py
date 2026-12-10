@@ -837,3 +837,13 @@ def test_switching_a_barrel_roll_on_plays_it_again(added, app):
         dialog.deleteLater()
     api.run("roll.spin", {"source": "Cam"})  # a trigger still rolls each time
     assert run() == first + 3
+
+
+def test_an_empty_picture_folder_lists_nothing(tmp_path, monkeypatch):
+    """Sponsors and Slide show with no folder picked: never the working folder's pictures (Path("") is ".")."""
+    from sprigcast.store import slide_show, sponsors
+
+    (tmp_path / "sheet.png").write_bytes(b"x")
+    monkeypatch.chdir(tmp_path)
+    assert sponsors.banners_in("") == [] and slide_show.pictures_in("") == []
+    assert sponsors.banners_in(str(tmp_path)) == [tmp_path / "sheet.png"]

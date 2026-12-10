@@ -8,6 +8,7 @@ import sys
 import time
 
 import numpy as np
+import pytest
 
 from sprigcast.core import systems
 from sprigcast.sources import audio, mac_desktop_sound
@@ -66,6 +67,7 @@ def test_the_default_leaves_sprigcast_out_on_a_mac(monkeypatch):
 
 def test_the_mac_sound_fills_the_buffer_at_48khz(tmp_path, monkeypatch):
     seen = _helper(tmp_path, monkeypatch)
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
     monkeypatch.setattr(sys, "platform", "darwin")
     source = audio.DesktopAudioSource("desk", {"device": "default"})
     source.start()
@@ -120,3 +122,119 @@ def test_one_apps_sound_on_a_mac(tmp_path, monkeypatch):
     _helper(tmp_path, monkeypatch, code=8)
     with pytest.raises(RuntimeError):
         mac_desktop_sound.AppCapture({500}, "Spotify", "music")
+
+
+def test_sprigcast_and_every_program_it_started_are_left_out(monkeypatch):
+    """The Mac echoed SprigCast's own listening (Maple, 0.6 build 5): its children are left out too."""
+    from sprigcast.core import processes
+
+    own = os.getpid()
+    running = [processes.Running(own, 1, "python", 0), processes.Running(700, own, "QtWebEngineProcess", 0),
+               processes.Running(701, 700, "helper", 0), processes.Running(800, 1, "Music", 0)]
+    monkeypatch.setattr(processes, "snapshot", lambda: running)
+    assert mac_desktop_sound.left_out() == sorted([own, 700, 701])
+
+    def broken():
+        raise OSError("no ps")
+
+    monkeypatch.setattr(processes, "snapshot", broken)
+    assert mac_desktop_sound.left_out() == [own]
+
+
+AGAIN_FAKE = '''#!{python}
+import os, struct, sys
+args = sys.argv[1:]
+open({seen!r}, "a").write(" ".join(args) + "\\n")
+sys.stderr.write("format 48000 2\\n"); sys.stderr.flush()
+sys.stdout.buffer.write(struct.pack("<9600f", *([0.25] * 9600))); sys.stdout.flush()
+if not os.path.exists({flag!r}):
+    open({flag!r}, "w").write("1")
+    sys.stderr.write("again: a process left out started playing sound\\n"); sys.stderr.flush()
+    sys.exit(9)
+sys.stdin.read()
+'''
+
+
+def test_the_helper_starts_again_at_once_when_sprigcast_begins_to_play(tmp_path, monkeypatch):
+    path, seen, flag = tmp_path / "SprigCastDesktopAudio", tmp_path / "args.txt", tmp_path / "flag"
+    path.write_text(AGAIN_FAKE.format(python=sys.executable, seen=str(seen), flag=str(flag)))
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv(mac_desktop_sound.ENV, str(path))
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    started = time.monotonic()
+    source.start()
+    try:
+        assert _wait(lambda: seen.exists() and len(seen.read_text().splitlines()) == 2, 5)
+        assert time.monotonic() - started < audio.RETRY_SECONDS  # no retry wait
+        assert _wait(lambda: source.status == "capturing everything but SprigCast")
+    finally:
+        source.stop()
+
+
+def test_a_program_sprigcast_starts_later_is_left_out_too(tmp_path, monkeypatch):
+    seen = _helper(tmp_path, monkeypatch)
+    own = os.getpid()
+    pids = [[own]]
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: pids[0])
+    monkeypatch.setattr(mac_desktop_sound, "LOOK_S", 0.1)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    source.start()
+    try:
+        assert _wait(lambda: seen.exists() and seen.read_text() == f"--exclude-pid {own}")
+        pids[0] = sorted([own, 4242])  # SprigCast started a sound player that stays
+        assert _wait(lambda: seen.read_text() == " ".join(f"--exclude-pid {p}" for p in sorted([own, 4242])), 5)
+    finally:
+        source.stop()
+
+
+def test_the_engine_is_handed_the_helper_and_its_left_out_list(tmp_path, monkeypatch):
+    """Engine list item 6: the engine runs the helper (capture.cpp "helper" device) and its sound goes straight into
+    the mix. Asked every mix block, so programs SprigCast starts later are looked for on a thread of their own and
+    join the list once seen twice (the engine then starts the helper again with them left out)."""
+    from sprigcast.sprigcore import OTHERS
+
+    _helper(tmp_path, monkeypatch)
+    own = os.getpid()
+    pids = [[own]]
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: pids[0])
+    monkeypatch.setattr(mac_desktop_sound, "LOOK_S", 0.05)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    assert source.engine_reads_here
+    device, kind = source.native_capture()
+    helper = os.environ[mac_desktop_sound.ENV]
+    assert kind == OTHERS and device == f"helper\t{helper}\t--exclude-pid\t{own}"
+    pids[0] = [own, 4242]
+    assert _wait(lambda: "4242" in source.native_capture()[0], 3)
+    assert source.native_capture()[0].endswith("\t".join(f"--exclude-pid\t{p}" for p in sorted([own, 4242])))
+    monkeypatch.setenv(mac_desktop_sound.ENGINE_OFF, "1")
+    with pytest.raises(RuntimeError):
+        source.native_capture()  # Python runs the helper, as before
+    assert not audio.DesktopAudioSource("desk", {"device": "BlackHole 2ch"}).engine_reads_here
+
+
+def test_pythons_helper_closes_when_the_engine_takes_it(tmp_path, monkeypatch):
+    seen = _helper(tmp_path, monkeypatch)
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(audio, "ENGINE_FIRST_WAIT", 0.0, raising=False)
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    source.start()
+    try:
+        assert _wait(lambda: len(source.ring) >= 4000), source.status
+        source.engine_captures(True)
+        assert _wait(lambda: not _helper_running(seen), 5)
+        source.engine_captures(False)
+        assert _wait(lambda: source.status == "capturing everything but SprigCast")
+    finally:
+        source.stop()
+
+
+def _helper_running(seen) -> bool:
+    import subprocess
+
+    out = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
+    return any("SprigCastDesktopAudio" in line and "python" in line for line in out.splitlines())

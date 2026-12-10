@@ -184,3 +184,24 @@ def test_rnnoise_runs_in_the_engine():
         assert sound.filters[0][0] == sprigcore.FILTER_GRAPH and "arnndn\tm='" in sound.filters[0][2]
     finally:
         mixer._engine.close()
+
+
+def test_the_rnnoise_model_is_looked_up_once(monkeypatch):
+    """The sound thread asks for it: the file check (slow on a busy hard drive) runs only the first time."""
+    from importlib import resources
+
+    from sprigcast.core import filters
+
+    filters.rnnoise_model.cache_clear()
+    looks = []
+    real = resources.files
+
+    def files(package):
+        looks.append(package)
+        return real(package)
+
+    monkeypatch.setattr(resources, "files", files)
+    first = filters.rnnoise_model()
+    assert filters.rnnoise_model() == first
+    assert len(looks) <= 1
+    filters.rnnoise_model.cache_clear()
