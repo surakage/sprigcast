@@ -27,10 +27,53 @@ _server = None
 
 KIND_KEY = "phone_kind"  # settings: "camera" (or missing: leaves made before) or "screen" (user 2026-12-09, Briar)
 SCREEN = "screen"
+TEST_S = 8.0  # Test Phone: how long it watches the phone
 
 
 def is_phone(config) -> bool:
     return config.kind == "browser" and bool((config.settings or {}).get("phone"))
+
+
+def on_air_codes(col, sending: bool) -> set[str]:
+    """The codes of Phone leaves showing in a bloom on air now (sprigs too), while live or recording: their
+    phones show On Air (phone.tally, phone.cameras onAir)."""
+    if not sending:
+        return set()
+    from sprigcast.plugin_hooks import on_air_sources
+
+    shown = on_air_sources(col)
+    return {s.settings["phone"] for s in col.sources if is_phone(s) and s.id in shown}
+
+
+def blooms_of(col, source_ids) -> dict[str, str]:
+    """For the companion app's leaf cards (phone.cameras bloom): the bloom each of these sources shows in, by name.
+    A bloom on air showing it wins; else the first bloom in the list holding it, however deep in sprigs. Sources in
+    no bloom are left out. Each bloom and sprig is walked once per bloom (as plugin_hooks._walk_on_air)."""
+    wanted = set(source_ids)
+    if not wanted:
+        return {}
+    configs = {s.id: s for s in col.sources}
+    scenes = {s.id: s for s in col.scenes}
+    on_air = [scenes[i] for i in col.active_scenes.values() if i in scenes]
+    blooms = on_air + [s for s in col.scenes if s.kind == "show" and s not in on_air]
+    found: dict[str, str] = {}
+    for bloom in blooms:
+        stack, walked = [bloom], set()
+        while stack and len(found) < len(wanted):
+            scene = stack.pop()
+            if scene is None or scene.id in walked:
+                continue
+            walked.add(scene.id)
+            for item in scene.items:
+                if item.source in wanted and item.source not in found:
+                    found[item.source] = bloom.name
+                config = configs.get(item.source)
+                part = col.part_of(config) if config is not None else None
+                if part is not None:
+                    stack.append(col.shape_for(part, scene.canvas))
+        if len(found) == len(wanted):
+            break
+    return found
 
 
 def phone_kind(settings: dict[str, Any] | None) -> str:
@@ -436,6 +479,25 @@ class PhoneDialog(CardDialog):
             from sprigcast.core import workers
 
             self._wall = workers.run(firewall.look, name="firewall-look")
+        # Test Phone: picture, sound, sync and turning in one go (a phone streaming to the engine)
+        self.test = QPushButton(tt("Test Phone"))
+        self.test.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.test.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test.setAutoDefault(False)
+        self.test.setToolTip(tr("Watches the phone for {s} seconds. Turn it once while it does.", s=int(TEST_S)))
+        self.test.clicked.connect(self._start_test)
+        self.test.hide()
+        right.addWidget(self.test, 0, Qt.AlignmentFlag.AlignLeft)
+        self.result = QLabel()
+        self.result.setWordWrap(True)
+        self.result.setTextFormat(Qt.TextFormat.RichText)
+        self.result.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
+        self.result.hide()
+        right.addWidget(self.result)
+        self._test = None  # a PhoneTest running, and when it ends
+        self._test_ends = 0.0
+        self._test_timer = QTimer(self, interval=500)
+        self._test_timer.timeout.connect(self._test_tick)
         right.addStretch(1)
 
         if url:
@@ -469,6 +531,13 @@ class PhoneDialog(CardDialog):
             box.setText(digit)
         self.note.setVisible(not on and bool(self.address.text()) and self.qr.isVisibleTo(self))
         self.forget.setVisible(srv.paired(self.code))
+        from sprigcast.sources import phone_stream
+
+        h = phone_stream.health(self.view.source_id) if on else None
+        if h is not None:  # the engine reads the phone's own stream: how it's coming, measured
+            self.status.setText(phone_stream.health_words(h))
+            self.status.setToolTip(tr("The ms is how long SprigCast holds the phone's pictures before showing them."))
+        self.test.setVisible(h is not None and self._test is None)
         self._show_wall(on)
 
     def _show_wall(self, on: bool) -> None:
@@ -512,6 +581,43 @@ class PhoneDialog(CardDialog):
             self.wall.setText(tr("Asked Windows to let phones in. Scan the code again once it's done."))
             self.wall_fix.hide()
             self._wall = workers.run(_look_after, name="firewall-look")
+
+    def _start_test(self) -> None:
+        from sprigcast.sources import phone_stream
+
+        self._test = phone_stream.PhoneTest()
+        self._test_ends = time.monotonic() + TEST_S
+        self.test.hide()
+        self.result.setText(tr("Testing for {s} seconds. Turn your phone once now.", s=int(TEST_S)))
+        self.result.show()
+        self._test_timer.start()
+
+    def _test_tick(self) -> None:
+        from sprigcast.sources import phone_stream
+
+        test = self._test
+        if test is None:
+            self._test_timer.stop()
+            return
+        stream = phone_stream.for_source(self.view.source_id)
+        test.take(phone_stream.health(self.view.source_id), stream.size if stream is not None else None)
+        if time.monotonic() < self._test_ends:
+            return
+        self._test_timer.stop()
+        self._test = None
+        self._show_test(test.lines())
+        self._look()
+
+    def _show_test(self, lines: list[tuple[bool | None, str]]) -> None:
+        from html import escape
+
+        def mark(fine):
+            colour, sign = (theme.ACCENT, "●") if fine else (theme.MUTED, "○") if fine is None else (theme.WARN, "▲")
+            return f'<span style="color: {colour};">{sign}</span>'
+
+        rows = "".join(f"<div>{mark(fine)}&nbsp; {escape(words)}</div>" for fine, words in lines)
+        self.result.setText(rows)
+        self.result.show()
 
     def _forget(self) -> None:
         server().forget(self.code)
