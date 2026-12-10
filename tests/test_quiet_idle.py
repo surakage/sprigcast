@@ -57,3 +57,14 @@ def test_off_switch_repaints_every_frame(view, monkeypatch):
     view.set_frame(_picture(8, 8, 1), 8, 8)
     view.set_frame(_picture(8, 8, 1), 8, 8)
     assert len(view.asked) == 2
+
+
+def test_a_held_picture_paints_when_it_comes_again(view, monkeypatch):
+    from sprigcast.app import theme
+
+    monkeypatch.setattr(theme, "bursting", lambda: True)
+    view.set_frame(_picture(8, 8, 1), 8, 8)
+    assert not view.asked
+    monkeypatch.setattr(theme, "bursting", lambda: False)
+    view.set_frame(_picture(8, 8, 1), 8, 8)  # the same picture, never painted: paints now
+    assert len(view.asked) == 1

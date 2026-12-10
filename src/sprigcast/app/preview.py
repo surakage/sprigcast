@@ -231,6 +231,7 @@ class Preview(QWidget):
         # paintEvent fills every pixel, so Qt needn't paint what's behind: without this each frame (30-60 a second)
         # also repainted the main window, the stage card and both splitters under it (6 paints a frame, 2026-12-03)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self._held = False  # the picture shown was kept but not painted yet (a pop-up was being made)
         self.same_frames = 0  # pictures skipped because nothing on the canvas changed (U2)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         # paintEvent fills the whole widget, so the cards and pages behind it needn't repaint with every frame: they
@@ -242,7 +243,7 @@ class Preview(QWidget):
     def set_frame(self, data: bytes, width: int, height: int, canvas_size: tuple[int, int] | None = None) -> None:
         """An image of the canvas; it may be smaller than the canvas (shrunk to fit on screen)."""
         fmt = QImage.Format.Format_RGBA8888_Premultiplied if self.transparent else QImage.Format.Format_RGBA8888
-        if same_picture(self._image, self._image_data, data, width, height, fmt):
+        if not self._held and same_picture(self._image, self._image_data, data, width, height, fmt):
             # Nothing on the canvas moved (U2, quiet when idle): no copy, no repaint. Overlays (selection, guides,
             # zoom bar) ask for their own repaint.
             self.aspect = canvas_size or (width, height)
@@ -258,7 +259,8 @@ class Preview(QWidget):
             self._image_data = None
             self._image = kept_copy(own, data, width, height, fmt)
         self.aspect = canvas_size or (width, height)  # editing works in canvas pixels, whatever the image size
-        if not theme.bursting():  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC)
+        self._held = theme.bursting()  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC),
+        if not self._held:  # even when it's the same picture (it was never painted)
             self.update()
 
     def set_inner_frame(self, data: bytes, width: int, height: int) -> None:
