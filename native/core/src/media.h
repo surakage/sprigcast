@@ -16,6 +16,8 @@ struct MediaDue {
     void *texture = nullptr;            // ID3D11Texture2D on the engine's device (media_card): NV12, `slice`
     unsigned slice = 0;
     std::shared_ptr<const void> keep;   // holds `data` for as long as the caller needs it
+    int turn = 0;                       // quarter turns clockwise that stand it upright (phone_turn.h)
+    int pic_w = 0, pic_h = 0;           // the picture's laid-out size as it comes (not turned)
 };
 
 // The player behind a handle, kept alive for as long as the pointer is held (the handle may be destroyed).
