@@ -9,12 +9,13 @@
 #include <cstring>
 #include <vector>
 
+#include "simd_rows.h"  // (outside the unnamed namespace below, or MSVC sees two "sc"s)
+
 using namespace sc;
 
 namespace {
 
 #include "shader_repack.h"
-#include "simd_rows.h"
 
 struct RepackConstants {
     int width, height;
