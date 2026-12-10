@@ -255,7 +255,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.checkUpdates` | Look for a newer SprigCast now, as Check for updates does. Answers `available`, `version` (the newer one, else null) and `current`. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off). Send it on its own, not as a step. | none |
 | `app.info` | Version, API version, the shapes that are on, each canvas's size, event groups and features. | none |
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
-| `app.stats` | Frames per second, render time and memory. | none |
+| `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second. | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
 | `plugins.simulate` | Show a made-up event on a plugin leaf, as its Simulate button does. Nothing is sent to a platform or chat and no count changes. | `source`, `simulation` ("twitch:follow") |
 | `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers. | `source` |
