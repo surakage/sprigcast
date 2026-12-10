@@ -16,6 +16,7 @@ import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
+import 'package:sprigcast_companion/whats_new.dart';
 
 import 'fake_sprigcast.dart';
 
@@ -170,7 +171,8 @@ void main() {
   final shots = Platform.environment['SHOTS'];
 
   setUpAll(() async {
-    FlutterSecureStorage.setMockInitialValues({});
+    // What's New already seen, so it doesn't cover the tabs (whats_new_test.dart checks the sheet itself)
+    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id});
     await loadFonts();
   });
 
