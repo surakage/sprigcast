@@ -339,6 +339,49 @@ def test_a_phone_stream_in_hevc_shows_and_turns(devices):
                 s.close()
 
 
+def test_the_report_says_how_far_behind_its_picture_the_phones_sound_plays(devices, caplog):
+    """Picture and sound on the stream's one clock (next-level phone item 2): while the leaf is shown and heard, the
+    10 s report says how far behind its picture the sound plays, so lip sync can be checked from a log."""
+    import re
+    import threading
+
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = None
+    stop = threading.Event()
+    try:
+        server, conn = _open(player)
+        pieces = [_ts(320, 176, 30, 120, start=30 * i) for i in range(12)]
+
+        def send():
+            for piece in pieces:  # a second of stream each second, as a phone sends it (in bursts)
+                if stop.is_set():
+                    return
+                conn.sendall(piece)
+                time.sleep(1.0)
+
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        lines = []
+        end = time.monotonic() + 14
+        with caplog.at_level("INFO", logger="sprigcast.native"):
+            while time.monotonic() < end and not lines:
+                player.read_audio(960)  # heard, as the mixer asks
+                player.video_frame()  # shown, as the engine asks
+                time.sleep(0.02)
+                sprigcore.drain_log()
+                lines = [r.getMessage() for r in caplog.records if "behind its picture" in r.getMessage()]
+        assert lines, "no lip sync in the phone's sound report"
+        found = re.search(r"about (-?\d+) ms behind its picture \(at most (-?\d+) ms\)", lines[0])
+        assert found, lines[0]
+        assert -200 <= int(found.group(1)) <= 1500 and int(found.group(2)) <= 1500, lines[0]
+    finally:
+        stop.set()
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()
+
+
 def _crc32_mpeg(data: bytes) -> int:
     crc = 0xFFFFFFFF
     for b in data:
