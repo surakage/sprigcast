@@ -18,6 +18,7 @@
 #include "turn_hold.h"
 #include "compose_math.h"
 #include "frame_budget.h"
+#include "power.h"
 #include "marquee.h"
 #include "gl_internal.h"
 #include "media.h"
@@ -556,6 +557,7 @@ struct sc_engine {
     int fault = 0;
     sc_engine_stats stats{};
     sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    sc::PowerWatch power;    // the frame thread's (power.h): battery and heat
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
@@ -1650,6 +1652,10 @@ void tick(sc_engine &e) {
         log_line(e.hung_at_wake.exchange(false) ? SC_LOG_INFO : SC_LOG_WARNING, line);
     }
     const int sources = e.dev ? static_cast<int>(e.dev->comp.sources.size()) : 0;  // the frame thread's own
+    if (e.power.poll(seconds)) {  // on battery or hot: previews slower (power.h); the stream is unchanged
+        e.budget.set_floor(e.power.floor());
+        log_line(SC_LOG_INFO, e.power.what());
+    }
     {
         std::lock_guard<std::mutex> lock(e.state);
         sc_engine_stats &s = e.stats;

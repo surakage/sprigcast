@@ -95,15 +95,19 @@ class FrameBudget {
         return false;
     }
 
-    // A preview's most pictures a second (0 = as many as frames) with this step's cap applied.
+    // A preview's most pictures a second (0 = as many as frames) with this step's cap applied, or the floor's when
+    // that is lower (power.h: on battery, or hot).
     int cap(int max_fps) const {
-        const int c = CAP_FPS[step_];
+        const int c = CAP_FPS[std::max(step_, floor_)];
         if (!c) return max_fps;
         return max_fps > 0 ? std::min(max_fps, c) : c;
     }
 
-    int step() const { return step_; }
-    int cap_fps() const { return CAP_FPS[step_]; }
+    int step() const { return step_; }  // the budget's own (frames running long), never the floor
+    int cap_fps() const { return CAP_FPS[std::max(step_, floor_)]; }  // previews' cap now, whatever the reason
+    // The least step whatever the frames take (power.h): 0 none, 1 at most 30 a second, 2 at most 15.
+    void set_floor(int floor) { floor_ = std::clamp(floor, 0, STEPS); }
+    int floor() const { return floor_; }
     const std::string &what() const { return what_; }
     double last_avg_ms() const { return last_avg_; }
     bool on() const { return on_; }
@@ -111,7 +115,7 @@ class FrameBudget {
 
   private:
     bool on_ = true;
-    int step_ = 0;
+    int step_ = 0, floor_ = 0;
     double window_start_ = -1, sum_ms_ = 0, last_avg_ = 0;
     uint64_t frames_ = 0, late_ = 0;
     double calm_since_ = -1, calm_s_ = CALM_S, stepped_down_at_ = -1e9;

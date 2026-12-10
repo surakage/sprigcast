@@ -7,6 +7,7 @@
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
 #include "frame_budget.h"
+#include "power.h"
 #include "internal.h"
 #include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
@@ -584,6 +585,7 @@ struct sc_engine {
     uint64_t detach_asked = 0, detach_done = 0;
     sc_engine_stats stats{};
     sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
+    sc::PowerWatch power;    // the frame thread's (power.h): battery and heat
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
@@ -2111,6 +2113,10 @@ void tick(sc_engine &e) {
     if (e.dev) {
         std::lock_guard<std::mutex> lock(e.dev->lock);
         sources = static_cast<int>(e.dev->comp.sources.size());
+    }
+    if (e.power.poll(seconds)) {  // on battery or hot: previews slower (power.h); the stream is unchanged
+        e.budget.set_floor(e.power.floor());
+        log_line(SC_LOG_INFO, e.power.what());
     }
     {
         std::lock_guard<std::mutex> lock(e.state);

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -76,3 +77,43 @@ def test_the_off_switch_keeps_previews_as_they_are(tmp_path):
     out = subprocess.run([str(tmp_path / "d")], check=True, capture_output=True, text=True,
                          env={"SPRIGCAST_NO_FRAME_BUDGET": "1"}).stdout.splitlines()
     assert out == ["cap 60 0 5"]
+
+
+POWER_DRIVER = r"""
+#include "frame_budget.h"
+#include "power.h"
+#include <cstdio>
+int main() {
+    sc::FrameBudget b;
+    sc::PowerWatch p;
+    std::printf("now %d\n", sc::power_now() & ~(sc::POWER_BATTERY | sc::POWER_HOT));
+    std::printf("plugged %d %d %d\n", b.cap(60), b.cap(0), b.cap_fps());
+    if (p.set(sc::POWER_BATTERY)) b.set_floor(p.floor());
+    std::printf("battery %d %d %d %d | %s\n", b.cap(60), b.cap(0), b.cap(24), b.step(), p.what().c_str());
+    if (p.set(sc::POWER_BATTERY | sc::POWER_HOT)) b.set_floor(p.floor());
+    std::printf("hot %d %d | %s\n", b.cap(60), b.cap_fps(), p.what().c_str());
+    std::printf("same %d\n", p.set(sc::POWER_BATTERY | sc::POWER_HOT) ? 1 : 0);
+    if (p.set(0)) b.set_floor(p.floor());
+    std::printf("back %d %d | %s\n", b.cap(60), b.cap_fps(), p.what().c_str());
+    return 0;
+}
+"""
+
+
+def test_on_battery_or_hot_previews_slow_down_and_come_back(tmp_path):
+    """Next-level engine item 10: on battery previews show at most 30 pictures a second, hot at most 15, and back
+    to their own speed when plugged in and cool; the budget's own step (frames running long) is left alone."""
+    compiler = shutil.which("g++")
+    if compiler is None or sys.platform == "darwin":
+        pytest.skip("no g++ (a Mac's power_now is Objective-C++, built with the engine)")
+    (tmp_path / "driver.cpp").write_text(POWER_DRIVER)
+    exe = tmp_path / "driver"
+    subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(CORE), str(tmp_path / "driver.cpp"),
+                    str(CORE / "power.cpp"), "-o", str(exe)], check=True)
+    lines = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.splitlines()
+    assert lines[0] == "now 0"  # this PC's answer has no other bits
+    assert lines[1] == "plugged 60 0 0"
+    assert lines[2].startswith("battery 30 30 24 0 | engine: on battery; previews show at most 30")
+    assert lines[3].startswith("hot 15 15 | engine: the computer says it is getting hot")
+    assert lines[4] == "same 0"
+    assert lines[5].startswith("back 60 0 | engine: plugged in and cool again")
