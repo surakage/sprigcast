@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -49,6 +50,15 @@ VIEW_PORT = 4467  # the leaf's own page (HTTP, this PC only)
 MAX_SDP = 64 * 1024
 STREAM_CAPS = {"stream": ["mpegts-hevc", "mpegts-h264"], "audio": ["aac"], "maxLongSide": 1920, "fps": 60}  # what a phone may send to /stream (Oak's engine reads it)
 # Best first: HEVC is about half the bits of H.264 at the same look (the engine reads both, turns included: Oak PR 1498).
+
+
+def stream_caps() -> dict:
+    """STREAM_CAPS, plus "rotation": the engine reads the phone's turn notes (native/core/src/phone_turn.h), so the
+    phone sends its pictures as its screen makes them and only says which way it is turned (no new size, so no
+    encoder restart, on a turn). SPRIGCAST_NO_PHONE_TURN_NOTES=1 leaves it out: the phone turns them itself."""
+    if os.environ.get("SPRIGCAST_NO_PHONE_TURN_NOTES", "") not in ("", "0"):
+        return dict(STREAM_CAPS)
+    return {**STREAM_CAPS, "rotation": ["sprg1"]}
 STREAM_PIECE = 64 * 1024  # the most read from the phone at once
 # A refused /stream: the answer is sent, then up to this much of what the phone already sent is read (for at most
 # REFUSE_DRAIN_S) before closing. Closing with its bytes unread made the system send a reset instead, so the iPhone
@@ -862,7 +872,7 @@ def _handler(server: PhoneServer, phone: bool):
                         session.seen = time.monotonic()
                     ready = known and what == "answer" and session.answer_id == after and session.answer
                 if known and what == "caps":  # what this SprigCast takes at /stream (Hawthorn, Briar)
-                    self._send(200, json.dumps(STREAM_CAPS).encode(), "application/json")
+                    self._send(200, json.dumps(stream_caps()).encode(), "application/json")
                     return
                 if known and what == "health":  # how far behind the engine side is, so the phone can ease off
                     with server.lock:
