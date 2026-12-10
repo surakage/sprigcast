@@ -612,8 +612,10 @@ def test_a_replay_saved_by_hand_shows_the_windows_saved_note(ir, app, monkeypatc
 
     window = Window()
     window.show()
-    # (only this window: one an earlier test left open, with its own _saved_note, was found first on CI)
-    monkeypatch.setattr(QApplication, "topLevelWidgets", staticmethod(lambda: [window]))
+    # (main's full run: a window left over from another test, hidden, was told instead) only windows on screen
+    hidden = Window()
+    hidden.said = []  # its own list: a note told to it is not counted as told to the window
+    monkeypatch.setattr(QApplication, "topLevelWidgets", staticmethod(lambda: [hidden, window]))
     ir._saved_note({"file": "/clips/Replay.mkv"})
     ir._saved_note({"file": "", "error": "disk full"})
     assert window.said[0] == ("Replay saved", {"file": "/clips/Replay.mkv"})
