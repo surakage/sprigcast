@@ -4590,5 +4590,17 @@
  "Couldn't go back to stable": "Impossible de revenir à la stable",
  "No stable version was found.": "Aucune version stable trouvée.",
  "Go back to SprigCast {label}": "Revenir à SprigCast {label}",
+ "Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.": "Le Sonomètre montre à quel volume sonne votre stream face à un objectif Podcast ou YouTube, et quoi monter ou baisser.",
+ "Loudness Meter": "Sonomètre",
+ "Loudness Meter…": "Sonomètre…",
+ "Target": "Objectif",
+ "Podcast -16": "Podcast -16",
+ "YouTube -14": "YouTube -14",
+ "LUFS, last 3 seconds": "LUFS, 3 dernières secondes",
+ "Start Over": "Recommencer",
+ "Clear the reading since the meter opened, and measure from now": "Efface la mesure depuis l'ouverture du sonomètre et mesure à partir de maintenant",
+ "Now: {value}": "Maintenant : {value}",
+ "Since opened: {value}": "Depuis l'ouverture : {value}",
+ "Nothing heard yet": "Rien d'entendu pour l'instant",
  "Stream Doctor": "Docteur du stream"
 }

@@ -125,11 +125,36 @@ jobs:
   # macOS and Linux: the compositor in OpenGL (docs/native-engine.md "Mac and Linux", step 2). Linux draws the golden
   # pictures on Mesa's software OpenGL with no screen; the Mac builds with Apple's compiler and draws them too when
   # the runner gives it an OpenGL context.
+  opengl-systems:  # which systems this run needs: the macOS runner queue is long, so a Mac only joins when the engine itself changes (native/core, sprigcore.py, render)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          mac=yes
+          if [ -n "$PR" ]; then  # a pull request: only if it changes the engine
+            files=$(for page in $(seq 1 30); do
+              got=$(gh api "repos/${{ github.repository }}/pulls/$PR/files?per_page=100&page=$page" --jq '.[].filename') || exit 1
+              [ -z "$got" ] && break; echo "$got"; done)
+            echo "$files" | grep -Eq '^(native/core/|src/sprigcast/sprigcore\.py|src/sprigcast/render/|\.github/workflows/core\.yml)' || mac=no
+          fi
+          if [ "$mac" = yes ]; then os='["ubuntu-24.04","macos-latest"]'; else os='["ubuntu-24.04"]'; fi
+          echo "Mac runner: $mac"; echo "os=$os" >> "$GITHUB_OUTPUT"
+
   opengl:
+    needs: opengl-systems
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: ${{ fromJSON(needs.opengl-systems.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:

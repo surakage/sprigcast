@@ -892,3 +892,28 @@ def test_the_video_encoder_switches_mid_recording_and_nothing_drops(player_lib, 
         writer.close()
     with av.open(str(path)) as f:
         assert len(list(f.decode(video=0))) == 60
+
+
+@pytest.mark.parametrize("big", ["", "1"])
+def test_big_writes_make_the_same_files_and_seek_back_for_the_index(player_lib, tmp_path, monkeypatch, big):  # noqa: F811
+    """N20: recordings go to the disk in 4 MB steps with room reserved ahead (kinder to a hard disk). A file whose
+    index is written back at the start (MP4 faststart reads the file again and moves it) and one written straight
+    through come out whole and the right size, with and without SPRIGCAST_NO_BIG_WRITES."""
+    monkeypatch.setenv("SPRIGCAST_NO_BIG_WRITES", big)
+    for name, options in (("faststart.mp4", {"movflags": "+faststart"}), ("plain.mkv", None)):
+        path = tmp_path / name
+        writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_options={"preset": "ultrafast"},
+                                  audio_tracks=1, queue_frames=120, container_options=options)
+        try:
+            for n in range(90):
+                assert writer.video(nv12(16 + 2 * n), n) == sprigcore.SC_OK
+                writer.audio(np.zeros((1600, 2), np.float32), 0)
+            stats = finished(writer)
+            assert stats.state_name == "finished", stats.error_text
+        finally:
+            writer.close()
+        with av.open(str(path)) as f:
+            assert len(list(f.decode(video=0))) >= 89  # an MP4 may hide the first picture behind its edit list
+        assert path.stat().st_size < 4 << 20  # the reserved room isn't left in the file's size
+    data = (tmp_path / "faststart.mp4").read_bytes()
+    assert data.index(b"moov") < data.index(b"mdat")  # the index was moved to the front

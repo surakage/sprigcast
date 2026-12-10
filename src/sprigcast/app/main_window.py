@@ -4185,6 +4185,7 @@ class MainWindow(QMainWindow):
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
+        entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -10758,6 +10759,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.audio_split_window import open_audio_split
 
         open_audio_split(self)
+
+    def open_loudness(self) -> None:
+        """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
+        from sprigcast.app.loudness_window import open_loudness
+
+        open_loudness(self)
 
     def open_seeds(self) -> None:
         """Tools → Seeds."""

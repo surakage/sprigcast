@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 13+: the share's notification (Mute, Stop) only shows in the shade with this -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the chat bubble over games (ChatBubble.kt): only while the share is a single app -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Screen sharing: Android only allows it from a foreground service (with its notification). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
