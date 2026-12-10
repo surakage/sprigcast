@@ -264,6 +264,42 @@ class Link:
         raise TimeoutError(f"{action}: no answer in {wait:.0f} s ({last})")
 
 
+class Handed:
+    """SprigCast started through a launcher that returns at once (Windows explorer.exe, as a person opens it):
+    followed by the pid api.json names, with Popen's poll/wait/kill."""
+
+    def __init__(self, pid: int):
+        import psutil
+
+        self.pid, self._p = pid, psutil.Process(pid)
+
+    def poll(self):
+        import psutil
+
+        try:
+            return None if self._p.is_running() and self._p.status() != psutil.STATUS_ZOMBIE else 0
+        except psutil.Error:
+            return 0
+
+    def wait(self, timeout=None):
+        import psutil
+
+        try:
+            return self._p.wait(timeout)
+        except psutil.TimeoutExpired as exc:
+            raise subprocess.TimeoutExpired("SprigCast", timeout) from exc
+        except psutil.Error:
+            return 0
+
+    def kill(self) -> None:
+        import psutil
+
+        try:
+            self._p.kill()
+        except psutil.Error:
+            pass
+
+
 def close(proc, pid: int) -> None:
     """Closed as a person closes it where that's possible (Windows: WM_CLOSE, so it saves and leaves no crash
     mark), forced after 30 s; with its helpers."""
@@ -558,13 +594,23 @@ def _soak(args, restore: dict) -> int:
     log = open(out / "app-output.txt", "wb")  # noqa: SIM115 - open as long as SprigCast runs
     began = time.monotonic()
     proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
-    restore["_running"] = proc  # closed before anything is put back, whatever happens
+    # explorer.exe <SprigCast.exe>: opened as a person opens it (its own environment, no output); followed by the pid
+    # api.json names once it appears
+    handed = Path(command[0]).name.lower() == "explorer.exe"
+    restore["_running"] = None if handed else proc  # closed before anything is put back, whatever happens
     link = Link(config / "api.json", lambda: proc.poll() is None)
     try:
         while True:  # api.json appears once the API listens; the first answer can still take a while
-            if proc.poll() is not None:
+            if not handed and proc.poll() is not None:
                 raise ConnectionError("SprigCast closed while starting")
             if (config / "api.json").is_file():
+                if handed:
+                    try:
+                        proc = Handed(int(json.loads((config / "api.json").read_text(encoding="utf-8"))["pid"]))
+                    except (OSError, ValueError, KeyError, TypeError):
+                        time.sleep(1)  # still being written
+                        continue
+                    restore["_running"] = proc
                 break
             if time.monotonic() - began > 240:
                 raise TimeoutError("no api.json after 240 s")
