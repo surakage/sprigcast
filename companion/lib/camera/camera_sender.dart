@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_background/flutter_background.dart';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +43,7 @@ class CameraSender extends ChangeNotifier {
   /// A new reading: up at once, down gently, so the bar doesn't flicker.
   void heard(double? peak) {
     if (peak == null || !peak.isFinite) return;
+    if (muted) peak = 0;
     level.value = max(peak.clamp(0.0, 1.0), (level.value ?? 0) * 0.6);
   }
 
@@ -69,8 +69,10 @@ class CameraSender extends ChangeNotifier {
       level.value = null;
       paused = false;
     }
+    if (next == Sending.off || next == Sending.failed) muted = false;
     state = next;
     note = text;
+    if (_serviceOn) _service.invokeMethod('update', _serviceWords()).catchError((_) => null);
     notifyListeners();
   }
 
@@ -452,31 +454,73 @@ class CameraSender extends ChangeNotifier {
     }
   }
 
-  bool _backgroundReady = false;
+  /// The Android screen share's own foreground service (ShareService.kt): Android only shares a screen from one,
+  /// and its notification carries the share's line, timer, Mute and Stop (Petal's companion-ui-2 "shade").
+  static const _service = MethodChannel('sprigcast/shareService');
+  bool _serviceOn = false;
 
   Future<bool> _background(bool on) async {
     if (!screen || iPhone) return true;
     try {
       if (on) {
-        _backgroundReady =
-            _backgroundReady ||
-            await FlutterBackground.initialize(
-              androidConfig: const FlutterBackgroundAndroidConfig(
-                notificationTitle: 'SprigCast',
-                notificationText: 'Sharing your screen with SprigCast',
-                notificationImportance: AndroidNotificationImportance.normal,
-                enableWifiLock: true,
-                showBadge: false,
-                shouldRequestBatteryOptimizationsOff: false,
-              ),
-            );
-        return _backgroundReady && await FlutterBackground.enableBackgroundExecution();
+        _service.setMethodCallHandler(_onService);
+        _serviceOn = await _service.invokeMethod<bool>('start', _serviceWords()) == true;
+        return _serviceOn;
       }
-      if (FlutterBackground.isBackgroundExecutionEnabled) await FlutterBackground.disableBackgroundExecution();
+      if (_serviceOn) await _service.invokeMethod('stop');
+      _serviceOn = false;
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  Map<String, Object> _serviceWords() => {
+    'line': state == Sending.live
+        ? 'Phone Screen · Live in SprigCast'
+        : state == Sending.retrying
+        ? 'Phone Screen · Reconnecting'
+        : 'Phone Screen',
+    'liveSince': liveSince?.millisecondsSinceEpoch ?? 0,
+    'sound': mic && canMute,
+    'muted': muted,
+  };
+
+  /// Stop or Mute from the notification or the Quick Settings tile.
+  Future<void> _onService(MethodCall call) async {
+    if (call.method != 'action') return;
+    switch (call.arguments) {
+      case 'stop':
+        await stop();
+      case 'mute':
+        await mute(!muted);
+    }
+  }
+
+  /// The sound (mic, or the phone's sound for a screen) goes as silence while the picture keeps going.
+  bool muted = false;
+
+  /// Mute works on Android shares and WebRTC; an iPhone screen's sound comes from its extension.
+  bool get canMute => !(iPhone && screen);
+
+  Future<void> mute(bool on) async {
+    if (!canMute || on == muted) return;
+    muted = on;
+    PhoneLog.add('${screen ? 'screen' : 'camera'}: ${on ? 'muted' : 'unmuted'}');
+    try {
+      if (androidDirect) {
+        await _direct.invokeMethod('mute', {'on': on});
+      } else if (cameraDirect) {
+        await _camera.invokeMethod('mute', {'on': on});
+      } else {
+        for (final t in _stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+          t.enabled = !on;
+        }
+      }
+    } catch (_) {}
+    if (on) level.value = 0;
+    if (_serviceOn) _service.invokeMethod('update', _serviceWords()).catchError((_) => null);
+    notifyListeners();
   }
 
   Future<void> _connect() async {

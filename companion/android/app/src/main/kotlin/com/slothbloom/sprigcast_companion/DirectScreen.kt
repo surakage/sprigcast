@@ -92,6 +92,9 @@ object DirectScreen {
     private var rotation = -1
     private var baseUs = 0L
     private val main = Handler(Looper.getMainLooper())
+
+    /** Mute from the app or the notification: the phone's sound goes as silence, the screen keeps going. */
+    @Volatile var muted = false
     private var quietContext: Context? = null
 
     private fun tell(state: String, note: String, stopped: Boolean = false, forget: Boolean = false) =
@@ -152,6 +155,7 @@ object DirectScreen {
 
     @Synchronized
     fun stop() {
+        muted = false
         if (!running && projection == null) return
         running = false
         displayListener?.let { l -> displays?.unregisterDisplayListener(l) }
@@ -526,7 +530,7 @@ object DirectScreen {
                         if (soundRecord !== record) break
                         continue
                     }
-                    if (paused) java.util.Arrays.fill(pcm, 0, got, 0.toByte()) else headroom(pcm, got)
+                    if (paused || muted) java.util.Arrays.fill(pcm, 0, got, 0.toByte()) else headroom(pcm, got)
                     val us = System.nanoTime() / 1000 - got.toLong() * 1_000_000 / (rate * channels * 2)
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
