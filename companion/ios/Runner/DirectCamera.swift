@@ -129,6 +129,13 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
         return DispatchQueue.main.async { done(0, "SprigCast needs the camera. Allow it in Settings.") }
       }
       let start = {
+        DispatchQueue.main.async {
+          UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+          let now = UIDevice.current.orientation
+          self.queue.async {
+            if now.isPortrait || now.isLandscape { self.held = now }
+          }
+        }
         self.queue.async {
           if let problem = self.setUp() {
             return DispatchQueue.main.async { done(0, problem) }
@@ -255,8 +262,11 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
     let center = NotificationCenter.default
     UIDevice.current.beginGeneratingDeviceOrientationNotifications()
     observers.append(
-      center.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: nil) {
-        [weak self] _ in self?.queue.async { self?.turn() }
+      center.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        // UIDevice is read on the main thread (off it, it kept saying portrait: the camera never turned)
+        let held = UIDevice.current.orientation
+        self?.queue.async { self?.turn(held) }
       })
     observers.append(
       center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { _ in
@@ -271,17 +281,23 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
   }
 
   /// On [queue]: pictures come upright for the way the phone is held (flat or face-down keeps the last way).
-  private func turn() {
+  private var held: UIDeviceOrientation = .portrait  // the last way the phone was held (read on main)
+
+  private func turn(_ now: UIDeviceOrientation? = nil) {
+    if let now { held = now }
     guard let connection = videoConnection, connection.isVideoOrientationSupported else { return }
     let way: AVCaptureVideoOrientation
-    switch UIDevice.current.orientation {
+    switch held {
     case .portrait: way = .portrait
     case .portraitUpsideDown: way = .portraitUpsideDown
     case .landscapeLeft: way = .landscapeRight  // the device's left is the camera's right
     case .landscapeRight: way = .landscapeLeft
     default: return
     }
-    if connection.videoOrientation != way { connection.videoOrientation = way }
+    if connection.videoOrientation != way {
+      connection.videoOrientation = way
+      ShareLog.write("the phone turned: camera pictures now \(way == .portrait || way == .portraitUpsideDown ? "portrait" : "landscape")")
+    }
     if connection.isVideoMirroringSupported { connection.isVideoMirrored = false }  // viewers see the real way
   }
 
