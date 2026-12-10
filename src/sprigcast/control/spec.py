@@ -36,6 +36,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "all": {"type": "boolean"},
     "code": {"type": "string"},
     "battery": {"type": "object"},
+    "maxSide": {"type": "integer"},
+    "label": {"type": "string"},
     "kind": {"type": "string"},
     "state": {"type": ["string", "null"]},
     "expression": {"type": "string"},
@@ -104,7 +106,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
         "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs")},
     **{name: "boolean" for name in (
-        "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
+        "applied", "done", "dropped", "loop", "onAir", "onBreak", "paused", "playing", "restart", "running", "removed",
         "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
@@ -279,6 +281,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                             "fields": ["expression"]},
     "phone.keyframe": {"group": "phone", "about": "The engine just opened this Phone leaf's stream: the phone sends "
                        "a keyframe now (at most once a second per leaf).", "fields": ["code"]},
+    "phone.tally": {"group": "phone", "about": "A Phone leaf went on or off air (showing in a bloom on air while "
+                    "live or recording): the phone shows its On Air dot.", "fields": ["code", "onAir"]},
     "phone.health": {"group": "phone", "about": "How far behind this PC is taking a phone's stream, about once a "
                      "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health).",
                      "fields": ["code", "behindMs"]},
@@ -350,8 +354,12 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                          "home network), code (the leaf's code: phone.keyframe and phone.health name it), "
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
                                          "sending now), state, paired, streamCaps (what /stream takes, as /caps), battery "
-                                         "({pct, charging} as phone.update last said, or null)}"),
+                                         "({pct, charging} as phone.update last said, or null), onAir (showing in a "
+                                         "bloom on air while live or recording)}"),
                       ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)")],
+    "phone.thumb": [("jpeg", "string", "the picture, JPEG as base64"), ("width", "integer", "its width"),
+                    ("height", "integer", "its height")],
+    "stream.marker": [("ok", "boolean", "marked"), ("where", "array", "what got it: recording, twitch")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),

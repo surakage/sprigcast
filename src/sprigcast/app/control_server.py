@@ -295,6 +295,12 @@ class WindowHost:
     def mark_chapter(self, name: str = "") -> str | None:
         return self.w.mark_chapter(name)
 
+    def mark_moment(self, name: str = "") -> tuple[str | None, list[str]]:
+        return self.w.mark_moment(name)
+
+    def phone_thumb_later(self, source_id: str, max_side: int) -> Later:
+        return self.w._phone_thumb_later(source_id, max_side)
+
     def clips_ready(self) -> bool:
         return self.w.replay is not None
 

@@ -984,6 +984,19 @@
       }
     },
     {
+      "name": "phone.tally",
+      "group": "phone",
+      "about": "A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot.",
+      "fields": [
+        "code",
+        "onAir"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "onAir": "boolean"
+      }
+    },
+    {
       "name": "place.changed",
       "group": "output",
       "about": "One place started, dropped, is trying again, came back or stopped.",
@@ -1433,6 +1446,9 @@
     "phone.cameras",
     "phone.link",
     "phone.update",
+    "phone.tally",
+    "phone.thumb",
+    "stream.marker",
     "events.chat",
     "actions.chat",
     "actions.rewards",
@@ -4887,7 +4903,7 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps), battery ({pct, charging} as phone.update last said, or null)}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
         },
         {
           "name": "pcId",
@@ -4922,6 +4938,44 @@
           "name": "saved",
           "type": "integer",
           "about": "how many lines were kept"
+        }
+      ]
+    },
+    {
+      "name": "phone.thumb",
+      "group": "phone",
+      "about": "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "maxSide",
+          "required": false,
+          "about": "its longer side at most this many pixels (default 160, 32-480)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "jpeg",
+          "type": "string",
+          "about": "the picture, JPEG as base64"
+        },
+        {
+          "name": "width",
+          "type": "integer",
+          "about": "its width"
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "about": "its height"
         }
       ]
     },
@@ -6198,6 +6252,33 @@
           "name": "sprigs",
           "type": "array",
           "about": "{id, name, state, states, shapes}"
+        }
+      ]
+    },
+    {
+      "name": "stream.marker",
+      "group": "stream",
+      "about": "Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. where says which got it.",
+      "fields": [
+        {
+          "name": "label",
+          "required": false,
+          "about": "the mark's name (default: Chapter 1, 2...)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "about": "marked"
+        },
+        {
+          "name": "where",
+          "type": "array",
+          "about": "what got it: recording, twitch"
         }
       ]
     },
