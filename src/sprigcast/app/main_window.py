@@ -893,6 +893,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app.control_server import start_for
 
         self.control = start_for(self)  # Streamer.bot, Stream Deck... (Settings → Connections; off by default)
+        self._chat_to_apps()  # (the chat panel was built before the server)
         # Seeds (Tools → Seeds): small scripts in a helper of their own, which only runs while one is switched on.
         # None in safe mode (one may be what went wrong) and without a settings folder (tests).
         self.seeds = None
@@ -1087,13 +1088,21 @@ class MainWindow(QMainWindow):
         from sprigcast import chat_bot
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
-        control = getattr(self, "control", None)
-        if control is not None:  # chat lines to apps that ask for them (the phone chat page, Tools → Phone Companion)
-            from sprigcast.chat.to_apps import ChatToApps
+        self._chat_to_apps()
 
-            self.chat_to_apps = ChatToApps(self.chat_panel.hub, control.native_broadcast)
-            control.on_chat_wanted = self.chat_to_apps.wanted
-            self.chat_to_apps.wanted(control.wants_chat())
+    def _chat_to_apps(self) -> None:
+        """Chat lines to apps that ask for them (the phone chat page, Tools → Phone Companion). Needs both the chat
+        panel's hub and the control server: the panel is built before the server, so this ran with no server and
+        the phone page never got a line (user 2026-12-09: "the chat does not show on phone"). Called again once
+        the server exists."""
+        control, panel = getattr(self, "control", None), getattr(self, "chat_panel", None)
+        if control is None or panel is None or getattr(self, "chat_to_apps", None) is not None:
+            return
+        from sprigcast.chat.to_apps import ChatToApps
+
+        self.chat_to_apps = ChatToApps(panel.hub, control.native_broadcast)
+        control.on_chat_wanted = self.chat_to_apps.wanted
+        self.chat_to_apps.wanted(control.wants_chat())
 
     CHAT_BY_HAND = "chat/by_hand"  # Chat asked for with no place that has chat: it stays until closed
 

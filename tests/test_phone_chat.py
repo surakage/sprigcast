@@ -263,3 +263,32 @@ def test_phone_log_rolls_over_and_goes_into_reports(tmp_path, monkeypatch):
     assert (tmp_path / "phone-companion.log").read_text() == "c\n"
     picked = tester_report._log_files(tmp_path, datetime.now(), 3)  # noqa: DTZ005 (the reports' own local time)
     assert tmp_path / "phone-companion.log" in picked
+
+
+def test_the_window_sends_chat_to_apps(tmp_path, monkeypatch):
+    """The chat panel is built before the control server: wired then, there was no server, so the phone chat page
+    never got a line (user 2026-12-09: "the chat does not show on phone"). Wired once both are there."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    _qt()
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PhoneChatWireTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        assert w.control is not None and w.chat_to_apps is not None
+        assert w.control.on_chat_wanted == w.chat_to_apps.wanted
+        sent = []
+        monkeypatch.setattr(w.chat_to_apps, "send", lambda name, data: sent.append(name))
+        w.chat_to_apps.wanted(True)
+        assert "apps" in w.chat_panel.hub.reasons
+        w.chat_panel.hub.message.emit(ChatMessage(platform="twitch", user="leaf", text="hi", id="m9", user_id="u9"))
+        assert sent == ["chat.received"]
+        w.chat_to_apps.wanted(False)
+    finally:
+        w.close()
+        QSettings().clear()
