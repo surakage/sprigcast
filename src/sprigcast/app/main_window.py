@@ -5718,6 +5718,13 @@ class MainWindow(QMainWindow):
                 self._phone_event_wired = True
                 self._phone_event.connect(self._tell_phone_apps, Qt.ConnectionType.QueuedConnection)
             server.on_event = self._phone_event.emit  # phone.keyframe, phone.health: queued to this thread
+        if has_phone or "sprigcast.app.phone_usb" in sys.modules:
+            from sprigcast.app import phone_usb
+
+            # A phone plugged in by cable reaches the page and the Control API through adb reverse (only while
+            # adb already runs on this PC: app/phone_usb.py)
+            control = getattr(self, "control", None)
+            phone_usb.sync([getattr(server, "phone_port", 0), getattr(control, "port", 0)] if has_phone else [])
         timer = getattr(self, "_phone_turn_timer", None)
         if has_phone and timer is None:
             # A turned phone reshapes its leaf within a quarter second, not on the next once-a-second source report.
