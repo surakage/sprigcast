@@ -105,6 +105,10 @@ class MainActivity : FlutterActivity() {
                     DirectScreen.stop()
                     result.success(null)
                 }
+                "pause" -> {
+                    DirectScreen.pause(call.argument<Boolean>("on") == true)
+                    result.success(null)
+                }
                 "mute" -> {
                     DirectScreen.muted = call.argument<Boolean>("on") == true
                     result.success(null)
@@ -227,6 +231,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "wifi" -> result.success(PhoneWatch.wifi(applicationContext))
+                "lastExit" -> result.success(LastExit.read(applicationContext))
                 "popupsAllowed" -> result.success(PopupQuiet.allowed(applicationContext))
                 "askPopups" -> {
                     PopupQuiet.ask(this)
@@ -253,6 +258,10 @@ class MainActivity : FlutterActivity() {
                 "start" -> startCamera(call, result)
                 "flip" -> {
                     DirectCamera.flip()
+                    result.success(null)
+                }
+                "pause" -> {
+                    DirectCamera.pause(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
                 "mute" -> {

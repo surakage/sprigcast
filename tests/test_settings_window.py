@@ -1357,3 +1357,32 @@ def test_sound_only_and_mic_files_picks(app):
     tabs.mic_files.setChecked(True)
     assert w.apply()
     assert col.recording.sound_only == "flac" and col.recording.mic_files
+
+
+def test_stream_place_cards_fit_their_words_and_fields_are_snug(app):
+    """User 2026-12-10: "Horizontal · Enhanced · Test" was cut off by the card's edge, Add Place was a green tile glued
+    to it, and the Server, Size, fps, Bitrate and Extra Canvas boxes stretched across their cards."""
+    import time
+
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw"))
+    w = _window(col)
+    w.resize(1280, 800)
+    w.show()
+    page = w.stream_page
+    page.select_output("tw")
+    page.finish()
+    places = page.list
+    places.item(0).setText(places.item(0).text() + "\nHorizontal · Enhanced · Test · Vertical")
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end:
+        app.processEvents()
+    need = places.sizeHintForIndex(places.model().index(0, 0)).width()
+    assert places.width() >= need  # the row grew with the card's words
+    assert page.add_button.text() and "streamAdd" == page.add_button.objectName()
+    for box in (page.size_box, page.fps, page.bitrate, page.extra_canvas, page.server):
+        assert box.minimumWidth() == box.maximumWidth() < 440, box  # snug, not stretched
+    assert page.key.width() == page.server.width()
+    w.close()
