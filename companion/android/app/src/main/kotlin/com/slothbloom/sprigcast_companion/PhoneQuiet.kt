@@ -81,3 +81,68 @@ object PhoneQuiet {
         kept = -1
     }
 }
+
+/**
+ * Hide Pop-ups (user's privacy list, 2026-12-10): while the screen goes to SprigCast, Do Not Disturb lets only alarms
+ * through, so a message pop-up never shows on stream. Needs the streamer's yes in Android's "Do Not Disturb access";
+ * the streamer's own setting comes back on Stop, and on the next app start if the app was closed mid-share.
+ */
+object PopupQuiet {
+    private const val TAG = "PopupQuiet"
+    private const val PREFS = "popup_quiet"
+    private const val KEPT = "kept_filter"
+
+    fun allowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+                .isNotificationPolicyAccessGranted
+
+    /** Opens Android's Do Not Disturb access list, where the streamer turns SprigCast Companion on. */
+    fun ask(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "no Do Not Disturb settings: $e")
+        }
+    }
+
+    @Synchronized
+    fun quiet(context: Context): Boolean {
+        if (!allowed(context)) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(KEPT)) return true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        return try {
+            val was = nm.currentInterruptionFilter
+            if (was == android.app.NotificationManager.INTERRUPTION_FILTER_ALL) {
+                prefs.edit().putInt(KEPT, was).commit()
+                nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS)
+                Log.i(TAG, "pop-ups hidden while sharing")
+            } // already in Do Not Disturb: leave the streamer's own setting alone
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't hide pop-ups: $e")
+            false
+        }
+    }
+
+    @Synchronized
+    fun restore(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEPT)) return
+        val kept = prefs.getInt(KEPT, android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
+        try {
+            if (allowed(context)) {
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+                    .setInterruptionFilter(kept)
+                Log.i(TAG, "pop-ups back")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't bring pop-ups back: $e")
+        }
+        prefs.edit().remove(KEPT).commit()
+    }
+}

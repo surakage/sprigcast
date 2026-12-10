@@ -189,7 +189,7 @@ class CameraSender extends ChangeNotifier {
         return false;
       }
       await _share.invokeMethod('setDirectLink', {
-        'url': signal.link.url.toString(),
+        'url': signal.url.toString(),
         'key': signal.link.key,
         'fingerprint': signal.link.fingerprint,
         'audio': true,
@@ -262,7 +262,7 @@ class CameraSender extends ChangeNotifier {
     try {
       _camera.setMethodCallHandler(_onCamera);
       final answer = await _camera.invokeMethod<Map>('start', {
-        'url': signal.link.url.toString(),
+        'url': signal.url.toString(),
         'key': signal.link.key,
         'fingerprint': signal.link.fingerprint,
         'front': !back,
@@ -338,7 +338,7 @@ class CameraSender extends ChangeNotifier {
         if (i > 0) await Future.delayed(Duration(milliseconds: 300 * i));
         started =
             await _direct.invokeMethod<bool>('start', {
-              'url': signal.link.url.toString(),
+              'url': signal.url.toString(),
               'key': signal.link.key,
               'fingerprint': signal.link.fingerprint,
               'sound': mic,

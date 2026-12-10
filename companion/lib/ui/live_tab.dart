@@ -289,26 +289,30 @@ class _ShapePicker extends StatelessWidget {
         children: [
           for (final (id, label) in options)
             Expanded(
-              child: GestureDetector(
-                onTap: () => onChanged(id),
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: 7),
-                  decoration: BoxDecoration(
-                    color: value == id ? Canopy.pick : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                    border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
-                  ),
-                  // one line: shrinks a little on the smallest phones with bigger text instead of "Horizont / al"
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                        color: value == id ? Canopy.pickText : Canopy.bright,
+              child: Semantics(
+                button: true,
+                selected: value == id,
+                child: GestureDetector(
+                  onTap: () => onChanged(id),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(vertical: 7),
+                    decoration: BoxDecoration(
+                      color: value == id ? Canopy.pick : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                      border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
+                    ),
+                    // one line: shrinks a little on the smallest phones with bigger text instead of "Horizont / al"
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          color: value == id ? Canopy.pickText : Canopy.bright,
+                        ),
                       ),
                     ),
                   ),

@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PopupQuiet.restore(applicationContext) // closed mid-share last time: the streamer's pop-ups come back
         // The phone's own sound with a shared screen (ScreenSound.kt): start after the screen share is running.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/screen_sound").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -160,6 +161,15 @@ class MainActivity : FlutterActivity() {
                 }
                 "wifi" -> result.success(PhoneWatch.wifi(applicationContext))
                 "lastExit" -> result.success(LastExit.read(applicationContext))
+                "popupsAllowed" -> result.success(PopupQuiet.allowed(applicationContext))
+                "askPopups" -> {
+                    PopupQuiet.ask(this)
+                    result.success(null)
+                }
+                "popups" -> result.success(
+                    if (call.argument<Boolean>("hide") == true) PopupQuiet.quiet(applicationContext)
+                    else { PopupQuiet.restore(applicationContext); true },
+                )
                 else -> result.notImplemented()
             }
         }

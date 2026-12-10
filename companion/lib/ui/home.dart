@@ -17,6 +17,7 @@ import '../api/model.dart';
 import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_tab.dart';
+import 'first_run.dart';
 import 'live_tab.dart';
 import '../whats_new.dart';
 import 'menu_sheet.dart';
@@ -49,12 +50,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startTick();
-    // after an update: the new notes once
-    const WhatsNewSeen().unseen().then((show) {
-      if (!show || !mounted) return;
-      const WhatsNewSeen().seen();
-      showWhatsNew(context);
-    });
+    _welcome();
     _lastExit();
   }
 
@@ -89,6 +85,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : null,
       ),
     );
+  }
+
+  /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:
+  /// the new notes once.
+  Future<void> _welcome() async {
+    if (await const FirstRunSeen().unseen()) {
+      await const WhatsNewSeen().seen();
+      if (mounted) showFirstRun(context);
+      return;
+    }
+    if (!await const WhatsNewSeen().unseen() || !mounted) return;
+    const WhatsNewSeen().seen();
+    showWhatsNew(context);
   }
 
   // The timer pill only needs a repaint once a second, only while live or recording, and only while the app is in
@@ -158,36 +167,40 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               children: [
                 for (final i in shown)
                   Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => tab = i),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
-                        decoration: BoxDecoration(
-                          color: i == at ? Canopy.pick : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              tabs[i].$2,
-                              size: short ? 22 : 24,
-                              color: i == at ? Canopy.pickText : Canopy.text,
-                              semanticLabel: short ? tabs[i].$1 : null,
-                            ),
-                            if (!short) ...[
-                              SizedBox(height: 2),
-                              Text(
-                                tabs[i].$1,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: i == at ? Canopy.pickText : Canopy.text,
-                                ),
+                    child: Semantics(
+                      button: true,
+                      selected: i == at,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => tab = i),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
+                          decoration: BoxDecoration(
+                            color: i == at ? Canopy.pick : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                tabs[i].$2,
+                                size: short ? 22 : 24,
+                                color: i == at ? Canopy.pickText : Canopy.text,
+                                semanticLabel: short ? tabs[i].$1 : null,
                               ),
+                              if (!short) ...[
+                                SizedBox(height: 2),
+                                Text(
+                                  tabs[i].$1,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: i == at ? Canopy.pickText : Canopy.text,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
