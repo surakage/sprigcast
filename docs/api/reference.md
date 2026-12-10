@@ -91,6 +91,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - [alert](#alert-events)
   - [meters](#meters-events)
   - [chat](#chat-events)
+  - [phone](#phone-events)
 - [Error codes](#error-codes)
 - [Error reasons](#error-reasons)
 - [Close codes](#close-codes)
@@ -1027,6 +1028,8 @@ A new phone key for a Phone Camera leaf, as typing its pairing code gives: an ap
 | --- | --- | --- |
 | `url` | string | the phone's page for this leaf (https; empty without a home network) |
 | `key` | string | send it as X-Key, as a phone that typed the pairing code would |
+| `fingerprint` | string | SHA-256 of the page's certificate (DER, hex): trust only that one |
+| `pcId` | string | this PC's id |
 
 ```json
 {"id": "1", "do": "phone.cameraKey", "source": "Name"}
@@ -1038,7 +1041,8 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired} |
+| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps)} |
+| `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=); not there with no Phone leaf |
 
 ```json
 {"id": "1", "do": "phone.cameras"}
@@ -3315,6 +3319,15 @@ High volume: only when asked for by name.
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+
+### phone events
+
+High volume: only when asked for by name.
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `phone.health` | `code` string, `behindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). |
+| `phone.keyframe` | `code` string | The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf). |
 
 ## Error codes
 
