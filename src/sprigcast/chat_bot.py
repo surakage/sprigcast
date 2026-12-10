@@ -911,11 +911,10 @@ def timed(now: float | None = None) -> str:
 
 
 def _game_lookup() -> None:
-    from sprigcast.output import twitch_auth
+    from sprigcast import channel_info
 
     try:
-        rows = twitch_auth.helix_get(lambda uid: f"/channels?broadcaster_id={uid}").get("data") or []
-        RUN.game = str((rows[0] if rows else {}).get("game_name") or "")
+        RUN.game = channel_info.category("twitch").name  # shared with Cover Art and Playing Now
     except Exception as exc:
         log.info("chat bot: no category for {game} (%s)", exc)
 

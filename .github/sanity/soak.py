@@ -10,6 +10,7 @@ line that keeps going up, while a one-off step (a cache filling, a helper starti
 warm-up and isn't judged.
 
     python soak.py --python <SprigCast's Python> --out <folder> [--minutes 25] [--baseline <old results.json>]
+                   [--engine native|python|""]
                    [--launch <program> [args...]] [--cores 0,1] [--fail-on-worse]
 
 --python is the Python inside the build (or a dev venv): it sets the garden up and, unless --launch says how,
@@ -425,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--launch", nargs=argparse.REMAINDER)
     ap.add_argument("--cores", default="0,1")
     ap.add_argument("--fail-on-worse", action="store_true")
+    ap.add_argument("--engine", default="native", help="SPRIGCAST_ENGINE for the run: native (default) or python; "
+                                                       "empty leaves SprigCast to choose")
     ap.add_argument("--cycle", default=f"{CYCLE_PLUGINS_S},{CYCLE_RECORD_S},{CYCLE_REST_S}",
                     help="seconds of plugins, recording and rest in a cycle (shorter only to try the script)")
     args = ap.parse_args(argv)
@@ -435,6 +438,11 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
+    # The engine streamers have. A cloud runner has only a software renderer, where SprigCast falls back to the Python
+    # engine (sprigcore.software_only): on ubuntu-22.04's llvmpipe that drew one frame in 3.5 s and left no time to
+    # answer the Control API at all (build 7). The soak tests the native engine, as on a PC with a graphics card.
+    if args.engine:
+        env["SPRIGCAST_ENGINE"] = args.engine
     prep = subprocess.run([args.python, "-c", PREP], check=False, env=env, capture_output=True, text=True, timeout=600)
     line = next((ln for ln in prep.stdout.splitlines() if ln.startswith("SOAK-PREP ")), None)
     if line is None:
@@ -591,7 +599,8 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = [c for c in checks if c["climbing"]]
     worse = [r for r in result.get("compare", []) if r["worse"]]
-    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}", "",
+    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}"
+             + (f" ({args.engine} engine)" if args.engine else ""), "",
              (f"{summary['cycles']} cycles judged after a warm-up, {len(garden['plugins'])} plugins, "
              f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
              f"{summary['rest_cpu']}% CPU; busy {summary['busy_cpu']}% CPU; peak {summary['peak_memory_mb']} MB."), ""]
