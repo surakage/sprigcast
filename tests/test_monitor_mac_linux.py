@@ -25,7 +25,7 @@ def _fake_sounddevice(played):
         return devices[1 if device is None else device]
 
     class OutputStream:
-        def __init__(self, device, samplerate, channels, dtype, blocksize, callback):
+        def __init__(self, device, samplerate, channels, dtype, blocksize, callback, latency=None):
             played["opened"] = (device, samplerate, channels)
             self.callback, self.channels, self.blocksize, self.active = callback, channels, blocksize, False
 

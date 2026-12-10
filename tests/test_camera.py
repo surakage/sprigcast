@@ -326,10 +326,14 @@ def test_facecam_that_only_does_1080p120():
                      ("pixel_format", "nv12", 1920, 1080, 120.0, 120.0)]
     # 720p30 asked: the 1080p mode it has, NV12 (less data) first
     assert choose_modes(modes, 1280, 720, 30) == [
+        # the rate asked first: many drivers honour a slower one than listed (PC, 0.6 build 5: 120 read, 60 kept)
+        {"video_size": "1920x1080", "framerate": "30", "pixel_format": "nv12"},
+        {"video_size": "1920x1080", "framerate": "30", "pixel_format": "yuyv422"},
         {"video_size": "1920x1080", "framerate": "120", "pixel_format": "nv12"},
         {"video_size": "1920x1080", "framerate": "120", "pixel_format": "yuyv422"},
         {"video_size": "1920x1080", "pixel_format": "nv12"},  # then the same without a rate (see below)
         {"video_size": "1920x1080", "pixel_format": "yuyv422"}]
+    assert choose_modes(modes, 1920, 1080, 60)[0]["framerate"] == "60"
     assert shrunk_size((1920, 1080), (1280, 720)) == (1280, 720)
     assert shrunk_size((1920, 1080), (640, 480)) == (640, 360)  # aspect kept
     assert shrunk_size((1280, 720), (1280, 720)) is None
@@ -432,9 +436,10 @@ def test_a_camera_at_59_9999_fps_opens_in_its_own_mode():
              "  pixel_format=yuyv422", "  min s=1920x1080 fps=59.9999 max s=1920x1080 fps=59.9999", "",
              "  pixel_format=nv12", "  min s=1920x1080 fps=59.9999 max s=1920x1080 fps=59.9999", ""]
     modes = parse_dshow_modes(lines)
-    for want_fps in (30, 60):
-        first = choose_modes(modes, 1280, 720, want_fps)[0]
-        assert first == {"video_size": "1920x1080", "framerate": "125039/2084", "pixel_format": "nv12"}
+    first = choose_modes(modes, 1280, 720, 60)[0]
+    assert first == {"video_size": "1920x1080", "framerate": "125039/2084", "pixel_format": "nv12"}
+    # 30 asked of a 59.9999-only camera: 30 first, then its own exact interval
+    assert [o.get("framerate") for o in choose_modes(modes, 1280, 720, 30)][:3] == ["30", "30", "125039/2084"]
     # What dshow does with the rate we pass: interval = den * 10^7 / num, truncated. FFmpeg keeps the two numbers
     # as given only up to 1,001,000: "10000000/166667" became 1000018/16667, an interval of 166666, and every
     # camera refused it (PC 2026-11-21; checked against av_parse_video_rate itself).
@@ -455,10 +460,10 @@ def test_a_camera_that_refuses_every_rate_still_gets_nv12():
     modes = [("pixel_format", "yuyv422", 1920, 1080, 59.9999, 59.9999),
              ("pixel_format", "nv12", 1920, 1080, 59.9999, 59.9999)]
     options = choose_modes(modes, 1280, 720, 30)
-    assert [o.get("framerate") for o in options] == ["125039/2084", "125039/2084", None, None]
-    assert options[2] == {"video_size": "1920x1080", "pixel_format": "nv12"}  # before the default YUYV
-    assert plain_mode(options[2]) == "1920 x 1080 at its own rate (NV12)"
-    assert mode_cost(options[2], 30) < mode_cost(options[3], 30)
+    assert [o.get("framerate") for o in options] == ["30", "30", "125039/2084", "125039/2084", None, None]
+    assert options[4] == {"video_size": "1920x1080", "pixel_format": "nv12"}  # before the default YUYV
+    assert plain_mode(options[4]) == "1920 x 1080 at its own rate (NV12)"
+    assert mode_cost(options[4], 30) < mode_cost(options[5], 30)
 
 
 def test_camera_pictures_go_up_as_yuv_planes_and_mirror_cleanly(monkeypatch):

@@ -318,11 +318,56 @@ struct Renderer {
     // a piece to draw in its place. The picture is drawn plain first (premultiplied RGBA at its own size) when it
     // isn't that already, then through the shader into a picture of the same size; the target drawn into before is
     // bound again. False (the picture is drawn as it is) when the shader isn't there or a texture can't be made.
+    // Reads the shader's last timing when the card has it (never waits) and says whether to time this draw. A look
+    // averaging over SHADER_TOO_SLOW_MS (most of a 60 fps frame) over SHADER_TIMED draws, and SHADER_OVER_PLAIN
+    // times what drawing its item plainly costs on the same device, is turned off: the stream stays smooth, the item
+    // drawn as it is, and the log says so. (On a software renderer every draw takes milliseconds; a quick look there
+    // costs about what the plain draw does and stays on.)
+    static constexpr double SHADER_TOO_SLOW_MS = 10.0;
+    static constexpr double SHADER_OVER_PLAIN = 4.0;
+    static constexpr int SHADER_TIMED = 30;
+    static bool query_ms(GLuint query, double &ms) {
+        GLint ready = 0;
+        glGetQueryObjectiv(query, GL_QUERY_RESULT_AVAILABLE, &ready);
+        if (!ready) return false;
+        GLuint64 ns = 0;
+        glGetQueryObjectui64v(query, GL_QUERY_RESULT, &ns);
+        ms = static_cast<double>(ns) / 1e6;
+        return true;
+    }
+    ItemShader *plain_to_time = nullptr;  // set by shade() when its look was timed: draw_piece times the plain draw
+    bool time_shader(ItemShader &prog, uint64_t id) {
+        if (!prog.timer) glGenQueries(1, &prog.timer);
+        if (!prog.plain_timer) glGenQueries(1, &prog.plain_timer);
+        if (!prog.timer || !prog.plain_timer) return false;
+        if (prog.timing || prog.plain_timing) {
+            double ms = 0, plain = 0;
+            if (prog.timing && !query_ms(prog.timer, ms)) return false;
+            if (prog.plain_timing && !query_ms(prog.plain_timer, plain)) return false;
+            const bool had_plain = prog.plain_timing;
+            prog.timing = prog.plain_timing = false;
+            prog.gpu_ms = prog.timed ? prog.gpu_ms + (ms - prog.gpu_ms) * 0.1 : ms;
+            if (had_plain) prog.plain_ms = prog.timed ? prog.plain_ms + (plain - prog.plain_ms) * 0.1 : plain;
+            if (++prog.timed >= SHADER_TIMED && prog.gpu_ms > SHADER_TOO_SLOW_MS &&
+                prog.gpu_ms > SHADER_OVER_PLAIN * prog.plain_ms) {
+                prog.too_slow = true;
+                char text[200];
+                std::snprintf(text, sizeof text,
+                              "engine: a look (shader %llu) takes %.1f ms of the graphics card a frame; it's turned "
+                              "off so the stream stays smooth (its item is drawn without it)",
+                              static_cast<unsigned long long>(id), prog.gpu_ms);
+                log_line(SC_LOG_WARNING, text);
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool shade(uint64_t source, const Piece &p, const sc_effects &fx, Piece &out) {
         auto &comp = dev.comp;
         if (shading || !p.texture) return false;
         auto shader = comp.shaders.find(fx.shader);
-        if (shader == comp.shaders.end() || !shader->second.id) return false;
+        if (shader == comp.shaders.end() || !shader->second.id || shader->second.too_slow) return false;
         int w = p.planar ? p.pic_w : p.tex_w, h = p.planar ? p.pic_h : p.tex_h;
         if (w < 1 || h < 1) return false;
         const bool stretched = !p.planar && p.size_w > w && p.size_h > h;  // compositor.cpp's rows 101, 102
@@ -397,7 +442,7 @@ struct Renderer {
             glSamplerParameteri(comp.shade_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
             glSamplerParameterfv(comp.shade_sampler, GL_TEXTURE_BORDER_COLOR, clear);
         }
-        const ItemShader &prog = shader->second;
+        ItemShader &prog = shader->second;
         bind_target(s.out.fbo, w, h);
         glDisable(GL_BLEND);
         glUseProgram(prog.id);
@@ -406,7 +451,14 @@ struct Renderer {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, picture);
         glBindSampler(0, comp.shade_sampler);
+        const bool time_it = time_shader(prog, fx.shader);
+        if (time_it) glBeginQuery(GL_TIME_ELAPSED, prog.timer);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (time_it) {
+            glEndQuery(GL_TIME_ELAPSED);
+            prog.timing = true;
+            plain_to_time = &prog;
+        }
         glBindSampler(0, 0);
         set_compositor_state(dev);
         bind_target(static_cast<GLuint>(was), was_w, was_h);
@@ -428,7 +480,10 @@ struct Renderer {
                     int canvas_w, int canvas_h) {
         auto &comp = dev.comp;
         Piece made;
+        plain_to_time = nullptr;
         const Piece &p = (fx.shader && shade(source, given, fx, made)) ? made : given;
+        ItemShader *const timing_plain = plain_to_time;
+        plain_to_time = nullptr;
         if (fx.spin_turns != 0.0f) {  // a barrel roll: eases in and out and lands where it began
             if (comp.spins.size() > 64) comp.spins.clear();
             double start = comp.spins.emplace(std::make_pair(source, fx.spin_run), time).first->second;
@@ -560,7 +615,12 @@ struct Renderer {
                 draw(hk);
             }
         }
+        if (timing_plain) glBeginQuery(GL_TIME_ELAPSED, timing_plain->plain_timer);
         draw(k);
+        if (timing_plain) {
+            glEndQuery(GL_TIME_ELAPSED);
+            timing_plain->plain_timing = true;
+        }
         lean = nullptr;
     }
 
@@ -876,8 +936,11 @@ SC_API void sc_device_destroy(sc_device *device) {
             drop_program(device->comp.program);
             drop_program(device->comp.transition);
             drop_program(device->comp.nv12);
-            for (auto &[id, shader] : device->comp.shaders)
+            for (auto &[id, shader] : device->comp.shaders) {
                 if (shader.id) glDeleteProgram(shader.id);
+                if (shader.timer) glDeleteQueries(1, &shader.timer);
+                if (shader.plain_timer) glDeleteQueries(1, &shader.plain_timer);
+            }
             if (device->comp.shade_sampler) glDeleteSamplers(1, &device->comp.shade_sampler);
             if (device->comp.read_fbo) glDeleteFramebuffers(1, &device->comp.read_fbo);
             if (device->comp.draw_fbo) glDeleteFramebuffers(1, &device->comp.draw_fbo);
@@ -1181,6 +1244,8 @@ SC_API int sc_shader_set(sc_device *device, uint64_t id, const char *text, int s
         auto known = shaders.find(id);
         if (known != shaders.end()) {
             if (known->second.id) glDeleteProgram(known->second.id);
+            if (known->second.timer) glDeleteQueries(1, &known->second.timer);
+            if (known->second.plain_timer) glDeleteQueries(1, &known->second.plain_timer);
             shaders.erase(known);
         }
         for (auto it = device->comp.shaded.begin(); it != device->comp.shaded.end();)

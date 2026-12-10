@@ -29,25 +29,10 @@ STORE = {p.stem for p in (SRC / "store").glob("*.py") if not p.stem.startswith("
 # Older cases, kept until tidied: (file under src/sprigcast, class or function, name).
 # Qt widgets with an attribute named like one of their own Qt methods (self.size = QComboBox() hides size()).
 # None of these are called as methods on these objects today; renaming them touches pages other code reads.
-SHADOW_OK = {
-    ("app/audio_split_window.py", "Strip", "window"),
-    ("app/browser_host.py", "InteractWindow", "scroll"),
-    ("app/filters_dialog.py", "AddPicker", "scroll"),
-    ("app/pick_rows.py", "ComboRows", "find"),
-    ("app/pick_rows.py", "ComboRows", "scroll"),
-    ("app/pngtuber_dialog.py", "ValueSlider", "show"),
-    ("app/recording_dialog.py", "RecordingPage", "size"),
-    ("app/sound_strips.py", "SoundStrips", "scroll"),
-    ("app/starter.py", "StarterDialog", "screen"),
-    ("app/stream_dialog.py", "StreamPage", "size"),
-    ("app/video_requests_window.py", "QueueList", "window"),
-    ("app/video_requests_window.py", "QueueRow", "window"),
-}
+SHADOW_OK: set = set()  # all tidied (Root, 2026-12-09)
 # App code reading a store plugin's module directly. Gradient's picture/SHAPES are plain helpers; pngtuber_dialog
 # wants the copy that ships with SprigCast on purpose (see its comment).
 STORE_IMPORT_OK = {
-    ("app/leaf_pops.py", "gradient_image", "gradient"),
-    ("app/leaf_pops.py", "__init__", "gradient"),
     ("app/pngtuber_dialog.py", "tuber_module", "pngtuber"),
 }
 # processEvents() runs everything waiting, inside whatever called it. These run before the main window exists, keep
@@ -173,6 +158,12 @@ def scan_src() -> list[tuple[str, str, str, int, str, str]]:
                 # 4. Running the event loop from inside a handler re-enters SprigCast mid-change.
                 scan.add("process-events", node, "processEvents",
                          "don't run the event loop from inside a handler: move the work to a QTimer.singleShot(0)")
+            if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == \
+                    "QTreeWidgetItemIterator":
+                # 6. Each one stays registered with its tree: the next drag-reorder updated a leftover one
+                # pointing at a deleted row and crashed in Qt6Widgets (PC, 0.6 build 5).
+                scan.add("item-iterator", node, "QTreeWidgetItemIterator",
+                         "walk the rows with topLevelItem()/child() instead: a leftover iterator crashes a later drag")
             if isinstance(node, ast.ClassDef):
                 # 5. self.size = QComboBox() in a Qt widget hides its own size(): any helper calling it breaks.
                 bases = [b.id if isinstance(b, ast.Name) else b.attr if isinstance(b, ast.Attribute) else ""
@@ -269,12 +260,14 @@ def test_each_check_catches_its_trap(tmp_path, monkeypatch):
         "    def paint(self, option, w):\n"
         "        option.rect = w.rect()\n"  # a QStyleOption field: fine
         "        if w.isVisible() and not w.hasFocus():\n"  # called: fine
-        "            pass\n", encoding="utf-8")
+        "            pass\n"
+        "    def rows(self, tree):\n"
+        "        return QTreeWidgetItemIterator(tree)\n", encoding="utf-8")
     (tmp_path / "store" / "one.py").write_text("import sprigcast.store.countdown\n", encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "SRC", tmp_path)
     monkeypatch.setattr(sys.modules[__name__], "STORE", {"countdown"})
     checks = sorted((f[0], f[1], f[3]) for f in scan_src())
-    assert checks == [("process-events", "app/bad.py", 6), ("qt-setter", "app/bad.py", 4),
+    assert checks == [("item-iterator", "app/bad.py", 16), ("process-events", "app/bad.py", 6), ("qt-setter", "app/bad.py", 4),
                       ("qt-shadow", "app/bad.py", 10), ("qt-uncalled", "app/bad.py", 5),
                       ("store-import", "app/bad.py", 2), ("store-import", "store/one.py", 1)]
 

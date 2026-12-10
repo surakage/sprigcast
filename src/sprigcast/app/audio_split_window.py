@@ -124,7 +124,7 @@ class Strip(QFrame):
         from sprigcast.app.segmented import Segmented
         from sprigcast.app.sound_card import group_dot_colour
 
-        self.window, self.name = window, channel.name
+        self.owner, self.name = window, channel.name
         self.setObjectName("splitStrip")
         colour = group_dot_colour(channel.name)
         self.setStyleSheet(
@@ -149,7 +149,7 @@ class Strip(QFrame):
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Put an app or a device in {name}", name=channel.name))
         add.setAccessibleName(tr("Add to {name}", name=channel.name))
-        add.clicked.connect(lambda: self.window.add_menu(self, add))
+        add.clicked.connect(lambda: self.owner.add_menu(self, add))
         top.addWidget(add)
         col.addLayout(top)
 
@@ -164,7 +164,7 @@ class Strip(QFrame):
             button.setToolTip(tr(WHERE_TIPS[key]))
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             button.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(button.text()) + 2 * PILL_PAD + 4)
-        self.where.picked.connect(lambda mode: self.window.set_mode(self.name, mode))
+        self.where.picked.connect(lambda mode: self.owner.set_mode(self.name, mode))
         col.addWidget(self.where)
 
         pair = QHBoxLayout()
@@ -226,9 +226,9 @@ class Strip(QFrame):
                 item.widget().deleteLater()
         self._lights(channel.mode)
         rows = [(app_name(a), "appsound", a) for a in channel.apps]
-        rows += [(self.window.device_name(d), "mic", None) for d in channel.devices]
+        rows += [(self.owner.device_name(d), "mic", None) for d in channel.devices]
         rows += [(name, "sound", None) for name in channel.others]  # browser pages, media, plugin sounds
-        if self.window.follows_game(channel.name):
+        if self.owner.follows_game(channel.name):
             rows.insert(0, (tr("Game in front"), "gamepad", None))
         for text, icon, app in rows:
             self.members.addWidget(self._member(text, icon, app))
@@ -264,7 +264,7 @@ class Strip(QFrame):
             out.setCursor(Qt.CursorShape.PointingHandCursor)
             out.setToolTip(tr("Take {app} out of {name}", app=text, name=self.name))
             out.setAccessibleName(tr("Take {app} out", app=text))
-            out.clicked.connect(lambda _=False, a=app: self.window.take_out(a))
+            out.clicked.connect(lambda _=False, a=app: self.owner.take_out(a))
             line.addWidget(out)
         return row
 
@@ -275,11 +275,11 @@ class Strip(QFrame):
 
     def _stream_moved(self, value: int) -> None:
         self.stream_value.setText(_db_text(value))
-        self.window.set_stream(self.name, float(value))
+        self.owner.set_stream(self.name, float(value))
 
     def _ears_moved(self, value: int) -> None:
         self.ears_value.setText(_db_text(value))
-        self.window.set_headphones(self.name, float(value))
+        self.owner.set_headphones(self.name, float(value))
 
 
 class AudioSplitWindow(CardDialog):

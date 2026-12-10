@@ -705,7 +705,7 @@ class _Page:
         self.timer.stop()
         self.host.set_sound(self.id, None)
         if self.interacting is not None:
-            self.interacting.scroll.takeWidget()
+            self.interacting.scroller.takeWidget()
             self.interacting.close()
         # Deleted now, not later: Chromium complains (and can crash on exit) if the profile goes first.
         shiboken6.delete(self.page)
@@ -732,22 +732,22 @@ class InteractWindow(QWidget):
         note = QLabel(tr("Click and type in the page here. Everything you do shows on stream too."))
         note.setStyleSheet(f"color: {theme.MUTED};")
         layout.addWidget(note)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(False)
-        self.scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
-        layout.addWidget(self.scroll, 1)
+        self.scroller = QScrollArea()
+        self.scroller.setWidgetResizable(False)
+        self.scroller.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+        layout.addWidget(self.scroller, 1)
         view = page.view
         size = view.size()
         view.hide()
         view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
-        self.scroll.setWidget(view)
+        self.scroller.setWidget(view)
         view.resize(size)
         view.show()
         view.setFocus()
         self.resize(min(size.width() + 40, 1400), min(size.height() + 80, 900))
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        view = self.scroll.takeWidget()
+        view = self.scroller.takeWidget()
         if view is not None:
             size = view.size()
             view.hide()

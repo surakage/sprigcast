@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, field_label
 
 from sprigcast.core.device_makers import label as camera_label
+from sprigcast.sources.camera import _rate as _camera_rate
 from sprigcast.sources.camera import (
     MAX_DELAY_MS,
     SIZES,
@@ -58,6 +59,12 @@ def _roomy(parent: QWidget | None) -> bool:
         return True
 
 
+class _Modes(QObject):
+    """Carries a camera's listed modes from the worker back to the pop-up."""
+
+    done = Signal(str, list)
+
+
 def _field(label: str, box: QWidget) -> QVBoxLayout:
     """A label over its drop-down."""
     col = QVBoxLayout()
@@ -86,6 +93,9 @@ class CameraDialog(CardDialog):
 
         self.cameras = cameras
         self._modes = {}  # camera path or name -> its listed modes, once known
+        self._reading: set[str] = set()  # cameras whose modes are being read on a worker
+        self._modes_in = _Modes(self)
+        self._modes_in.done.connect(self._modes_read, Qt.ConnectionType.QueuedConnection)
         current = current or {}
 
         self.device = combo()
@@ -260,8 +270,8 @@ class CameraDialog(CardDialog):
 
     def _fill_custom(self) -> None:
         """The device's sizes as it lists them, biggest first; read once the switch is on (a list takes a moment)."""
-        if self.cameras and self.custom.isChecked():
-            self._modes_of(self.device_choice())
+        if self.cameras and self.custom.isChecked() and self._key(self.device_choice()) not in self._modes:
+            self._read_modes(self.device_choice())  # filled again when they're in
         sizes = sorted({(m[2], m[3]) for m in self._listed()}, key=lambda s: -s[0] * s[1])
         want = self._custom_wanted[0]
         self.device_size.blockSignals(True)
@@ -353,12 +363,44 @@ class CameraDialog(CardDialog):
         modes = self._modes.get(self._key(self.device_choice()))
         self._say(describe_mode(modes, *self._ask(), noun=noun) if modes else "")
 
+    @staticmethod
+    def _list_modes(cam: CameraDevice) -> list:
+        name = f"video=@device_pnp_{cam.path}" if cam.path.startswith("\\\\?\\") else f"video={cam.name}"
+        return dshow_modes(name) or (dshow_modes(f"video={cam.name}") if "@device_pnp" in name else [])
+
     def _modes_of(self, cam: CameraDevice) -> list:
         key = self._key(cam)
         if key not in self._modes:
-            name = f"video=@device_pnp_{cam.path}" if cam.path.startswith("\\\\?\\") else f"video={cam.name}"
-            self._modes[key] = dshow_modes(name) or (dshow_modes(f"video={cam.name}") if "@device_pnp" in name else [])
+            self._modes[key] = self._list_modes(cam)
         return self._modes[key]
+
+    def _read_modes(self, cam: CameraDevice) -> None:
+        """A camera's modes read on a worker: FFmpeg asks the driver, which took the window 0.3-1 s per camera."""
+        key = self._key(cam)
+        if key in self._reading:
+            return
+        self._reading.add(key)
+        from sprigcast.core import workers
+
+        carrier = self._modes_in
+
+        def read() -> None:
+            try:
+                modes = self._list_modes(cam)
+            except Exception:  # noqa: BLE001 (no list: the wanted size stays)
+                modes = []
+            try:
+                carrier.done.emit(key, modes)
+            except RuntimeError:  # the pop-up closed meanwhile
+                pass
+        workers.run(read, name="camera modes")
+
+    def _modes_read(self, key: str, modes: list) -> None:
+        self._reading.discard(key)
+        self._modes.setdefault(key, modes)
+        if self.cameras and self._key(self.device_choice()) == key and self.custom.isChecked():
+            self._fill_custom()
+            self._explain()
 
     def _find_lighter(self) -> None:
         w, h, fps = self._ask()
@@ -400,6 +442,12 @@ def describe_mode(modes: list, w: int, h: int, fps: int, noun: str = "camera") -
         return ""
     first = options[0]
     mw, mh = (int(v) for v in first["video_size"].split("x"))
+    # A mode listed only faster than asked is first asked for the slower rate (camera.choose_modes), which the
+    # camera may refuse: say what it surely sends, its own listed rate (Elgato Virtual Camera: 60 only).
+    kind = "vcodec" if "vcodec" in first else "pixel_format"
+    listed = [m for m in modes if (m[2], m[3]) == (mw, mh) and m[0] == kind and m[1] == first[kind]]
+    if listed and _rate_value(first.get("framerate", str(fps))) < min(m[4] for m in listed) - 0.01:
+        first = {**first, "framerate": _camera_rate(max(m[5] for m in listed))}
     parts = []
     if (mw, mh) != (w, h):
         parts.append(f"shrinks it to {w} x {h}")

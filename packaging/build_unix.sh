@@ -5,6 +5,7 @@
 #
 # Needs: uv on PATH. Output, in packaging/out:
 #   Linux:  SprigCast-<version>-linux-<arch>.tar.gz    (unpack, run SprigCast/SprigCast)
+#           SprigCast-<version>-linux-<arch>.AppImage  (the same, as one file: make it runnable and open it)
 #   macOS:  SprigCast-<version>-macos-<arch>.zip       (unpack, open SprigCast.app; signed and notarized when
 #           MACOS_SIGN_IDENTITY and the notary key are set, see macos_sign.sh, else signed ad hoc)
 set -euo pipefail
@@ -228,7 +229,8 @@ if [ "${1:-}" = "--python" ]; then
   exec "$here/python/bin/python3.12" "$@"
 fi
 # (its own path: SprigCast keeps its entry in the desktop's apps list pointing here)
-SPRIGCAST_LAUNCHER="$here/SprigCast" exec "$here/python/bin/python3.12" -m sprigcast.app.main "$@"
+# (from the AppImage, the AppImage file itself: APPIMAGE names it, so the entry and updates point at that file)
+SPRIGCAST_LAUNCHER="${APPIMAGE:-$here/SprigCast}" exec "$here/python/bin/python3.12" -m sprigcast.app.main "$@"
 SH
   chmod +x "$app/SprigCast"
   # Wayland's screen and window capture: SprigCastPipeWire reads the stream the desktop's screen-sharing portal
@@ -253,6 +255,34 @@ SH
   name="SprigCast-$version-linux-$arch.tar.gz"
   tar -C "$build" -czf "$out/$name" SprigCast
   launcher="$app/SprigCast"
+  # The same folder as one AppImage file (upgrade A1, 2026-12-09): double-click and run on any distro, nothing to
+  # unpack, and no sandbox (Flatpak's would cut off v4l2loopback, the helpers and /dev/video). The static runtime
+  # appimagetool now writes needs no libfuse2. Shipped next to the .tar.gz while copies of that update themselves.
+  tool="${APPIMAGETOOL:-appimagetool}"
+  if command -v "$tool" >/dev/null 2>&1; then
+    appdir="$build/SprigCast.AppDir"
+    rm -rf "$appdir"
+    cp -al "$app" "$appdir"  # hard links: no second copy on disk
+    cat > "$appdir/AppRun" <<'SH'
+#!/bin/sh
+# The AppImage's way in: the folder download's own launcher (it reads APPIMAGE for the apps list and updates).
+exec "$(dirname "$(readlink -f "$0")")/SprigCast" "$@"
+SH
+    chmod +x "$appdir/AppRun"
+    printf '%s\n' "[Desktop Entry]" "Type=Application" "Name=SprigCast" "Comment=Stream and record" "Exec=SprigCast" \
+      "Icon=sprigcast" "Terminal=false" "Categories=AudioVideo;Video;Recorder;" "StartupWMClass=sprigcast" \
+      > "$appdir/sprigcast.desktop"
+    QT_QPA_PLATFORM=offscreen "$app/python/bin/python3.12" -I "$here/make_icon.py" "$appdir/sprigcast.png"
+    appimage="SprigCast-$version-linux-$arch.AppImage"
+    ARCH="$arch" "$tool" --no-appstream --comp zstd "$appdir" "$out/$appimage"
+    rm -rf "$appdir"
+    echo "AppImage: $appimage, $(du -h "$out/$appimage" | cut -f1)"
+  elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+    echo "appimagetool is missing (the workflow downloads it into APPIMAGETOOL)" >&2
+    exit 1
+  else
+    echo "No appimagetool: this build has no AppImage" >&2
+  fi
 else
   app="$build/SprigCast.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -355,7 +385,7 @@ else
 fi
 
 (cd "$out" && {
-  for f in "$name" ${dmg:+"$dmg"}; do command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f"; done
+  for f in "$name" ${dmg:+"$dmg"} ${appimage:+"$appimage"}; do command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f"; done
 } > "SHA256-$system-$arch.txt")
 echo "Built $out/$name ($shown), $(du -h "$out/$name" | cut -f1)"
 echo "$launcher" > "$build/launcher.txt"

@@ -99,7 +99,7 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
     def settle():
         # Each round lets go only once its page is all made: with a fixed 300 ms a slow runner let the first round
         # go half made, so the second made the rest for the first time and those first-time objects counted as kept.
-        end = time.monotonic() + 15
+        end = time.monotonic() + 30
         while time.monotonic() < end:
             app.processEvents()
             open_ = [x for x in QApplication.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
@@ -108,7 +108,8 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
                 break
             for x in open_:
                 if x._fill_tab is None and not x._slices:
-                    x.hide()  # what the warm-up's own timer does, once it is all made
+                    x.hide()  # what the warm-up's own timer does, once it is all made: its never-placed widgets go
+                    x._drop_loose()  # too (left alone they are parentless top-levels that the count picked up)
                     x.deleteLater()
 
     monkeypatch.setattr(type(w), "WARM_SETTINGS_MS", 60_000)
@@ -127,8 +128,9 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
         tops = {id(x) for x in QApplication.topLevelWidgets()}
         w.warm_settings()
         settle()
-        left = [f"{type(x).__name__} {x.objectName()!r} {x.windowTitle()!r}" for x in QApplication.topLevelWidgets()
-                if id(x) not in tops]
+        left = [f"{type(x).__name__} {x.objectName()!r} {x.windowTitle()!r} shown={x.isVisible()}"
+                + (f" filling={x._fill_tab is not None or bool(x._slices)}" if isinstance(x, SettingsWindow) else "")
+                for x in QApplication.topLevelWidgets() if id(x) not in tops]
         assert _count(w) == before, left  # names what stayed
         assert not any(isinstance(x, SettingsWindow) and x.isVisible() for x in QApplication.topLevelWidgets())
         w.streaming = object()

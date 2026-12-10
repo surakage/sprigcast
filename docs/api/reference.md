@@ -185,6 +185,7 @@ Frames per second, render time and memory. *(looks only)*
 | `cpuUsage` | number | % of the whole PC |
 | `availableDiskSpace` | number | MB free where recordings go |
 | `recordDirectory` | string | where recordings go |
+| `helperRestarts` | integer | times SprigCast's helper programs restarted since it opened |
 
 ```json
 {"id": "1", "do": "app.stats"}

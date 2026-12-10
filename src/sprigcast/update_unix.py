@@ -1,7 +1,8 @@
 """Updates for the Mac app and the Linux download, as Setup does them on Windows.
 
 Each release carries one download per system and chip (packaging/build_unix.sh):
-SprigCast-<version>-macos-arm64.zip, -macos-x86_64.zip and -linux-x86_64.tar.gz, each with its fingerprint in
+SprigCast-<version>-macos-arm64.zip, -macos-x86_64.zip and -linux-x86_64.tar.gz (or .AppImage, for a copy run as
+one), each with its fingerprint in
 SHA256-<system>-<chip>.txt. A Mac gets the download for its own chip: an Intel copy running on Apple Silicon
 (Rosetta) moves to the Apple-chip one.
 
@@ -48,11 +49,20 @@ def _apple_chip() -> bool:
         return platform.machine() == "arm64"
 
 
-def archive_name(version: str, where: tuple[str, str] | None = None) -> str | None:
+def appimage(environ=None) -> Path | None:
+    """The AppImage file this copy runs from (its runtime names it in APPIMAGE), or None."""
+    env = os.environ if environ is None else environ
+    found = (env.get("APPIMAGE") or "").strip()
+    return Path(found) if found and os.path.isfile(found) else None
+
+
+def archive_name(version: str, where: tuple[str, str] | None = None, environ=None) -> str | None:
     where = where or system_and_chip()
     if where is None:
         return None
     system, chip = where
+    if system == "linux" and appimage(environ) is not None:  # an AppImage updates to the AppImage
+        return f"SprigCast-{version}-{system}-{chip}.AppImage"
     return f"SprigCast-{version}-{system}-{chip}." + ("zip" if system == "macos" else "tar.gz")
 
 
@@ -62,8 +72,10 @@ def hashes_name(where: tuple[str, str] | None = None) -> str | None:
 
 
 def app_dir(executable: str | None = None) -> Path | None:
-    """The app this copy runs from: SprigCast.app on a Mac, the SprigCast folder on Linux. None when run from
-    source (the layout packaging/build_unix.sh makes is checked, as update.unix_download does)."""
+    """The app this copy runs from: SprigCast.app on a Mac, the SprigCast folder on Linux (or the AppImage file).
+    None when run from source (the layout packaging/build_unix.sh makes is checked, as update.unix_download does)."""
+    if executable is None and sys.platform.startswith("linux") and appimage() is not None:
+        return appimage()  # its folder is mounted read-only for the run: the file is what gets replaced
     parents = Path(executable or sys.executable).resolve().parents
     try:
         if (parents[2] / "SprigCast").is_file() and (parents[2] / "python").is_dir():
@@ -123,6 +135,11 @@ def unpack(archive: Path, folder: Path) -> Path:
     staged = folder / STAGED
     shutil.rmtree(staged, ignore_errors=True)
     staged.mkdir(parents=True)
+    if archive.suffix == ".AppImage":  # nothing to unpack: the checked file is the new app
+        found = staged / archive.name
+        shutil.copy2(archive, found)
+        found.chmod(0o755)
+        return found
     if archive.suffix == ".zip":  # ditto keeps the links and the signature a Mac app needs
         subprocess.run(["ditto", "-x", "-k", str(archive), str(staged)], check=True, capture_output=True,
                        timeout=600)
@@ -170,7 +187,9 @@ else
 fi
 if [ "$restart" = 1 ]; then
   say "starting the new app (updater pid $$)"
-  if [ "$mac" = 1 ]; then open "$app"; else nohup "$app/SprigCast" >/dev/null 2>&1 & fi
+  if [ "$mac" = 1 ]; then open "$app"
+  elif [ -f "$app" ]; then nohup "$app" >/dev/null 2>&1 &  # the AppImage
+  else nohup "$app/SprigCast" >/dev/null 2>&1 & fi
 fi
 """
 

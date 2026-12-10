@@ -129,6 +129,18 @@ struct Program {
 struct ItemShader {
     GLuint id = 0;
     GLint slots = -1, image = -1;
+    // How long it takes the card (a timer query, read back a frame or more later, never waited for): a look that
+    // takes most of a frame is turned off, the picture drawn as it is, rather than slowing the whole stream.
+    GLuint timer = 0;
+    bool timing = false;
+    double gpu_ms = 0;  // eased average
+    // The same item drawn plainly onto the canvas, timed on the same frames: a look is only too slow when it costs
+    // far more than that (a software renderer takes milliseconds for any draw, so a quick look stays on there).
+    GLuint plain_timer = 0;
+    bool plain_timing = false;
+    double plain_ms = 0;  // eased average
+    int timed = 0;
+    bool too_slow = false;
 };
 
 // What an item's picture through its shader needs between frames: the plain picture it reads (when the picture

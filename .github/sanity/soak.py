@@ -1,0 +1,552 @@
+"""Soak test before a build ships (S1): SprigCast runs a busy loop for 20-30 minutes. The build fails if the app or
+any of its helpers keeps climbing in memory, CPU, threads, handles or helper count.
+
+Each cycle, about 2.5 minutes, is the same:
+  1. The plugin bloom (every store plugin, each in its own sprig) goes on air, and each plugin's made-up events fire.
+  2. A 60 s recording runs while every bloom is switched to in turn.
+  3. Recording stops, a quiet bloom goes on air and SprigCast rests for 60 s.
+The end of each rest is the reading that counts. Same work, same moment in the cycle, so a real leak shows as a
+line that keeps going up, while a one-off step (a cache filling, a helper starting) doesn't. The first cycle is a
+warm-up and isn't judged.
+
+    python soak.py --python <SprigCast's Python> --out <folder> [--minutes 25] [--baseline <old results.json>]
+                   [--launch <program> [args...]] [--cores 0,1] [--fail-on-worse]
+
+--python is the Python inside the build (or a dev venv): it sets the garden up and, unless --launch says how,
+starts SprigCast with `-m sprigcast.app.main`. --baseline is the results.json of the last build's soak: the summary
+then compares the two builds side by side (it only fails on it with --fail-on-worse).
+Writes results.json, summary.md (also to $GITHUB_STEP_SUMMARY) and soak.png when matplotlib is there.
+Needs psutil; everything else is the standard library. Exit code 1 means a climb or a crash.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import itertools
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CYCLE_PLUGINS_S, CYCLE_RECORD_S, CYCLE_REST_S = 30, 60, 60
+SAMPLE_S = 5
+REST_SAMPLES = 3  # a rest's reading is the mean of its last 3 samples (15 s)
+
+# What counts as "keeps climbing", from the rest readings after the warm-up cycle. All must hold: the line goes up
+# overall and still in its second half (slope), by enough to matter (rise), and mostly step by step (share of steps
+# up), so noise or a single step don't fail a build.
+LIMITS = {
+    "memory": {"all": (2.0, 60.0), "role": (1.0, 30.0)},  # (MB a minute, MB late third over early third)
+    "cpu": (10.0, 1.5),  # late third must be 10+ points of one core AND 1.5x the early third
+    "threads": 25,
+    "handles": 200,
+    "helpers": 2,
+    "restarts": 2,  # helper restarts after the warm-up (app.stats helperRestarts)
+    "steps_up": 0.6,
+}
+# Build-vs-build: worse when it's both this share and this much worse than the last build.
+WORSE = {"rest_memory_mb": (0.15, 40.0), "peak_memory_mb": (0.15, 60.0), "rest_cpu": (0.25, 5.0),
+         "busy_cpu": (0.25, 10.0), "start_s": (0.30, 3.0)}
+
+PREP = r'''
+import json, sys
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+app.setOrganizationName("Slothbloom"); app.setApplicationName("SprigCast")
+from PySide6.QtCore import QSettings
+from sprigcast.app import getting_started
+from sprigcast.app.main import config_dir, load_collection
+from sprigcast.core.gardens import Shelf
+from sprigcast.core.scene import SourceConfig
+from sprigcast.core.source import source_class, known_kinds
+from sprigcast import plugin_store
+import sprigcast.plugins as plugins
+s = QSettings()
+s.setValue(getting_started.DONE, True)
+for k in ("general/optimized", "tour/offered", "sharing/asked"):
+    s.setValue(k, True)
+s.sync()
+path = Shelf(config_dir()).garden_file(); path.parent.mkdir(parents=True, exist_ok=True)
+garden = load_collection(path)
+for c in garden.canvases:  # the light-PC sizes testers use
+    c.width, c.height = (1280, 720) if c.width >= c.height else (720, 1280); c.fps = 30
+folder = config_dir() / "plugins"; folder.mkdir(parents=True, exist_ok=True)
+for p in plugin_store.catalog():
+    plugin_store.install(folder, p)
+report = plugins.load_plugins(folder)
+canvas = next(c for c in garden.canvases if c.enabled)
+bloom = garden.scene(garden.active_scenes.get(canvas.id) or garden.scenes_for(canvas.id)[0].id)
+added = []
+for kind in known_kinds():
+    cls = source_class(kind)
+    mod = sys.modules.get(getattr(cls, "__module__", ""))
+    if not getattr(mod, "PLUGIN", None) or "plugin" not in getattr(cls, "__module__", ""):
+        continue
+    size = getattr(cls, "own_sprig", None)
+    if not size or callable(getattr(cls, "place_new", None)):
+        continue
+    cfg = SourceConfig(id=garden.new_source_id(kind), kind=kind, name=mod.PLUGIN.get("name", kind),
+                       settings=dict(getattr(cls, "defaults", {}) or {}))
+    garden.sources.append(cfg)
+    part = garden.own_sprig(bloom, cfg.id, tuple(size), cfg.name)
+    part.folder = garden.plugins_folder().id
+    added.append(kind)
+garden.save(path)
+print("SOAK-PREP " + json.dumps({"config": str(config_dir()), "bloom": bloom.name, "plugins": added,
+                                  "failed": report.failed}))
+'''
+
+
+# The Control API (as in windows_sanity.py) -----------------------------------------------------------------------
+
+class Client:
+    def __init__(self, info: dict, timeout: float = 60):
+        self.n = 0
+        self.sock = socket.create_connection(("127.0.0.1", info["port"]), timeout=timeout)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET {info.get('path', '/sprigcast')} HTTP/1.1\r\nHost: 127.0.0.1:{info['port']}\r\n"
+                           f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                           f"Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            c = self.sock.recv(1)
+            if not c:
+                raise ConnectionError("closed in handshake")
+            head += c
+        hello = self._recv()["hello"]
+        msg = {"events": "none", "name": "Soak test"}
+        if hello.get("auth"):
+            secret = base64.b64encode(hashlib.sha256((info["password"] + hello["auth"]["salt"]).encode()).digest())
+            msg["auth"] = base64.b64encode(hashlib.sha256(secret + hello["auth"]["challenge"].encode()).digest()).decode()
+        self._send(msg)
+        self._recv()
+
+    def _send(self, obj) -> None:
+        data = json.dumps(obj).encode()
+        mask, n = os.urandom(4), len(data)
+        head = bytes([0x81, 0x80 | n]) if n < 126 else bytes([0x81, 0x80 | 126]) + struct.pack(">H", n)
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _exact(self, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            c = self.sock.recv(n - len(out))
+            if not c:
+                raise ConnectionError("closed")
+            out += c
+        return out
+
+    def _recv(self):
+        buf = b""
+        while True:
+            b1, b2 = self._exact(2)
+            n = b2 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._exact(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._exact(8))[0]
+            payload = self._exact(n)
+            if b1 & 0x0F == 8:
+                raise ConnectionError("closed by SprigCast")
+            if b1 & 0x0F in (0, 1):
+                buf += payload
+                if b1 & 0x80:
+                    return json.loads(buf)
+
+    def do(self, action: str, **fields):
+        """(ok, result or error)."""
+        self.n += 1
+        rid = str(self.n)
+        self._send({"id": rid, "do": action, **fields})
+        while True:
+            m = self._recv()
+            if m.get("id") == rid:
+                return (True, m.get("result")) if m.get("ok") else (False, m.get("error"))
+
+
+# Readings -----------------------------------------------------------------------------------------------------
+
+_MODULE = re.compile(r"from sprigcast\.([\w.]+) import")
+
+
+def role_of(name: str, cmdline: list[str]) -> str:
+    """Which helper a process is: the SprigCast module a `python -c` helper runs, else its program's name."""
+    for part in cmdline:
+        m = _MODULE.search(part)
+        if m:
+            return m.group(1).rsplit(".", 1)[-1]
+    stem = Path(name).stem.lower()
+    return "main" if not cmdline else stem
+
+
+class Meter:
+    def __init__(self, pid: int):
+        import psutil
+
+        self.psutil = psutil
+        self.main = psutil.Process(pid)
+        self.seen: dict[int, object] = {}
+
+    def family(self):
+        try:
+            procs = [self.main] + self.main.children(recursive=True)
+        except self.psutil.Error:
+            procs = [self.main]
+        for p in procs:
+            if p.pid not in self.seen:
+                self.seen[p.pid] = p
+                try:
+                    p.cpu_percent(None)  # first call starts its clock
+                except self.psutil.Error:
+                    pass
+        return [self.seen[p.pid] for p in procs]
+
+    def read(self) -> dict:
+        roles: dict[str, dict] = {}
+        for p in self.family():
+            try:
+                with p.oneshot():
+                    role = "main" if p.pid == self.main.pid else role_of(p.name(), p.cmdline()[1:])
+                    mem = p.memory_full_info()
+                    r = roles.setdefault(role, {"memory_mb": 0.0, "cpu": 0.0, "threads": 0, "handles": 0, "procs": 0})
+                    r["memory_mb"] += getattr(mem, "uss", mem.rss) / 2**20
+                    r["cpu"] += p.cpu_percent(None)
+                    r["threads"] += p.num_threads()
+                    r["handles"] += p.num_handles() if hasattr(p, "num_handles") else p.num_fds()
+                    r["procs"] += 1
+            except (self.psutil.Error, OSError):
+                continue
+        total = {k: sum(r[k] for r in roles.values()) for k in ("memory_mb", "cpu", "threads", "handles", "procs")}
+        for r in [*roles.values(), total]:
+            r["memory_mb"], r["cpu"] = round(r["memory_mb"], 1), round(r["cpu"], 1)
+        return {"all": total, "roles": roles}
+
+
+# Judging (plain functions: tests/test_soak_judge.py) ---------------------------------------------------------
+
+def _slope(ys: list[float]) -> float:
+    n = len(ys)
+    mx, my = (n - 1) / 2, sum(ys) / n
+    den = sum((i - mx) ** 2 for i in range(n))
+    return sum((i - mx) * (y - my) for i, y in enumerate(ys)) / den if den else 0.0
+
+
+def _thirds(ys: list[float]) -> tuple[float, float]:
+    k = max(1, len(ys) // 3)
+    return sum(ys[:k]) / k, sum(ys[-k:]) / k
+
+
+def _steps_up(ys: list[float]) -> float:
+    steps = [b - a for a, b in itertools.pairwise(ys)]
+    return sum(s > 0 for s in steps) / len(steps) if steps else 0.0
+
+
+def climbing(ys: list[float], per_cycle_limit: float, rise_limit: float) -> tuple[bool, dict]:
+    """A line that keeps going up: over the limit overall AND still over it in the second half (so a one-off step,
+    a cache filling once, passes), late third over the early third by rise_limit, and mostly steps up."""
+    if len(ys) < 4:
+        return False, {"note": "too few cycles to judge"}
+    early, late = _thirds(ys)
+    facts = {"slope": round(_slope(ys), 2), "late_slope": round(_slope(ys[len(ys) // 2:]), 2),
+             "rise": round(late - early, 1), "steps_up": round(_steps_up(ys), 2), "first": ys[0], "last": ys[-1]}
+    return (facts["slope"] > per_cycle_limit and facts["late_slope"] > per_cycle_limit
+            and facts["rise"] > rise_limit and facts["steps_up"] >= LIMITS["steps_up"]), facts
+
+
+def judge(rests: list[dict], cycle_minutes: float) -> list[dict]:
+    """rests: one reading per cycle (Meter.read() shape), warm-up already dropped. Every check, with its verdict."""
+    out = []
+
+    def check(what: str, ys: list[float], per_min: float, rise: float) -> None:
+        bad, facts = climbing(ys, per_min * cycle_minutes, rise)
+        out.append({"check": what, "climbing": bad, **facts})
+
+    mem_all, mem_role = LIMITS["memory"]["all"], LIMITS["memory"]["role"]
+    check("memory, everything (MB)", [r["all"]["memory_mb"] for r in rests], *mem_all)
+    roles = sorted({role for r in rests for role in r["roles"]})
+    for role in roles:  # SprigCast itself holds most of it: the whole-app limits; each helper the tighter ones
+        ys = [r["roles"].get(role, {}).get("memory_mb", 0.0) for r in rests]
+        check(f"memory, {role} (MB)", ys, *(mem_all if role == "main" else mem_role))
+    cpu = [r["all"]["cpu"] for r in rests]
+    if len(cpu) >= 4:
+        early, late = _thirds(cpu)
+        bad = late - early > LIMITS["cpu"][0] and late > LIMITS["cpu"][1] * max(early, 1.0) and _slope(cpu) > 0
+        out.append({"check": "CPU at rest (% of one core)", "climbing": bad, "first": cpu[0], "last": cpu[-1],
+                    "rise": round(late - early, 1), "slope": round(_slope(cpu), 2), "steps_up": round(_steps_up(cpu), 2)})
+    check("threads", [r["all"]["threads"] for r in rests], 0.0, LIMITS["threads"])
+    check("handles / open files", [r["all"]["handles"] for r in rests], 0.0, LIMITS["handles"])
+    restarts = [r["all"]["restarts"] for r in rests if "restarts" in r["all"]]
+    if restarts:
+        out.append({"check": "helper restarts", "climbing": restarts[-1] - restarts[0] > LIMITS["restarts"],
+                    "first": restarts[0], "last": restarts[-1]})
+    procs = [r["all"]["procs"] for r in rests]
+    if procs:
+        out.append({"check": "helper processes", "climbing": procs[-1] - procs[0] > LIMITS["helpers"],
+                    "first": procs[0], "last": procs[-1]})
+    return out
+
+
+def compare(now: dict, before: dict) -> list[dict]:
+    """This build's summary against the last build's: each number, and whether it's clearly worse."""
+    rows = []
+    for key, (share, amount) in WORSE.items():
+        a, b = before.get(key), now.get(key)
+        if a is None or b is None:
+            continue
+        rows.append({"what": key, "before": a, "now": b, "change": round(b - a, 1),
+                     "worse": b - a > amount and b > a * (1 + share)})
+    return rows
+
+
+def summarize(samples: list[dict], rests: list[dict], start_s: float) -> dict:
+    busy = [s["all"]["cpu"] for s in samples if s["phase"] in ("plugins", "record")]
+    return {"start_s": round(start_s, 1),
+            "rest_memory_mb": rests[-1]["all"]["memory_mb"] if rests else None,
+            "peak_memory_mb": max((s["all"]["memory_mb"] for s in samples), default=None),
+            "rest_cpu": round(sum(r["all"]["cpu"] for r in rests) / len(rests), 1) if rests else None,
+            "busy_cpu": round(sum(busy) / len(busy), 1) if busy else None,
+            "cycles": len(rests)}
+
+
+def rest_reading(samples: list[dict]) -> dict:
+    """The mean of a rest's last few samples, per role and for everything."""
+    last = samples[-REST_SAMPLES:]
+
+    def mean(readings: list[dict]) -> dict:
+        keys = ("memory_mb", "cpu", "threads", "handles", "procs")
+        return {k: round(sum(r.get(k, 0) for r in readings) / len(readings), 1) for k in keys}
+
+    roles = sorted({role for s in last for role in s["roles"]})
+    return {"all": mean([s["all"] for s in last]),
+            "roles": {role: mean([s["roles"].get(role, {}) for s in last]) for role in roles}}
+
+
+# The run ------------------------------------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--python", required=True)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--minutes", type=float, default=25.0)
+    ap.add_argument("--baseline", type=Path)
+    ap.add_argument("--launch", nargs=argparse.REMAINDER)
+    ap.add_argument("--cores", default="0,1")
+    ap.add_argument("--fail-on-worse", action="store_true")
+    ap.add_argument("--cycle", default=f"{CYCLE_PLUGINS_S},{CYCLE_RECORD_S},{CYCLE_REST_S}",
+                    help="seconds of plugins, recording and rest in a cycle (shorter only to try the script)")
+    args = ap.parse_args(argv)
+    plugins_s, record_s, rest_s = (float(x) for x in args.cycle.split(","))
+    import psutil
+
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
+    prep = subprocess.run([args.python, "-c", PREP], check=False, env=env, capture_output=True, text=True, timeout=600)
+    line = next((ln for ln in prep.stdout.splitlines() if ln.startswith("SOAK-PREP ")), None)
+    if line is None:
+        print(prep.stdout[-3000:], prep.stderr[-3000:], sep="\n")
+        print("FAIL: the garden couldn't be set up")
+        return 1
+    garden = json.loads(line.split(" ", 1)[1])
+    print(f"Garden: {len(garden['plugins'])} plugins on '{garden['bloom']}'"
+          + (f", {len(garden['failed'])} failed to load: {sorted(garden['failed'])}" if garden["failed"] else ""),
+          flush=True)
+    config = Path(garden["config"])
+    (config / "api.json").unlink(missing_ok=True)
+
+    cores = [int(c) for c in args.cores.split(",") if c.strip()]
+    if cores and hasattr(psutil.Process(), "cpu_affinity"):  # Windows and Linux: SprigCast and its helpers inherit it
+        psutil.Process().cpu_affinity(cores)
+    command = args.launch or [args.python, "-m", "sprigcast.app.main"]
+    log = open(out / "app-output.txt", "wb")  # noqa: SIM115 - open as long as SprigCast runs
+    began = time.monotonic()
+    proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+    client, last = None, ""
+    while time.monotonic() - began < 240 and proc.poll() is None:
+        try:
+            client = Client(json.loads((config / "api.json").read_text(encoding="utf-8")))
+            if client.do("app.info")[0]:
+                break
+        except (OSError, ValueError, KeyError, ConnectionError) as exc:
+            client, last = None, str(exc)
+        time.sleep(1)
+    start_s = time.monotonic() - began
+    if client is None:
+        print(f"FAIL: no Control API after {start_s:.0f} s ({last})")
+        proc.kill()
+        return 1
+    print(f"Control API up after {start_s:.1f} s", flush=True)
+    pid = proc.pid  # a launcher that hands over is fine: its children are counted too
+    try:  # newer builds name the app's own process in api.json
+        pid = int(json.loads((config / "api.json").read_text(encoding="utf-8")).get("pid") or pid)
+    except (OSError, ValueError, TypeError):
+        pass
+    meter = Meter(pid)
+
+    ok, blooms = client.do("blooms.list")
+    names = [b["name"] for b in (blooms or {}).get("blooms", []) if not b.get("folder")] if ok else []
+    quiet = next((n for n in names if n != garden["bloom"]), garden["bloom"])
+    others = [n for n in names if n != garden["bloom"]] or [garden["bloom"]]
+    ok, listed = client.do("sources.list")
+    sims = []
+    for s in (listed or {}).get("sources", []) if ok else []:
+        ok2, made = client.do("plugins.simulations", source=s.get("id"))
+        for m in (made or {}).get("simulations", []) if ok2 else []:
+            sims.append((s["id"], m["id"]))
+    print(f"{len(names)} blooms, {len(sims)} plugin simulations", flush=True)
+
+    samples: list[dict] = []
+    rests: list[dict] = []
+    errors: list[str] = []
+    crashed = False
+
+    def sample(phase: str, cycle: int) -> None:
+        samples.append({"t": round(time.monotonic() - began, 1), "phase": phase, "cycle": cycle, **meter.read()})
+
+    def act(action: str, **fields) -> None:
+        nonlocal crashed
+        try:
+            ok, said = client.do(action, **fields)
+            if not ok and len(errors) < 50:
+                errors.append(f"{action} {fields}: {said}")
+        except (OSError, ConnectionError) as exc:
+            crashed = True
+            errors.append(f"{action}: {exc}")
+
+    def phase(name: str, seconds: float, cycle: int, every=None) -> None:
+        end = time.monotonic() + seconds
+        nxt = time.monotonic()
+        while time.monotonic() < end and not crashed:
+            if every is not None and time.monotonic() >= nxt:
+                every()
+                nxt += every.period
+            time.sleep(min(SAMPLE_S, max(0.1, end - time.monotonic())))
+            if proc.poll() is not None or not psutil.pid_exists(pid):
+                errors.append(f"SprigCast closed during {name} (cycle {cycle})")
+                return
+            sample(name, cycle)
+
+    cycle_s = plugins_s + record_s + rest_s
+    cycles = max(2, round(args.minutes * 60 / cycle_s))
+    for cycle in range(cycles):
+        act("bloom.show", bloom=garden["bloom"])
+        pending = list(sims)
+
+        def fire(pending=pending):
+            for _ in range(max(1, len(pending) // 5)):  # all of them within the plugin phase
+                if pending:
+                    source, sim = pending.pop()
+                    act("plugins.simulate", source=source, simulation=sim)
+        fire.period = SAMPLE_S
+        phase("plugins", plugins_s, cycle, fire)
+        act("record.start")
+        turn = iter(others * 10)
+
+        def switch(turn=turn):
+            act("bloom.show", bloom=next(turn))
+        switch.period = max(5.0, record_s / max(1, len(others)))
+        phase("record", record_s, cycle, switch)
+        act("record.stop")
+        act("bloom.show", bloom=quiet)
+        phase("rest", rest_s, cycle)
+        if crashed or proc.poll() is not None:
+            break
+        rests.append({"cycle": cycle, **rest_reading([s for s in samples if s["cycle"] == cycle
+                                                        and s["phase"] == "rest"])})
+        try:  # helpers the app restarted itself (newer builds): flat memory can hide a helper that keeps dying
+            ok, stats = client.do("app.stats")
+            if ok and isinstance(stats, dict) and "helperRestarts" in stats:
+                rests[-1]["all"]["restarts"] = stats["helperRestarts"]
+        except (OSError, ConnectionError):
+            pass
+        r = rests[-1]["all"]
+        print(f"cycle {cycle + 1}/{cycles}: at rest {r['memory_mb']:.0f} MB, CPU {r['cpu']:.0f}%, "
+              f"{r['threads']:.0f} threads, {r['procs']:.0f} processes", flush=True)
+
+    alive = proc.poll() is None
+    try:
+        client.sock.close()
+    except OSError:
+        pass
+    if alive:
+        try:
+            for p in [psutil.Process(pid)] + psutil.Process(pid).children(recursive=True):
+                p.terminate()
+            proc.wait(30)
+        except (psutil.Error, subprocess.TimeoutExpired):
+            proc.kill()
+
+    judged = rests[1:]  # the first cycle is the warm-up
+    checks = judge(judged, cycle_s / 60)
+    summary = summarize(samples, judged, start_s)
+    result = {"summary": summary, "checks": checks, "errors": errors, "crashed": not alive or crashed,
+              "plugins": garden["plugins"], "rests": rests, "samples": samples}
+    before = None
+    if args.baseline and args.baseline.is_file():
+        before = json.loads(args.baseline.read_text(encoding="utf-8")).get("summary")
+        result["compare"] = compare(summary, before) if before else []
+    (out / "results.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+
+    failed = [c for c in checks if c["climbing"]]
+    worse = [r for r in result.get("compare", []) if r["worse"]]
+    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}", "",
+             (f"{summary['cycles']} cycles judged after a warm-up, {len(garden['plugins'])} plugins, "
+             f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
+             f"{summary['rest_cpu']}% CPU; busy {summary['busy_cpu']}% CPU; peak {summary['peak_memory_mb']} MB."), ""]
+    if result["crashed"]:
+        lines += ["**SprigCast closed during the soak.**", ""]
+    lines += ["| Check | First | Last | Rise | Verdict |", "|---|---|---|---|---|"]
+    for c in checks:
+        lines.append(f"| {c['check']} | {c.get('first', '')} | {c.get('last', '')} | {c.get('rise', '')} | "
+                     f"{'**keeps climbing**' if c['climbing'] else 'steady'} |")
+    if result.get("compare"):
+        lines += ["", "### Against the last build", "", "| | Last build | This build | Change |", "|---|---|---|---|"]
+        for r in result["compare"]:
+            lines.append(f"| {r['what']} | {r['before']} | {r['now']} | {r['change']:+}"
+                         f"{' **worse**' if r['worse'] else ''} |")
+    if errors:
+        lines += ["", f"{len(errors)} Control API answers weren't ok (first 5):"] + [f"- {e}" for e in errors[:5]]
+    text = "\n".join(lines) + "\n"
+    (out / "summary.md").write_text(text, encoding="utf-8")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(text)
+    print(text)
+    _chart(result, out / "soak.png")
+    return 1 if failed or result["crashed"] or (args.fail_on_worse and worse) else 0
+
+
+def _chart(result: dict, path: Path) -> None:
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+    s = result["samples"]
+    t = [x["t"] / 60 for x in s]
+    fig, (a, b) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+    a.plot(t, [x["all"]["memory_mb"] for x in s], color="#2a7", label="everything")
+    a.plot(t, [x["roles"].get("main", {}).get("memory_mb", 0) for x in s], color="#57c", label="main")
+    a.scatter([r_t for r_t in [next((x["t"] / 60 for x in reversed(s) if x["cycle"] == r["cycle"]), 0)
+                               for r in result["rests"]]], [r["all"]["memory_mb"] for r in result["rests"]],
+              color="#d33", zorder=3, label="rest readings")
+    a.set_ylabel("MB (unique)")
+    a.legend(loc="upper left")
+    b.plot(t, [x["all"]["cpu"] for x in s], color="#e83")
+    b.set_ylabel("% of one core")
+    b.set_xlabel("minutes")
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

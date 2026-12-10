@@ -549,11 +549,11 @@ class AddPicker(QFrame):
         self.search.textChanged.connect(self._narrow)
         self.search.returnPressed.connect(self._first)
         lay.addWidget(self.search)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        lay.addWidget(self.scroll, 1)
+        self.scroller = QScrollArea()
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroller.setFrameShape(QScrollArea.Shape.NoFrame)
+        lay.addWidget(self.scroller, 1)
         self.setFixedWidth(4 * self.TILE.width() + 3 * 8 + 32 + 4 + 24)  # 4 tiles, margins, the scroll bar
 
     def fill(self, kinds: list, used: set[str], media: str) -> None:
@@ -599,7 +599,7 @@ class AddPicker(QFrame):
             col.addLayout(grid)
             self._groups.append((heading, buttons))
         col.addStretch(1)
-        self.scroll.setWidget(inner)
+        self.scroller.setWidget(inner)
         self.search.clear()
         rows = sum((len(b) + 3) // 4 for _, b in self._groups)
         self.setFixedHeight(min(560, 16 * 2 + 40 + 10 + len(self._groups) * 30 + rows * (self.TILE.height() + 8) + 8))
