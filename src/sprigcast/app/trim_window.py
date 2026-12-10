@@ -2,8 +2,9 @@
 replay and save it as an MP4, as it is or cropped to vertical for Shorts, Reels and TikTok.
 
 The cutting is Root's sprigcast.output.trim: "As Recorded" copies without re-encoding (seconds, no CPU), "Vertical"
-crops a 9:16 strip and encodes it on a worker. This window only picks the times, the shape and where the strip
-sits, shows the picture at the start (one frame, read on a worker when a slider is let go), and reports progress.
+makes a 720x1280 clip on a worker: Full Screen, or a round or square facecam over it (app/vertical_layout.py). This
+window picks the times, the shape and the layout, shows the picture at the start (one frame, read on a worker when a
+slider is let go), and reports progress.
 """
 
 from __future__ import annotations
@@ -11,9 +12,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QPushButton, QSlider, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSlider, QWidget
 
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import CardDialog, field_label
@@ -57,7 +58,7 @@ def frame_at(src: Path, seconds: float, size: tuple[int, int] = PICTURE) -> QIma
 
 
 class TrimPicture(QLabel):
-    """The picture at the start; with Vertical picked, the 9:16 strip that will be kept, the rest dimmed."""
+    """The picture at the start (As Recorded; Vertical shows it in the layout editor with its boxes)."""
 
     def __init__(self):
         super().__init__()
@@ -65,15 +66,10 @@ class TrimPicture(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setStyleSheet(f"background: {theme.RAISED}; border-radius: 12px; color: {theme.LABEL};")
         self.image: QImage | None = None
-        self.strip: float | None = None  # None: as recorded; else the strip's place 0..1
 
     def show_image(self, image: QImage | None) -> None:
         self.image = image
         self.setText("" if image is not None else tr("No picture"))
-        self.update()
-
-    def show_strip(self, strip: float | None) -> None:
-        self.strip = strip
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -86,14 +82,6 @@ class TrimPicture(QLabel):
         x = (self.width() - pic.width()) / 2
         y = (self.height() - pic.height()) / 2
         p.drawPixmap(int(x), int(y), pic)
-        if self.strip is not None:
-            from sprigcast.output.trim import crop_box
-
-            left, _, w, _ = crop_box(pic.width(), pic.height(), self.strip)
-            p.fillRect(QRectF(x, y, left, pic.height()), QColor(0, 0, 0, 150))
-            p.fillRect(QRectF(x + left + w, y, pic.width() - left - w, pic.height()), QColor(0, 0, 0, 150))
-            p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 2))
-            p.drawRect(QRectF(x + left + 1, y + 1, w - 2, pic.height() - 2))
         p.end()
 
 
@@ -105,13 +93,13 @@ def _slider(most: int) -> QSlider:
 
 
 class TrimWindow(CardDialog):
-    """Start, End, the shape (and the strip's place for Vertical), then Export."""
+    """Start, End, the shape (and the layout for Vertical), then Export."""
 
     def __init__(self, src: Path, parent: QWidget | None = None, length: float | None = None):
         from sprigcast.app.segmented import Segmented
         from sprigcast.output import trim
 
-        super().__init__(tt("Trim and Export"), parent, width=460)
+        super().__init__(tt("Trim and Export"), parent, width=620)
         self.add_close()
         self.src = Path(src)
         self.length = trim.duration(self.src) if length is None else float(length)
@@ -148,25 +136,25 @@ class TrimWindow(CardDialog):
         self.start_slider.sliderReleased.connect(self._read_picture)
         self.length_words = pop_look.text("", pop_look.NOTE, wrap=False)
         self.body.addWidget(self.length_words)
-        self.body.addWidget(field_label("Shape"))
+        # (user 2026-12-10 "like a lightweight Shorts/TikTok creator") Full Screen, Round Cam or Square Cam, with the
+        # game and the cam moved and resized by hand; the Layout pick sits beside Shape so the window fits 768 tall
+        from sprigcast.app.vertical_layout import LayoutEditor
+
+        self.layout_editor = LayoutEditor(own_kind_row=False)
+        self.layout_editor.hide()
         self.shape = Segmented([("horizontal", tr("As Recorded")), ("vertical", tr("Vertical 9:16"))], "horizontal")
         self.shape.picked.connect(self._shape_picked)
-        shape_row = QHBoxLayout()
-        shape_row.addWidget(self.shape)
-        shape_row.addStretch(1)
-        self.body.addLayout(shape_row)
-        self.place_row = QWidget()
-        place = QHBoxLayout(self.place_row)
-        place.setContentsMargins(0, 0, 0, 0)
-        place.setSpacing(10)
-        place.addWidget(field_label("Left"))
-        self.place_slider = _slider(100)
-        self.place_slider.setValue(50)
-        self.place_slider.valueChanged.connect(lambda v: self.picture.show_strip(v / 100))
-        place.addWidget(self.place_slider, 1)
-        place.addWidget(field_label("Right"))
-        self.place_row.hide()
-        self.body.addWidget(self.place_row)
+        self.layout_label = field_label("Layout")
+        picks = QGridLayout()
+        picks.setHorizontalSpacing(16)
+        picks.setVerticalSpacing(6)
+        picks.addWidget(field_label("Shape"), 0, 0)
+        picks.addWidget(self.layout_label, 0, 1)
+        picks.addWidget(self.shape, 1, 0)
+        picks.addWidget(self.layout_editor.kind, 1, 1)
+        picks.setColumnStretch(2, 1)
+        self.body.addLayout(picks)
+        self.body.addWidget(self.layout_editor)
         self.shape_note = pop_look.text("", pop_look.NOTE)
         self.body.addWidget(self.shape_note)
         self.progress = QProgressBar()
@@ -206,9 +194,10 @@ class TrimWindow(CardDialog):
 
     def _shape_picked(self, shape) -> None:
         vertical = shape == "vertical"
-        self.place_row.setVisible(vertical)
-        self.picture.show_strip(self.place_slider.value() / 100 if vertical else None)
-        self.shape_note.setText(tr("Cropped to 720x1280 for Shorts, Reels and TikTok. Takes about as long as the clip.")
+        for part in (self.layout_editor, self.layout_label, self.layout_editor.kind):
+            part.setVisible(vertical)
+        self.picture.setVisible(not vertical)  # the editor shows the picture with its boxes instead
+        self.shape_note.setText(tr("Made at 720x1280 for Shorts, Reels and TikTok. Takes about as long as the clip.")
                                 if vertical else tr("Copied as it is: ready in seconds, no work for your PC. It may "
                                                      "start a second or two early (at the nearest keyframe)."))
 
@@ -216,7 +205,7 @@ class TrimWindow(CardDialog):
         from sprigcast.core import workers
 
         start = self.times()[0]
-        self._picture_job = workers.run(frame_at, self.src, start, name="trim-picture")
+        self._picture_job = workers.run(frame_at, self.src, start, (640, 360), name="trim-picture")
         QTimer.singleShot(50, self, self._picture_ready)
 
     def _picture_ready(self) -> None:
@@ -227,7 +216,10 @@ class TrimWindow(CardDialog):
             QTimer.singleShot(50, self, self._picture_ready)
             return
         self._picture_job = None
-        self.picture.show_image(None if job.exception() else job.result())
+        image = None if job.exception() else job.result()
+        self.picture.show_image(None if image is None else image.scaled(
+            *PICTURE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self.layout_editor.set_image(image)
 
     # Exporting -----------------------------------------------------------------------------------------------
 
@@ -247,14 +239,15 @@ class TrimWindow(CardDialog):
 
         cancel = lambda: self._stop  # noqa: E731
         if self.shape.value() == "vertical":
-            self._job = workers.run(lambda: trim.trim_vertical(self.src, start, end, self.place_slider.value() / 100,
-                                                               progress=progress, cancel=cancel), name="trim")
+            layout = self.layout_editor.layout_dict()
+            self._job = workers.run(lambda: trim.trim_vertical(self.src, start, end, progress=progress, cancel=cancel,
+                                                               layout=layout), name="trim")
         else:
             self._job = workers.run(lambda: trim.trim_copy(self.src, start, end, progress=progress, cancel=cancel),
                                     name="trim")
         self.export_button.setText(tt("Stop"))
         self.export_button.setStyleSheet(pop_look.CLOSE_PILL)
-        for part in (self.start_slider, self.end_slider, self.shape, self.place_slider):
+        for part in (self.start_slider, self.end_slider, self.shape, self.layout_editor):
             part.setEnabled(False)
         self.progress.setValue(0)
         self.progress.show()
@@ -281,7 +274,7 @@ class TrimWindow(CardDialog):
         self.export_button.setText(tt("Export"))
         self.export_button.setStyleSheet(pop_look.GO_PILL)
         self.export_button.setEnabled(True)
-        for part in (self.start_slider, self.end_slider, self.shape, self.place_slider):
+        for part in (self.start_slider, self.end_slider, self.shape, self.layout_editor):
             part.setEnabled(True)
         if not isinstance(error, trim.Cancelled):
             self.shape_note.setText(tr("Couldn't export: {why}", why=str(error) or type(error).__name__))

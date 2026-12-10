@@ -68,8 +68,10 @@ def test_trim_picks_times_and_exports_a_clip_with_a_saved_note(app, tmp_path):
     _wait(app, lambda: w._picture_job is None, 10)
     assert w.picture.image is not None, "the picture at the start shows"
     w._shape_picked("vertical")
-    assert w.place_row.isVisibleTo(w) and w.picture.strip == 0.5
+    assert w.layout_editor.isVisibleTo(w) and not w.picture.isVisibleTo(w)
+    assert w.layout_editor.image is not None, "the boxes sit on the same picture"
     w._shape_picked("horizontal")
+    assert not w.layout_editor.isVisibleTo(w)
     w.shape.set_value("horizontal")
     w._export_or_stop()
     assert w.export_button.text() == "Stop"
@@ -96,3 +98,44 @@ def test_stop_cancels_and_the_window_can_try_again(app, tmp_path, monkeypatch):
     _wait(app, lambda: w._job is None, 5)
     assert w.made is None and w.export_button.text() == "Export" and w.export_button.isEnabled()
     assert w.start_slider.isEnabled()
+
+
+def test_layouts_move_resize_and_export_a_round_cam_clip(app, tmp_path):
+    from PySide6.QtCore import QPointF, QRectF
+
+    from sprigcast.app.trim_window import TrimWindow
+
+    src = _video(tmp_path / "Game.mp4", 2)
+    host = QWidget()
+    host._saved_note = lambda *a, **k: None
+    w = TrimWindow(src, host)
+    editor = w.layout_editor
+    w.shape.set_value("vertical")
+    w._shape_picked("vertical")
+    assert editor.layout_dict() == {"kind": "full", "game": editor.layout_dict()["game"]}
+    x, y, gw, gh = editor.layout_dict()["game"]
+    assert gh == 1.0 and gw == pytest.approx(9 / 16 * 9 / 16, abs=1e-3) and x == pytest.approx((1 - gw) / 2, abs=1e-3)
+
+    editor.set_kind("round")
+    shown = editor.layout_dict()
+    assert shown["kind"] == "round" and shown["cam"] == (0.5, 0.2, 0.44)
+    # the game box moves inside the picture, never past its edge
+    editor.source._set_box("game", editor.source.box("game").translated(-500, 0))
+    assert editor.layout_dict()["game"][0] == 0.0
+    # the cam on the phone moves and resizes, and stays on the phone
+    phone = editor.phone
+    cam = phone.cam_rect()
+    phone._set_cam(QRectF(cam.x(), phone.screen().bottom() - cam.height() - 10, cam.width(), cam.height()))
+    assert editor.layout_dict()["cam"][1] > 0.7
+    phone._set_cam(QRectF(phone.cam_rect().topLeft(), phone.cam_rect().size() * 1.3))
+    assert editor.layout_dict()["cam"][2] == pytest.approx(0.44 * 1.3, abs=0.01)
+    phone._set_cam(QRectF(QPointF(-50, -50), phone.cam_rect().size()))
+    cx, cy, size = editor.layout_dict()["cam"]
+    assert cx - size / 2 >= -1e-3 and cy >= 0
+
+    w._export_or_stop()
+    _wait(app, lambda: w._job is None, 60)
+    assert w.made is not None and w.made.is_file()
+    with av.open(str(w.made)) as f:
+        video = f.streams.video[0]
+        assert (video.width, video.height) == (720, 1280)

@@ -4581,7 +4581,14 @@
  "Vertical 9:16": "Vertical 9:16",
  "Clip: {length}": "Clip : {length}",
  "The end must come after the start": "La fin doit venir après le début",
- "Cropped to 720x1280 for Shorts, Reels and TikTok. Takes about as long as the clip.": "Recadré en 720x1280 pour Shorts, Reels et TikTok. Prend à peu près la durée du clip.",
  "Copied as it is: ready in seconds, no work for your PC. It may start a second or two early (at the nearest keyframe).": "Copié tel quel : prêt en quelques secondes, sans travail pour votre PC. Il peut commencer une ou deux secondes plus tôt (à l'image clé la plus proche).",
- "Couldn't export: {why}": "Export impossible : {why}"
+ "Couldn't export: {why}": "Export impossible : {why}",
+ "Made at 720x1280 for Shorts, Reels and TikTok. Takes about as long as the clip.": "Fait en 720x1280 pour Shorts, Reels et TikTok. Prend à peu près la durée du clip.",
+ "Full Screen": "Plein écran",
+ "Round Cam": "Caméra ronde",
+ "Square Cam": "Caméra carrée",
+ "Cam": "Caméra",
+ "Your recording: drag the boxes": "Ton enregistrement : fais glisser les cadres",
+ "The white box fills the phone screen. Drag it, or pull a corner to zoom in.": "Le cadre blanc remplit l'écran du téléphone. Fais-le glisser, ou tire un coin pour zoomer.",
+ "Put the cyan box around your facecam. On the phone, drag the cam or pull its dot to resize it.": "Place le cadre cyan autour de ta caméra. Sur le téléphone, fais glisser la caméra ou tire son point pour la redimensionner."
 }
