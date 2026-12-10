@@ -4572,5 +4572,6 @@
  "Off while Music Mode is on": "Désactivé tant que le Mode musique est actif",
  "For music or an instrument: stays in stereo, skips the filters made for speech and never lowers other sounds. Recordings keep it at 320 kbps.": "Pour la musique ou un instrument : reste en stéréo, ignore les filtres faits pour la voix et ne baisse jamais les autres sons. Les enregistrements le gardent à 320 kbps.",
  "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.": "Le Mode musique, dans la fenêtre de chaque son, garde la musique ou un instrument en stéréo complète.",
- "Show Transition and Hide Transition there fade or slide a leaf in and out.": "Transition d'apparition et Transition de disparition y font entrer et sortir un leaf en fondu ou en glissé."
+ "Show Transition and Hide Transition there fade or slide a leaf in and out.": "Transition d'apparition et Transition de disparition y font entrer et sortir un leaf en fondu ou en glissé.",
+ "Stream Doctor": "Docteur du stream"
 }
