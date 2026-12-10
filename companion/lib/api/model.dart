@@ -84,12 +84,12 @@ class CompanionModel extends ChangeNotifier {
 
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
-      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper);
+      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb);
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
   // phone.keyframe / phone.health (Root 2026-12-10, by name) for the leaves this phone sends to; older PCs skip them
-  static const wanted = ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health'];
+  static const wanted = ['chat', 'output', 'bloom', 'sound', 'phone.keyframe', 'phone.health', 'phone.usb'];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -213,6 +213,8 @@ class CompanionModel extends ChangeNotifier {
     if (!features.contains('phone.cameras')) return;
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
+    // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
+    if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
       final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
@@ -310,6 +312,11 @@ class CompanionModel extends ChangeNotifier {
         if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
+        return;
+      case 'phone.usb':
+        // a phone was just plugged in and linked by cable (Root PR 1617; the PC looks every 5 s): try moving over.
+        // It may be another phone; then the quick try misses and Wi-Fi stays (at most once a minute).
+        if (e.data['usb'] == true) client.preferUsb();
         return;
       case 'phone.keyframe' || 'phone.health':
         // for whichever of this phone's shares goes to that leaf (the leaf's code ends its link address)
