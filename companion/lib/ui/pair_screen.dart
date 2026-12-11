@@ -107,34 +107,49 @@ class _PairScreenState extends State<PairScreen> {
                 style: TextStyle(color: Canopy.warn, fontSize: 15),
               ),
             ],
-            SizedBox(height: 12),
-            if (widget.camera && !kIsWeb)
-              TextButton(
-                onPressed: () => setState(() => typing = !typing),
-                child: Text(
-                  typing ? 'Scan The Code Instead' : 'Type The Code Instead',
-                  style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
-                ),
+            // Real buttons, not plain words (user 2026-12-11: "so people know it can be clicked"), one colour per
+            // job: Type/Scan neutral, Guest blue (the menu's Join A Stream As A Guest), Phone Only pearl like Go Live.
+            if (widget.camera && !kIsWeb) ...[
+              SizedBox(height: 14),
+              CanopyButton(
+                key: const Key('typeInstead'),
+                icon: typing ? Icons.qr_code_scanner_rounded : Icons.keyboard_rounded,
+                label: typing ? 'Scan The Code Instead' : 'Type The Code Instead',
+                onTap: () => setState(() => typing = !typing),
               ),
-            if (widget.onGuest != null)
-              TextButton(
+            ],
+            if (widget.onGuest != null || widget.onGoLive != null) ...[
+              SizedBox(height: 18),
+              Text(
+                'Or, Without A PC',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
+            ],
+            if (widget.onGuest != null) ...[
+              SizedBox(height: 8),
+              CanopyButton.job(
+                Canopy.apply,
                 key: const Key('joinAsGuest'),
-                onPressed: widget.onGuest,
-                child: Text(
-                  'Join Someone\'s Stream As A Guest',
-                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
-                ),
+                icon: Icons.group_add_rounded,
+                label: 'Join Someone\'s Stream As A Guest',
+                onTap: widget.onGuest,
               ),
-            if (widget.onGoLive != null)
-              TextButton(
+            ],
+            if (widget.onGoLive != null) ...[
+              SizedBox(height: 10),
+              CanopyButton(
                 key: const Key('goLiveOnPhone'),
-                onPressed: widget.onGoLive,
-                child: Text(
-                  'Go Live From This Phone Only',
-                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
-                ),
+                icon: Icons.sensors_rounded,
+                // off-white like the PC's Go Live bubble; on the Light look it turns dark so it never blends in
+                fill: Canopy.dark ? Canopy.pearl : Canopy.pearlText,
+                ink: Canopy.dark ? Canopy.pearlText : Canopy.pearl,
+                edge: Canopy.dark ? Canopy.buttonEdge : Canopy.pearlText,
+                label: 'Go Live From This Phone Only',
+                onTap: widget.onGoLive,
               ),
-            SizedBox(height: 6),
+            ],
+            SizedBox(height: 14),
             Text(
               'Home Wi-Fi only. No account, nothing leaves your network.',
               textAlign: TextAlign.center,
