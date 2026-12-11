@@ -249,21 +249,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val sy0 = (1 - fh) / 2
             // user 2026-12-10 "soft blur on the empty spaces": the bars show a blurred, filled copy of the screen.
             // Drawn only inside the bars (scissor), so it costs only those pixels.
-            if (fw < 0.995f || fh < 0.995f) {
-                GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
-                val bars = if (fw < 1f) {
-                    val bw = ((w - fw * w) / 2).toInt() + 1
-                    listOf(intArrayOf(0, 0, bw, h), intArrayOf(w - bw, 0, bw, h))
-                } else {
-                    val bh = ((h - fh * h) / 2).toInt() + 1
-                    listOf(intArrayOf(0, 0, w, bh), intArrayOf(0, h - bh, w, bh))
-                }
-                for (b in bars) {
-                    GLES20.glScissor(b[0], b[1], b[2], b[3])
-                    draw(s, 0f, 0f, 1f, 1f, w, h, turn = 0, mirror = false, circle = false, natural = false, blur = 0.04f)
-                }
-                GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
-            }
+            blurredBars(s, fw, fh, w, h, turn = 0, mirror = false, natural = false)
             draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
             if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
                 // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
@@ -275,8 +261,36 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 draw(c, x0, y0, x0 + bw, y0 + bh, w, h, cameraTurn, cameraMirror, circle = true, natural = cameraSensorSideways)
             }
         } else if (c != null && c.fresh) {
-            draw(c, 0f, 0f, 1f, 1f, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+            // Camera (user 2026-12-10): the same landscape box as Screen; the camera's own shape fits inside it
+            // whichever way the phone is held, with soft blurred sides, so the whole picture is always on stream
+            val sideways = (cameraTurn % 180 != 0) != cameraSensorSideways
+            val have = (if (sideways) c.h else c.w).toFloat() / max(if (sideways) c.w else c.h, 1)
+            val want = w.toFloat() / h
+            val fw = if (have > want) 1f else have / want
+            val fh = if (have > want) want / have else 1f
+            blurredBars(c, fw, fh, w, h, cameraTurn, cameraMirror, cameraSensorSideways)
+            val x0 = (1 - fw) / 2
+            val y0 = (1 - fh) / 2
+            draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
         }
+    }
+
+    /** The empty sides around a fitted picture: a blurred, darker, filled copy of it (only those pixels drawn). */
+    private fun blurredBars(i: Input, fw: Float, fh: Float, w: Int, h: Int, turn: Int, mirror: Boolean, natural: Boolean) {
+        if (fw >= 0.995f && fh >= 0.995f) return
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+        val bars = if (fw < 1f) {
+            val bw = ((w - fw * w) / 2).toInt() + 1
+            listOf(intArrayOf(0, 0, bw, h), intArrayOf(w - bw, 0, bw, h))
+        } else {
+            val bh = ((h - fh * h) / 2).toInt() + 1
+            listOf(intArrayOf(0, 0, w, bh), intArrayOf(0, h - bh, w, bh))
+        }
+        for (b in bars) {
+            GLES20.glScissor(b[0], b[1], b[2], b[3])
+            draw(i, 0f, 0f, 1f, 1f, w, h, turn, mirror, circle = false, natural = natural, blur = 0.04f)
+        }
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
     }
 
     /**
