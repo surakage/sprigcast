@@ -128,7 +128,8 @@ class PhoneLog {
       final text = await _iosScreen.invokeMethod<String>('read') ?? '';
       return [
         for (final line in text.split('\n'))
-          if (line.trim().isNotEmpty) 'screen share: ${clean(line)}',
+          if (line.trim().isNotEmpty)
+            line.trimLeft().startsWith('screen share:') ? clean(line.trimLeft()) : 'screen share: ${clean(line)}',
       ];
     } on MissingPluginException {
       return const [];
