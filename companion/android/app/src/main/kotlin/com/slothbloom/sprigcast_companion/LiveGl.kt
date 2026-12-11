@@ -80,6 +80,15 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     /** Privacy: the stream gets the Stand By card ([standBy]), or a plain Night Canopy picture before one is set. */
     @Volatile var paused = false
 
+    /** Below 1: the stream is drawn this much smaller, then filled into the encoder (PhoneLive's network rungs:
+     *  480p or 360p looks inside the same 720p stream, so nothing downstream sees a size change). */
+    @Volatile var streamScale = 1f
+    private var smallFbo = 0
+    private var smallTex = 0
+    private var smallW = 0
+    private var smallH = 0
+    private var blitProgram = 0
+
     /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
     private var card = 0
     private var cardWidth = 0
@@ -252,7 +261,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             if (now - lastDrawNs < 1_000_000_000L / fps * 8 / 10) return // at most fps pictures a second
             lastDrawNs = now
             if (encoder != EGL14.EGL_NO_SURFACE) {
-                drawAll(encoder, width, height)
+                val scale = streamScale
+                if (scale < 0.99f) drawSmall(scale) else drawAll(encoder, width, height)
                 EGLExt.eglPresentationTimeANDROID(display, encoder, now)
                 EGL14.eglSwapBuffers(display, encoder)
                 frames++
@@ -284,8 +294,54 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
-    private fun drawAll(surface: EGLSurface, w: Int, h: Int, stream: Boolean = true) {
+    /** The stream drawn at [scale] into a small picture, then stretched over the whole encoder surface. */
+    private fun drawSmall(scale: Float) {
+        val sw = max(2, (width * scale).toInt() and 1.inv())
+        val sh = max(2, (height * scale).toInt() and 1.inv())
+        EGL14.eglMakeCurrent(display, encoder, encoder, context)
+        if (smallFbo == 0 || smallW != sw || smallH != sh) {
+            if (smallFbo != 0) {
+                GLES20.glDeleteFramebuffers(1, intArrayOf(smallFbo), 0)
+                GLES20.glDeleteTextures(1, intArrayOf(smallTex), 0)
+            }
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            smallTex = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, smallTex)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, sw, sh, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            for ((k, v) in listOf(
+                GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
+                GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
+            )) GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, k, v)
+            GLES20.glGenFramebuffers(1, ids, 0)
+            smallFbo = ids[0]
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, smallFbo)
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, smallTex, 0)
+            smallW = sw
+            smallH = sh
+            if (blitProgram == 0) blitProgram = program(BLIT_VERTEX, CARD_FRAGMENT)
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, smallFbo)
+        drawAll(encoder, sw, sh, framebuffer = smallFbo)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glUseProgram(blitProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, smallTex)
+        val pos = GLES20.glGetAttribLocation(blitProgram, "aPos")
+        val uv = GLES20.glGetAttribLocation(blitProgram, "aUv")
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, FULL)
+        GLES20.glEnableVertexAttribArray(uv)
+        GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 0, UV)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private fun drawAll(surface: EGLSurface, w: Int, h: Int, stream: Boolean = true, framebuffer: Int = 0) {
         EGL14.eglMakeCurrent(display, surface, surface, context)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // Night Canopy #0A0E0C
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -478,6 +534,18 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         private const val TAG = "LiveGl"
         private const val EGL_RECORDABLE_ANDROID = 0x3142
         private val UV = floats(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+        private val FULL = floats(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+
+        // the small stream picture: drawn the right way up into the texture, so read it straight (no flip)
+        private const val BLIT_VERTEX = """
+            attribute vec4 aPos;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = aPos;
+                vUv = aUv;
+            }
+        """
 
         // the Stand By card: a plain 2D picture (a bitmap's first row is the texture's top: flip v)
         private const val CARD_VERTEX = """
@@ -514,8 +582,10 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 gl_Position = aPos;
                 vLocal = aUv;
                 vec2 c = (aUv - 0.5) * uCrop;
-                vec2 r = uRot * c;
-                vec2 t = vec2(r.x * uMirror, r.y) + 0.5;
+                // Mirror first, then turn: mirroring after the turn spun the
+                // front camera the wrong way (upside down when sideways).
+                vec2 m = vec2(c.x * uMirror, c.y);
+                vec2 t = uRot * m + 0.5;
                 vUv = (uTex * vec4(t, 0.0, 1.0)).xy;
             }
         """

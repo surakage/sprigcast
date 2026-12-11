@@ -399,6 +399,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         DirectCamera.resume()
+        PhoneLive.resumed()
         ChatBubble.front(true)
     }
 

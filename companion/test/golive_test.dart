@@ -466,7 +466,15 @@ void main() {
             ..muted = weak;
           live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
           live.onEvent({'type': 'stats', 'seconds': 768, 'kbps': weak ? 1800 : 4400, 'health': weak ? 'weak' : 'good'});
-          if (weak) live.onEvent({'type': 'stepdown', 'kbps': 1800, 'words': 'Lowered to 1.8 Mbps Until It Recovers'});
+          if (weak) {
+            live.onEvent({
+              'type': 'stepdown',
+              'kbps': 1500,
+              'up': false,
+              'label': '480p 1.5 Mbps',
+              'why': 'upload 900 ms behind',
+            });
+          }
           await show(
             tester,
             LiveScreen(
@@ -527,6 +535,20 @@ void main() {
             if (source == 'screen') expect(find.text('Flip'), findsNothing);
             expect(tester.takeException(), isNull);
             await shot(tester, what);
+            if (what == 'gollive') {
+              // a new event: a card in the chat and a pop-up for 4 s (user 2026-12-11)
+              pc.event('alert.raid', {'platform': 'twitch', 'id': 'r1', 'user': 'big_raider', 'amount': 42});
+              for (var i = 0; i < 40 && find.byKey(const Key('eventPopup')).evaluate().isEmpty; i++) {
+                await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+                await tester.pump(const Duration(milliseconds: 20));
+              }
+              await tester.pump(const Duration(milliseconds: 300));
+              expect(find.byKey(const Key('eventPopup')), findsOneWidget);
+              expect(find.text('big_raider raided with 42'), findsNWidgets(2), reason: 'pop-up and chat card');
+              expect(find.byKey(const Key('liveChatList')), findsOneWidget);
+              expect(tester.takeException(), isNull);
+              await shot(tester, 'golpopup');
+            }
           }
           live.dispose();
           model.dispose();
