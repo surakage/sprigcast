@@ -205,6 +205,8 @@ object PhoneLive {
         }
         mic = null
         phoneSound = null
+        try { noise?.release() } catch (_: Exception) {}
+        noise = null
         soundThread?.interrupt()
         soundThread = null
         for (c in listOfNotNull(video, audio)) {
@@ -526,6 +528,11 @@ object PhoneLive {
     private const val TALK_HOLD_NS = 400_000_000L // stays ducked 0.4 s after the last word
     private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
     private const val DUCK_UP = 0.00008 // ~250 ms to come back
+    private const val GATE_OPEN_RMS = 500.0 // about -36 dBFS after the boost: a voice opens the gate
+    private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
+    private const val GATE_HOLD_NS = 300_000_000L // stays open 0.3 s after the voice
+    private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
+    private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
     @SuppressLint("MissingPermission")
     private fun openSound(context: Context) {
@@ -564,12 +571,50 @@ object PhoneLive {
                 Log.w(TAG, "no phone sound: $e"); null
             }
         }
+        // the phone's own noise filter on the mic, where it has one (fans, hum, room hiss)
+        mic?.let { m ->
+            try {
+                if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                    noise = android.media.audiofx.NoiseSuppressor.create(m.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "no noise filter: $e")
+            }
+        }
+        lowCut = LowCut(RATE, 100.0)
+        gateGain = 0.0
+        gateOpenNs = 0L
         mic?.startRecording()
         phoneSound?.startRecording()
         soundThread = Thread({ soundLoop(codec) }, "SprigCastLiveSound").apply { start() }
     }
 
     private var gameGain = GAME_BASE
+    private var gateGain = 0.0
+    private var gateOpenNs = 0L
+    private var noise: android.media.audiofx.NoiseSuppressor? = null
+    private var lowCut = LowCut(48_000, 100.0)
+    private val micClean = DoubleArray(1024)
+
+    /** A 2nd-order high-pass (RBJ biquad): takes out rumble, bumps and hum under [hz]. */
+    private class LowCut(rate: Int, hz: Double) {
+        private val b0: Double; private val b1: Double; private val b2: Double
+        private val a1: Double; private val a2: Double
+        private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+        init {
+            val w = 2 * Math.PI * hz / rate
+            val alpha = Math.sin(w) / (2 * 0.7071)
+            val c = Math.cos(w)
+            val a0 = 1 + alpha
+            b0 = (1 + c) / 2 / a0; b1 = -(1 + c) / a0; b2 = (1 + c) / 2 / a0
+            a1 = -2 * c / a0; a2 = (1 - alpha) / a0
+        }
+        fun next(x: Double): Double {
+            val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            return y
+        }
+    }
     private var talkHoldNs = 0L
 
     /** Rounds off peaks above about -3 dB instead of hard clipping (the mic boost and the mix). */
@@ -611,16 +656,26 @@ object PhoneLive {
                 try { Thread.sleep(BLOCK * 1000L / RATE) } catch (_: InterruptedException) { break } // silence keeps places happy
             }
             if (firstNs == 0L) firstNs = System.nanoTime() - BLOCK * 1_000_000_000L / RATE
-            // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
-            var sum = 0.0
+            // Mic filters (user 2026-12-10 "so it does not pick up every sound"): low cut under 100 Hz (bumps,
+            // hum, wind), then a gate that closes on room noise between words and opens at once for the voice.
             val n = if (micOn) gotMic.coerceAtMost(BLOCK) else 0
-            for (i in 0 until n) sum += micBuf[i].toDouble() * micBuf[i]
-            val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
-            if (rms > TALK_RMS) talkHoldNs = System.nanoTime() + TALK_HOLD_NS
-            val duckTo = if (System.nanoTime() < talkHoldNs) GAME_DUCKED else GAME_BASE
+            var sum = 0.0
             for (i in 0 until BLOCK) {
-                val raw = if (micOn && i < gotMic) micBuf[i].toInt() else 0
-                val v = (raw * MIC_GAIN).toInt()
+                val x = if (i < n) lowCut.next(micBuf[i].toDouble()) else 0.0
+                micClean[i] = x
+                sum += x * x
+            }
+            val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
+            val nowBlock = System.nanoTime()
+            if (rms > GATE_OPEN_RMS) gateOpenNs = nowBlock + GATE_HOLD_NS
+            val gateTo = if (nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
+            // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
+            if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
+            val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
+            for (i in 0 until BLOCK) {
+                val raw = if (i < n) micBuf[i].toInt() else 0
+                gateGain += (gateTo - gateGain) * (if (gateTo > gateGain) GATE_ATTACK else GATE_RELEASE)
+                val v = (micClean[i] * MIC_GAIN * gateGain).toInt()
                 if (raw > peak) peak = raw else if (-raw > peak) peak = -raw
                 // the game slides down fast when talking starts and back up slowly after
                 gameGain += (duckTo - gameGain) * (if (duckTo < gameGain) DUCK_DOWN else DUCK_UP)
