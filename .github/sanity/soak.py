@@ -723,6 +723,11 @@ def _soak(args, restore: dict) -> int:
 
     alive = proc.poll() is None
     link.close()
+    if crashed and alive:
+        # No answer in 90 s mid-soak (build 8 on Linux: record.stop): what each thread was doing goes in the job
+        # log, as when it stops answering at the start (the artifact can't always be opened).
+        why_stuck(proc, pid, out)
+        alive = False
     if alive:
         close(proc, pid)
 
