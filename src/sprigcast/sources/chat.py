@@ -389,10 +389,13 @@ def avatar(message: ChatMessage, side: int, ring: tuple, u: float, own: bool = T
     if path is not None:
         try:
             art = Image.open(path).convert("RGBA")
-            wide = round(big * 1.2)
-            art = art.resize((wide, wide))
+            box = art.getbbox() or (0, 0, art.width, art.height)  # the critter itself, not its empty margin
+            art = art.crop(box)
+            room = big * 0.72  # inside the ring, centred, whole
+            scale = room / max(art.width, art.height)
+            art = art.resize((max(1, round(art.width * scale)), max(1, round(art.height * scale))), Image.LANCZOS)
             layer = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-            layer.alpha_composite(art, (-(wide - big) // 2, -(wide - big) // 2 + round(big * 0.1)))
+            layer.alpha_composite(art, ((big - art.width) // 2, (big - art.height) // 2))
             from PIL import ImageChops
 
             layer.putalpha(ImageChops.multiply(layer.getchannel("A"), disc))
@@ -422,8 +425,9 @@ def _finish(out, key, side: int, ring: tuple, u: float):
 
     big = out.width
     width = max(3, round(2 * u * 3))
-    ImageDraw.Draw(out).ellipse((width // 2, width // 2, big - 1 - width // 2, big - 1 - width // 2),
-                                outline=ring, width=width)
+    # The ring's outer edge on the picture's own edge (PIL draws the width inward from the box): nothing of the
+    # picture shows outside it (user 2026-12-11: "sticking out at the bottom")
+    ImageDraw.Draw(out).ellipse((0, 0, big - 1, big - 1), outline=ring, width=width)
     picture = out.resize((side, side), Image.LANCZOS)
     _AVATARS[key] = picture
     while len(_AVATARS) > 200:
