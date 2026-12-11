@@ -54,12 +54,21 @@ def parts(message: Any) -> list[dict[str, Any]]:
     return out
 
 
+NOT_NAMED = "no channel named (Chat panel, Names)"
+
+
 def state_of(platform: str) -> dict[str, Any]:
     """One chat's reading as apps get it: connected, connecting, failed or off, and why when there's a reason."""
     readers = getattr(HUB, "readers", {}) if HUB is not None else {}
     raw = (getattr(HUB, "states", {}) or {}).get(platform, "") if platform in readers else ""
     if not raw:
-        return {"platform": platform, "state": "off"}
+        named = getattr(HUB, "names", None)
+        try:
+            unnamed = bool(getattr(HUB, "reasons", None)) and callable(named) and not named().get(platform)
+        except Exception:  # noqa: BLE001 - the why is a hint only
+            unnamed = False
+        # Reading chat, but no channel there: the Chat panel's Names has none for it (or no sign-in named one).
+        return {"platform": platform, "state": "off", **({"why": NOT_NAMED} if unnamed else {})}
     word, _, why = raw.partition(": ")
     state = {"live": "connected", "connecting": "connecting", "waiting": "connecting"}.get(word, "failed")
     return {"platform": platform, "state": state, **({"why": why} if why else {})}

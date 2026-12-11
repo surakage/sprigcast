@@ -43,6 +43,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var preview: EGLSurface = EGL14.EGL_NO_SURFACE
     private var previewWidth = 0
     private var previewHeight = 0
+    private var face: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var faceWidth = 0
+    private var faceHeight = 0
     private var program = 0
     @Volatile private var released = false
     private var lastDrawNs = 0L
@@ -69,6 +72,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     @Volatile var bubbleY = 0.17f
     @Volatile var bubbleSize = 0.30f
     @Volatile var bubbleOn = true
+
+    /** Whether the stream's picture gets the bubble drawn in (FaceBubble: not when its circle is captured already). */
+    @Volatile var bubbleInStream: () -> Boolean = { true }
 
     /** Privacy: the stream gets a plain Night Canopy picture. */
     @Volatile var paused = false
@@ -150,12 +156,26 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
+    /** FaceBubble's floating circle: the camera alone, drawn into it each picture. */
+    fun face(surface: Surface?, w: Int, h: Int) = sync {
+        if (face != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, face)
+            face = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && surface.isValid) {
+            face = window(surface)
+            faceWidth = w
+            faceHeight = h
+        }
+    }
+
     fun release() {
         if (released) return
         sync {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            for (s in listOf(encoder, preview, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
@@ -194,6 +214,19 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                     preview = EGL14.EGL_NO_SURFACE
                 }
             }
+            val c = camera
+            if (face != EGL14.EGL_NO_SURFACE && c != null && c.fresh) {
+                EGL14.eglMakeCurrent(display, face, face, context)
+                GLES20.glViewport(0, 0, faceWidth, faceHeight)
+                GLES20.glClearColor(0f, 0f, 0f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                draw(c, 0f, 0f, 1f, 1f, faceWidth, faceHeight, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+                if (!EGL14.eglSwapBuffers(display, face)) {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    EGL14.eglDestroySurface(display, face)
+                    face = EGL14.EGL_NO_SURFACE
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "draw failed: $e")
         }
@@ -213,18 +246,52 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val want = w.toFloat() / h
             val fw = if (have > want) 1f else have / want
             val fh = if (have > want) want / have else 1f
-            draw(s, (1 - fw) / 2, (1 - fh) / 2, (1 + fw) / 2, (1 + fh) / 2, w, h, turn = 0, mirror = false, circle = false, natural = false)
-            if (c != null && bubbleOn && c.fresh) {
-                val side = bubbleSize * min(w, h)
+            val sx0 = (1 - fw) / 2
+            val sy0 = (1 - fh) / 2
+            // user 2026-12-10 "soft blur on the empty spaces": the bars show a blurred, filled copy of the screen.
+            // Drawn only inside the bars (scissor), so it costs only those pixels.
+            blurredBars(s, fw, fh, w, h, turn = 0, mirror = false, natural = false)
+            draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
+            if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
+                // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
+                val side = bubbleSize * min(fw * w, fh * h)
                 val bw = side / w
                 val bh = side / h
-                val x0 = (bubbleX - bw / 2).coerceIn(0f, 1f - bw)
-                val y0 = (bubbleY - bh / 2).coerceIn(0f, 1f - bh)
+                val x0 = (sx0 + bubbleX * fw - bw / 2).coerceIn(sx0, sx0 + fw - bw)
+                val y0 = (sy0 + bubbleY * fh - bh / 2).coerceIn(sy0, sy0 + fh - bh)
                 draw(c, x0, y0, x0 + bw, y0 + bh, w, h, cameraTurn, cameraMirror, circle = true, natural = cameraSensorSideways)
             }
         } else if (c != null && c.fresh) {
-            draw(c, 0f, 0f, 1f, 1f, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+            // Camera (user 2026-12-10): the same landscape box as Screen; the camera's own shape fits inside it
+            // whichever way the phone is held, with soft blurred sides, so the whole picture is always on stream
+            val sideways = (cameraTurn % 180 != 0) != cameraSensorSideways
+            val have = (if (sideways) c.h else c.w).toFloat() / max(if (sideways) c.w else c.h, 1)
+            val want = w.toFloat() / h
+            val fw = if (have > want) 1f else have / want
+            val fh = if (have > want) want / have else 1f
+            blurredBars(c, fw, fh, w, h, cameraTurn, cameraMirror, cameraSensorSideways)
+            val x0 = (1 - fw) / 2
+            val y0 = (1 - fh) / 2
+            draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
         }
+    }
+
+    /** The empty sides around a fitted picture: a blurred, darker, filled copy of it (only those pixels drawn). */
+    private fun blurredBars(i: Input, fw: Float, fh: Float, w: Int, h: Int, turn: Int, mirror: Boolean, natural: Boolean) {
+        if (fw >= 0.995f && fh >= 0.995f) return
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+        val bars = if (fw < 1f) {
+            val bw = ((w - fw * w) / 2).toInt() + 1
+            listOf(intArrayOf(0, 0, bw, h), intArrayOf(w - bw, 0, bw, h))
+        } else {
+            val bh = ((h - fh * h) / 2).toInt() + 1
+            listOf(intArrayOf(0, 0, w, bh), intArrayOf(0, h - bh, w, bh))
+        }
+        for (b in bars) {
+            GLES20.glScissor(b[0], b[1], b[2], b[3])
+            draw(i, 0f, 0f, 1f, 1f, w, h, turn, mirror, circle = false, natural = natural, blur = 0.04f)
+        }
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
     }
 
     /**
@@ -234,7 +301,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
      */
     private fun draw(
         i: Input, x0: Float, y0: Float, x1: Float, y1: Float, w: Int, h: Int, turn: Int, mirror: Boolean, circle: Boolean,
-        natural: Boolean,
+        natural: Boolean, blur: Float = 0f,
     ) {
         // the input's upright shape, and how much of it to keep so it fills the rectangle (centre crop)
         val sideways = (turn % 180 != 0) != natural
@@ -258,6 +325,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glUniform2f(loc("uCrop"), cropX, cropY)
         GLES20.glUniform1f(loc("uMirror"), if (mirror) -1f else 1f)
         GLES20.glUniform1f(loc("uCircle"), if (circle) 1f else 0f)
+        GLES20.glUniform1f(loc("uBlur"), blur)
         GLES20.glUniform1f(loc("uRim"), if (circle) 3f / max(rw, 1f) else 0f) // a 3 px white rim
         // NDC: y up; our rectangle has y down
         val quad = floats(
@@ -373,7 +441,19 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             uniform samplerExternalOES uSampler;
             uniform float uCircle;
             uniform float uRim;
+            uniform float uBlur;
             void main() {
+                if (uBlur > 0.0) {
+                    // the soft blurred sides: 17 taps on two rings, a little darker so the picture stands out
+                    vec3 c = texture2D(uSampler, vUv).rgb;
+                    for (int i = 0; i < 8; i++) {
+                        float a = float(i) * 0.785398;
+                        vec2 o = vec2(cos(a), sin(a)) * uBlur;
+                        c += texture2D(uSampler, vUv + o).rgb + texture2D(uSampler, vUv + o * 0.5).rgb;
+                    }
+                    gl_FragColor = vec4(c / 17.0 * 0.6, 1.0);
+                    return;
+                }
                 if (uCircle > 0.5) {
                     // the face inside r, a white rim, then a soft shadow out to the quad's edge
                     float d = distance(vLocal, vec2(0.5));

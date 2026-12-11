@@ -105,6 +105,8 @@ FEATURES = (
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
     "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
+    "chat.checkNow",       # chat.checkNow: chats waiting for a stream to start look again now (phone Go Live)
+    "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "sound.musicMode",     # sound.musicMode {sound, on}; sounds.list musicMode
@@ -2027,6 +2029,18 @@ class NativeApi:
 
         return {"places": to_apps.status()}
 
+    @action("chat.checkNow", "You went live from somewhere else (a phone): chats still waiting for a stream to "
+            "start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast "
+            "does after its own Go Live, since the places take a moment to notice the stream.")
+    def chat_check_now(self, data):
+        from sprigcast.chat import to_apps
+
+        hub = to_apps.HUB
+        if hub is None or not getattr(hub, "readers", None):
+            return {"checking": []}
+        hub.check_now()
+        return {"checking": sorted(hub.readers)}
+
     def _moderate(self, platform: str, action: str, message: Any, user_id: str, seconds: int = 0) -> Any:
         """Delete, time out or ban as the Chat panel does (chat/moderation.py, on a worker), where the place lets
         you: never on the channel's owner or an announced event."""
@@ -2155,6 +2169,155 @@ class NativeApi:
         if "pin.clear" not in _PLUGIN_ACTIONS:
             raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
         return self._unpin()
+
+    # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Accounts' sign-ins
+    def _details_platform(self, data: dict[str, Any]) -> str:
+        from sprigcast.output import stream_details as sd
+
+        platform = _get(data, "platform", str)
+        if platform not in sd.SERVICES:
+            raise _bad("platform must be one of twitch, youtube, kick.")
+        if not sd.account(platform):
+            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Accounts) to "
+                           "change its stream details.", reason="not_signed_in")
+        return platform
+
+    def _details_later(self, job: Callable[[], Any], then: Callable[[Any], Any]) -> Later:
+        """A web call to the platform: only for a connected app's own message (it answers when the platform does)."""
+        from sprigcast.output import stream_details as sd
+
+        if not self.later_ok:
+            raise ApiError("not_allowed", "Stream details need a connected app (they wait for the platform's answer).")
+
+        def done(future):
+            try:
+                value = future.result()
+            except sd.NeedsSignIn as exc:
+                raise ApiError("not_allowed", str(exc), reason="not_signed_in") from None
+            except sd.DetailsError as exc:
+                raise ApiError("failed", str(exc)) from None
+            return then(value)
+
+        return Later(job, done)
+
+    def _details_keys(self, platform: str) -> tuple[str | None, str | None]:
+        """YouTube: the horizontal and vertical places' key names, as the Stream Details card picks them (the
+        stream those keys go to is the one edited)."""
+        if platform != "youtube":
+            return None, None
+        from sprigcast.app.stream_details_dialog import places_for
+
+        place = next((p for p in places_for(self.col.outputs) if p.service == "youtube"), None)
+        return (place.key_ref, place.vertical_key_ref) if place is not None else (None, None)
+
+    @staticmethod
+    def _details_out(platform: str, d: Any) -> dict[str, Any]:
+        from sprigcast.output import stream_details as sd
+
+        out: dict[str, Any] = {
+            "platform": platform, "title": d.title, "tags": list(d.tags),
+            "category": {"id": d.category_id, "name": d.category} if d.category_id or d.category else None,
+            "canCategory": platform in ("twitch", "kick"), "canTags": platform in ("twitch", "youtube"),
+            "limits": {"title": sd.TITLE_MAX[platform],
+                       "tags": sd.TWITCH_TAGS_MAX if platform == "twitch" else None,
+                       "tagLength": sd.TWITCH_TAG_LEN if platform == "twitch" else None,
+                       "tagLetters": sd.YOUTUBE_TAGS_MAX if platform == "youtube" else None}}
+        if platform == "youtube":
+            out.update(description=d.description, privacy=d.privacy, videoCategoryId=d.video_category,
+                       videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
+                       waiting=bool(d.broadcast_id))
+        if d.note:
+            out["note"] = d.note
+        return out
+
+    @action("details.get", "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details "
+            "card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts).",
+            platform="twitch, youtube or kick")
+    def details_get(self, data):
+        from sprigcast.output import stream_details as sd
+
+        platform = self._details_platform(data)
+        keys = self._details_keys(platform)
+        return self._details_later(lambda: sd.load(platform, *keys), lambda d: self._details_out(platform, d))
+
+    @action("details.set", "Change your stream's details on Twitch, YouTube or Kick, as the Stream Details card's "
+            "Save does. Only the fields sent change. Answers the details as saved.",
+            platform="twitch, youtube or kick", title="?the title (not empty)",
+            categoryId="?Twitch, Kick: the category's id (details.categories), \"\" for none",
+            tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+            description="?YouTube", privacy="?YouTube: public, unlisted or private",
+            videoCategoryId="?YouTube: one of details.get's videoCategories")
+    def details_set(self, data):
+        from sprigcast.output import stream_details as sd
+
+        platform = self._details_platform(data)
+        title = _get(data, "title", str, optional=True)
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise _bad("title can't be empty.", field="title")
+            if len(title) > sd.TITLE_MAX[platform]:
+                raise _bad(f"{sd.LABELS[platform]} titles are at most {sd.TITLE_MAX[platform]} letters.",
+                           field="title", reason="out_of_range")
+        category_id = _get(data, "categoryId", str, optional=True)
+        if category_id is not None and platform == "youtube":
+            raise _bad("YouTube has no category to search: use videoCategoryId.", field="categoryId")
+        if category_id and platform == "kick" and not category_id.isdigit():
+            raise _bad("Kick's category ids are numbers (details.categories).", field="categoryId")
+        tags = _get(data, "tags", list, optional=True)
+        if tags is not None:
+            if platform == "kick":
+                raise _bad("Kick has no tags.", field="tags")
+            if not all(isinstance(t, str) for t in tags):
+                raise _bad("tags must be text.", field="tags")
+            tags = sd.clean_tags(tags) if platform == "twitch" else sd.split_tags(tags)
+            problem = sd.tag_problem(tags) if platform == "twitch" else sd.youtube_tag_problem(tags)
+            if problem:
+                raise _bad(problem, field="tags", reason="out_of_range")
+        youtube_only = {k: _get(data, k, str, optional=True) for k in ("description", "privacy", "videoCategoryId")}
+        if platform != "youtube" and any(v is not None for v in youtube_only.values()):
+            raise _bad("description, privacy and videoCategoryId are YouTube's.")
+        if youtube_only["privacy"] is not None and youtube_only["privacy"] not in sd.PRIVACY:
+            raise _bad("privacy must be one of public, unlisted, private.", field="privacy")
+        video_category = youtube_only["videoCategoryId"]
+        if video_category and video_category not in sd.YOUTUBE_CATEGORIES:
+            raise _bad("videoCategoryId must be one of details.get's videoCategories.", field="videoCategoryId")
+        keys = self._details_keys(platform)
+
+        def job():
+            details = sd.load(platform, *keys)  # what's there now, so fields not sent stay as they are
+            if title is not None:
+                details.title = title
+            if category_id is not None:
+                details.category_id = category_id
+                details.category = details.category if category_id else ""
+            if tags is not None:
+                details.tags = tags
+            if youtube_only["description"] is not None:
+                details.description = youtube_only["description"]
+            if youtube_only["privacy"] is not None:
+                details.privacy = youtube_only["privacy"]
+            if video_category is not None:
+                details.video_category = video_category
+            if not details.title.strip():
+                raise sd.DetailsError("Add a title.")
+            saved = sd.save(platform, details, "", keys[0])
+            # a new category: read back, so the answer names it (the platform knows its name, not the id sent)
+            return sd.load(platform, *keys) if category_id and platform != "youtube" else saved
+
+        return self._details_later(job, lambda d: self._details_out(platform, d))
+
+    @action("details.categories", "Categories on Twitch or Kick matching what was typed (2 letters or more), for "
+            "details.set's categoryId.", platform="twitch or kick", query="what was typed")
+    def details_categories(self, data):
+        from sprigcast.output import stream_details as sd
+
+        platform = self._details_platform(data)
+        if platform == "youtube":
+            raise _bad("YouTube's categories are details.get's videoCategories.", field="platform")
+        query = _get(data, "query", str)
+        return self._details_later(lambda: sd.search_categories(platform, query),
+                                   lambda found: {"categories": [{"id": i, "name": n} for i, n in found]})
 
     def _rewards(self, platform: str, then: Callable[[list[Any]], Any]) -> Any:
         """then(the platform's rewards), read fresh when this answer may wait, else the last ones read."""

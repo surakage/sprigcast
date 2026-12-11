@@ -92,6 +92,13 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "entry": {"type": "string", "accepts": "request id (from vr.list)"},
     "names": {"type": "array", "items": "object", "keys": ["name", "place"]},
     "target": {"type": "integer"},
+    # Stream details (details.get / details.set / details.categories)
+    "categoryId": {"type": "string", "accepts": "id (details.categories), \"\" for none"},
+    "tags": {"type": "array", "items": "string"},
+    "description": {"type": "string"},
+    "privacy": {"type": "string", "values": ["public", "unlisted", "private"]},
+    "videoCategoryId": {"type": "string", "accepts": "id (details.get videoCategories)"},
+    "query": {"type": "string"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -370,6 +377,20 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
     "phone.log": [("saved", "integer", "how many lines were kept")],
+    "details.get": [("platform", "string", "twitch, youtube or kick"), ("title", "string", "the title"),
+                    ("category", "object", "{id, name}, or null when none (Twitch, Kick)"),
+                    ("tags", "array", "the tags (Twitch, YouTube)"),
+                    ("canCategory", "boolean", "details.categories works here (Twitch, Kick)"),
+                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube; Kick has none)"),
+                    ("limits", "object", ("{title, tags, tagLength, tagLetters}: most letters in a title, most "
+                                          "tags and letters per tag (Twitch), letters of all tags together "
+                                          "(YouTube); null where none")),
+                    ("description", "string", "YouTube"), ("privacy", "string", "YouTube: public, unlisted, private"),
+                    ("videoCategoryId", "string", "YouTube: its category id (\"\" = left as it is)"),
+                    ("videoCategories", "array", "YouTube: {id, name} for each category"),
+                    ("waiting", "boolean", "YouTube: a stream is waiting (false: Save makes one)"),
+                    ("note", "string", "what didn't go through, or where the details came from (when any)")],
+    "details.categories": [("categories", "array", "{id, name} for each match, at most 12")],
     "phone.streamKeys": [("waiting", "boolean", "the PC is still asking the person: ask again in 2 s"),
                          ("places", "array", ("after Send: {place, service (twitch, youtube or kick), name, "
                                               "shape, server, key} for each place with a saved key"))],
@@ -393,6 +414,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
                                          "connecting, failed or off"))],
+    "chat.checkNow": [("checking", "array", "the chats being read (twitch, youtube, kick); only those waiting for "
+                                            "a stream look again")],
     "chat.delete": [("done", "string", "delete: the place did it"),
                   ("queued", "string", "delete: sent on (in a batch, where the answer can't wait)")],
     "chat.timeout": [("done", "string", "timeout: the place did it"),

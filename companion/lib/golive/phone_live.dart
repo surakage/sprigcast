@@ -247,10 +247,11 @@ class PhoneLive extends ChangeNotifier {
     : _signIn = signIn ?? KeySignIn.new,
       _ch = channel ?? const MethodChannel('sprigcast/phoneLive'),
       _direct = direct ?? const MethodChannel('sprigcast/direct'),
-      _device = device ?? const MethodChannel('sprigcast/device') {
+      _device = device ?? const MethodChannel('sprigcast/device'),
+      _bubble = const MethodChannel('sprigcast/bubble') {
     _ch.setMethodCallHandler(_onCall);
   }
-  final MethodChannel _ch, _direct, _device;
+  final MethodChannel _ch, _direct, _device, _bubble;
   final KeySignIn Function() _signIn;
 
   bool live = false;
@@ -258,6 +259,10 @@ class PhoneLive extends ChangeNotifier {
   int textureId = -1;
   String source = 'camera';
   bool muted = false, bubbleOn = true, popupsHidden = false;
+
+  /// Both on Android: the face bubble floats over every app (FaceBubble.kt) and is dragged there, not in this app.
+  bool faceOverlay = false;
+  bool _askedFace = false;
 
   /// The mic's loudest sample over the last 0.1 s (0-1), for the Mic button's ring; 0 while muted. Its own
   /// notifier so 10 updates a second don't rebuild the whole live screen.
@@ -386,6 +391,15 @@ class PhoneLive extends ChangeNotifier {
     try {
       final q = goQuality(setup.quality);
       source = setup.source;
+      if (source == 'both' && !_askedFace && !kIsWeb && Platform.isAndroid) {
+        // the floating face bubble needs "Display over other apps"; asked once, else the in-app drag is used
+        final st = await _bubble.invokeMapMethod<String, dynamic>('state').catchError((_) => null);
+        if (st != null && st['allowed'] == false) {
+          _askedFace = true;
+          await _bubble.invokeMethod('allow').catchError((_) => null);
+          throw 'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.';
+        }
+      }
       if (source != 'camera' && !GoSetup.iPhone) {
         // Android's own "Start now" for the screen; the phone's sound comes with it
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
@@ -409,6 +423,7 @@ class PhoneLive extends ChangeNotifier {
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
+      faceOverlay = r?['faceOverlay'] == true;
       live = true;
       seconds = 0;
       dropped = 0;

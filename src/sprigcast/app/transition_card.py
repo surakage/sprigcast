@@ -72,9 +72,11 @@ class _Row:
         self.time.setSingleStep(0.1)
         self.time.setDecimals(1)
         self.time.setValue(now.duration_ms / 1000)
-        self.time.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        # Its own number style, for decimals too (NUMBER_STYLE names QSpinBox only): the arrows hidden by the style,
+        # never NoButtons, which with the app's style sheet left a 1 px text field on Windows: an empty box nobody
+        # could type in (user, build 9, 2026-12-10).
         self.time.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.time.setStyleSheet(NUMBER_STYLE)
+        self.time.setStyleSheet(NUMBER_STYLE.replace("QSpinBox", "QAbstractSpinBox"))
         self.time.setFixedSize(64, 36)
         self.time.setAccessibleName(tt(f"{name} Time"))
         line.addWidget(self.time)

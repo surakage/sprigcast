@@ -168,6 +168,31 @@ def test_a_goal_can_start_from_your_real_count(gt, monkeypatch):
     gt.READINGS.clear()
 
 
+def test_the_preview_shows_the_real_count_once_read(gt, monkeypatch):
+    """(user, build 9: Follows from Twitch with Start From My Real Count showed "1 / 1") the Preview asks for the
+    real count too, and shows it as read instead of a made-up count part way to the target."""
+    from sprigcast.core import workers
+
+    asked, painted_rows = [], []
+    monkeypatch.setattr(workers, "run", lambda job, *a, name="": asked.append(name))
+    monkeypatch.setattr(gt, "paint", lambda s, rows, detail=1.0: painted_rows.append(rows))
+    gt._ASKED.clear()
+    gt.READINGS.clear()
+    settings = {"goal_1": "follows", "goal_1_from": "twitch", "goal_1_real": True, "goal_1_count": 0,
+                "goal_1_target": 500, "goal_2": "subs", "goal_2_target": 10}
+    cls = next(c for c in vars(gt).values() if isinstance(c, type) and hasattr(c, "sample")
+               and getattr(c, "defaults", None) and "goal_1_real" in c.defaults)
+    painted_rows.clear()
+    cls.sample(settings)
+    assert asked == ["goal-real-count"]  # read on a worker, rarely
+    assert painted_rows[-1][0]["count"] == round(500 * 0.64)  # nothing read yet: the made-up count
+    gt.READINGS[("follows", "twitch")] = {"total": 1234, "parts": {"twitch": 1234}, "unread": [], "heard": 0}
+    cls.sample(settings)
+    assert painted_rows[-1][0]["count"] == 1234 and painted_rows[-1][1]["count"] == 4
+    gt.READINGS.clear()
+    gt._ASKED.clear()
+
+
 def test_real_counts_are_asked_for_rarely(gt, monkeypatch):
     from sprigcast.core import workers
 
@@ -217,3 +242,90 @@ def test_simulate_counts_a_made_up_event_on_its_goal_only(gt):
     assert src.video_frame() is not None and src.settings["goal_1_count"] == before
     pic, sim = cls.sample(s), cls.sample(s, simulation="twitch:follow")
     assert pic is not None and sim is not None and pic != sim
+
+
+def test_a_long_goal_name_gets_smaller_instead_of_cut(gt, monkeypatch):
+    """User 2026-12-11 ("check the other plugins"): words on cards are shown whole; a long name shrinks to fit."""
+    from sprigcast.core import cards
+
+    calls = []
+    real = cards.fit_small
+    monkeypatch.setattr(cards, "fit_small", lambda text, font, room, least=None: calls.append(text) or real(text, font, room, least))
+    name = "New Webcam And A Mic"  # 20 letters, the most a Name takes
+    settings = {**gt.GoalTrackerSource.defaults, "goal_1_name": name, "goal_1_count": 1600, "goal_1_target": 2000}
+    image = gt.paint(settings, gt.goals(settings))
+    assert image.width() == gt.W and any(name.lower() in c.lower() for c in calls)
+
+
+def test_the_name_box_takes_twenty_letters_and_count_greys_with_real_count(gt):
+    """User 2026-12-11 "limit title characters so that it does not get clipped"; Count is read, not typed, while
+    Start From My Real Count is on."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    app = QApplication.instance()
+    cls = gt.GoalTrackerSource
+    dialog = SettingsDialog("Goal tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    dialog.build_all_cards()
+    dialog.show()
+    app.processEvents()
+    assert dialog.fields["goal_1_name"].maxLength() == gt.NAME_MOST == 20
+    assert dialog.fields["goal_1_count"].isEnabled()
+    dialog.fields["goal_1_real"].setChecked(True)
+    app.processEvents()
+    assert not dialog.fields["goal_1_count"].isEnabled() and dialog.fields["goal_1_target"].isEnabled()
+    assert dialog.fields["goal_2_count"].isEnabled()
+    dialog.fields["goal_1_real"].setChecked(False)
+    app.processEvents()
+    assert dialog.fields["goal_1_count"].isEnabled()
+    dialog.close()
+    long = {**cls.defaults, "goal_1_name": "A Name Typed Before The Limit Came In"}
+    assert gt.goals(long)[0]["name"] == "A Name Typed Before"
+
+
+def test_twenty_letters_fit_beside_a_big_count_uncut(gt, monkeypatch):
+    from sprigcast.core import cards
+
+    shown = []
+    real = cards.fit_small
+    monkeypatch.setattr(cards, "fit_small", lambda text, font, room, least=None:
+                        shown.append(real(text, font, room, least)[0]) or real(text, font, room, least))
+    for name in ("New Webcam And A Mic", "Road To Partner Goal", "Sub Goal Cozy Pajama"):
+        settings = {**gt.GoalTrackerSource.defaults, "goal_1_name": name, "goal_1_count": 9_000,
+                    "goal_1_target": 10_000}
+        gt.paint(settings, gt.goals(settings))
+    assert shown and not any("…" in line for line in shown)
+
+
+def test_a_line_under_the_switch_says_why_a_count_is_short(gt, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    monkeypatch.setitem(gt.READINGS, ("follows", "all"), {"total": 5, "parts": {"twitch": 5}, "heard": 0,
+                                                          "unread": ["Kick doesn't share a follower count"]})
+    app = QApplication.instance()
+    cls = gt.GoalTrackerSource
+    dialog = SettingsDialog("Goal tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    dialog.build_all_cards()
+    dialog.show()
+    app.processEvents()
+    note = dialog.note_labels["goal_1_real"]
+    assert note.isHidden()  # switch off: nothing to say
+    dialog.fields["goal_1_real"].setChecked(True)
+    app.processEvents()
+    assert note.text() == "Kick doesn't share a follower count" and not note.isHidden()
+    dialog.close()
+
+
+def test_goal_from_lists_only_places_that_can_give_the_number(gt):
+    """(user 2026-12-10 "let goals from only show what can actually be pulled")"""
+    ids = lambda tracks: [p for p, _label in gt.from_choices(tracks)]  # noqa: E731
+    assert ids("follows") == ["all", "twitch", "youtube"]  # Kick shares no follower count
+    assert ids("subs") == ["all", "twitch", "kick"]  # YouTube's members can't be read
+    assert ids("bits") == ["twitch"]
+    assert ids("own") == ["all", "twitch", "youtube", "kick"]
+    cls = next(c for c in vars(gt).values() if isinstance(c, type) and getattr(c, "defaults", None)
+               and "goal_1_real" in c.defaults)
+    assert cls.follows["goal_2_from"] == ("goal_2", gt.from_choices)

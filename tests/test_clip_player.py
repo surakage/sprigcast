@@ -303,7 +303,10 @@ def test_the_cover_can_sit_inside_the_clips_corner(cp):
         assert cp.MARGIN <= x and x + w <= cp.MARGIN + cp.VIDEO_W
         assert cp.MARGIN <= y and y + h <= cp.MARGIN + cp.VIDEO_H
     assert cp.frame_settings({"cover_place": "inside"})["cover_place"] == "inside"
-    assert cp.frame_settings({"cover_place": "nonsense"})["cover_place"] == "outside"
+    assert cp.frame_settings({"cover_place": "outside"})["cover_place"] == "outside"
+    assert cp.frame_settings({"cover_place": "nonsense"})["cover_place"] == "inside"  # (2026-12-10) the default now
+    assert cp.ClipPlayerSource.defaults["cover_place"] == "inside"
+    assert any("cover_place" in keys for title, keys in cp.ClipPlayerSource.cards if title == "Cover Art")
     assert cp.ClipPlayerSource.choices["cover_place"] == cp.COVER_PLACES
 
 

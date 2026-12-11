@@ -1517,6 +1517,8 @@
     "chat.moderate",
     "chat.pin",
     "chat.status",
+    "chat.checkNow",
+    "details.edit",
     "phone.streamKeys",
     "phone.log",
     "sound.musicMode",
@@ -2138,6 +2140,21 @@
       ]
     },
     {
+      "name": "chat.checkNow",
+      "group": "chat",
+      "about": "You went live from somewhere else (a phone): chats still waiting for a stream to start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast does after its own Go Live, since the places take a moment to notice the stream.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "checking",
+          "type": "array",
+          "about": "the chats being read (twitch, youtube, kick); only those waiting for a stream look again"
+        }
+      ]
+    },
+    {
       "name": "chat.delete",
       "group": "chat",
       "about": "Delete a chat line, where the place lets SprigCast (Twitch, YouTube).",
@@ -2728,6 +2745,175 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Death count"
+    },
+    {
+      "name": "details.categories",
+      "group": "detail",
+      "about": "Categories on Twitch or Kick matching what was typed (2 letters or more), for details.set's categoryId.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch or kick",
+          "type": "string"
+        },
+        {
+          "name": "query",
+          "required": true,
+          "about": "what was typed",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "categories",
+          "type": "array",
+          "about": "{id, name} for each match, at most 12"
+        }
+      ]
+    },
+    {
+      "name": "details.get",
+      "group": "detail",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Accounts).",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "twitch, youtube or kick"
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "about": "the title"
+        },
+        {
+          "name": "category",
+          "type": "object",
+          "about": "{id, name}, or null when none (Twitch, Kick)"
+        },
+        {
+          "name": "tags",
+          "type": "array",
+          "about": "the tags (Twitch, YouTube)"
+        },
+        {
+          "name": "canCategory",
+          "type": "boolean",
+          "about": "details.categories works here (Twitch, Kick)"
+        },
+        {
+          "name": "canTags",
+          "type": "boolean",
+          "about": "tags can be set here (Twitch, YouTube; Kick has none)"
+        },
+        {
+          "name": "limits",
+          "type": "object",
+          "about": "{title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none"
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "about": "YouTube"
+        },
+        {
+          "name": "privacy",
+          "type": "string",
+          "about": "YouTube: public, unlisted, private"
+        },
+        {
+          "name": "videoCategoryId",
+          "type": "string",
+          "about": "YouTube: its category id (\"\" = left as it is)"
+        },
+        {
+          "name": "videoCategories",
+          "type": "array",
+          "about": "YouTube: {id, name} for each category"
+        },
+        {
+          "name": "waiting",
+          "type": "boolean",
+          "about": "YouTube: a stream is waiting (false: Save makes one)"
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "about": "what didn't go through, or where the details came from (when any)"
+        }
+      ]
+    },
+    {
+      "name": "details.set",
+      "group": "detail",
+      "about": "Change your stream's details on Twitch, YouTube or Kick, as the Stream Details card's Save does. Only the fields sent change. Answers the details as saved.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "required": false,
+          "about": "the title (not empty)",
+          "type": "string"
+        },
+        {
+          "name": "categoryId",
+          "required": false,
+          "about": "Twitch, Kick: the category's id (details.categories), \"\" for none",
+          "type": "string",
+          "accepts": "id (details.categories), \"\" for none"
+        },
+        {
+          "name": "tags",
+          "required": false,
+          "about": "Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "description",
+          "required": false,
+          "about": "YouTube",
+          "type": "string"
+        },
+        {
+          "name": "privacy",
+          "required": false,
+          "about": "YouTube: public, unlisted or private",
+          "type": "string",
+          "values": [
+            "public",
+            "unlisted",
+            "private"
+          ]
+        },
+        {
+          "name": "videoCategoryId",
+          "required": false,
+          "about": "YouTube: one of details.get's videoCategories",
+          "type": "string",
+          "accepts": "id (details.get videoCategories)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "edit.redo",

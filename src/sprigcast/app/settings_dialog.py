@@ -12,6 +12,7 @@ A source class can also give:
     secrets_after = "language"  # where those boxes go in the form (at the end without it)
     cards = (("Voice", ("engine", "voice")), ("What Gets Read", ("chat_on",)))  # the fields on titled cards,
               in this order (a secret's key too); fields no card names go on the last one
+    unshown = ("old_key",)  # settings kept as saved but shown on no card (carded forms only)
     shows_when = {"voice": ("engine", ("system",))}  # a row shows only while that drop-down (or switch) has one
               of those values; a card whose rows are all hidden hides too
     follows = {"voice": ("engine", fn)}  # a drop-down filled by fn(that field's value), again when it changes
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QFrame,
+    QGraphicsOpacityEffect,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -797,6 +799,7 @@ class SettingsDialog(CardDialog):
             self.choices[key] = functools.partial(_reward_list, place)
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
+        self.longest: dict[str, int] = dict(getattr(cls, "longest", None) or {})  # letters a box takes at most
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
@@ -1643,6 +1646,7 @@ class SettingsDialog(CardDialog):
         above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
         switches = dict(getattr(cls, "card_switches", None) or {})  # a card's on/off beside its title (Follow ●)
         named = {key for _title, keys in cards for key in keys} | set(switches.values())
+        named |= set(getattr(cls, "unshown", None) or ())  # kept as saved, never on a card (a tab taken away)
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
         statuses = dict(getattr(cls, "card_status", None) or {})  # {card title: fn() -> (linked, words)}
@@ -1657,6 +1661,13 @@ class SettingsDialog(CardDialog):
         follows = getattr(cls, "follows", None)  # (a source's own `follows` property, a vertical twin's, isn't it)
         self.follows: dict[str, tuple[str, Any]] = dict(follows) if isinstance(follows, dict) else {}
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
+        # `greys_when`: {key: ((field, ...), fn(values) -> bool)}: the box is greyed while fn says so (Goal tracker's
+        # Count while Start From My Real Count reads it)
+        self.greys_when: dict[str, tuple[tuple[str, ...], Any]] = dict(getattr(cls, "greys_when", None) or {})
+        # `notes`: {key: ((field, ...), fn(values) -> words)}: a small grey line under the box, hidden when empty
+        # (Goal tracker: why a real count couldn't be read)
+        self.notes: dict[str, tuple[tuple[str, ...], Any]] = dict(getattr(cls, "notes", None) or {})
+        self.note_labels: dict[str, QLabel] = {}
         for key in self.follows:  # a drop-down you can also type in (a voice id of your own)
             self.choices.setdefault(key, ())
         units = {k: _label_unit(k) for k in defaults if _label_unit(k) and k not in self.ranges}
@@ -1668,7 +1679,8 @@ class SettingsDialog(CardDialog):
         # shows (or a box of it is asked for): Alerts has 70-odd cards of which one shows at a time. Cards whose
         # fields others follow or hide by are made at once.
         lazy = self._stash is not None and len(cards) > 6
-        drivers = {s for s, _ in self.follows.values()} | set(self.follows)  # follows' lists: made at once
+        drivers = ({s for s, _ in self.follows.values()} | set(self.follows)  # follows' lists: made at once
+                   | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
         self._watched: set[str] = set()
         self._unbuilt: dict[str, Any] = {}
         self._card_of_key: dict[str, str] = {}
@@ -1727,6 +1739,10 @@ class SettingsDialog(CardDialog):
                 row = self._card_row(key, defaults, settings)
                 if row is None:
                     continue
+                few = dict.get(self.fields, key)
+                if self._few_words(key) and isinstance(few, QComboBox):  # (user 2026-12-10 "the gap too wide")
+                    few.setStyleSheet(few.styleSheet().replace(BOLD_COMBO, ""))  # like the snug ones sharing a line
+                    snug_combo(few)
                 box.addWidget(row)
                 self.rows[key] = row
             self._small_line(box, small, units)
@@ -1788,7 +1804,9 @@ class SettingsDialog(CardDialog):
 
     def _watch_drivers(self) -> None:
         """A field others follow or hide by: a change of it fills and shows them again (once each, once made)."""
-        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()}:
+        greyers = {s for rules in (getattr(self, "greys_when", {}), getattr(self, "notes", {}))
+                   for sources, _ in rules.values() for s in sources}
+        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers:
             widget = dict.get(self.fields, source)
             if widget is None or source in self._watched:
                 continue
@@ -1900,9 +1918,14 @@ class SettingsDialog(CardDialog):
     def _short_choice(self, key: str) -> bool:
         """A fixed list of a few short words (Speed, Quality, Corner): a snug drop-down that shares a line. Lists
         made from the garden (sources, blooms, rewards) keep the whole width: their names can be long."""
+        if key in self.shows_when:  # one shown or hidden alone keeps its own line (snug there: _few_words)
+            return False
+        return self._few_words(key)
+
+    def _few_words(self, key: str) -> bool:
+        """A fixed list of a few short words."""
         options = self.choices.get(key)
-        if (options is None or callable(options) or key in self.secrets or key in self.follows
-                or key in self.shows_when):  # one shown or hidden alone keeps its own line
+        if options is None or callable(options) or key in self.secrets or key in self.follows:
             return False
         try:
             words = [str(label) for _, label in options]
@@ -1995,6 +2018,13 @@ class SettingsDialog(CardDialog):
             lines.addWidget(widget)
         else:
             lines.addLayout(_above(self._name(key), widget))
+        if key in getattr(self, "notes", {}):  # `notes`: a small line under the box, its words from fn(values)
+            note = QLabel()
+            note.setWordWrap(True)
+            note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
+            note.setVisible(False)
+            lines.addWidget(note)
+            self.note_labels[key] = note
         return row
 
     def _name(self, key: str) -> str:
@@ -2052,6 +2082,27 @@ class SettingsDialog(CardDialog):
             row = dict.get(self.rows, key)
             if row is not None:
                 row.setVisible(shown[key])
+                grey = getattr(self, "greys_when", {}).get(key)
+                box = dict.get(self.fields, key) if grey is not None else None
+                if box is not None:  # the box alone (Count shares its line with Target)
+                    greyed = bool(grey[1](values))
+                    box.setEnabled(not greyed)
+                    box.setToolTip(tr("Read from your places while Start From My Real Count is on") if greyed else "")
+                    if greyed and box.graphicsEffect() is None:  # the box keeps its own colours: faded
+                        fade = QGraphicsOpacityEffect(box)
+                        fade.setOpacity(0.4)
+                        box.setGraphicsEffect(fade)
+                    elif not greyed and box.graphicsEffect() is not None:
+                        box.setGraphicsEffect(None)
+                note = getattr(self, "note_labels", {}).get(key)
+                if note is not None:
+                    try:
+                        words = str(self.notes[key][1](values) or "")
+                    except Exception:  # noqa: BLE001 (a note never stops the pop-up)
+                        log.debug("settings note failed", exc_info=True)
+                        words = ""
+                    note.setText(words)
+                    note.setVisible(bool(words))
         parked = getattr(self, "_parked", {})
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             want = any(shown.get(k, True) for k in keys) or not keys
@@ -2219,6 +2270,9 @@ class SettingsDialog(CardDialog):
             return edit
         edit = QLineEdit(str(value))
         edit.setStyleSheet(FIELD_STYLE)  # (user 2026-12-03) the mockup's dark field, bright bold words
+        most = getattr(self, "longest", {}).get(key)
+        if most:  # `longest`: {key: letters} a box takes no more than (words that must fit on a card)
+            edit.setMaxLength(int(most))
         edit.setCursorPosition(0)  # a long line shows its start, not its end
         if key in self.placeholders:
             edit.setPlaceholderText(tr(self.placeholders[key]))

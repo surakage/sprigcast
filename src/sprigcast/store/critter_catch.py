@@ -67,13 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 15, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 16, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Each basket uses a reward you pick (made in Tools > Rewards). Just the Critter: it jumps in, breathes, blinks and calls out. Jars are now Woven Baskets that fall "
-                 "from the sky, pull the critter up in a beam of light, and crack or get thrown aside when it breaks "
-                 "out. Every moment has its own sound. Baskets use rewards you pick (made in Tools > Rewards)."}
+          "new": "A long Keeper name gets smaller to fit its pill instead of being cut."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1468,6 +1466,10 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         font = _font(ART * 0.065, 800)
         m = QFontMetricsF(font)
         kw = _keeper_width(pose.keeper)
+        least = font.pixelSize() * 0.7  # a long name gets smaller before it's ever cut (user 2026-12-11)
+        while m.horizontalAdvance(pose.keeper) > kw - 28 and font.pixelSize() > least:
+            font.setPixelSize(font.pixelSize() - 1)
+            m = QFontMetricsF(font)
         box = QRectF(W - FIELD_W, TALL - ART * 0.06 - _KEEPER_H, kw, _KEEPER_H)
         p.setPen(QPen(QColor(255, 255, 255, 46), 1))
         p.setBrush(QColor(10, 18, 13, 209))

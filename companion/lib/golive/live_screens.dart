@@ -218,6 +218,7 @@ class ReadyCheckState extends State<ReadyCheck> {
     ownChat
       ..clear()
       ..start(widget.setup.chatToRead);
+    widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
     // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
       widget.setup.source == 'camera'
@@ -658,7 +659,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   /// The camera (or the Both picture) as it goes out; for Screen, a note (the phone shows the shared app itself).
   Widget _picture() {
     if (widget.stand != null) return widget.stand!;
-    if (live.textureId >= 0) {
+    if (live.textureId >= 0 && !live.faceOverlay) {
       // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
       // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
       // screen it's locked to.
@@ -713,7 +714,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              'Use Home to Leave · Come Back to End',
+              live.faceOverlay
+                  ? 'Drag Your Face Bubble Anywhere · Use Home to Leave'
+                  : 'Use Home to Leave · Come Back to End',
               maxLines: 1,
               textAlign: TextAlign.center,
               style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
@@ -939,8 +942,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                     ...chatPieces(l, size: 18),
                   ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
             ),

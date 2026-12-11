@@ -4645,5 +4645,15 @@
  "Go to Build": "Aller à Construire",
  "Open It": "L'ouvrir",
  "Nothing found. Try another word, or ask on Discord (Help → Get Help on Discord).": "Rien trouvé. Essaie un autre mot, ou demande sur Discord (Aide → Obtenir de l'aide sur Discord).",
- "Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about.": "Chercher de l'aide (F1) trouve n'importe quelle page d'aide pendant que tu tapes, même hors ligne, et Y aller ouvre ce dont elle parle."
+ "Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about.": "Chercher de l'aide (F1) trouve n'importe quelle page d'aide pendant que tu tapes, même hors ligne, et Y aller ouvre ce dont elle parle.",
+ "Stand By": "En Attente",
+ "Stand By Card": "Carte d'Attente",
+ "Color Bars": "Barres de Couleur",
+ "Canopy Dark": "Canopy Sombre",
+ "Canopy Light": "Canopy Clair",
+ "Random Joke Line": "Blague au Hasard",
+ "Your Own Line…": "Votre Propre Ligne…",
+ "Your own line": "Votre propre ligne",
+ "The camera light stays on while the card shows": "Le voyant de la caméra reste allumé pendant que la carte s'affiche",
+ "Show a joke \"Please Stand By\" card instead of this camera. The stream keeps going.": "Affiche une carte pour rire « Please Stand By » à la place de cette caméra. Le live continue."
 }

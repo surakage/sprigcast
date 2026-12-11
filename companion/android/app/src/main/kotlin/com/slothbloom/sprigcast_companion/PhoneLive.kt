@@ -114,10 +114,9 @@ object PhoneLive {
         this.kbps = kbps
         micOn = mic
         bubbleWanted = true
-        // Camera is always tall and Screen/Both always wide (user 2026-12-10 "camera should be portrait and screen should be landscape").
         // Screen: always wide like the places' players; the shared app or screen sits in it as big as it fits
         // (user 2026-12-10: a game shared upright-started came out tiny inside a tall stream).
-        val sideways = source != "camera" // user 2026-12-10: Camera = portrait, Screen and Both = landscape
+        val sideways = true // user 2026-12-10: every Go Live stream is one landscape box; the picture fits inside
         val long = max(width, height)
         val short = min(width, height)
         this.width = if (sideways) long else short
@@ -145,6 +144,9 @@ object PhoneLive {
             }
             openVideo()
             if (source != "camera") openScreen(app)
+            // Both: the face bubble floats over every app where the streamer can see and drag it
+            faceOverlay = source == "both" && FaceBubble.show(app, drawing, drawing.bubbleX, drawing.bubbleY)
+            if (faceOverlay) drawing.bubbleInStream = { ChatBubble.singleApp }
             var textureId = -1L
             if (source != "screen") {
                 openCamera(app)
@@ -158,6 +160,7 @@ object PhoneLive {
                 drawing.preview(p.surface, pw, ph)
                 textureId = p.id()
             }
+            if (source == "camera") followTurns(app)
             openSound(app)
             for (o in outs) {
                 o.header(18, Flv.metadata(this.width, this.height, fps, kbps, 128))
@@ -195,6 +198,8 @@ object PhoneLive {
         displayListener = null
         contentSize = null
         if (source != "camera") ChatBubble.ended()
+        if (faceOverlay) FaceBubble.hide()
+        faceOverlay = false
         try { virtualDisplay?.release() } catch (_: Exception) {}
         virtualDisplay = null
         try { projection?.stop() } catch (_: Exception) {}
@@ -207,6 +212,8 @@ object PhoneLive {
         phoneSound = null
         try { noise?.release() } catch (_: Exception) {}
         noise = null
+        try { echo?.release() } catch (_: Exception) {}
+        echo = null
         soundThread?.interrupt()
         soundThread = null
         for (c in listOfNotNull(video, audio)) {
@@ -241,9 +248,11 @@ object PhoneLive {
 
     fun bubble(x: Double?, y: Double?, show: Boolean?) {
         val g = gl ?: return
-        x?.let { g.bubbleX = it.toFloat() }
-        y?.let { g.bubbleY = it.toFloat() }
-        show?.let { bubbleWanted = it; g.bubbleOn = it }
+        if (!faceOverlay) { // the floating circle sets its own spot
+            x?.let { g.bubbleX = it.toFloat() }
+            y?.let { g.bubbleY = it.toFloat() }
+        }
+        show?.let { bubbleWanted = it; g.bubbleOn = it; if (faceOverlay) FaceBubble.visible(it) }
     }
 
     fun pause(on: Boolean) {
@@ -277,6 +286,10 @@ object PhoneLive {
     }
 
     private var bubbleWanted = true
+
+    /** Both: the face bubble is FaceBubble's floating circle (the app shows no drag picture). */
+    var faceOverlay = false
+        private set
 
     /** The battery's temperature (°C), the closest thing to "how hot is the phone" every Android has. */
     private fun batteryTemp(): Double {
@@ -408,6 +421,21 @@ object PhoneLive {
     }
 
     private var displayListener: DisplayManager.DisplayListener? = null
+
+    /** Camera: the picture stays upright as the phone turns (the stream box doesn't change, the fit does). */
+    private fun followTurns(context: Context) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val l = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) {}
+            override fun onDisplayRemoved(id: Int) {}
+            override fun onDisplayChanged(id: Int) {
+                if (!running || id != android.view.Display.DEFAULT_DISPLAY) return
+                gl?.cameraTurn = rotation(context) * 90
+            }
+        }
+        displayListener = l
+        dm.registerDisplayListener(l, main)
+    }
     private var contentSize: Pair<Int, Int>? = null
     private var screenDpi = 320
     private var fitted: Pair<Int, Int>? = null
@@ -535,9 +563,10 @@ object PhoneLive {
     private const val TALK_HOLD_NS = 400_000_000L // stays ducked 0.4 s after the last word
     private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
     private const val DUCK_UP = 0.00008 // ~250 ms to come back
-    private const val GATE_OPEN_RMS = 500.0 // about -36 dBFS after the boost: a voice opens the gate
+    private const val GATE_OPEN_RMS = 300.0 // about -41 dBFS after the boost: even a soft voice opens the gate
     private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
-    private const val GATE_HOLD_NS = 300_000_000L // stays open 0.3 s after the voice
+    private const val CLICK_CREST = 9.0 // peak / average above this = a click or tap, not speech
+    private const val GATE_HOLD_NS = 500_000_000L // stays open 0.5 s after the voice (word endings, soft syllables)
     private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
     private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
@@ -553,11 +582,23 @@ object PhoneLive {
         codec.start()
         audio = codec
         val minMono = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        mic = try {
-            AudioRecord(MediaRecorder.AudioSource.CAMCORDER, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minMono, RATE))
+        // The phone's own voice processing first (the call/video-chat path: noise and echo removal tuned for
+        // speech, user 2026-12-10 "i still hear my keyboard"); the plain camcorder mic if a phone refuses it.
+        fun open(source: Int): AudioRecord? = try {
+            AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minMono, RATE))
                 .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
         } catch (e: Exception) {
-            Log.w(TAG, "no mic: $e"); null
+            Log.w(TAG, "mic source $source refused: $e"); null
+        }
+        mic = open(MediaRecorder.AudioSource.VOICE_COMMUNICATION) ?: open(MediaRecorder.AudioSource.CAMCORDER)
+        voiceProcessed = mic?.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        mic?.let { m ->
+            Log.i(TAG, "live: mic ${if (m.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "voice processing" else "camcorder"}")
+            try {
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                    echo = android.media.audiofx.AcousticEchoCanceler.create(m.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (_: Exception) {}
         }
         val p = projection
         if (p != null && Build.VERSION.SDK_INT >= 29) {
@@ -600,6 +641,10 @@ object PhoneLive {
     private var gateGain = 0.0
     private var gateOpenNs = 0L
     private var noise: android.media.audiofx.NoiseSuppressor? = null
+    private var echo: android.media.audiofx.AcousticEchoCanceler? = null
+    private var noiseFloor = 200.0 // the room's own level between words (after the boost), learned as it goes
+    private var voicedBlocks = 0
+    private var voiceProcessed = false
     private var lowCut = LowCut(48_000, 100.0)
     private val micClean = DoubleArray(1024)
 
@@ -667,15 +712,29 @@ object PhoneLive {
             // hum, wind), then a gate that closes on room noise between words and opens at once for the voice.
             val n = if (micOn) gotMic.coerceAtMost(BLOCK) else 0
             var sum = 0.0
+            var top = 0.0
             for (i in 0 until BLOCK) {
                 val x = if (i < n) lowCut.next(micBuf[i].toDouble()) else 0.0
                 micClean[i] = x
                 sum += x * x
+                if (Math.abs(x) > top) top = Math.abs(x)
             }
             val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
             val nowBlock = System.nanoTime()
-            if (rms > GATE_OPEN_RMS) gateOpenNs = nowBlock + GATE_HOLD_NS
-            val gateTo = if (nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
+            // The gate opens for speech, not for every sound: louder than the room by ~10 dB, steady rather than a
+            // spike (a key click's peak is many times its average; a voice's is a few), for 2 blocks in a row (~40 ms,
+            // longer than a click). Once open, the voice keeps it open.
+            val gateOpen = nowBlock < gateOpenNs
+            val threshold = max(GATE_OPEN_RMS, noiseFloor * 2.2) // ~7 dB over the room
+            val crest = if (rms > 0) top * MIC_GAIN / rms else 99.0
+            val voiced = rms > threshold && (gateOpen || crest < CLICK_CREST)
+            voicedBlocks = if (voiced) voicedBlocks + 1 else 0
+            if (voiced && (gateOpen || voicedBlocks >= 2 || crest < 4.0)) gateOpenNs = nowBlock + GATE_HOLD_NS
+            // the room's level: follows quiet blocks down quickly, creeps up slowly (a fan turning on)
+            if (n > 0 && !voiced) noiseFloor = if (rms < noiseFloor) noiseFloor * 0.8 + rms * 0.2 else noiseFloor * 0.995 + rms * 0.005
+            // with the phone's voice processing on, it already took the room down: a gate on top eats soft words
+            // (iPhone build 7 lesson), so the gate only works on the plain camcorder mic
+            val gateTo = if (voiceProcessed || nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
             // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
             if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
             val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
