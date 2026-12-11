@@ -510,7 +510,10 @@ object PhoneLive {
             override fun onDisplayAdded(id: Int) {}
             override fun onDisplayRemoved(id: Int) {}
             override fun onDisplayChanged(id: Int) {
-                if (!running || contentSize != null || id != android.view.Display.DEFAULT_DISPLAY) return
+                if (!running || id != android.view.Display.DEFAULT_DISPLAY) return
+                // Both: the face bubble stays upright as the phone turns (S25 2026-12-11: it stayed sideways)
+                if (source == "both") gl?.cameraTurn = rotation(context) * 90
+                if (contentSize != null) return
                 val (w, h) = screenNow(context)
                 refit(w, h)
             }
@@ -564,10 +567,8 @@ object PhoneLive {
         gl?.screenSize(next.first, next.second)
         try {
             vd.resize(next.first, next.second, screenDpi)
-            // a still app sends nothing new after a resize: unhook and rehook the surface so it draws again
-            val s = vd.surface
-            vd.surface = null
-            vd.surface = s
+            // no unhook/rehook of the surface here: on the S25 it stopped the screen's first frames for good (Screen
+            // streams sent ~0.2 Mbps and Twitch hung up); LiveGl's keepUp re-sends the last picture while it is still
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (e: Exception) {
             AppLog.w(TAG, "live: resize failed: $e")

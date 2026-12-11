@@ -56,10 +56,7 @@ class ShareService : Service() {
 
         /** Starts the service; [done] true once it runs in the foreground (false after 5 s, or when refused). */
         fun start(context: Context, done: (Boolean) -> Unit) {
-            if (running) {
-                done(true)
-                return
-            }
+            // already running (Go Live's early start): start again, so it takes the types wanted now (the screen)
             waiting = done
             main.postDelayed({ waiting?.let { waiting = null; it(false) } }, 5000)
             try {

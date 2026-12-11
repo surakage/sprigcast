@@ -523,6 +523,9 @@ class PhoneLive extends ChangeNotifier {
         }
       }
       if (source != 'camera' && !GoSetup.iPhone) {
+        // the camera/mic part of the stream's service first, while the app is in front: "A single app" leaves the
+        // app at once, and Android refuses a mic service started from behind
+        await _ch.invokeMethod('prestart', {'source': source}).catchError((_) => null);
         // Android's own "Start now" for the screen; the phone's sound comes with it
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
         if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
