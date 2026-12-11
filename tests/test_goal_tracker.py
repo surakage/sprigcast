@@ -242,3 +242,15 @@ def test_simulate_counts_a_made_up_event_on_its_goal_only(gt):
     assert src.video_frame() is not None and src.settings["goal_1_count"] == before
     pic, sim = cls.sample(s), cls.sample(s, simulation="twitch:follow")
     assert pic is not None and sim is not None and pic != sim
+
+
+def test_goal_from_lists_only_places_that_can_give_the_number(gt):
+    """(user 2026-12-10 "let goals from only show what can actually be pulled")"""
+    ids = lambda tracks: [p for p, _label in gt.from_choices(tracks)]  # noqa: E731
+    assert ids("follows") == ["all", "twitch", "youtube"]  # Kick shares no follower count
+    assert ids("subs") == ["all", "twitch", "kick"]  # YouTube's members can't be read
+    assert ids("bits") == ["twitch"]
+    assert ids("own") == ["all", "twitch", "youtube", "kick"]
+    cls = next(c for c in vars(gt).values() if isinstance(c, type) and getattr(c, "defaults", None)
+               and "goal_1_real" in c.defaults)
+    assert cls.follows["goal_2_from"] == ("goal_2", gt.from_choices)
