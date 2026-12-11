@@ -114,8 +114,10 @@ object PhoneLive {
         this.kbps = kbps
         micOn = mic
         bubbleWanted = true
-        // the stream keeps the shape the phone is held in when it starts (upright = tall, sideways = wide)
-        val sideways = rotation(app) % 2 == 1
+        // Camera: the stream keeps the shape the phone is held in when it starts (upright = tall, sideways = wide).
+        // Screen: always wide like the places' players; the shared app or screen sits in it as big as it fits
+        // (user 2026-12-10: a game shared upright-started came out tiny inside a tall stream).
+        val sideways = source != "camera" || rotation(app) % 2 == 1
         val long = max(width, height)
         val short = min(width, height)
         this.width = if (sideways) long else short
@@ -187,6 +189,12 @@ object PhoneLive {
         camera = null
         cameraThread?.quitSafely()
         cameraThread = null
+        displayListener?.let { l ->
+            try { (appContext?.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.unregisterDisplayListener(l) } catch (_: Exception) {}
+        }
+        displayListener = null
+        contentSize = null
+        if (source != "camera") ChatBubble.ended()
         try { virtualDisplay?.release() } catch (_: Exception) {}
         virtualDisplay = null
         try { projection?.stop() } catch (_: Exception) {}
@@ -197,6 +205,8 @@ object PhoneLive {
         }
         mic = null
         phoneSound = null
+        try { noise?.release() } catch (_: Exception) {}
+        noise = null
         soundThread?.interrupt()
         soundThread = null
         for (c in listOfNotNull(video, audio)) {
@@ -343,7 +353,23 @@ object PhoneLive {
             ?: throw IllegalStateException("Android didn't allow screen sharing.")
         DirectScreen.consentData = null // each yes is good for one share
         projection = p
+        contentSize = null
+        fitted = null
+        ChatBubble.sharing(context, true)
         p.registerCallback(object : MediaProjection.Callback() {
+            // Android 14+: a single app is out of sight at first; tells the chat bubble it may show
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                ChatBubble.captured(isVisible)
+            }
+
+            // Android 14+: the shared app's size (and each time it turns)
+            override fun onCapturedContentResize(w: Int, h: Int) {
+                if (!running || w <= 0 || h <= 0) return
+                contentSize = Pair(w, h)
+                Log.i(TAG, "live: shared content now ${w}x$h")
+                refit(w, h)
+            }
+
             override fun onStop() {
                 if (running) main.post {
                     val s = stop()
@@ -352,10 +378,66 @@ object PhoneLive {
             }
         }, main)
         val surface = gl!!.screenSurface()
-        val dpi = context.resources.displayMetrics.densityDpi
+        screenDpi = context.resources.displayMetrics.densityDpi
+        val (sw, sh) = screenNow(context)
+        val (fw, fh) = fit(sw, sh)
+        gl?.screenSize(fw, fh)
         virtualDisplay = p.createVirtualDisplay(
-            "SprigCastLive", width, height, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null,
+            "SprigCastLive", fw, fh, screenDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null,
         )
+        // the entire screen turning: follow it (a single app with a size report follows that instead)
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val l = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) {}
+            override fun onDisplayRemoved(id: Int) {}
+            override fun onDisplayChanged(id: Int) {
+                if (!running || contentSize != null || id != android.view.Display.DEFAULT_DISPLAY) return
+                val (w, h) = screenNow(context)
+                refit(w, h)
+            }
+        }
+        displayListener = l
+        dm.registerDisplayListener(l, main)
+    }
+
+    private var displayListener: DisplayManager.DisplayListener? = null
+    private var contentSize: Pair<Int, Int>? = null
+    private var screenDpi = 320
+    private var fitted: Pair<Int, Int>? = null
+
+    @Suppress("DEPRECATION")
+    private fun screenNow(context: Context): Pair<Int, Int> {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val pt = android.graphics.Point()
+        dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealSize(pt)
+        return if (pt.x > 0 && pt.y > 0) Pair(pt.x, pt.y) else Pair(width, height)
+    }
+
+    /** [w]x[h]'s shape, as big as fits in the stream (even sizes). */
+    private fun fit(w: Int, h: Int): Pair<Int, Int> {
+        val scale = min(width.toDouble() / w, height.toDouble() / h)
+        return Pair(max(2, (w * scale).toInt() / 2 * 2), max(2, (h * scale).toInt() / 2 * 2))
+    }
+
+    /** The shared picture's shape changed: the VirtualDisplay takes it, so it fills its box with no bars inside. */
+    @Synchronized
+    private fun refit(w: Int, h: Int) {
+        val vd = virtualDisplay ?: return
+        val next = fit(w, h)
+        if (next == fitted) return
+        fitted = next
+        Log.i(TAG, "live: screen box now ${next.first}x${next.second} in ${width}x$height")
+        gl?.screenSize(next.first, next.second)
+        try {
+            vd.resize(next.first, next.second, screenDpi)
+            // a still app sends nothing new after a resize: unhook and rehook the surface so it draws again
+            val s = vd.surface
+            vd.surface = null
+            vd.surface = s
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (e: Exception) {
+            Log.w(TAG, "live: resize failed: $e")
+        }
     }
 
     // Camera ---------------------------------------------------------------------------------------------------
@@ -439,6 +521,18 @@ object PhoneLive {
 
     private const val RATE = 48_000
     private const val BLOCK = 1024 // AAC frame size
+    private const val MIC_GAIN = 2.0 // +6 dB: the camcorder mic comes in quiet next to the phone's own sound
+    private const val GAME_BASE = 0.5 // -6 dB: all phone sound (game, music, videos) sits under the voice
+    private const val GAME_DUCKED = 0.15 // about -16 dB while talking
+    private const val TALK_RMS = 900.0 // about -31 dBFS after the boost: talking, not room noise
+    private const val TALK_HOLD_NS = 400_000_000L // stays ducked 0.4 s after the last word
+    private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
+    private const val DUCK_UP = 0.00008 // ~250 ms to come back
+    private const val GATE_OPEN_RMS = 500.0 // about -36 dBFS after the boost: a voice opens the gate
+    private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
+    private const val GATE_HOLD_NS = 300_000_000L // stays open 0.3 s after the voice
+    private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
+    private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
     @SuppressLint("MissingPermission")
     private fun openSound(context: Context) {
@@ -477,12 +571,64 @@ object PhoneLive {
                 Log.w(TAG, "no phone sound: $e"); null
             }
         }
+        // the phone's own noise filter on the mic, where it has one (fans, hum, room hiss)
+        mic?.let { m ->
+            try {
+                if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                    noise = android.media.audiofx.NoiseSuppressor.create(m.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "no noise filter: $e")
+            }
+        }
+        lowCut = LowCut(RATE, 100.0)
+        gateGain = 0.0
+        gateOpenNs = 0L
         mic?.startRecording()
         phoneSound?.startRecording()
         soundThread = Thread({ soundLoop(codec) }, "SprigCastLiveSound").apply { start() }
     }
 
-    /** Mixes mic (mono, doubled) and phone sound (stereo) into AAC blocks; the mic is the clock when there is one. */
+    private var gameGain = GAME_BASE
+    private var gateGain = 0.0
+    private var gateOpenNs = 0L
+    private var noise: android.media.audiofx.NoiseSuppressor? = null
+    private var lowCut = LowCut(48_000, 100.0)
+    private val micClean = DoubleArray(1024)
+
+    /** A 2nd-order high-pass (RBJ biquad): takes out rumble, bumps and hum under [hz]. */
+    private class LowCut(rate: Int, hz: Double) {
+        private val b0: Double; private val b1: Double; private val b2: Double
+        private val a1: Double; private val a2: Double
+        private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+        init {
+            val w = 2 * Math.PI * hz / rate
+            val alpha = Math.sin(w) / (2 * 0.7071)
+            val c = Math.cos(w)
+            val a0 = 1 + alpha
+            b0 = (1 + c) / 2 / a0; b1 = -(1 + c) / a0; b2 = (1 + c) / 2 / a0
+            a1 = -2 * c / a0; a2 = (1 - alpha) / a0
+        }
+        fun next(x: Double): Double {
+            val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            return y
+        }
+    }
+    private var talkHoldNs = 0L
+
+    /** Rounds off peaks above about -3 dB instead of hard clipping (the mic boost and the mix). */
+    private fun soft(x: Double): Int {
+        val knee = 23000.0
+        val a = Math.abs(x)
+        val y = if (a <= knee) a else knee + (32767 - knee) * Math.tanh((a - knee) / (32767 - knee))
+        return (if (x < 0) -y else y).toInt().coerceIn(-32768, 32767)
+    }
+
+    /**
+     * Mixes mic (mono, doubled) and phone sound (stereo) into AAC blocks; the mic is the clock when there is one.
+     * The mic sits on top: the phone's sound plays at -6 dB and ducks to about -16 dB while the streamer talks.
+     */
     private fun soundLoop(codec: MediaCodec) {
         val micBuf = ShortArray(BLOCK)
         val phoneBuf = ShortArray(BLOCK * 2)
@@ -510,13 +656,33 @@ object PhoneLive {
                 try { Thread.sleep(BLOCK * 1000L / RATE) } catch (_: InterruptedException) { break } // silence keeps places happy
             }
             if (firstNs == 0L) firstNs = System.nanoTime() - BLOCK * 1_000_000_000L / RATE
+            // Mic filters (user 2026-12-10 "so it does not pick up every sound"): low cut under 100 Hz (bumps,
+            // hum, wind), then a gate that closes on room noise between words and opens at once for the voice.
+            val n = if (micOn) gotMic.coerceAtMost(BLOCK) else 0
+            var sum = 0.0
             for (i in 0 until BLOCK) {
-                val v = if (micOn && i < gotMic) micBuf[i].toInt() else 0
-                if (v > peak) peak = v else if (-v > peak) peak = -v
-                val l = v + (if (i * 2 < gotPhone) phoneBuf[i * 2].toInt() else 0)
-                val r = v + (if (i * 2 + 1 < gotPhone) phoneBuf[i * 2 + 1].toInt() else 0)
-                val cl = l.coerceIn(-32768, 32767)
-                val cr = r.coerceIn(-32768, 32767)
+                val x = if (i < n) lowCut.next(micBuf[i].toDouble()) else 0.0
+                micClean[i] = x
+                sum += x * x
+            }
+            val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
+            val nowBlock = System.nanoTime()
+            if (rms > GATE_OPEN_RMS) gateOpenNs = nowBlock + GATE_HOLD_NS
+            val gateTo = if (nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
+            // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
+            if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
+            val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
+            for (i in 0 until BLOCK) {
+                val raw = if (i < n) micBuf[i].toInt() else 0
+                gateGain += (gateTo - gateGain) * (if (gateTo > gateGain) GATE_ATTACK else GATE_RELEASE)
+                val v = (micClean[i] * MIC_GAIN * gateGain).toInt()
+                if (raw > peak) peak = raw else if (-raw > peak) peak = -raw
+                // the game slides down fast when talking starts and back up slowly after
+                gameGain += (duckTo - gameGain) * (if (duckTo < gameGain) DUCK_DOWN else DUCK_UP)
+                val gl = if (i * 2 < gotPhone) phoneBuf[i * 2] * gameGain else 0.0
+                val gr = if (i * 2 + 1 < gotPhone) phoneBuf[i * 2 + 1] * gameGain else 0.0
+                val cl = soft(v + gl)
+                val cr = soft(v + gr)
                 out[i * 4] = cl.toByte(); out[i * 4 + 1] = (cl shr 8).toByte()
                 out[i * 4 + 2] = cr.toByte(); out[i * 4 + 3] = (cr shr 8).toByte()
             }
