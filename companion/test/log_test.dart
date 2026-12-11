@@ -49,6 +49,23 @@ void main() {
     expect(sent.words, 'Logs Sent to Your PC (1 Line)');
   });
 
+  test('logs go in pieces of at most 500 lines, in order, the first marked all', () async {
+    expect(logPieces(List.generate(1200, (i) => '$i')).map((p) => p.length), [500, 500, 200]);
+    expect(logPieces(const []), isEmpty);
+    final asked = <Map<String, dynamic>>[];
+    final sender = LogSender((action, [data = const {}]) async {
+      asked.add({...data});
+      return {};
+    }, () => {'phone.log'});
+    PhoneLog.recent.addAll(List.generate(700, (i) => 'line $i'));
+    final sent = await sender.sendNow();
+    expect(sent.words, 'Logs Sent to Your PC (700 Lines)');
+    expect(asked.map((a) => (a['lines'] as List).length), [500, 200]);
+    expect(asked.first['all'], isTrue);
+    expect(asked.last.containsKey('all'), isFalse);
+    expect((asked.last['lines'] as List).last, 'line 699');
+  });
+
   test('Send Logs Now gives up when the PC never answers', () async {
     final sender = LogSender(
       (action, [data = const {}]) => Completer<Map<String, dynamic>>().future,
