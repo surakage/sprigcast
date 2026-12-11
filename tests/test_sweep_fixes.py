@@ -57,12 +57,17 @@ def test_rewards_answer_after_the_window_closed_is_dropped_quietly():
     ran = threading.Event()
     real = threading.Thread
 
-    def held(target, name, daemon):
+    def held(*args, target=None, name=None, **kwargs):
+        # threading.Thread is the whole process's while swapped: only the Rewards runner's thread is held, every
+        # other one (the render engine closing its sources with args=...) starts as usual (CI 2026-12-11)
+        if name != "rewards":
+            return real(*args, target=target, name=name, **kwargs)
+
         def go():
             gate.wait(2)
             target()
             ran.set()
-        return real(target=go, name=name, daemon=daemon)
+        return real(target=go, name=name, **kwargs)
 
     rewards_window.threading.Thread = held
     try:
