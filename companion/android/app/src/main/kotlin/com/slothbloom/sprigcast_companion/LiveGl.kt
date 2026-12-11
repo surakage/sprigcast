@@ -247,6 +247,23 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val fh = if (have > want) want / have else 1f
             val sx0 = (1 - fw) / 2
             val sy0 = (1 - fh) / 2
+            // user 2026-12-10 "soft blur on the empty spaces": the bars show a blurred, filled copy of the screen.
+            // Drawn only inside the bars (scissor), so it costs only those pixels.
+            if (fw < 0.995f || fh < 0.995f) {
+                GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+                val bars = if (fw < 1f) {
+                    val bw = ((w - fw * w) / 2).toInt() + 1
+                    listOf(intArrayOf(0, 0, bw, h), intArrayOf(w - bw, 0, bw, h))
+                } else {
+                    val bh = ((h - fh * h) / 2).toInt() + 1
+                    listOf(intArrayOf(0, 0, w, bh), intArrayOf(0, h - bh, w, bh))
+                }
+                for (b in bars) {
+                    GLES20.glScissor(b[0], b[1], b[2], b[3])
+                    draw(s, 0f, 0f, 1f, 1f, w, h, turn = 0, mirror = false, circle = false, natural = false, blur = 0.04f)
+                }
+                GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+            }
             draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
             if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
                 // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
@@ -269,7 +286,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
      */
     private fun draw(
         i: Input, x0: Float, y0: Float, x1: Float, y1: Float, w: Int, h: Int, turn: Int, mirror: Boolean, circle: Boolean,
-        natural: Boolean,
+        natural: Boolean, blur: Float = 0f,
     ) {
         // the input's upright shape, and how much of it to keep so it fills the rectangle (centre crop)
         val sideways = (turn % 180 != 0) != natural
@@ -293,6 +310,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glUniform2f(loc("uCrop"), cropX, cropY)
         GLES20.glUniform1f(loc("uMirror"), if (mirror) -1f else 1f)
         GLES20.glUniform1f(loc("uCircle"), if (circle) 1f else 0f)
+        GLES20.glUniform1f(loc("uBlur"), blur)
         GLES20.glUniform1f(loc("uRim"), if (circle) 3f / max(rw, 1f) else 0f) // a 3 px white rim
         // NDC: y up; our rectangle has y down
         val quad = floats(
@@ -408,7 +426,19 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             uniform samplerExternalOES uSampler;
             uniform float uCircle;
             uniform float uRim;
+            uniform float uBlur;
             void main() {
+                if (uBlur > 0.0) {
+                    // the soft blurred sides: 17 taps on two rings, a little darker so the picture stands out
+                    vec3 c = texture2D(uSampler, vUv).rgb;
+                    for (int i = 0; i < 8; i++) {
+                        float a = float(i) * 0.785398;
+                        vec2 o = vec2(cos(a), sin(a)) * uBlur;
+                        c += texture2D(uSampler, vUv + o).rgb + texture2D(uSampler, vUv + o * 0.5).rgb;
+                    }
+                    gl_FragColor = vec4(c / 17.0 * 0.6, 1.0);
+                    return;
+                }
                 if (uCircle > 0.5) {
                     // the face inside r, a white rim, then a soft shadow out to the quad's edge
                     float d = distance(vLocal, vec2(0.5));

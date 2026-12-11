@@ -12,6 +12,7 @@ A source class can also give:
     secrets_after = "language"  # where those boxes go in the form (at the end without it)
     cards = (("Voice", ("engine", "voice")), ("What Gets Read", ("chat_on",)))  # the fields on titled cards,
               in this order (a secret's key too); fields no card names go on the last one
+    unshown = ("old_key",)  # settings kept as saved but shown on no card (carded forms only)
     shows_when = {"voice": ("engine", ("system",))}  # a row shows only while that drop-down (or switch) has one
               of those values; a card whose rows are all hidden hides too
     follows = {"voice": ("engine", fn)}  # a drop-down filled by fn(that field's value), again when it changes
@@ -1645,6 +1646,7 @@ class SettingsDialog(CardDialog):
         above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
         switches = dict(getattr(cls, "card_switches", None) or {})  # a card's on/off beside its title (Follow ●)
         named = {key for _title, keys in cards for key in keys} | set(switches.values())
+        named |= set(getattr(cls, "unshown", None) or ())  # kept as saved, never on a card (a tab taken away)
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
         statuses = dict(getattr(cls, "card_status", None) or {})  # {card title: fn() -> (linked, words)}

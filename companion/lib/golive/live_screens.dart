@@ -195,7 +195,9 @@ class ReadyCheckState extends State<ReadyCheck> {
       return;
     }
     if (!mounted) return;
-    final upright = MediaQuery.orientationOf(context) == Orientation.portrait;
+    // user 2026-12-10: Camera streams are portrait, Screen (and Both) streams are landscape, whichever way the phone
+    // is held when Go Live is tapped
+    final upright = widget.setup.source == 'camera';
     try {
       await widget.live.start(
         widget.setup,
@@ -206,7 +208,7 @@ class ReadyCheckState extends State<ReadyCheck> {
       if (mounted) setState(() => problem = '$e');
       return;
     }
-    // hold the way the phone was held, so the stream and the screen agree
+    // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
       upright ? const [DeviceOrientation.portraitUp] : const [DeviceOrientation.landscapeLeft],
     );
