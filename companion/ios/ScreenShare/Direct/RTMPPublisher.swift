@@ -324,7 +324,12 @@ final class RTMPPublisher {
       if let config {
         var tag = Data([0x17, 0x00, 0, 0, 0])
         tag.append(config)
+        let changed = self.videoHeader != nil && self.videoHeader != tag
         self.videoHeader = tag
+        // a new size mid-stream (the phone turned): the new header goes right before this keyframe
+        if changed, self.publishing, !self.needKeyframe {
+          self.sendMessage(type: 9, csid: 6, stream: self.streamID, time: ms, body: tag)
+        }
       }
       guard self.publishing, let header = self.videoHeader else { return }
       if self.needKeyframe {

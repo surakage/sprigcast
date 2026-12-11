@@ -206,6 +206,12 @@ final class PhoneLiveStream {
           }
           ShareLog.write("go live: screen stream is \(Int(shape.width))x\(Int(shape.height))")
         }
+      } else if self.kind == "screen", self.video.followTurn(pixels, orientation: orientation), let shape = self.video.canvas {
+        // turned: the stream turns too (a sideways game fills the stream, not a small box in a tall one)
+        for out in self.outs {
+          out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
+        }
+        ShareLog.write("go live: turned, screen stream is now \(Int(shape.width))x\(Int(shape.height))")
       }
       _ = self.video.encode(pixels, orientation: orientation, time: time)
       self.frames += 1

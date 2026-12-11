@@ -52,6 +52,17 @@ final class VideoEncoder {
     canvas = CGSize(width: CGFloat(Int(shaped.width) & ~1), height: CGFloat(Int(shaped.height) & ~1))
   }
 
+  /// Screen, after the first picture: the phone turned (tall <-> wide), so the stream turns with it: the canvas
+  /// swaps its sides and the next picture opens a new encoder at that size (new SPS/PPS keyframe). True when it did.
+  func followTurn(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> Bool {
+    guard let now = canvas else { return false }
+    var w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
+    if Self.upright(orientation).rawValue >= 5 { swap(&w, &h) }
+    guard w != h, (w > h) != (now.width > now.height) else { return false }
+    canvas = CGSize(width: now.height, height: now.width)
+    return true
+  }
+
   deinit { close() }
 
   func close() {
