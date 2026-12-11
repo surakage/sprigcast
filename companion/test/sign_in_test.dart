@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/phone_details.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/sign_in.dart';
@@ -152,6 +153,47 @@ void main() {
       expect(made['status'], {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': true});
       expect((made['contentDetails'] as Map)['latencyPreference'], 'low');
       expect((made['contentDetails'] as Map)['enableDvr'], false);
+    });
+
+    test('Stream Details: opens with what YouTube has, Save goes to YouTube at once', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      for (final bound in [
+        ['s1'],
+        <String>[],
+      ]) {
+        final yt = FakeYoutube((m, u, j) {
+          if (u.contains('videos?part=snippet') && m == 'GET') {
+            return {
+              'items': [
+                {
+                  'snippet': {
+                    'categoryId': '22',
+                    'tags': ['cozy'],
+                  },
+                },
+              ],
+            };
+          }
+          return channel(m, u, j, bound: bound);
+        });
+        final setup = GoSetup()..saveKey('youtube', 'aaaa-bbbb-cccc-dddd', null);
+        setup.keepYoutubeSignIn('r');
+        final d = PhoneDetails(setup, signIn: () => yt);
+        final got = await d.ask('details.get', {'platform': 'youtube'});
+        expect(got['waiting'], bound.isNotEmpty);
+        expect(got['videoCategoryId'], '22');
+        expect(got['tags'], ['cozy']);
+        if (bound.isEmpty) expect(got['title'], 'Cozy Sloth Night', reason: 'nothing waiting: the last stream');
+        if (bound.isNotEmpty) expect(got['privacy'], 'unlisted', reason: "the waiting stream's own");
+        await d.ask('details.set', {'platform': 'youtube', 'title': 'From my phone'});
+        expect(
+          yt.asked.any(
+            (a) => a.startsWith(bound.isEmpty ? 'POST liveBroadcasts?part' : 'PUT liveBroadcasts?part=snippet'),
+          ),
+          isTrue,
+          reason: bound.isEmpty ? 'Save makes the stream, like the PC' : 'Save changes the waiting stream',
+        );
+      }
     });
 
     test('a typed title wins', () async {
