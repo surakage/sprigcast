@@ -91,6 +91,15 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         return s!!
     }
 
+    /** The screen's VirtualDisplay changed size (it follows the shared app's or screen's shape). */
+    fun screenSize(w: Int, h: Int) = sync {
+        screen?.let {
+            it.st.setDefaultBufferSize(w, h)
+            it.w = w
+            it.h = h
+        }
+    }
+
     /** A surface the camera draws into, at the camera's size. */
     fun cameraSurface(w: Int, h: Int): Surface {
         var s: Surface? = null
@@ -198,7 +207,12 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         val s = screen
         val c = camera
         if (s != null) {
-            draw(s, 0f, 0f, 1f, 1f, w, h, turn = 0, mirror = false, circle = false, natural = false)
+            // the screen keeps its own shape, as big as fits (a tall app in a wide stream gets dark sides)
+            val have = s.w.toFloat() / max(s.h, 1)
+            val want = w.toFloat() / h
+            val fw = if (have > want) 1f else have / want
+            val fh = if (have > want) want / have else 1f
+            draw(s, (1 - fw) / 2, (1 - fh) / 2, (1 + fw) / 2, (1 + fh) / 2, w, h, turn = 0, mirror = false, circle = false, natural = false)
             if (c != null && bubbleOn && c.fresh) {
                 val side = bubbleSize * min(w, h)
                 val bw = side / w
