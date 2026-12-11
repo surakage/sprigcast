@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
+import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
@@ -213,6 +214,7 @@ class ReadyCheckState extends State<ReadyCheck> {
     ownChat
       ..clear()
       ..start(widget.setup.chatToRead);
+    widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
     // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
       widget.setup.source == 'camera'
@@ -592,6 +594,21 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                   child: Stack(
                     children: [
                       Positioned(left: 0, top: 0, right: sideways ? 90 : 70, child: _top()),
+                      // the phone still shows the camera while paused; only the stream gets the plain picture
+                      if (cameraPaused)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Center(
+                              child: _chip(
+                                Text(
+                                  'Paused · Viewers See A Plain Picture',
+                                  key: const Key('pausedNote'),
+                                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       Positioned(
                         right: 0,
                         top: sideways ? 0 : 54,
@@ -622,10 +639,13 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   Widget _picture() {
     if (widget.stand != null) return widget.stand!;
     if (live.textureId >= 0 && !live.faceOverlay) {
+      // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
+      // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
+      // screen it's locked to.
       final child = FittedBox(
-        fit: BoxFit.cover,
+        fit: live.source == 'camera' ? BoxFit.contain : BoxFit.cover,
         clipBehavior: Clip.hardEdge,
-        child: SizedBox(width: 1080, height: 1920, child: Texture(textureId: live.textureId)),
+        child: SizedBox(width: 1920, height: 1080, child: Texture(textureId: live.textureId)),
       );
       if (live.source != 'both') return child;
       // Both: drag the face bubble; on letting go it snaps to the nearest clear corner
@@ -898,11 +918,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    TextSpan(text: l.text),
+                    ...chatPieces(l, size: 18),
                   ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
             ),

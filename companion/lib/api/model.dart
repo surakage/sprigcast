@@ -424,13 +424,27 @@ class CompanionModel extends ChangeNotifier {
   /// reads both.
   static Map<String, dynamic> readingFrom(List places) => {
     for (final p in places.whereType<Map>())
-      if (p['state'] != 'off' && p['platform'] is String)
+      if ((p['state'] != 'off' || p['why'] is String) && p['platform'] is String)
         p['platform'] as String: switch (p['state']) {
+          // read, but the PC has no channel name for this place (Root 1729): say where to set it
+          'off' => 'unset: ${p['why']}',
           'connected' => 'live',
           'connecting' => p['why'] is String ? 'waiting: ${p['why']}' : 'connecting',
           _ => 'offline: ${p['why'] ?? 'lost the connection'}',
         },
   };
+
+  /// Go Live On Phone started: the PC's chat readers look for the new stream at once (chat.checkNow, Root 1729), and
+  /// again 30 s later as the place's page catches up, like the PC's own Go Live. The PC never goes live itself here.
+  void checkChatNow() {
+    if (!features.contains('chat.checkNow')) return;
+    Future<void> ask() => client.ask('chat.checkNow').then((_) {}, onError: (_) {});
+    ask();
+    _checkAgain?.cancel();
+    _checkAgain = Timer(const Duration(seconds: 30), ask);
+  }
+
+  Timer? _checkAgain;
 
   /// Everyone watching now, added up across the places that say (viewers.counts, about once a minute while live).
   Future<void> refreshViewers() async {
@@ -580,6 +594,7 @@ class CompanionModel extends ChangeNotifier {
   void dispose() {
     _healthTimer?.cancel();
     _pinTimer?.cancel();
+    _checkAgain?.cancel();
     logs.dispose();
     for (final slot in _slots.values) {
       slot.dispose();
