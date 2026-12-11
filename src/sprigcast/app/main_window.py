@@ -5722,6 +5722,51 @@ class MainWindow(QMainWindow):
         self._refresh_audio()
         return self._guest_session
 
+    def make_co_stream_bloom(self, partner: str, camera=None, mic: str | None = None, capture=None):
+        """Co-Stream (user 2026-12-11): a bloom for two people, both screens on top and both cameras below.
+        partner: "here" (on this PC: camera and capture are its camera and capture card, each a camera device
+        from camera.list_cameras or its name; mic an input device name) or "link" (a new guest link whose camera
+        and shared screen fill the partner's side; then guest_session holds it). Returns the bloom, not switched
+        to. Raises costream.CoStreamError or guest.GuestError with words to show."""
+        from sprigcast.app import costream, guest
+
+        devices = None
+
+        def device(pick):
+            nonlocal devices
+            if not pick:
+                return None
+            if hasattr(pick, "name") and hasattr(pick, "path"):
+                return pick.name, pick.path
+            if devices is None:
+                from sprigcast.sources.camera import list_cameras
+
+                devices = list_cameras()
+            found = next((d for d in devices if d.name == pick), None)
+            if found is None:
+                raise costream.CoStreamError(tr("{name} isn't plugged in right now.", name=pick))
+            return found.name, found.path
+
+        session = None
+        if partner == "link":
+            if getattr(self, "_guest_session", None) is not None:
+                raise costream.CoStreamError(tr("A guest link is already open. End it first, then make the "
+                                                "Co-Stream bloom."))
+            session = guest.new_link()
+        bloom = costream.make_bloom(self.collection, partner, camera=device(camera), mic=mic,
+                                    capture=device(capture), session=session)
+        if session is not None:
+            leaf = next((c.id for c in self.collection.sources
+                         if guest.is_guest(c) and c.settings.get("guest") == session.room), "")
+            self._guest_session = guest.Session(**{**session.__dict__, "source_id": leaf})
+        log.info("Co-Stream bloom made (%s)", "partner here" if partner == "here" else "partner by link")
+        self._changed()
+        self._refresh_scenes()
+        self._refresh_sources(keep_row=0)
+        self._refresh_audio()
+        self._refresh_previews()
+        return bloom
+
     def end_guest_link(self) -> None:
         """Ends the link (the guest is told) and removes its leaf."""
         session = getattr(self, "_guest_session", None)

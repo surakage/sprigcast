@@ -106,11 +106,17 @@ def is_guest(config) -> bool:
     return getattr(config, "kind", "") == "browser" and bool((getattr(config, "settings", None) or {}).get("guest"))
 
 
-def leaf_settings(session: Session, width: int = 1280, height: int = 720) -> dict[str, Any]:
-    """A web page leaf showing only the guest's picture; its sound to its own strip in Sound."""
+TWO = ".2"  # host page hash ending: the guest's camera on top, their screen under it (one page, one call)
+PART_W, PART_H = 1280, 720  # each half of a two-part page
+
+
+def leaf_settings(session: Session, width: int = 1280, height: int = 720, two: bool = False) -> dict[str, Any]:
+    """A web page leaf showing only the guest's picture (two: camera above, shared screen below); its sound to
+    its own strip in Sound."""
     from sprigcast.sources.browser import DEFAULTS
 
-    return {**DEFAULTS, "url": session.host_url, "width": int(width), "height": int(height),
+    url = session.host_url + (TWO if two else "")
+    return {**DEFAULTS, "url": url, "width": int(width), "height": int(height),
             "audio_to_mixer": True, "keep_running": True, "never_rest": True, "guest": session.room,
             "volume_db": 0.0, "muted": False}
 
@@ -128,6 +134,25 @@ def add_leaf(collection, scene, session: Session, name: str = "Guest") -> Sessio
     scene.items.append(SceneItem(source=config.id, x=(canvas.width - width * scale) / 2,
                                  y=(canvas.height - height * scale) / 2, scale=scale))
     return Session(**{**session.__dict__, "source_id": config.id})
+
+
+def co_stream_items(collection, session: Session, camera_box, screen_box, name: str = "Partner"):
+    """Co-Stream (user 2026-12-11): one page and one call give two leaves, the guest's camera and the screen they
+    share, each cut from its half of the page. Boxes are canvas pixels (x, y, w, h). Returns (items, session with
+    its leaf's id). The screen half stays empty (see-through) until they share it."""
+    from sprigcast.app.starter_templates import fit
+    from sprigcast.core.edit import cover
+    from sprigcast.core.scene import SceneItem, SourceConfig
+
+    config = SourceConfig(id=collection.new_source_id("browser"), kind="browser", name=f"{name} (Guest)",
+                          settings=leaf_settings(session, PART_W, 2 * PART_H, two=True))
+    collection.sources.append(config)
+    (left, top, right, bottom), scale = cover((PART_W, PART_H), (round(camera_box[2]), round(camera_box[3])))
+    camera = SceneItem(source=config.id, x=camera_box[0], y=camera_box[1], scale=scale,
+                       crop=(left, top, right, bottom + PART_H))
+    x, y, scale = fit((PART_W, PART_H), screen_box)
+    screen = SceneItem(source=config.id, x=x, y=y, scale=scale, crop=(0, PART_H, 0, 0))
+    return [camera, screen], Session(**{**session.__dict__, "source_id": config.id})
 
 
 def start(collection, scene, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> Session:
@@ -183,4 +208,5 @@ def state(session: Session, opener: Opener = urllib.request.urlopen, server: str
         now = str(body.get("state", "waiting"))
     guest = str(body.get("guest", "") or "")
     return {"state": now, "guest": guest, "here": bool(body.get("here")), "words": words(now, guest),
+            "camera": bool(body.get("camera")), "mic": bool(body.get("mic")), "screen": bool(body.get("screen")),
             "tips": list(TIPS) if now == "failed" else [], "ends_in_s": int(body.get("ends_in_s", 0) or 0)}
