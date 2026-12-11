@@ -660,7 +660,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
       fetching = false;
     });
     try {
-      final got = await run.fetch(widget.place);
+      final got = await run.fetch(widget.place, saved: widget.setup.keys[widget.place]);
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       setState(() {
