@@ -168,6 +168,31 @@ def test_a_goal_can_start_from_your_real_count(gt, monkeypatch):
     gt.READINGS.clear()
 
 
+def test_the_preview_shows_the_real_count_once_read(gt, monkeypatch):
+    """(user, build 9: Follows from Twitch with Start From My Real Count showed "1 / 1") the Preview asks for the
+    real count too, and shows it as read instead of a made-up count part way to the target."""
+    from sprigcast.core import workers
+
+    asked, painted_rows = [], []
+    monkeypatch.setattr(workers, "run", lambda job, *a, name="": asked.append(name))
+    monkeypatch.setattr(gt, "paint", lambda s, rows, detail=1.0: painted_rows.append(rows))
+    gt._ASKED.clear()
+    gt.READINGS.clear()
+    settings = {"goal_1": "follows", "goal_1_from": "twitch", "goal_1_real": True, "goal_1_count": 0,
+                "goal_1_target": 500, "goal_2": "subs", "goal_2_target": 10}
+    cls = next(c for c in vars(gt).values() if isinstance(c, type) and hasattr(c, "sample")
+               and getattr(c, "defaults", None) and "goal_1_real" in c.defaults)
+    painted_rows.clear()
+    cls.sample(settings)
+    assert asked == ["goal-real-count"]  # read on a worker, rarely
+    assert painted_rows[-1][0]["count"] == round(500 * 0.64)  # nothing read yet: the made-up count
+    gt.READINGS[("follows", "twitch")] = {"total": 1234, "parts": {"twitch": 1234}, "unread": [], "heard": 0}
+    cls.sample(settings)
+    assert painted_rows[-1][0]["count"] == 1234 and painted_rows[-1][1]["count"] == 4
+    gt.READINGS.clear()
+    gt._ASKED.clear()
+
+
 def test_real_counts_are_asked_for_rarely(gt, monkeypatch):
     from sprigcast.core import workers
 
@@ -217,3 +242,15 @@ def test_simulate_counts_a_made_up_event_on_its_goal_only(gt):
     assert src.video_frame() is not None and src.settings["goal_1_count"] == before
     pic, sim = cls.sample(s), cls.sample(s, simulation="twitch:follow")
     assert pic is not None and sim is not None and pic != sim
+
+
+def test_goal_from_lists_only_places_that_can_give_the_number(gt):
+    """(user 2026-12-10 "let goals from only show what can actually be pulled")"""
+    ids = lambda tracks: [p for p, _label in gt.from_choices(tracks)]  # noqa: E731
+    assert ids("follows") == ["all", "twitch", "youtube"]  # Kick shares no follower count
+    assert ids("subs") == ["all", "twitch", "kick"]  # YouTube's members can't be read
+    assert ids("bits") == ["twitch"]
+    assert ids("own") == ["all", "twitch", "youtube", "kick"]
+    cls = next(c for c in vars(gt).values() if isinstance(c, type) and getattr(c, "defaults", None)
+               and "goal_1_real" in c.defaults)
+    assert cls.follows["goal_2_from"] == ("goal_2", gt.from_choices)
