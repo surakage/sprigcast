@@ -21,7 +21,7 @@ class FakeSignIn extends KeySignIn {
   FakeSignIn(this.answer);
   final Future<Fetched> Function(String place) answer;
   @override
-  Future<Fetched> fetch(String place) => answer(place);
+  Future<Fetched> fetch(String place, {String? saved}) => answer(place);
 }
 
 void main() {
@@ -64,6 +64,22 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     run.cancel();
     await expectLater(done, throwsA(isA<SignInProblem>()));
+  });
+
+  test('YouTube takes the key a stream waits on, like the PC', () {
+    Map s(String id, String key) => {
+      'id': id,
+      'cdn': {
+        'ingestionInfo': {'streamName': key},
+      },
+    };
+    final streams = [s('a', 'old-key'), s('b', 'studio-key'), s('c', 'saved-key')];
+    expect(pickYoutubeKey(streams, waiting: ['b']), 'studio-key');
+    expect(pickYoutubeKey(streams, saved: 'saved-key', waiting: ['b', 'c']), 'saved-key');
+    expect(pickYoutubeKey(streams, saved: 'saved-key', waiting: ['b']), 'studio-key');
+    expect(pickYoutubeKey(streams, saved: 'saved-key'), 'saved-key');
+    expect(pickYoutubeKey(streams, saved: 'gone'), 'old-key');
+    expect(pickYoutubeKey(const []), '');
   });
 
   test('copied text counts as a key only when it looks like one', () {
