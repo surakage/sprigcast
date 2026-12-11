@@ -78,7 +78,7 @@ final class AudioEncoder {
     // comes back with a buffer that arrives at the normal pace (or on time after a real pause).
     if silent, firstTime != nil {
       if swallowing, sincePrevious < Self.burstGap { return }
-      if at < sentUpTo - 0.005 {
+      if at < sentUpTo - Self.burstBehind {
         if !swallowing { ShareLog.write(String(format: "sound: dropped iOS's late burst (%.0f ms behind)", (sentUpTo - at) * 1000)) }
         swallowing = true
         burstAt = uptime
@@ -179,6 +179,10 @@ final class AudioEncoder {
   private var lastArrival: TimeInterval = 0
   private var swallowing = false  // dropping a late burst after the filler started
   private var burstAt: TimeInterval = -10
+  /// How far behind a burst must start to be iOS's held-back tail of a stopped sound. Smaller lateness (44-84 ms
+  /// in a 2026-12-11 game stream) is just a sound starting again after a quiet spell: it plays (the part the
+  /// stream is already past is skipped), so game sound and the voice aren't cut for half a second.
+  static let burstBehind = 0.25
   static let afterBurst = 0.5  // buffers this soon after a dropped burst are dropped as well
   static let burstGap = 0.008  // buffers this close together are one burst (the normal pace is ~23 ms)
   private var offClockLogged = 0
