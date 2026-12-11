@@ -47,3 +47,32 @@ def test_the_menu_picks_and_keeps_the_time(app):
     assert item.show_transition.duration_ms == 700 and said == [1]
     [a for a in show.actions() if a.text() == "None"][0].trigger()
     assert item.show_transition is None
+
+
+def test_time_box_has_room_to_type(app):
+    """User, build 9: the Time boxes were empty and took no typing. NoButtons with the app's style sheet left a
+    1 px text field on Windows; the arrows are hidden by the box's own style instead."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractSpinBox, QWidget, QVBoxLayout
+
+    from sprigcast.app import theme
+    from sprigcast.app.transition_card import TransitionCard
+    from sprigcast.core.scene import LeafTransition, SceneItem
+
+    theme.apply_theme(app)
+    item = SceneItem(source="ff")
+    item.show_transition = LeafTransition(kind="slide", direction="up", duration_ms=400)
+    card = TransitionCard([item])
+    host = QWidget()
+    QVBoxLayout(host).addWidget(card.frame)
+    host.show()
+    box = card.show.time
+    assert box.buttonSymbols() != QAbstractSpinBox.ButtonSymbols.NoButtons
+    assert "QAbstractSpinBox" in box.styleSheet()
+    assert box.lineEdit().width() >= 40
+    box.lineEdit().selectAll()
+    QTest.keyClicks(box.lineEdit(), "1.5")
+    QTest.keyClick(box.lineEdit(), Qt.Key.Key_Tab)
+    assert box.value() == 1.5
+    host.close()
