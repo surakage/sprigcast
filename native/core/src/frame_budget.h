@@ -4,7 +4,10 @@
 // paints) to 30 a second, step 2 to 15, step 3 to 10. Each step is said in the log with the numbers behind it, and
 // in sc_engine_stats (budget_step, preview_cap_fps) so the app can say it too.
 //
-// Up a step: frames took over UP_SHARE of their time on average over the last second, or frames ran late in it.
+// Up a step: frames took over UP_SHARE of their time on average over the last second, or frames ran late in it
+// while drawing took at least LATE_SHARE of their time. Frames that run late while drawing takes almost nothing
+// are late for another reason (the system woke the frame thread late: an idle Mac, build 9, eased previews 30 ->
+// 15 -> 10 a second with frames at 0.4 ms), and fewer previews wouldn't help them.
 // Down a step: under DOWN_SHARE for a while. That while doubles (up to MAX_CALM_S) each time a step down had to be
 // taken back within a minute, so a PC on the edge isn't switched back and forth. Off: SPRIGCAST_NO_FRAME_BUDGET=1.
 #pragma once
@@ -23,6 +26,7 @@ class FrameBudget {
     static constexpr int CAP_FPS[STEPS + 1] = {0, 30, 15, 10};  // previews' most pictures a second per step
     static constexpr double UP_SHARE = 0.85;
     static constexpr double DOWN_SHARE = 0.5;
+    static constexpr double LATE_SHARE = 0.25;
     static constexpr double WINDOW_S = 1.0;
     static constexpr double CALM_S = 10.0;
     static constexpr double MAX_CALM_S = 320.0;
@@ -57,7 +61,7 @@ class FrameBudget {
         late_ = 0;
         last_avg_ = avg;
         const double share = avg / period_ms;
-        if ((share > UP_SHARE || late_frames > 0) && step_ < STEPS) {
+        if ((share > UP_SHARE || (late_frames > 0 && share >= LATE_SHARE)) && step_ < STEPS) {
             if (now - stepped_down_at_ < BOUNCE_S) calm_s_ = std::min(MAX_CALM_S, calm_s_ * 2);  // went back up soon
             ++step_;
             calm_since_ = -1;
@@ -71,7 +75,7 @@ class FrameBudget {
             what_ = text;
             return true;
         }
-        if (step_ > 0 && share < DOWN_SHARE && !late_frames) {
+        if (step_ > 0 && share < DOWN_SHARE && (!late_frames || share < LATE_SHARE)) {
             if (calm_since_ < 0) calm_since_ = now;
             if (now - calm_since_ >= calm_s_) {
                 --step_;
