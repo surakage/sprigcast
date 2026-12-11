@@ -136,12 +136,15 @@ class PhoneDetails {
         return {
           'title': setup.title,
           'description': setup.ytDescription ?? '',
-          'privacy': setup.ytPrivacy,
+          'privacy': setup.ytPrivacy ?? 'public',
           'videoCategoryId': setup.ytCategory.isEmpty ? '20' : setup.ytCategory,
           'videoCategories': [
             for (final e in youtubeVideoCategories.entries) {'id': e.key, 'name': e.value},
           ],
           'tags': setup.ytTags,
+          'madeForKids': setup.ytKids ?? false,
+          'latency': setup.ytLatency ?? 'normal',
+          'dvr': setup.ytDvr ?? true,
           'limits': {'title': 100, 'tagLetters': 500},
           'canTags': true,
           'note': 'YouTube gets these when you go live.',
@@ -183,6 +186,9 @@ class PhoneDetails {
           privacy: d['privacy'] as String?,
           category: d['videoCategoryId'] as String?,
           tags: tags(),
+          kids: d['madeForKids'] as bool?,
+          latency: d['latency'] as String?,
+          dvr: d['dvr'] as bool?,
         );
     }
   }
