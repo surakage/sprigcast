@@ -24,7 +24,9 @@ def test_break_guard_opens_on_titled_cards(store_imports_undone):
     dialog = SettingsDialog("Break & End Guard", dict(cls.defaults), settings, None, cls=cls, collection=garden)
     dialog.show()
     app.processEvents()
-    assert list(dialog.card_frames) == ["Breaks", "Stream Limit", "Twitch Ads", "Raid", "Chat Messages", "TikTok", "Card Words"]
+    # (user 2026-12-10 "remove tiktok from the list") no TikTok tab, and its settings on no other card
+    assert list(dialog.card_frames) == ["Breaks", "Stream Limit", "Twitch Ads", "Raid", "Chat Messages", "Card Words"]
+    assert not [key for key in dialog.fields if "tiktok" in key or key == "start_bloom"]
     picker = dialog.fields["break_bloom"]
     assert isinstance(picker, QComboBox) and [picker.itemText(i) for i in range(picker.count())][1:] == [
         "Gameplay", "NC Be Right Back", "NC Ending"]
