@@ -33,6 +33,12 @@ final class AudioEncoder {
   private var firstTime: Double?  // time of the first sample sent
   private var packed = 0  // AAC frames made so far (each 1024 samples)
   private var failed = false
+  /// Go Live On Phone: a mic noise gate (room hum, fans, keys stay out; the voice opens it). For [encode] when the
+  /// main sound IS the mic (Camera), and always for [mixIn] (Screen's mic).
+  var gateMain = false
+  var gateOn = false  // Go Live On Phone turns it on; SprigCast on the PC has its own filters
+  private var mainGate = MicGate()
+  private var micGate = MicGate()
   /// Loudest sample since the last read (0...1), for the log's level line.
   var peak: Float = 0
   /// Loudest sample since the meter last read it (0...1), for the app's sound meter (about 10 a second).
@@ -120,6 +126,7 @@ final class AudioEncoder {
       return input
     }
     if error != nil || out.frameLength == 0 { return }
+    if gateMain, gateOn { mainGate.run(out) }
     // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
     var loudest: Float = 0
     for ch in 0..<Int(pcm.channelCount) {
@@ -269,6 +276,7 @@ final class AudioEncoder {
       return input
     }
     guard error == nil, out.frameLength > 0, let p = out.floatChannelData?[0] else { return }
+    if gateOn { micGate.run(out) }
     micWaiting.append(contentsOf: UnsafeBufferPointer(start: p, count: Int(out.frameLength)))
     if micWaiting.count > Self.micMost { micWaiting.removeFirst(micWaiting.count - Self.micMost) }
   }
@@ -345,5 +353,83 @@ final class AudioEncoder {
   private func fail(_ why: String) {
     failed = true
     ShareLog.write("sound off: \(why)")
+  }
+}
+
+
+/// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
+/// the hand, desk knocks, hum; a voice keeps its body), then a light noise gate that opens fast when the sound rises past about -42 dBFS, holds 0.25 s after it
+/// falls, then closes over 0.15 s down to -30 dB (not to silence, so the room never sounds cut off). It follows the
+/// loudest channel and changes every channel the same. A few multiplies per sample.
+struct MicGate {
+  private static let open: Float = 0.008  // about -42 dBFS
+  private static let close: Float = 0.004  // about -48 dBFS
+  private static let floor: Float = 0.03  // -30 dB when shut
+  private var level: Float = 0  // follows the sound: quick up, slow down
+  private var gain: Float = 1
+  private var holdLeft = 0
+  private var shut = false
+
+  // low cut: 2nd-order Butterworth high-pass, state per channel (at most 2)
+  private var lowRate: Float = 0
+  private var b0: Float = 1, b1: Float = 0, b2: Float = 0, a1: Float = 0, a2: Float = 0
+  private var x1: [Float] = [0, 0], x2: [Float] = [0, 0], y1: [Float] = [0, 0], y2: [Float] = [0, 0]
+
+  private mutating func lowCut(_ data: UnsafePointer<UnsafeMutablePointer<Float>>, channels: Int, frames: Int, rate: Float) {
+    if rate != lowRate {
+      lowRate = rate
+      let w = 2 * Float.pi * 100 / rate
+      let q: Float = 0.7071
+      let alpha = sin(w) / (2 * q)
+      let a0 = 1 + alpha
+      b0 = (1 + cos(w)) / 2 / a0
+      b1 = -(1 + cos(w)) / a0
+      b2 = b0
+      a1 = -2 * cos(w) / a0
+      a2 = (1 - alpha) / a0
+    }
+    for ch in 0..<min(channels, 2) {
+      let p = data[ch]
+      var px1 = x1[ch], px2 = x2[ch], py1 = y1[ch], py2 = y2[ch]
+      for i in 0..<frames {
+        let x = p[i]
+        let y = b0 * x + b1 * px1 + b2 * px2 - a1 * py1 - a2 * py2
+        px2 = px1
+        px1 = x
+        py2 = py1
+        py1 = y
+        p[i] = y
+      }
+      x1[ch] = px1
+      x2[ch] = px2
+      y1[ch] = py1
+      y2[ch] = py2
+    }
+  }
+
+  mutating func run(_ buffer: AVAudioPCMBuffer) {
+    guard let data = buffer.floatChannelData else { return }
+    let rate = Float(buffer.format.sampleRate)
+    let channels = Int(buffer.format.channelCount)
+    lowCut(data, channels: channels, frames: Int(buffer.frameLength), rate: rate)
+    let up = 1 - exp(-1 / (0.002 * rate))  // level rises in ~2 ms
+    let down = 1 - exp(-1 / (0.06 * rate))  // and falls in ~60 ms
+    let opening = 1 - exp(-1 / (0.004 * rate))  // gain opens in ~4 ms
+    let closing = 1 - exp(-1 / (0.15 * rate))  // and closes in ~150 ms
+    let hold = Int(0.25 * rate)
+    for i in 0..<Int(buffer.frameLength) {
+      var loud: Float = 0
+      for ch in 0..<channels { loud = max(loud, abs(data[ch][i])) }
+      level += (loud - level) * (loud > level ? up : down)
+      if level > Self.open {
+        shut = false
+        holdLeft = hold
+      } else if level < Self.close {
+        if holdLeft > 0 { holdLeft -= 1 } else { shut = true }
+      }
+      let target: Float = shut ? Self.floor : 1
+      gain += (target - gain) * (target > gain ? opening : closing)
+      for ch in 0..<channels { data[ch][i] *= gain }
+    }
   }
 }
