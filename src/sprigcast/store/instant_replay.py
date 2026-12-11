@@ -1373,7 +1373,9 @@ class InstantReplaySource(Source):
             except ValueError as exc:
                 self._detach_locked()
                 if self.status != str(exc):  # once, not again at every bloom switch (Hemlock soak: 40 lines in 12 min)
-                    log.warning("instant replay %s: can't keep replays: %s", self.id, exc)
+                    # Nothing picked yet is a replay not set up, not a problem (Maple, build 9: a warning at idle)
+                    say = log.info if not look.get("capture") else log.warning
+                    say("instant replay %s: can't keep replays: %s", self.id, exc)
                 self.status = str(exc)
                 return
             from sprigcast.output.recorder import resolve_codec, shrink_to
