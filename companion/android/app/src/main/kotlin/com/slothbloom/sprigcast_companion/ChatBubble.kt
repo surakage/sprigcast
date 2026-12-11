@@ -17,7 +17,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.text.style.StyleSpan
@@ -361,8 +360,7 @@ object ChatBubble {
                 text = s
                 setTextColor(Color.parseColor("#E3EBE6"))
                 textSize = 13.5f
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 setPadding(0, dp(c, 2f), 0, dp(c, 2f))
             })
         }

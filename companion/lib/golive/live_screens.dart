@@ -894,8 +894,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                     ...chatPieces(l, size: 18),
                   ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
             ),
