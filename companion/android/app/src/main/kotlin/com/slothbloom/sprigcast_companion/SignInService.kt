@@ -3,6 +3,7 @@ package com.slothbloom.sprigcast_companion
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,8 @@ class SignInService : Service() {
         private const val TAG = "SprigCastSignIn"
         private const val CHANNEL = "signin"
         private const val ID = 4456
+        private const val DONE_CHANNEL = "signin_done"
+        private const val DONE_ID = 4457
         @Volatile var place = "Your Account"
 
         fun start(context: Context, place: String) {
@@ -33,6 +36,47 @@ class SignInService : Service() {
             } catch (e: Exception) {
                 AppLog.w(TAG, "can't keep awake for sign-in: $e")
             }
+        }
+
+        /**
+         * Signed in: a pop-up notification "Signed In to Twitch, tap to go back", for when Android won't let the app
+         * jump in front of the browser by itself (Twitch's page just goes blank after Authorize, user 2026-12-11).
+         * Gone after a minute or when tapped.
+         */
+        fun done(context: Context, place: String) {
+            try {
+                val nm = context.getSystemService(NotificationManager::class.java) ?: return
+                if (Build.VERSION.SDK_INT >= 26) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(DONE_CHANNEL, "Signed In", NotificationManager.IMPORTANCE_HIGH).apply {
+                            setShowBadge(false)
+                        },
+                    )
+                }
+                val open = PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, DONE_CHANNEL)
+                else @Suppress("DEPRECATION") Notification.Builder(context)
+                b.setSmallIcon(R.drawable.ic_share_screen)
+                    .setContentTitle("Signed In to $place")
+                    .setContentText("Tap to go back to SprigCast Companion. Your key is saved.")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(60_000)
+                nm.notify(DONE_ID, b.build())
+            } catch (e: Exception) {
+                AppLog.w(TAG, "no signed-in note: $e")
+            }
+        }
+
+        /** Back in the app: the signed-in note has done its job. */
+        fun clearDone(context: Context) {
+            try { context.getSystemService(NotificationManager::class.java)?.cancel(DONE_ID) } catch (_: Exception) {}
         }
 
         fun stop(context: Context) {

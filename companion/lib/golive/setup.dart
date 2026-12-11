@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/client.dart' show ApiError;
+import '../log.dart';
 import '../ui/theme.dart';
 import 'net_check.dart';
 import 'phone_live.dart';
@@ -415,10 +416,6 @@ class GoLiveSetup extends StatelessWidget {
               ],
             ],
           ),
-          if (setup.on.contains('youtube') && setup.youtubeSignIn != null) ...[
-            SizedBox(height: 10),
-            _YoutubeTitle(setup: setup),
-          ],
           SizedBox(height: 10),
           Row(
             children: [
@@ -674,6 +671,13 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
     });
     try {
       final got = await run.fetch(widget.place, saved: widget.setup.keys[widget.place]);
+      // Saved at once, even while the app is still behind the sign-in page or the sheet was closed (S26 2026-12-11:
+      // Twitch finished in 5 s while the app was paused and looked like it failed)
+      final s = widget.setup;
+      s.saveKey(widget.place, got.key, got.server != null && got.server != p.server ? got.server : null);
+      if (got.chat != null) s.setChatName(widget.place, got.chat!);
+      s.keepSignIn(widget.place, got.refresh);
+      PhoneLog.add('${widget.place} key: saved from sign-in');
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       setState(() {
@@ -684,7 +688,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
           ownServer = true;
           server.text = got.server!;
         }
-        fetched = (ok: true, words: 'Key Added From ${got.account}. Tap Save.');
+        fetched = (ok: true, words: 'Signed In As ${got.account}. Key Saved.');
       });
     } catch (e) {
       if (!mounted) return;
@@ -999,35 +1003,6 @@ InputDecoration goBox({Widget? suffix, String? hint}) => InputDecoration(
     borderSide: BorderSide(color: Canopy.accent, width: 1.5),
   ),
 );
-
-/// The title a YouTube stream made at Go Live gets. Shown only while YouTube is on with a phone sign-in.
-class _YoutubeTitle extends StatefulWidget {
-  const _YoutubeTitle({required this.setup});
-  final GoSetup setup;
-  @override
-  State<_YoutubeTitle> createState() => _YoutubeTitleState();
-}
-
-class _YoutubeTitleState extends State<_YoutubeTitle> {
-  late final text = TextEditingController(text: widget.setup.title);
-
-  @override
-  void dispose() {
-    text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => TextField(
-    key: const Key('youtubeTitle'),
-    controller: text,
-    maxLength: 100,
-    textCapitalization: TextCapitalization.sentences,
-    style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
-    decoration: goBox(hint: 'YouTube Title (Empty = Your Last One)').copyWith(counterText: ''),
-    onChanged: widget.setup.setTitle,
-  );
-}
 
 /// The Stand By card a camera pause shows on stream (stand_by.dart): the style (or Surprise Me) and the bottom
 /// line (a new joke each time, the streamer's own, or none). User 2026-12-11: "these options should be available

@@ -50,6 +50,7 @@ class RtmpOut(
 
     fun stop() {
         running = false
+        state = "stopped" // Hold to End: closed now, whatever the worker was doing
         try { socket?.close() } catch (_: Exception) {}
         worker?.interrupt()
     }

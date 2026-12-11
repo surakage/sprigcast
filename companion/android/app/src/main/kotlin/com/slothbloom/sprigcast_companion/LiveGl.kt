@@ -201,7 +201,11 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             EGL14.eglDestroySurface(display, encoder)
             encoder = EGL14.EGL_NO_SURFACE
         }
-        if (surface != null) encoder = window(surface)
+        if (surface != null) {
+            encoder = window(surface)
+            handler.removeCallbacks(keepUp)
+            handler.postDelayed(keepUp, 1000L / fps)
+        }
     }
 
     fun preview(surface: Surface?, w: Int, h: Int) = sync {
@@ -260,13 +264,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val now = System.nanoTime()
             if (now - lastDrawNs < 1_000_000_000L / fps * 8 / 10) return // at most fps pictures a second
             lastDrawNs = now
-            if (encoder != EGL14.EGL_NO_SURFACE) {
-                val scale = streamScale
-                if (scale < 0.99f) drawSmall(scale) else drawAll(encoder, width, height)
-                EGLExt.eglPresentationTimeANDROID(display, encoder, now)
-                EGL14.eglSwapBuffers(display, encoder)
-                frames++
-            }
+            toEncoder(now)
             if (preview != EGL14.EGL_NO_SURFACE) {
                 // the phone's own view keeps the camera while paused (only the stream gets the plain picture)
                 drawAll(preview, previewWidth, previewHeight, stream = false)
@@ -291,6 +289,40 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             }
         } catch (e: Exception) {
             AppLog.w(TAG, "draw failed: $e")
+        }
+    }
+
+    private fun toEncoder(now: Long) {
+        if (encoder == EGL14.EGL_NO_SURFACE) return
+        val scale = streamScale
+        if (scale < 0.99f) drawSmall(scale) else drawAll(encoder, width, height)
+        EGLExt.eglPresentationTimeANDROID(display, encoder, now)
+        EGL14.eglSwapBuffers(display, encoder)
+        frames++
+    }
+
+    /**
+     * A still screen gives no new frames (the VirtualDisplay only draws on change), so the stream got almost nothing
+     * (S26 2026-12-11: Screen streams averaged 0.03-1.2 Mbps, viewers saw it stall). Past two frame times with no new
+     * picture, the last one goes to the encoder again, so the stream keeps a steady frame rate.
+     */
+    private val keepUp = object : Runnable {
+        override fun run() {
+            if (released) return
+            val now = System.nanoTime()
+            val gap = 1_000_000_000L / fps
+            if (encoder != EGL14.EGL_NO_SURFACE && now - lastDrawNs > gap * 2 &&
+                (screen?.fresh == true || camera?.fresh == true || paused)
+            ) {
+                try {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    lastDrawNs = now
+                    toEncoder(now)
+                } catch (e: Exception) {
+                    AppLog.w(TAG, "still picture not sent: $e")
+                }
+            }
+            handler.postDelayed(this, gap)
         }
     }
 

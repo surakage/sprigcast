@@ -192,6 +192,8 @@ object PhoneLive {
         // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread
         try { gl?.encoder(null) } catch (e: Exception) { AppLog.w(TAG, "encoder surface not let go: $e") }
         for (o in outs) o.stop()
+        // the summary's places as they ended (it was read while they were still live)
+        val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
         outs = emptyList()
         try { session?.close() } catch (_: Exception) {}
         session = null
@@ -237,7 +239,7 @@ object PhoneLive {
         preview = null
         appContext?.let { PhoneWatch.sharing(it, false) }
         AppLog.i(TAG, "stopped")
-        return summary
+        return ended
     }
 
     fun summary(): Map<String, Any?> = mapOf(
