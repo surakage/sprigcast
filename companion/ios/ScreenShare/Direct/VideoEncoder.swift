@@ -31,6 +31,25 @@ final class VideoEncoder {
   private(set) var canvas: CGSize?
   /// Screen: never fill (that would cut off the top and bottom of the phone's screen), always fit.
   var neverCrop = false
+  /// Go Live On Phone, Screen: the empty sides around a fitted picture show a soft, dimmed, blurred copy of it
+  /// instead of black bars (user 2026-12-11, same as Android).
+  var blurBars = false
+
+  /// The picture stretched to fill [box], blurred and a little darker. Light: it is shrunk to 1/16 first, blurred
+  /// there (a few thousand pixels), and scaled back up, which also softens it further.
+  private static func blurredBack(_ image: CIImage, full: CGSize, box: CGRect) -> CIImage {
+    let small: CGFloat = 16
+    let cover = max(box.width / full.width, box.height / full.height) / small
+    var b = image.transformed(by: CGAffineTransform(scaleX: cover, y: cover))
+    b = b.clampedToExtent()
+      .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 3])
+      .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.12, kCIInputSaturationKey: 0.9])
+      .cropped(to: CGRect(x: 0, y: 0, width: full.width * cover, height: full.height * cover))
+    b = b.transformed(by: CGAffineTransform(scaleX: small, y: small))
+    b = b.transformed(
+      by: CGAffineTransform(translationX: (box.width - b.extent.width) / 2, y: (box.height - b.extent.height) / 2))
+    return b.clampedToExtent().cropped(to: box)
+  }
 
   init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000, hevc: Bool = false, fps: Int = 30, canvas: CGSize? = nil) {
     self.longSide = longSide
@@ -100,6 +119,8 @@ final class VideoEncoder {
     if let canvas {
       want = canvas
       let fill = abs(full.width / full.height - canvas.width / canvas.height) < (neverCrop ? 0.01 : 0.1)
+      let box = CGRect(origin: .zero, size: canvas)
+      let back = !fill && blurBars ? Self.blurredBack(image, full: full, box: box) : nil
       let fit = fill
         ? max(canvas.width / full.width, canvas.height / full.height)
         : min(canvas.width / full.width, canvas.height / full.height)
@@ -107,8 +128,8 @@ final class VideoEncoder {
       image = image.transformed(
         by: CGAffineTransform(
           translationX: (canvas.width - image.extent.width) / 2, y: (canvas.height - image.extent.height) / 2))
-      let box = CGRect(origin: .zero, size: canvas)
-      image = image.cropped(to: box).composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: box))
+      image = image.cropped(to: box).composited(
+        over: back ?? CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: box))
     } else {
       let scale = min(1, longSide / max(full.width, full.height))
       // even sizes for the encoder

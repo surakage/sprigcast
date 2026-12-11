@@ -125,7 +125,10 @@ final class PhoneLiveStream {
       longSide: CGFloat(long), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps, canvas: size)
     muted = !plan.mic
     audio.micOn = plan.mic
-    if kind == "screen" { video.neverCrop = true }
+    if kind == "screen" {
+      video.neverCrop = true
+      video.blurBars = true  // soft blurred sides around an upright screen, not black bars
+    }
     audio.gateOn = true
     audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
     audio.cleanMic = kind == "screen"  // the extension's mic has no iOS voice clean-up
