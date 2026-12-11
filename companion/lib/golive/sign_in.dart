@@ -109,6 +109,7 @@ class KeySignIn {
         _ => kick(),
       };
       PhoneLog.add('sign-in: $place done');
+      await _toFront();
       return got;
     } catch (e) {
       PhoneLog.add('sign-in: $place ended: $e');
@@ -123,6 +124,12 @@ class KeySignIn {
   Future<void> _keepAwake(bool on, String name) async {
     if (!Platform.isAndroid) return;
     await _signInChannel.invokeMethod(on ? 'start' : 'stop', {'place': name}).catchError((_) => null);
+  }
+
+  /// Android: back over the sign-in page when it's done (a Custom Tab can't be closed from the app).
+  Future<void> _toFront() async {
+    if (!Platform.isAndroid) return;
+    await _signInChannel.invokeMethod('front').catchError((_) => null);
   }
 
   // HTTP ---------------------------------------------------------------------------------------------------------

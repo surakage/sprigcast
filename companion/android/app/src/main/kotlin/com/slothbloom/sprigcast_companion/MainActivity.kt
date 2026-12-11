@@ -21,6 +21,19 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "start" -> { SignInService.start(applicationContext, call.argument<String>("place") ?: "Your Account"); result.success(true) }
                 "stop" -> { SignInService.stop(applicationContext); result.success(true) }
+                // done: the app back over the sign-in page (CLEAR_TOP drops the Custom Tab above it in this task)
+                "front" -> {
+                    try {
+                        startActivity(
+                            Intent(this, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                        AppLog.i("SprigCastSignIn", "back to the app")
+                    } catch (e: Exception) {
+                        AppLog.w("SprigCastSignIn", "couldn't come back to the front: ${e.message}")
+                    }
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
