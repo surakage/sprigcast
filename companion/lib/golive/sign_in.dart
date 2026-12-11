@@ -188,7 +188,10 @@ class KeySignIn {
   static String _said(Map<String, dynamic> r) {
     final e = r['error'];
     final m = r['message'] ?? r['error_description'] ?? (e is Map ? e['message'] : e);
-    return m == null ? 'error ${r['_status']}' : '$m';
+    // Google's reason says why (YouTube "Forbidden" alone didn't, iPhone 2026-12-11): e.g. insufficientPermissions
+    final why = e is Map ? ((e['errors'] as List?)?.whereType<Map>().firstOrNull?['reason']) : null;
+    if (m == null) return 'error ${r['_status']}';
+    return why != null && '$why'.toLowerCase() != '$m'.toLowerCase() ? '$m ($why)' : '$m';
   }
 
   // Twitch: device code -------------------------------------------------------------------------------------------
@@ -594,7 +597,7 @@ class KeySignIn {
           },
         });
       } catch (e) {
-        PhoneLog.add('go live: youtube category or tags not saved: $e');
+        PhoneLog.add('go live: youtube category or tags not saved on video $videoId: $e');
       }
     }
 

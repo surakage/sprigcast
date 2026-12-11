@@ -342,6 +342,33 @@ void main() {
     chat.stop();
   });
 
+  test('a list that fails once is fetched again a moment later', () async {
+    ExtraEmotes.retryAfter = Duration.zero;
+    addTearDown(() => ExtraEmotes.retryAfter = const Duration(seconds: 3));
+    var ffz = 0;
+    final extras = ExtraEmotes(
+      fetch: (url) async {
+        if (!url.contains('frankerfacez')) return null;
+        if (++ffz == 1) throw StateError('network not back yet');
+        return {
+          'sets': {
+            '3': {
+              'emoticons': [
+                {
+                  'name': 'ZreknarF',
+                  'urls': {'1': 'https://cdn.frankerfacez.com/emote/1/1'},
+                },
+              ],
+            },
+          },
+        };
+      },
+    );
+    await extras.want('twitch');
+    expect(ffz, 2);
+    expect(extras.of('twitch').keys, contains('ZreknarF'));
+  });
+
   test('a cheer from the PC gets its cheer picture', () {
     final l = ChatLine.from({'platform': 'twitch', 'id': 'c', 'user': 'Leaf', 'text': 'Cheer100 gg', 'kind': 'Cheer'});
     expect(l.parts.first.url, contains('/cheer/dark/animated/100/'));
