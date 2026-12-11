@@ -36,6 +36,8 @@ final class AudioEncoder {
   /// Go Live On Phone: a mic noise gate (room hum, fans, keys stay out; the voice opens it). For [encode] when the
   /// main sound IS the mic (Camera), and always for [mixIn] (Screen's mic).
   var gateMain = false
+  /// Go Live On Phone, Camera: the mic is the main sound; lift it +6 dB (iOS voice processing leaves it quiet).
+  var boostMain = false
   var gateOn = false  // Go Live On Phone turns it on; SprigCast on the PC has its own filters
   private var mainGate = MicGate()
   private var micGate = MicGate()
@@ -127,6 +129,13 @@ final class AudioEncoder {
     }
     if error != nil || out.frameLength == 0 { return }
     if gateMain, gateOn { mainGate.run(out) }
+    if boostMain {
+      // the camera mic after iOS voice processing comes in quiet: +6 dB, softly limited
+      for ch in 0..<Int(pcm.channelCount) {
+        let p = out.floatChannelData![ch]
+        for i in 0..<Int(out.frameLength) { p[i] = Self.softLimit(p[i] * 2) }
+      }
+    }
     // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
     var loudest: Float = 0
     for ch in 0..<Int(pcm.channelCount) {
@@ -402,12 +411,12 @@ final class AudioEncoder {
 
 /// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
 /// the hand, desk knocks, hum; a voice keeps its body), then a light noise gate that opens when the sound stays past about -34 dBFS for a moment (a key click is too short), holds 0.25 s after it
-/// falls, then closes over 0.15 s down to -30 dB (not to silence, so the room never sounds cut off). It follows the
+/// falls, then closes over 0.15 s down to -30 dB . It follows the
 /// loudest channel and changes every channel the same. A few multiplies per sample.
 struct MicGate {
-  private static let open: Float = 0.02  // about -34 dBFS (room noise and hum stay under it)
-  private static let close: Float = 0.01  // about -40 dBFS
-  private static let floor: Float = 0.03  // -30 dB when shut
+  private static let open: Float = 0.012  // about -38 dBFS (a soft voice still opens it; room hum stays under)
+  private static let close: Float = 0.006  // about -44 dBFS
+  private static let floor: Float = 0.1  // -20 dB when shut (gentle: the starts and ends of words never vanish)
   private var level: Float = 0  // follows the sound: quick up, slow down
   private var gain: Float = 1
   private var holdLeft = 0

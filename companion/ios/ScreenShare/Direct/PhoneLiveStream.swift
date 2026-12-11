@@ -120,7 +120,9 @@ final class PhoneLiveStream {
     if kind == "screen" { video.neverCrop = true }
     audio.gateOn = true
     audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
-    audio.gateMain = kind == "camera"  // Camera's main sound is the mic; Screen's is the phone's own (not gated)
+    // Camera: iOS voice processing already takes out the noise, so no gate on top (it ate soft words); +6 dB
+    audio.gateMain = false
+    audio.boostMain = kind == "camera"
   }
 
   /// Starts every place. False when none could be set up (bad server address).
