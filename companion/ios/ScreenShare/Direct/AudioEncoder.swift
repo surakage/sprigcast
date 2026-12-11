@@ -553,8 +553,8 @@ final class NoiseCut {
   private var taps = 0  // ducked taps since the log last read them
   private static let tapJump: Float = 6  // about 8 dB above the recent level
   private static let tapFlat: Float = 0.3  // spectral flatness above this = noise-like (voice is usually under 0.15)
-  private static let tapDuck: Float = 0.06  // -24 dB
-  private static let tapHops = 7  // about 37 ms: a tap on glass rings for a few hops
+  private static let tapDuck: Float = 0.03  // -30 dB
+  private static let tapHops = 11  // about 60 ms: a tap on glass right by the mic rings for several hops
   private static let tapSnap: Float = 4  // 6 dB up within one hop (5 ms): a snap, where a voice swells over 20-50 ms
 
   /// Taps ducked since last asked (for the 10 s log line).
@@ -601,8 +601,8 @@ final class NoiseCut {
     let learning = frames <= 20  // the first ~0.1 s: take the room as it is
     let rise: Float = 1.003  // about 2.4 dB a second
     let hz = Float(AudioEncoder.sampleRate) / Float(size)
-    // tap check on the 150 Hz-4 kHz bins: total power and flatness (geometric / arithmetic mean)
-    let lo = max(1, Int(150 / hz)), hi = min(half - 1, Int(4_000 / hz))
+    // tap check on the 150 Hz-8 kHz bins: total power and flatness (geometric / arithmetic mean)
+    let lo = max(1, Int(150 / hz)), hi = min(half - 1, Int(8_000 / hz))
     var sum: Float = 0, logSum: Float = 0
     for k in lo...hi {
       let p = real[k] * real[k] + imag[k] * imag[k] + 1e-12
