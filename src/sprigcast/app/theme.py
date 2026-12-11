@@ -1559,6 +1559,9 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         _set_text_size(app)
         _set_spacing()
         start_burst_guard()  # now, while the PC is calm: never while a pop-up opens
+        from sprigcast.app import a11y
+
+        a11y.show_keyboard_focus(app)  # a green ring wherever Tab puts the keyboard (A4)
     if wanted == "system":
         app.setStyleSheet("")
         app.setStyle(guarded_style(_system_style))  # the system look, still with the wheel guard

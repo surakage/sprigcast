@@ -200,6 +200,20 @@ def _sources_closed_after_each_test():
     retire.RETIRER.settle()
 
 
+@pytest.fixture(autouse=True)
+def _engines_stopped_after_each_test():
+    """An engine a test stopped without waiting (Engine.stop(wait=False)) finishes on its "sprigcast-stop" thread:
+    let it end within the test. Left running into the next test, its thread collected Python's garbage while that
+    test built Qt widgets on the main thread, and the run crashed (Fatal Python error: Segmentation fault in
+    retire.stop_all, Linux CI 2026-12-11, PR 1705)."""
+    yield
+    import threading
+
+    for thread in threading.enumerate():
+        if thread.name == "sprigcast-stop" and thread is not threading.current_thread():
+            thread.join(15.0)
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Close what the tests left open and let Qt delete it while Python still runs. Left to the interpreter's own
     shutdown, Qt's wrappers were torn down after the modules they need, and the run ended in a crash (a segfault
