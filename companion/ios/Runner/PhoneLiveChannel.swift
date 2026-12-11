@@ -45,6 +45,16 @@ final class PhoneLiveChannel {
       CFNotificationCenterGetDarwinNotifyCenter(), nil,
       { _, _, _, _, _ in DispatchQueue.main.async { PhoneLiveChannel.pump() } },
       PhoneLiveBridge.eventNote as CFString, nil, .deliverImmediately)
+    // Screen: the mic level from the extension (about 10 a second) for the live screen's meter
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), nil,
+      { _, _, _, _, _ in
+        let level = UserDefaults(suiteName: PhoneLiveBridge.group)?.float(forKey: "goLiveMicLevel") ?? 0
+        DispatchQueue.main.async {
+          guard PhoneLiveChannel.screenOn else { return }
+          PhoneLiveChannel.channel?.invokeMethod("event", arguments: ["type": "level", "level": Double(level)])
+        }
+      }, "com.slothbloom.sprigcast.golive.level" as CFString, nil, .deliverImmediately)
     // Darwin notes can be missed while the app sleeps in the background: catch up when it comes back
     NotificationCenter.default.addObserver(
       forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in pump() }
@@ -223,6 +233,7 @@ final class PhoneLiveChannel {
     for e in PhoneLiveBridge.events() {
       guard let seq = e["seq"] as? Int, seq > lastSeq else { continue }
       lastSeq = seq
+      if screenStarted != nil { closeSheet() }
       screenStarted = nil  // the extension is running
       var out = e
       out.removeValue(forKey: "seq")
@@ -246,8 +257,22 @@ final class PhoneLiveChannel {
   }
 
   /// Every second while the sheet may be up: a sheet closed without starting = "ended" (as the Screen tab does).
+  private static var sheetClosedForThem = false
+
+  /// Sharing has started: close iOS's Start Broadcast sheet for the streamer (iOS 26 leaves it up), so it isn't
+  /// left over the screen viewers see.
+  private static func closeSheet() {
+    guard !sheetClosedForThem else { return }
+    let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+    guard let sheet = window?.rootViewController?.presentedViewController else { return }
+    sheetClosedForThem = true
+    sheet.dismiss(animated: true)
+    PhoneLog.write("go live: sharing started, closed the Start Broadcast sheet")
+  }
+
   private static func watchSheet() {
     watchTimer?.invalidate()
+    sheetClosedForThem = false
     watchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
       pump()
       guard screenOn, let since = screenStarted else { return timer.invalidate() }
@@ -255,6 +280,8 @@ final class PhoneLiveChannel {
       if window?.rootViewController?.presentedViewController != nil {
         sheetSeen = true
         sheetGoneAt = nil
+        // sharing has started: close iOS's sheet for the streamer, so it isn't left over the screen viewers see
+        if UIScreen.main.isCaptured { closeSheet() }
         return
       }
       let gone = sheetGoneAt ?? Date()
@@ -295,6 +322,9 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private var observers: [NSObjectProtocol] = []
   private var held: UIDeviceOrientation = .portrait
   private var ended = false
+  /// The mic while iOS holds the camera (app off the screen): keeps the stream's sound going, and keeps the app
+  /// running (background audio), so the places still get the Stand By card or the last picture.
+  private let awayMic = AwayMic()
 
   init(plan: PhoneLivePlan, front: Bool, textures: FlutterTextureRegistry) {
     self.plan = plan
@@ -468,6 +498,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     ended = true
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
+    awayMic.stop()
     queue.async {
       self.session.stopRunning()
       // let music and other apps' sound carry on as before
@@ -486,11 +517,15 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         self?.queue.async { self?.turn(held) }
       })
     observers.append(
-      center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { _ in
+      center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) {
+        [weak self] _ in
+        self?.awayMic.feeding = true
         PhoneLog.write("go live: camera paused by iOS (app in the background); the last picture is held")
       })
     observers.append(
-      center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { _ in
+      center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) {
+        [weak self] _ in
+        self?.awayMic.feeding = false
         PhoneLog.write("go live: camera back")
       })
     // everything else that can change a stream, as it happens (no names, numbers or keys)
@@ -508,6 +543,14 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
         PhoneLog.write(began ? "go live: mic interrupted by iOS (a call, Siri or an alarm)" : "go live: mic interruption over")
       })
+    // the mic must start while the app is still in front (iOS won't start recording from the background)
+    observers.append(
+      center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        guard let self, !self.ended else { return }
+        let stream = self.stream
+        self.awayMic.start { stream.sound($0) }
+      })
     observers.append(
       center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
         PhoneLog.write("go live: app left the screen (camera stops until it's back)")
@@ -516,6 +559,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
         [weak self] _ in
         PhoneLog.write("go live: app back on screen")
+        self?.awayMic.stop()
         self?.wake()
       })
     // iOS can stop the camera for good while the app is away (or on a camera error): start it again
@@ -618,5 +662,72 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     previewLock.lock()
     defer { previewLock.unlock() }
     return (streamPreview ?? preview).map { Unmanaged.passRetained($0) }
+  }
+}
+
+/// Go Live, Camera: the mic through AVAudioEngine while the camera session is held by iOS (app off the screen).
+/// It only hands sound on while [feeding] (the camera session is interrupted), so the two never double up.
+final class AwayMic {
+  var feeding = false
+  private var engine: AVAudioEngine?
+
+  func start(_ onSound: @escaping (CMSampleBuffer) -> Void) {
+    guard engine == nil else { return }
+    let engine = AVAudioEngine()
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      PhoneLog.write("go live: away mic has no input")
+      return
+    }
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, when in
+      guard let self, self.feeding, let sample = Self.sample(buffer, when: when) else { return }
+      onSound(sample)
+    }
+    do {
+      try engine.start()
+      self.engine = engine
+      PhoneLog.write("go live: mic kept on while the app is away")
+    } catch {
+      input.removeTap(onBus: 0)
+      PhoneLog.write("go live: away mic didn't start (\((error as NSError).code))")
+    }
+  }
+
+  func stop() {
+    feeding = false
+    guard let engine else { return }
+    engine.inputNode.removeTap(onBus: 0)
+    engine.stop()
+    self.engine = nil
+    PhoneLog.write("go live: away mic off")
+  }
+
+  /// An AVAudioPCMBuffer as a CMSampleBuffer on the host clock (the same clock as the camera's sound).
+  private static func sample(_ buffer: AVAudioPCMBuffer, when: AVAudioTime) -> CMSampleBuffer? {
+    var format: CMAudioFormatDescription?
+    guard CMAudioFormatDescriptionCreate(
+      allocator: nil, asbd: buffer.format.streamDescription, layoutSize: 0, layout: nil,
+      magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format) == noErr,
+      let format
+    else { return nil }
+    let rate = buffer.format.sampleRate
+    let pts = when.isHostTimeValid
+      ? CMClockMakeHostTimeFromSystemUnits(when.hostTime)
+      : CMClockGetTime(CMClockGetHostTimeClock())
+    var timing = CMSampleTimingInfo(
+      duration: CMTime(value: 1, timescale: CMTimeScale(rate)), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+    var sample: CMSampleBuffer?
+    guard CMSampleBufferCreate(
+      allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil,
+      formatDescription: format, sampleCount: CMItemCount(buffer.frameLength), sampleTimingEntryCount: 1,
+      sampleTimingArray: &timing, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sample) == noErr,
+      let sample
+    else { return nil }
+    guard CMSampleBufferSetDataBufferFromAudioBufferList(
+      sample, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0,
+      bufferList: buffer.audioBufferList) == noErr
+    else { return nil }
+    return sample
   }
 }

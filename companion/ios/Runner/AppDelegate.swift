@@ -71,8 +71,12 @@ enum StorefrontChannel {
     #else
       // TestFlight copies carry a sandbox receipt; App Store copies a real one; a copy put on by Xcode has none
       let receipt = Bundle.main.appStoreReceiptURL
+      // a copy put on from Xcode carries its provisioning profile (TestFlight/App Store copies don't), and its
+      // receipt URL also reads "sandboxReceipt", so check the profile first
+      let fromXcode = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil
       let from =
-        receipt?.lastPathComponent == "sandboxReceipt" ? "testflight"
+        fromXcode ? "xcode"
+        : receipt?.lastPathComponent == "sandboxReceipt" ? "testflight"
         : receipt.map { FileManager.default.fileExists(atPath: $0.path) } == true ? "appstore" : "xcode"
     #endif
     return [

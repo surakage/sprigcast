@@ -299,6 +299,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
       }
     }
+    // the mic meter on the app's live screen: App Group value + Darwin note (PhoneLiveChannel passes it to Dart)
+    stream.onLevel = { level in
+      UserDefaults(suiteName: PhoneLiveBridge.group)?.set(level, forKey: "goLiveMicLevel")
+      CFNotificationCenterPostNotification(
+        CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("com.slothbloom.sprigcast.golive.level" as CFString),
+        nil, nil, true)
+    }
     live = stream
     let control = PhoneLiveBridge.control()
     if control["mute"] as? Bool == true { stream.setMuted(true) }
