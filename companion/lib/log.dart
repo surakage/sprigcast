@@ -214,16 +214,21 @@ class LogSender {
     if (PhoneLog.unsent.isNotEmpty && _on) _soon();
   }
 
-  /// The menu's Send Logs Now: the last lines once, whether sending is on or not. Answers what to tell the streamer.
-  Future<String> sendNow() async {
-    if (!pcTakesLogs) return 'This SprigCast is too old to take phone logs. Update SprigCast first.';
+  /// The menu's Send Logs Now: the last lines once, whether sending is on or not. Answers whether it went and what
+  /// to tell the streamer. Gives up after [wait] when the PC doesn't answer.
+  Future<({bool ok, String words})> sendNow({Duration wait = const Duration(seconds: 10)}) async {
+    if (!pcTakesLogs) {
+      return (ok: false, words: "Couldn't Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.");
+    }
     final lines = [...PhoneLog.recent, ...await PhoneLog.screenShareLines()];
     try {
-      await ask('phone.log', {'lines': lines, 'all': true});
+      await ask('phone.log', {'lines': lines, 'all': true}).timeout(wait);
       PhoneLog.unsent.clear();
-      return 'Sent ${lines.length} log lines to SprigCast.';
+      return (ok: true, words: 'Logs Sent to Your PC (${lines.length} ${lines.length == 1 ? 'Line' : 'Lines'})');
+    } on TimeoutException {
+      return (ok: false, words: "Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open.");
     } catch (e) {
-      return "The logs didn't send: $e";
+      return (ok: false, words: "Couldn't Send: $e");
     }
   }
 
