@@ -235,10 +235,12 @@ void main() {
         server: 'rtmps://example.kick/app',
         account: 'cozysloth',
         refresh: null,
+        chat: 'cozysloth',
       ));
       await tester.pump();
       await tester.pump();
       expect(find.text('Key Added From cozysloth. Tap Save.'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('chatName'))).controller!.text, 'cozysloth');
       final field = tester.widget<TextField>(find.byKey(const Key('keyField')));
       expect(field.controller!.text, 'sk_us-west-2_AbC123xyz');
       expect(tester.takeException(), isNull);

@@ -15,6 +15,7 @@ import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'net_check.dart';
+import 'own_chat.dart';
 import 'phone_live.dart';
 import 'setup.dart';
 
@@ -213,6 +214,10 @@ class ReadyCheckState extends State<ReadyCheck> {
       if (mounted) setState(() => problem = '$e');
       return;
     }
+    // a phone stream reads its own chat (user 2026-12-10); a PC stream's chat comes over the link instead
+    ownChat
+      ..clear()
+      ..start(widget.setup.chatToRead);
     // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
       widget.setup.source == 'camera'
@@ -520,6 +525,11 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _endSub = live.ended.listen((_) => _showEnded());
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
+    ownChat.addListener(_own);
+  }
+
+  void _own() {
+    if (mounted) setState(() {});
   }
 
   void _counts() {
@@ -533,6 +543,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   @override
   void dispose() {
     widget.model?.removeListener(_counts);
+    ownChat.removeListener(_own);
     _endSub?.cancel();
     hold.dispose();
     super.dispose();
@@ -544,6 +555,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 
   void _showEnded() {
+    if (ownChat.on) chatLines = ownChat.lines.length;
+    ownChat.stop();
     if (!mounted) return;
     if (live.cancelled) {
       // nothing went live: back to the Ready Check, saying why
@@ -568,7 +581,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           why: live.endedWhy,
           fps: goQuality(widget.setup.quality).fps,
           mostViewers: widget.model?.viewers == null && mostViewers == 0 ? null : mostViewers,
-          chatLines: widget.model == null ? null : chatLines,
+          chatLines: widget.model == null && chatLines == 0 ? null : chatLines,
           model: widget.model,
         ),
       ),
@@ -576,6 +589,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 
   bool get _connected => widget.model?.link == Link.connected;
+
+  /// Chat to show: the phone's own (a phone stream), else the linked PC's.
+  bool get _hasChat => ownChat.on || _connected;
 
   @override
   Widget build(BuildContext context) {
@@ -604,7 +620,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                         bottom: sideways ? 0 : 150,
                         child: _buttons(sideways),
                       ),
-                      if (chatOn && _connected)
+                      if (chatOn && _hasChat)
                         Positioned(left: 0, right: sideways ? 380 : 76, bottom: sideways ? 8 : 74, child: _chat()),
                       Positioned(
                         left: sideways ? null : 0,
@@ -640,11 +656,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       // Both: drag the face bubble; on letting go it snaps to the nearest clear corner
       return LayoutBuilder(
         builder: (context, box) {
-          final corners = bubbleCorners(
-            box.biggest,
-            sideways: box.maxWidth > box.maxHeight,
-            chat: chatOn && _connected,
-          );
+          final corners = bubbleCorners(box.biggest, sideways: box.maxWidth > box.maxHeight, chat: chatOn && _hasChat);
           if (!_placed) {
             _placed = true;
             live.bubble(x: corners.first.dx, y: corners.first.dy);
@@ -868,7 +880,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           onTap: live.flip,
           small: sideways,
         ),
-      if (_connected)
+      if (_hasChat)
         _LiveButton(
           key: const Key('liveChat'),
           label: 'Chat',
@@ -887,9 +899,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     );
   }
 
-  /// The last 3 chat lines, from the linked PC (it reads the chat; the phone only sends the picture).
+  /// The last 3 chat lines: the phone's own reading, else the linked PC's.
   Widget _chat() {
-    final lines = widget.model!.chat.where((l) => !l.isEvent).toList();
+    final lines = (ownChat.on ? ownChat.lines : widget.model!.chat).where((l) => !l.isEvent).toList();
     final last = lines.length > 3 ? lines.sublist(lines.length - 3) : lines;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

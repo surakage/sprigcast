@@ -604,6 +604,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
   /// The last sign-in here: YouTube's is kept on Save when its key is the one saved.
   Fetched? signedIn;
   late final server = TextEditingController(text: widget.setup.servers[widget.place] ?? '');
+  late final chatName = TextEditingController(text: widget.setup.chatNames[widget.place] ?? '');
   bool show = false, ownServer = false;
 
   /// Get My Key opened the place's key page: on coming back, take a copied key from the clipboard.
@@ -673,6 +674,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
       setState(() {
         signedIn = got;
         key.text = got.key;
+        if (got.chat != null) chatName.text = got.chat!;
         if (got.server != null && got.server != p.server) {
           ownServer = true;
           server.text = got.server!;
@@ -693,6 +695,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     key.dispose();
     server.dispose();
+    chatName.dispose();
     super.dispose();
   }
 
@@ -874,6 +877,22 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                 decoration: _box(hint: p.server),
               ),
             ],
+            SizedBox(height: 14),
+            // a phone stream reads its own chat from this channel (Sign In fills it in)
+            _label('Channel For Chat'),
+            TextField(
+              key: const Key('chatName'),
+              controller: chatName,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+              decoration: _box(
+                hint: switch (widget.place) {
+                  'youtube' => '@handle (Sign In fills it in)',
+                  _ => 'Your ${p.name} name',
+                },
+              ),
+            ),
             if (saved)
               Align(
                 alignment: Alignment.centerLeft,
@@ -912,6 +931,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                           ? null
                           : () {
                               widget.setup.saveKey(widget.place, key.text, ownServer ? server.text : null);
+                              widget.setup.setChatName(widget.place, chatName.text);
                               if (widget.place == 'youtube' && signedIn != null && key.text.trim() == signedIn!.key) {
                                 widget.setup.keepYoutubeSignIn(signedIn!.refresh);
                               }
