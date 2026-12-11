@@ -185,6 +185,8 @@ object PhoneLive {
         running = false
         statsTimer?.let { main.removeCallbacks(it) }
         statsTimer = null
+        // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread
+        try { gl?.encoder(null) } catch (e: Exception) { Log.w(TAG, "encoder surface not let go: $e") }
         for (o in outs) o.stop()
         outs = emptyList()
         try { session?.close() } catch (_: Exception) {}
@@ -223,8 +225,7 @@ object PhoneLive {
         }
         video = null
         audio = null
-        gl?.encoder(null)
-        gl?.release()
+        try { gl?.release() } catch (e: Exception) { Log.w(TAG, "drawing not released: $e") }
         gl = null
         videoSurface?.release()
         videoSurface = null

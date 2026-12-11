@@ -187,7 +187,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         return i
     }
 
-    fun encoder(surface: Surface?) = sync {
+    fun encoder(surface: Surface?) = sync(quietWhenStopping = surface == null) {
         if (encoder != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(display, still, still, context)
             EGL14.eglDestroySurface(display, encoder)
@@ -225,7 +225,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
 
     fun release() {
         if (released) return
-        sync {
+        sync(quietWhenStopping = true) {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
@@ -444,7 +444,12 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
-    private fun sync(block: () -> Unit) {
+    /**
+     * Runs [block] on the GL thread and waits (3 s at most). [quietWhenStopping]: at stream stop a stuck GL thread
+     * (e.g. a swap into an encoder that already stopped) must not crash the app (build 230 closed after Hold to End,
+     * "drawing didn't answer"): log it, mark released and let the thread go.
+     */
+    private fun sync(quietWhenStopping: Boolean = false, block: () -> Unit) {
         if (Thread.currentThread() === thread) {
             block()
             return
@@ -460,7 +465,13 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 done.countDown()
             }
         }
-        if (!done.await(3, TimeUnit.SECONDS)) throw IllegalStateException("drawing didn't answer")
+        if (!done.await(3, TimeUnit.SECONDS)) {
+            if (!quietWhenStopping) throw IllegalStateException("drawing didn't answer")
+            Log.w(TAG, "drawing didn't answer within 3 s while stopping; letting it go")
+            released = true
+            thread.quitSafely()
+            return
+        }
         error?.let { throw it }
     }
 
