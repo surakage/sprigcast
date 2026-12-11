@@ -1,0 +1,597 @@
+// SprigCast Companion: the phone's sound for the direct stream, as AAC-LC 48 kHz stereo.
+//
+// ReplayKit hands the broadcast the sound of the apps on screen (and the mic, if the user turned it on in the
+// Start Broadcast sheet). Each kind comes in its own format, sometimes big-endian; AVAudioConverter turns it
+// into 48 kHz float, and a second converter packs 1024-sample AAC frames. Only the apps' sound is sent for now.
+import Accelerate
+import AVFoundation
+
+final class AudioEncoder {
+  /// One raw AAC frame and its time in seconds.
+  var onFrame: ((Data, Double) -> Void)?
+  static let sampleRate = 48_000
+  static let channels = 2
+  static let headroom: Float = 0.708  // -3 dB
+
+  private let pcm = AVAudioFormat(
+    commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: AVAudioChannelCount(channels),
+    interleaved: false)!
+  private var aacFormat: AVAudioFormat = {
+    var d = AudioStreamBasicDescription(
+      mSampleRate: Double(AudioEncoder.sampleRate), mFormatID: kAudioFormatMPEG4AAC,
+      mFormatFlags: AudioFormatFlags(MPEG4ObjectID.AAC_LC.rawValue), mBytesPerPacket: 0, mFramesPerPacket: 1024,
+      mBytesPerFrame: 0, mChannelsPerFrame: UInt32(AudioEncoder.channels), mBitsPerChannel: 0, mReserved: 0)
+    return AVAudioFormat(streamDescription: &d)!
+  }()
+  private var resampler: AVAudioConverter?
+  private var resamplerFrom: AVAudioFormat?
+  private lazy var packer: AVAudioConverter? = {
+    let c = AVAudioConverter(from: pcm, to: aacFormat)
+    c?.bitRate = 128_000
+    return c
+  }()
+  private var pending: AVAudioPCMBuffer?  // 48 kHz float waiting to fill whole AAC frames
+  private var firstTime: Double?  // time of the first sample sent
+  private var packed = 0  // AAC frames made so far (each 1024 samples)
+  private var failed = false
+  /// Go Live On Phone: a mic noise gate (room hum, fans, keys stay out; the voice opens it). For [encode] when the
+  /// main sound IS the mic (Camera), and always for [mixIn] (Screen's mic).
+  var gateMain = false
+  /// Go Live On Phone, Camera: the mic is the main sound; lift it +6 dB (iOS voice processing leaves it quiet).
+  var boostMain = false
+  var gateOn = false  // Go Live On Phone turns it on; SprigCast on the PC has its own filters
+  private var mainGate = MicGate()
+  private var micGate = MicGate()
+  /// Go Live On Phone, Screen: ReplayKit's mic gets none of iOS's voice clean-up (Camera does), so it hears the
+  /// whole room. [NoiseCut] takes the steady noise out before the gate (user 2026-12-11).
+  var cleanMic = false
+  private lazy var noiseCut = NoiseCut()
+  /// Loudest sample since the last read (0...1), for the log's level line.
+  var peak: Float = 0
+  /// Loudest sample since the meter last read it (0...1), for the app's sound meter (about 10 a second).
+  var meter: Float = 0
+
+  func encode(_ sample: CMSampleBuffer) {
+    guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
+      let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)
+    else { return }
+    let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+    guard frames > 0 else { return }
+    var desc = asbd.pointee
+    guard let from = AVAudioFormat(streamDescription: &desc),
+      let input = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: frames)
+    else { return fail("unreadable sound format") }
+    input.frameLength = frames
+    let copied = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+      sample, at: 0, frameCount: Int32(frames), into: input.mutableAudioBufferList)
+    guard copied == noErr else { return }
+    let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    let uptime = ProcessInfo.processInfo.systemUptime
+    let sincePrevious = uptime - lastArrival
+    let wasQuiet = lastArrival > 0 && sincePrevious > Self.quietFor
+    lastArrival = uptime
+    // When music stops, iOS holds back its last ~0.5 s and then hands it all over within a few ms, after the
+    // filler has already covered that time. Playing any of it put stray scraps of music after the stop. So once
+    // the filler is on, a burst that starts behind the stream is dropped whole, up to its last buffer; sound only
+    // comes back with a buffer that arrives at the normal pace (or on time after a real pause).
+    if silent, firstTime != nil {
+      if swallowing, sincePrevious < Self.burstGap { return }
+      if at < sentUpTo - 0.005 {
+        if !swallowing { ShareLog.write(String(format: "sound: dropped iOS's late burst (%.0f ms behind)", (sentUpTo - at) * 1000)) }
+        swallowing = true
+        burstAt = uptime
+        return
+      }
+      // a stray buffer or two still trickles in just after the burst (the app's own fade): part of the stop too
+      if uptime - burstAt < Self.afterBurst {
+        ShareLog.write(String(format: "sound: dropped a stray buffer %.0f ms after the burst", (uptime - burstAt) * 1000))
+        return
+      }
+    }
+    swallowing = false
+    // how far iOS's sound times run behind the host clock when they reach us; filler follows the same times
+    lag = CMClockGetTime(CMClockGetHostTimeClock()).seconds - at
+    if firstTime == nil {
+      firstTime = at
+    } else if at - sentUpTo > Self.gapLimit {
+      // a long pause (or a jump): start the clock again at this buffer rather than send seconds of silence
+      ShareLog.write(String(format: "sound: clock restarted after %.1f s without sound", at - sentUpTo))
+      if pending != nil { padSilence(frames: 1024) }
+      firstTime = at
+      packed = 0
+      pending = nil
+    } else if at - sentUpTo > Self.gapFill {
+      // iOS sent nothing for a moment (or its times jumped ahead): silence up to this buffer keeps the times true
+      offClock(at - sentUpTo, wasQuiet: wasQuiet)
+      padSilence(frames: Int((at - sentUpTo) * Double(Self.sampleRate)))
+    } else if sentUpTo - at > Self.gapFill {
+      offClock(at - sentUpTo, wasQuiet: wasQuiet)
+    }
+    let resuming = silent
+    // the stream is already past part of this buffer (filler covered it, or iOS sent it twice): skip that part.
+    // Sound is always sent at iOS's own times, so nothing piles up ahead of or behind SprigCast's clock.
+    let overlap = Int((sentUpTo - at) * Double(Self.sampleRate))
+    if resamplerFrom != from {
+      resampler = AVAudioConverter(from: from, to: pcm)
+      resamplerFrom = from
+      ShareLog.write(
+        "sound: \(Int(desc.mSampleRate)) Hz, \(desc.mChannelsPerFrame) ch, \(desc.mBitsPerChannel) bit, flags 0x"
+          + String(desc.mFormatFlags, radix: 16) + " -> AAC 48 kHz stereo")
+    }
+    guard let resampler else { return fail("no converter for this sound") }
+    let room = AVAudioFrameCount(Double(frames) * pcm.sampleRate / from.sampleRate) + 64
+    guard let out = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: room) else { return }
+    var given = false
+    var error: NSError?
+    resampler.convert(to: out, error: &error) { _, status in
+      if given {
+        status.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return input
+    }
+    if error != nil || out.frameLength == 0 { return }
+    if gateMain, gateOn { mainGate.run(out) }
+    if boostMain {
+      // the camera mic after iOS voice processing comes in quiet: +6 dB, softly limited
+      for ch in 0..<Int(pcm.channelCount) {
+        let p = out.floatChannelData![ch]
+        for i in 0..<Int(out.frameLength) { p[i] = Self.softLimit(p[i] * 2) }
+      }
+    }
+    // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
+    var loudest: Float = 0
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = out.floatChannelData![ch]
+      for i in 0..<Int(out.frameLength) {
+        p[i] = max(-1, min(1, p[i] * Self.headroom))
+        loudest = max(loudest, abs(p[i]))
+      }
+    }
+    peak = max(peak, loudest)
+    meter = max(meter, loudest)
+    if overlap > 0 {
+      guard overlap < Int(out.frameLength) else { return }  // all of it already covered: still silent
+      let left = Int(out.frameLength) - overlap
+      for ch in 0..<Int(pcm.channelCount) {
+        let p = out.floatChannelData![ch]
+        p.update(from: p + overlap, count: left)
+      }
+      out.frameLength = AVAudioFrameCount(left)
+    }
+    silent = false
+    if resuming { fade(out, from: 0, count: Int(out.frameLength), rising: true) }
+    append(out)
+    pack()
+  }
+
+  // iOS stops handing over sound while nothing plays, mid-wave. Ending the stream there clicked on the Mac, and
+  // the last part-frame sat unsent until sound came back. So while video goes on, silence keeps the sound going.
+  static let gapFill = 0.03  // fill a gap longer than this with silence
+  // iOS counts as quiet once no sound has come for this long (it hands over a buffer every ~23 ms while playing).
+  // Short, because the AAC encoder still holds the last ~40 ms of music: the filler is what pushes it out, and
+  // the later it does, the later those last bits reach SprigCast (they played as a scrap after a gap at 0.12 s).
+  static let quietFor = 0.05
+  private var lastArrival: TimeInterval = 0
+  private var swallowing = false  // dropping a late burst after the filler started
+  private var burstAt: TimeInterval = -10
+  static let afterBurst = 0.5  // buffers this soon after a dropped burst are dropped as well
+  static let burstGap = 0.008  // buffers this close together are one burst (the normal pace is ~23 ms)
+  private var offClockLogged = 0
+
+  /// Log (first 20 per share) a real buffer whose time isn't where the stream is, to see how iOS behaves.
+  private func offClock(_ by: Double, wasQuiet: Bool) {
+    guard offClockLogged < 20 else { return }
+    offClockLogged += 1
+    ShareLog.write(String(format: "sound: a buffer came %+.0f ms off the stream's clock (%@)", by * 1000,
+      wasQuiet ? "after a quiet spell" : "mid-sound"))
+  }
+  private var lag: Double = 0  // host time minus the sound time of the last buffer, as it arrived
+  static let gapLimit = 2.0  // after a longer gap the clock starts again instead
+  static let fadeFrames = 240  // 5 ms fades where real sound stops or starts
+  private var silent = false  // the last samples sent were filler
+
+  /// Stream time up to which sound has been handed to the packer.
+  private var sentUpTo: Double {
+    guard let firstTime else { return 0 }
+    return firstTime + Double(packed * 1024 + Int(pending?.frameLength ?? 0)) / Double(Self.sampleRate)
+  }
+
+  /// Called from the stream's timer with the current host time: pads silence when iOS has gone quiet.
+  func keepGoing(now: Double) {
+    guard !failed, firstTime != nil, ProcessInfo.processInfo.systemUptime - lastArrival > Self.quietFor else { return }
+    // pad only up to where iOS's own sound clock is now, or filler runs ahead of the next real sound
+    let behind = now - lag - Self.quietFor - sentUpTo
+    guard behind > Self.gapFill, behind < Self.gapLimit else { return }
+    padSilence(frames: Int(behind * Double(Self.sampleRate)))
+  }
+
+  private func padSilence(frames: Int) {
+    guard frames > 0, let quiet = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: AVAudioFrameCount(frames)) else {
+      return
+    }
+    if !silent, let pending {
+      // real sound stopped: bring its tail down to zero instead of cutting it
+      let n = min(Self.fadeFrames, Int(pending.frameLength))
+      fade(pending, from: Int(pending.frameLength) - n, count: n, rising: false)
+    }
+    for ch in 0..<Int(pcm.channelCount) { quiet.floatChannelData![ch].update(repeating: 0, count: frames) }
+    quiet.frameLength = AVAudioFrameCount(frames)
+    silent = true
+    append(quiet)
+    pack()
+  }
+
+  private func fade(_ buffer: AVAudioPCMBuffer, from start: Int, count: Int, rising: Bool) {
+    let n = min(count, Self.fadeFrames)
+    guard n > 0 else { return }
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = buffer.floatChannelData![ch] + start
+      for i in 0..<n {
+        let g = Float(i + 1) / Float(n)
+        p[rising ? i : n - 1 - i] *= g
+      }
+    }
+  }
+
+  // MARK: Go Live On Phone, screen: the mic (ReplayKit's .audioMic) mixed into the phone's sound
+
+  /// The mic is mixed in while on (Dart's mute turns it off; the phone's sound goes on).
+  var micOn = true
+  private let micFormat = AVAudioFormat(
+    commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false)!
+  private var micConverter: AVAudioConverter?
+  private var micFrom: AVAudioFormat?
+  private var micWaiting: [Float] = []  // 48 kHz mono, mixed into the next sound that goes out
+  static let micMost = 14_400  // 0.3 s: older mic sound is dropped (the two clocks drift apart slowly)
+
+  func mixIn(_ sample: CMSampleBuffer) {
+    guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
+      let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)
+    else { return }
+    let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+    guard frames > 0 else { return }
+    var desc = asbd.pointee
+    guard let from = AVAudioFormat(streamDescription: &desc),
+      let input = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: frames)
+    else { return }
+    input.frameLength = frames
+    guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
+      sample, at: 0, frameCount: Int32(frames), into: input.mutableAudioBufferList) == noErr
+    else { return }
+    let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    if firstTime == nil {
+      // no phone sound yet: the mic starts the stream's sound clock (the filler then carries it)
+      firstTime = at
+      lag = CMClockGetTime(CMClockGetHostTimeClock()).seconds - at
+      ShareLog.write("sound: the mic started the sound clock")
+    }
+    guard micOn else { return micWaiting.removeAll() }
+    if micFrom != from {
+      micConverter = AVAudioConverter(from: from, to: micFormat)
+      micFrom = from
+      ShareLog.write("mic: \(Int(desc.mSampleRate)) Hz, \(desc.mChannelsPerFrame) ch -> mixed into the stream's sound")
+    }
+    guard let micConverter,
+      let out = AVAudioPCMBuffer(
+        pcmFormat: micFormat, frameCapacity: AVAudioFrameCount(Double(frames) * micFormat.sampleRate / from.sampleRate) + 64)
+    else { return }
+    var given = false
+    var error: NSError?
+    micConverter.convert(to: out, error: &error) { _, status in
+      if given {
+        status.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return input
+    }
+    guard error == nil, out.frameLength > 0, let p = out.floatChannelData?[0] else { return }
+    if cleanMic { noiseCut.run(p, count: Int(out.frameLength)) }
+    if gateOn { micGate.run(out) }
+    micWaiting.append(contentsOf: UnsafeBufferPointer(start: p, count: Int(out.frameLength)))
+    if micWaiting.count > Self.micMost { micWaiting.removeFirst(micWaiting.count - Self.micMost) }
+  }
+
+  /// Go Live On Phone, Screen: the voice always on top (user 2026-12-10, same as Android PR 1706): mic +6 dB with a
+  /// soft limit, the phone's own sound at -6 dB, ducking to about -16 dB while the streamer talks (down in 5 ms,
+  /// held 0.4 s after the last word, back up over about 250 ms).
+  var voiceFirst = false
+  private var talkLevel: Float = 0
+  private var talkHold = 0
+  private var duck: Float = 0.5
+
+  /// Adds waiting mic sound into [buffer] (both channels).
+  private func mixMic(into buffer: AVAudioPCMBuffer) {
+    if voiceFirst { return mixVoiceFirst(into: buffer) }
+    let n = min(Int(buffer.frameLength), micWaiting.count)
+    guard n > 0 else { return }
+    var loudest: Float = 0
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = buffer.floatChannelData![ch]
+      for i in 0..<n {
+        p[i] = max(-1, min(1, p[i] + micWaiting[i]))
+        loudest = max(loudest, abs(p[i]))
+      }
+    }
+    micWaiting.removeFirst(n)
+    peak = max(peak, loudest)
+    meter = max(meter, loudest)
+  }
+
+  private func mixVoiceFirst(into buffer: AVAudioPCMBuffer) {
+    let frames = Int(buffer.frameLength)
+    let n = min(frames, micWaiting.count)
+    let rate = Float(Self.sampleRate)
+    let follow = 1 - exp(-1 / (0.005 * rate)), fall = 1 - exp(-1 / (0.08 * rate))
+    let down = 1 - exp(-1 / (0.005 * rate)), up = 1 - exp(-1 / (0.25 * rate))
+    let hold = Int(0.4 * rate)
+    var loudest: Float = 0
+    for i in 0..<frames {
+      let voice = i < n ? micWaiting[i] * 2 : 0  // +6 dB
+      let a = abs(voice)
+      talkLevel += (a - talkLevel) * (a > talkLevel ? follow : fall)
+      if talkLevel > 0.02 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -34 dBFS = talking
+      let target: Float = talkHold > 0 ? 0.158 : 0.5  // -16 dB while talking, else -6 dB
+      duck += (target - duck) * (target < duck ? down : up)
+      let v = Self.softLimit(voice)
+      for ch in 0..<Int(pcm.channelCount) {
+        let p = buffer.floatChannelData![ch]
+        p[i] = Self.softLimit(p[i] * duck + v)
+        loudest = max(loudest, abs(p[i]))
+      }
+    }
+    if n > 0 { micWaiting.removeFirst(n) }
+    peak = max(peak, loudest)
+    meter = max(meter, loudest)
+  }
+
+  /// Straight up to 0.7, then bends smoothly toward 1 (no hard clipping).
+  private static func softLimit(_ x: Float) -> Float {
+    let a = abs(x)
+    guard a > 0.7 else { return x }
+    return (x < 0 ? -1 : 1) * (0.7 + 0.3 * tanh((a - 0.7) / 0.3))
+  }
+
+  private func append(_ buffer: AVAudioPCMBuffer) {
+    mixMic(into: buffer)
+    let have = pending?.frameLength ?? 0
+    guard let joined = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: have + buffer.frameLength) else { return }
+    for ch in 0..<Int(pcm.channelCount) {
+      let to = joined.floatChannelData![ch]
+      if let pending { to.update(from: pending.floatChannelData![ch], count: Int(have)) }
+      (to + Int(have)).update(from: buffer.floatChannelData![ch], count: Int(buffer.frameLength))
+    }
+    joined.frameLength = have + buffer.frameLength
+    pending = joined
+  }
+
+  /// Pack every whole 1024-sample frame waiting.
+  private func pack() {
+    guard let packer, let firstTime else { return }
+    while let pending, pending.frameLength >= 1024 {
+      guard let chunk = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 1024),
+        let rest = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: max(1, pending.frameLength - 1024))
+      else { return }
+      let left = Int(pending.frameLength) - 1024
+      for ch in 0..<Int(pcm.channelCount) {
+        chunk.floatChannelData![ch].update(from: pending.floatChannelData![ch], count: 1024)
+        rest.floatChannelData![ch].update(from: pending.floatChannelData![ch] + 1024, count: left)
+      }
+      chunk.frameLength = 1024
+      rest.frameLength = AVAudioFrameCount(left)
+      self.pending = left > 0 ? rest : nil
+      let out = AVAudioCompressedBuffer(format: aacFormat, packetCapacity: 4, maximumPacketSize: packer.maximumOutputPacketSize)
+      var given = false
+      var error: NSError?
+      packer.convert(to: out, error: &error) { _, status in
+        if given {
+          status.pointee = .noDataNow
+          return nil
+        }
+        given = true
+        status.pointee = .haveData
+        return chunk
+      }
+      if error != nil { return fail("AAC packing failed") }
+      guard let descriptions = out.packetDescriptions else { continue }
+      for i in 0..<Int(out.packetCount) {
+        let d = descriptions[i]
+        let bytes = Data(bytes: out.data + Int(d.mStartOffset), count: Int(d.mDataByteSize))
+        let time = firstTime + Double(packed * 1024) / Double(Self.sampleRate)
+        packed += 1
+        onFrame?(bytes, time)
+      }
+    }
+  }
+
+  private func fail(_ why: String) {
+    failed = true
+    ShareLog.write("sound off: \(why)")
+  }
+}
+
+
+/// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
+/// the hand, desk knocks, hum; a voice keeps its body), then a noise gate that opens when the sound stays past about
+/// -38 dBFS for a moment (a key click is too short), holds 0.25 s after it falls, then closes over 0.15 s down to
+/// -26 dB. Screen's mic goes through [NoiseCut] first, so the room is already quiet when the gate hears it. It follows the
+/// loudest channel and changes every channel the same. A few multiplies per sample.
+struct MicGate {
+  private static let open: Float = 0.012  // about -38 dBFS (a soft voice still opens it; room hum stays under)
+  private static let close: Float = 0.006  // about -44 dBFS
+  private static let floor: Float = 0.05  // -26 dB when shut (the starts and ends of words still come through)
+  private var level: Float = 0  // follows the sound: quick up, slow down
+  private var gain: Float = 1
+  private var holdLeft = 0
+  private var shut = false
+
+  // low cut: 2nd-order Butterworth high-pass, state per channel (at most 2)
+  private var lowRate: Float = 0
+  private var b0: Float = 1, b1: Float = 0, b2: Float = 0, a1: Float = 0, a2: Float = 0
+  private var x1: [Float] = [0, 0], x2: [Float] = [0, 0], y1: [Float] = [0, 0], y2: [Float] = [0, 0]
+
+  private mutating func lowCut(_ data: UnsafePointer<UnsafeMutablePointer<Float>>, channels: Int, frames: Int, rate: Float) {
+    if rate != lowRate {
+      lowRate = rate
+      let w = 2 * Float.pi * 100 / rate
+      let q: Float = 0.7071
+      let alpha = sin(w) / (2 * q)
+      let a0 = 1 + alpha
+      b0 = (1 + cos(w)) / 2 / a0
+      b1 = -(1 + cos(w)) / a0
+      b2 = b0
+      a1 = -2 * cos(w) / a0
+      a2 = (1 - alpha) / a0
+    }
+    for ch in 0..<min(channels, 2) {
+      let p = data[ch]
+      var px1 = x1[ch], px2 = x2[ch], py1 = y1[ch], py2 = y2[ch]
+      for i in 0..<frames {
+        let x = p[i]
+        let y = b0 * x + b1 * px1 + b2 * px2 - a1 * py1 - a2 * py2
+        px2 = px1
+        px1 = x
+        py2 = py1
+        py1 = y
+        p[i] = y
+      }
+      x1[ch] = px1
+      x2[ch] = px2
+      y1[ch] = py1
+      y2[ch] = py2
+    }
+  }
+
+  mutating func run(_ buffer: AVAudioPCMBuffer) {
+    guard let data = buffer.floatChannelData else { return }
+    let rate = Float(buffer.format.sampleRate)
+    let channels = Int(buffer.format.channelCount)
+    lowCut(data, channels: channels, frames: Int(buffer.frameLength), rate: rate)
+    let up = 1 - exp(-1 / (0.012 * rate))  // level rises in ~12 ms: a key click (a few ms) can't open it, a word can
+    let down = 1 - exp(-1 / (0.06 * rate))  // and falls in ~60 ms
+    let opening = 1 - exp(-1 / (0.004 * rate))  // gain opens in ~4 ms
+    let closing = 1 - exp(-1 / (0.15 * rate))  // and closes in ~150 ms
+    let hold = Int(0.25 * rate)
+    for i in 0..<Int(buffer.frameLength) {
+      var loud: Float = 0
+      for ch in 0..<channels { loud = max(loud, abs(data[ch][i])) }
+      level += (loud - level) * (loud > level ? up : down)
+      if level > Self.open {
+        shut = false
+        holdLeft = hold
+      } else if level < Self.close {
+        if holdLeft > 0 { holdLeft -= 1 } else { shut = true }
+      }
+      let target: Float = shut ? Self.floor : 1
+      gain += (target - gain) * (target > gain ? opening : closing)
+      for ch in 0..<channels { data[ch][i] *= gain }
+    }
+  }
+}
+
+
+/// Steady-noise remover for a 48 kHz mono mic (Go Live On Phone, Screen). Spectral subtraction: 512-sample frames
+/// with half overlap (about 11 ms late in all), each bin's noise level follows the quietest the bin has been (it
+/// drops at once, creeps up about 2 dB a second, so a long talk doesn't teach it the voice), and each bin is turned
+/// down by how much of it is noise, never below -20 dB (fans, hum, room hiss, traffic go; the voice stays). Gains
+/// are smoothed over time so what's left doesn't warble. Above 9 kHz everything is turned down a further 8 dB (key
+/// clicks and rubbing live up there; a voice barely does). Two FFTs per 256 samples: well under 1% of a core.
+final class NoiseCut {
+  private static let size = 512
+  private static let hop = 256
+  private static let log2n = vDSP_Length(9)
+  private static let floor: Float = 0.1  // -20 dB at most
+  private static let over: Float = 2.5  // take out a bit more than the noise guess (it reads low on purpose)
+  private let setup = vDSP_create_fftsetup(NoiseCut.log2n, FFTRadix(kFFTRadix2))
+  private let window: [Float] = (0..<NoiseCut.size).map {
+    sqrt(0.5 - 0.5 * cos(2 * Float.pi * Float($0) / Float(NoiseCut.size)))  // root Hann both ways = Hann, sums to 1
+  }
+  private let real = UnsafeMutablePointer<Float>.allocate(capacity: NoiseCut.size / 2)
+  private let imag = UnsafeMutablePointer<Float>.allocate(capacity: NoiseCut.size / 2)
+  private var frame = [Float](repeating: 0, count: NoiseCut.size)
+  private var work = [Float](repeating: 0, count: NoiseCut.size)
+  private var overlap = [Float](repeating: 0, count: NoiseCut.size)
+  private var noise = [Float](repeating: 0, count: NoiseCut.size / 2 + 1)
+  private var smooth = [Float](repeating: 0, count: NoiseCut.size / 2 + 1)
+  private var gain = [Float](repeating: 1, count: NoiseCut.size / 2 + 1)
+  private var waitingIn: [Float] = []
+  private var waitingOut = [Float](repeating: 0, count: NoiseCut.hop)  // one hop of silence first: always enough out
+  private var frames = 0
+
+  deinit {
+    if let setup { vDSP_destroy_fftsetup(setup) }
+    real.deallocate()
+    imag.deallocate()
+  }
+
+  /// Cleans [count] samples in place (they come out about 11 ms later than they went in).
+  func run(_ samples: UnsafeMutablePointer<Float>, count: Int) {
+    guard setup != nil, count > 0 else { return }
+    waitingIn.append(contentsOf: UnsafeBufferPointer(start: samples, count: count))
+    var used = 0
+    while waitingIn.count - used >= Self.hop {
+      step(Array(waitingIn[used..<(used + Self.hop)]))
+      used += Self.hop
+    }
+    waitingIn.removeFirst(used)
+    let n = min(count, waitingOut.count)
+    for i in 0..<n { samples[i] = waitingOut[i] }
+    for i in n..<count { samples[i] = 0 }
+    waitingOut.removeFirst(n)
+  }
+
+  private func step(_ hop: [Float]) {
+    let size = Self.size, half = size / 2, h = Self.hop
+    frame.removeFirst(h)
+    frame.append(contentsOf: hop)
+    for i in 0..<size { work[i] = frame[i] * window[i] }
+    var split = DSPSplitComplex(realp: real, imagp: imag)
+    work.withUnsafeBufferPointer { w in
+      w.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) {
+        vDSP_ctoz($0, 2, &split, 1, vDSP_Length(half))
+      }
+    }
+    vDSP_fft_zrip(setup!, &split, 1, Self.log2n, FFTDirection(FFT_FORWARD))
+    frames += 1
+    let learning = frames <= 20  // the first ~0.1 s: take the room as it is
+    let rise: Float = 1.003  // about 2.4 dB a second
+    let hz = Float(AudioEncoder.sampleRate) / Float(size)
+    for k in 0...half {
+      let re = k == 0 ? real[0] : (k == half ? imag[0] : real[k])
+      let im = k == 0 || k == half ? 0 : imag[k]
+      let power = re * re + im * im
+      smooth[k] = learning && frames == 1 ? power : smooth[k] * 0.7 + power * 0.3
+      if learning {
+        noise[k] = frames == 1 ? smooth[k] : max(noise[k], smooth[k])
+      } else if smooth[k] < noise[k] {
+        noise[k] = smooth[k]
+      } else {
+        noise[k] = noise[k] * rise + 1e-12
+      }
+      var g = 1 - Self.over * noise[k] / max(power, 1e-12)
+      g = max(Self.floor, min(1, g))
+      g = g > gain[k] ? gain[k] * 0.4 + g * 0.6 : gain[k] * 0.6 + g * 0.4  // opens a little quicker than it shuts
+      gain[k] = g
+      let top: Float = Float(k) * hz > 9_000 ? 0.4 : 1
+      if k == 0 { real[0] *= g * top } else if k == half { imag[0] *= g * top } else {
+        real[k] *= g * top
+        imag[k] *= g * top
+      }
+    }
+    vDSP_fft_zrip(setup!, &split, 1, Self.log2n, FFTDirection(FFT_INVERSE))
+    work.withUnsafeMutableBufferPointer { w in
+      w.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) {
+        vDSP_ztoc(&split, 1, $0, 2, vDSP_Length(half))
+      }
+    }
+    let scale = 1 / Float(2 * size)
+    for i in 0..<size { overlap[i] += work[i] * scale * window[i] }
+    waitingOut.append(contentsOf: overlap[0..<h])
+    overlap.removeFirst(h)
+    overlap.append(contentsOf: [Float](repeating: 0, count: h))
+  }
+}
