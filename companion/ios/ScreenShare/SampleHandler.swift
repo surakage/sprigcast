@@ -42,20 +42,30 @@ enum ShareLog {
     lock.lock()
     defer { lock.unlock() }
     let line = Data("\(stamp.string(from: Date())) screen share: \(text)\n".utf8)
-    if var old = try? Data(contentsOf: url), old.count + line.count > limit {
+    appendShared(line, to: url, limit: limit)
+  }
+}
+
+/// Adds [line] to the end of a log the app and the extension both write. Both sides hold flock() on the
+/// file while they write, and appends use O_APPEND, so neither side can replace the other's lines.
+/// (Before, a failed FileHandle open fell back to an atomic write, which swapped the whole log for one
+/// line: that's why only the last seconds of a stream were left.) Over [limit], the older half goes.
+func appendShared(_ line: Data, to url: URL, limit: Int) {
+  let fd = open(url.path, O_RDWR | O_APPEND | O_CREAT, 0o644)
+  guard fd >= 0 else { return }
+  defer { close(fd) }
+  flock(fd, LOCK_EX)
+  defer { flock(fd, LOCK_UN) }
+  var info = stat()
+  if fstat(fd, &info) == 0, Int(info.st_size) + line.count > limit {
+    if var old = try? Data(contentsOf: url) {
       old = old.suffix(limit / 2)
       if let cut = old.firstIndex(of: 10) { old = old.suffix(from: old.index(after: cut)) }
-      try? (old + line).write(to: url, options: .atomic)
-      return
-    }
-    if let handle = try? FileHandle(forWritingTo: url) {
-      handle.seekToEndOfFile()
-      handle.write(line)
-      try? handle.close()
-    } else {
-      try? line.write(to: url, options: .atomic)
+      ftruncate(fd, 0)
+      _ = old.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
     }
   }
+  _ = line.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
 }
 
 final class SampleHandler: RPBroadcastSampleHandler {

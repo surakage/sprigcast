@@ -41,7 +41,7 @@ final class AudioEncoder {
   var boostMain = false
   var gateOn = false  // Go Live On Phone turns it on; SprigCast on the PC has its own filters
   private var mainGate = MicGate()
-  private var micGate = MicGate()
+  private lazy var micGate = MicGate(strict: cleanMic)
   /// Go Live On Phone, Screen: ReplayKit's mic gets none of iOS's voice clean-up (Camera does), so it hears the
   /// whole room. [NoiseCut] takes the steady noise out before the gate (user 2026-12-11).
   var cleanMic = false
@@ -303,12 +303,21 @@ final class AudioEncoder {
   }
 
   /// Go Live On Phone, Screen: the voice always on top (user 2026-12-10, same as Android PR 1706): mic +6 dB with a
-  /// soft limit, the phone's own sound at -6 dB, ducking to about -16 dB while the streamer talks (down in 5 ms,
-  /// held 0.4 s after the last word, back up over about 250 ms).
+  /// soft limit, the phone's own sound at -6 dB, ducking to about -24 dB while the streamer talks (down in 5 ms,
+  /// held 0.6 s after the last word, back up over about 250 ms).
   var voiceFirst = false
   private var talkLevel: Float = 0
   private var talkHold = 0
   private var duck: Float = 0.5
+  /// Samples spent ducked / mixed since the log last asked (for the 10 s line).
+  private var duckedFrames = 0, mixedFrames = 0
+
+  /// For the 10 s log: share of the time the game was ducked under the voice, and taps the mic filter ducked.
+  func takeMixStats() -> (duckedPct: Int, taps: Int) {
+    defer { duckedFrames = 0; mixedFrames = 0 }
+    let pct = mixedFrames > 0 ? duckedFrames * 100 / mixedFrames : 0
+    return (pct, cleanMic ? noiseCut.takeTaps() : 0)
+  }
 
   /// Adds waiting mic sound into [buffer] (both channels).
   private func mixMic(into buffer: AVAudioPCMBuffer) {
@@ -335,15 +344,18 @@ final class AudioEncoder {
     let rate = Float(Self.sampleRate)
     let follow = 1 - exp(-1 / (0.005 * rate)), fall = 1 - exp(-1 / (0.08 * rate))
     let down = 1 - exp(-1 / (0.005 * rate)), up = 1 - exp(-1 / (0.25 * rate))
-    let hold = Int(0.4 * rate)
+    let hold = Int(0.6 * rate)
     var loudest: Float = 0
     for i in 0..<frames {
       let voice = i < n ? micWaiting[i] * 2 : 0  // +6 dB
       let a = abs(voice)
       talkLevel += (a - talkLevel) * (a > talkLevel ? follow : fall)
-      if talkLevel > 0.02 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -34 dBFS = talking
-      let target: Float = talkHold > 0 ? 0.158 : 0.5  // -16 dB while talking, else -6 dB
+      if talkLevel > 0.012 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -38 dBFS = talking
+      // -24 dB while talking, else -6 dB (user 2026-12-11: -16 dB wasn't heard as ducking under a loud game)
+      let target: Float = talkHold > 0 ? 0.063 : 0.5
       duck += (target - duck) * (target < duck ? down : up)
+      mixedFrames += 1
+      if talkHold > 0 { duckedFrames += 1 }
       let v = Self.softLimit(voice)
       for ch in 0..<Int(pcm.channelCount) {
         let p = buffer.floatChannelData![ch]
@@ -425,13 +437,21 @@ final class AudioEncoder {
 
 /// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
 /// the hand, desk knocks, hum; a voice keeps its body), then a noise gate that opens when the sound stays past about
-/// -38 dBFS for a moment (a key click is too short), holds 0.25 s after it falls, then closes over 0.15 s down to
+/// -38 dBFS for a moment (a key click is too short), holds 0.45 s after it falls, then closes over 0.25 s down to
 /// -26 dB. Screen's mic goes through [NoiseCut] first, so the room is already quiet when the gate hears it. It follows the
 /// loudest channel and changes every channel the same. A few multiplies per sample.
 struct MicGate {
   private static let open: Float = 0.012  // about -38 dBFS (a soft voice still opens it; room hum stays under)
   private static let close: Float = 0.006  // about -44 dBFS
   private static let floor: Float = 0.05  // -26 dB when shut (the starts and ends of words still come through)
+  /// Screen's mic (bottom mic, no iOS voice processing): only a voice close to the phone opens it, and it shuts
+  /// much deeper (user 2026-12-11: voices and noise far away came through). Camera keeps the softer settings.
+  private let openAt: Float, closeAt: Float, shutTo: Float
+  init(strict: Bool = false) {
+    openAt = strict ? 0.025 : Self.open  // about -32 dBFS
+    closeAt = strict ? 0.0126 : Self.close  // about -38 dBFS
+    shutTo = strict ? 0.016 : Self.floor  // -36 dB when shut
+  }
   private var level: Float = 0  // follows the sound: quick up, slow down
   private var gain: Float = 1
   private var holdLeft = 0
@@ -482,19 +502,21 @@ struct MicGate {
     let up = 1 - exp(-1 / (0.012 * rate))  // level rises in ~12 ms: a key click (a few ms) can't open it, a word can
     let down = 1 - exp(-1 / (0.06 * rate))  // and falls in ~60 ms
     let opening = 1 - exp(-1 / (0.004 * rate))  // gain opens in ~4 ms
-    let closing = 1 - exp(-1 / (0.15 * rate))  // and closes in ~150 ms
-    let hold = Int(0.25 * rate)
+    // held 0.45 s after the voice drops and closing over ~250 ms, so the gaps between words and soft word endings
+    // aren't cut (user 2026-12-11: speech felt cut at 0.25 s / 150 ms)
+    let closing = 1 - exp(-1 / (0.25 * rate))
+    let hold = Int(0.45 * rate)
     for i in 0..<Int(buffer.frameLength) {
       var loud: Float = 0
       for ch in 0..<channels { loud = max(loud, abs(data[ch][i])) }
       level += (loud - level) * (loud > level ? up : down)
-      if level > Self.open {
+      if level > openAt {
         shut = false
         holdLeft = hold
-      } else if level < Self.close {
+      } else if level < closeAt {
         if holdLeft > 0 { holdLeft -= 1 } else { shut = true }
       }
-      let target: Float = shut ? Self.floor : 1
+      let target: Float = shut ? shutTo : 1
       gain += (target - gain) * (target > gain ? opening : closing)
       for ch in 0..<channels { data[ch][i] *= gain }
     }
@@ -529,6 +551,25 @@ final class NoiseCut {
   private var waitingIn: [Float] = []
   private var waitingOut = [Float](repeating: 0, count: NoiseCut.hop)  // one hop of silence first: always enough out
   private var frames = 0
+  /// Taps on the screen and fingers moving on the phone (user 2026-12-11: the Screen mic sits under the fingers):
+  /// a click is a sudden, short, flat (noise-like) burst in the low-mid range, where a voice is harmonic (peaky).
+  /// [bodyLevel] follows the 150 Hz-4 kHz power slowly; a frame far above it that is also flat is ducked for a few
+  /// hops (about 20 ms), even while talking.
+  private var bodyLevel: Float = 0
+  private var lastSum: Float = 0
+  private var tapLeft = 0
+  private var taps = 0  // ducked taps since the log last read them
+  private static let tapJump: Float = 6  // about 8 dB above the recent level
+  private static let tapFlat: Float = 0.3  // spectral flatness above this = noise-like (voice is usually under 0.15)
+  private static let tapDuck: Float = 0.03  // -30 dB
+  private static let tapHops = 11  // about 60 ms: a tap on glass right by the mic rings for several hops
+  private static let tapSnap: Float = 4  // 6 dB up within one hop (5 ms): a snap, where a voice swells over 20-50 ms
+
+  /// Taps ducked since last asked (for the 10 s log line).
+  func takeTaps() -> Int {
+    defer { taps = 0 }
+    return taps
+  }
 
   deinit {
     if let setup { vDSP_destroy_fftsetup(setup) }
@@ -568,6 +609,29 @@ final class NoiseCut {
     let learning = frames <= 20  // the first ~0.1 s: take the room as it is
     let rise: Float = 1.003  // about 2.4 dB a second
     let hz = Float(AudioEncoder.sampleRate) / Float(size)
+    // tap check on the 150 Hz-8 kHz bins: total power and flatness (geometric / arithmetic mean)
+    let lo = max(1, Int(150 / hz)), hi = min(half - 1, Int(8_000 / hz))
+    var sum: Float = 0, logSum: Float = 0
+    for k in lo...hi {
+      let p = real[k] * real[k] + imag[k] * imag[k] + 1e-12
+      sum += p
+      logSum += log(p)
+    }
+    let count = Float(hi - lo + 1)
+    let flatness = exp(logSum / count) / (sum / count)
+    // a tap: far above the recent level AND either noise-like or a sudden snap (user 2026-12-11: taps on glass
+    // still came through; they ring, so flatness alone missed them)
+    if !learning, bodyLevel > 0, sum > bodyLevel * Self.tapJump,
+      flatness > Self.tapFlat || sum > lastSum * Self.tapSnap
+    {
+      if tapLeft == 0 { taps += 1 }
+      tapLeft = Self.tapHops
+    }
+    lastSum = sum
+    // the level follows slowly, and not through a tap (so a run of taps doesn't lift it)
+    if tapLeft == 0 { bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05 }
+    let duck: Float = tapLeft > 0 ? Self.tapDuck : 1
+    if tapLeft > 0 { tapLeft -= 1 }
     for k in 0...half {
       let re = k == 0 ? real[0] : (k == half ? imag[0] : real[k])
       let im = k == 0 || k == half ? 0 : imag[k]
@@ -584,7 +648,7 @@ final class NoiseCut {
       g = max(Self.floor, min(1, g))
       g = g > gain[k] ? gain[k] * 0.4 + g * 0.6 : gain[k] * 0.6 + g * 0.4  // opens a little quicker than it shuts
       gain[k] = g
-      let top: Float = Float(k) * hz > 9_000 ? 0.4 : 1
+      let top: Float = (Float(k) * hz > 9_000 ? 0.4 : 1) * duck
       if k == 0 { real[0] *= g * top } else if k == half { imag[0] *= g * top } else {
         real[k] *= g * top
         imag[k] *= g * top
