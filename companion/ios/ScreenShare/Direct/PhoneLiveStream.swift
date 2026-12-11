@@ -118,6 +118,7 @@ final class PhoneLiveStream {
     audio.micOn = plan.mic
     if kind == "screen" { video.neverCrop = true }
     audio.gateOn = true
+    audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
     audio.gateMain = kind == "camera"  // Camera's main sound is the mic; Screen's is the phone's own (not gated)
   }
 

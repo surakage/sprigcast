@@ -281,8 +281,17 @@ final class AudioEncoder {
     if micWaiting.count > Self.micMost { micWaiting.removeFirst(micWaiting.count - Self.micMost) }
   }
 
+  /// Go Live On Phone, Screen: the voice always on top (user 2026-12-10, same as Android PR 1706): mic +6 dB with a
+  /// soft limit, the phone's own sound at -6 dB, ducking to about -16 dB while the streamer talks (down in 5 ms,
+  /// held 0.4 s after the last word, back up over about 250 ms).
+  var voiceFirst = false
+  private var talkLevel: Float = 0
+  private var talkHold = 0
+  private var duck: Float = 0.5
+
   /// Adds waiting mic sound into [buffer] (both channels).
   private func mixMic(into buffer: AVAudioPCMBuffer) {
+    if voiceFirst { return mixVoiceFirst(into: buffer) }
     let n = min(Int(buffer.frameLength), micWaiting.count)
     guard n > 0 else { return }
     var loudest: Float = 0
@@ -296,6 +305,40 @@ final class AudioEncoder {
     micWaiting.removeFirst(n)
     peak = max(peak, loudest)
     meter = max(meter, loudest)
+  }
+
+  private func mixVoiceFirst(into buffer: AVAudioPCMBuffer) {
+    let frames = Int(buffer.frameLength)
+    let n = min(frames, micWaiting.count)
+    let rate = Float(Self.sampleRate)
+    let follow = 1 - exp(-1 / (0.005 * rate)), fall = 1 - exp(-1 / (0.08 * rate))
+    let down = 1 - exp(-1 / (0.005 * rate)), up = 1 - exp(-1 / (0.25 * rate))
+    let hold = Int(0.4 * rate)
+    var loudest: Float = 0
+    for i in 0..<frames {
+      let voice = i < n ? micWaiting[i] * 2 : 0  // +6 dB
+      let a = abs(voice)
+      talkLevel += (a - talkLevel) * (a > talkLevel ? follow : fall)
+      if talkLevel > 0.02 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -34 dBFS = talking
+      let target: Float = talkHold > 0 ? 0.158 : 0.5  // -16 dB while talking, else -6 dB
+      duck += (target - duck) * (target < duck ? down : up)
+      let v = Self.softLimit(voice)
+      for ch in 0..<Int(pcm.channelCount) {
+        let p = buffer.floatChannelData![ch]
+        p[i] = Self.softLimit(p[i] * duck + v)
+        loudest = max(loudest, abs(p[i]))
+      }
+    }
+    if n > 0 { micWaiting.removeFirst(n) }
+    peak = max(peak, loudest)
+    meter = max(meter, loudest)
+  }
+
+  /// Straight up to 0.7, then bends smoothly toward 1 (no hard clipping).
+  private static func softLimit(_ x: Float) -> Float {
+    let a = abs(x)
+    guard a > 0.7 else { return x }
+    return (x < 0 ? -1 : 1) * (0.7 + 0.3 * tanh((a - 0.7) / 0.3))
   }
 
   private func append(_ buffer: AVAudioPCMBuffer) {
