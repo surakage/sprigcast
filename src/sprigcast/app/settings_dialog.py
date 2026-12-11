@@ -12,6 +12,7 @@ A source class can also give:
     secrets_after = "language"  # where those boxes go in the form (at the end without it)
     cards = (("Voice", ("engine", "voice")), ("What Gets Read", ("chat_on",)))  # the fields on titled cards,
               in this order (a secret's key too); fields no card names go on the last one
+    unshown = ("old_key",)  # settings kept as saved but shown on no card (carded forms only)
     shows_when = {"voice": ("engine", ("system",))}  # a row shows only while that drop-down (or switch) has one
               of those values; a card whose rows are all hidden hides too
     follows = {"voice": ("engine", fn)}  # a drop-down filled by fn(that field's value), again when it changes
@@ -1643,6 +1644,7 @@ class SettingsDialog(CardDialog):
         above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
         switches = dict(getattr(cls, "card_switches", None) or {})  # a card's on/off beside its title (Follow ●)
         named = {key for _title, keys in cards for key in keys} | set(switches.values())
+        named |= set(getattr(cls, "unshown", None) or ())  # kept as saved, never on a card (a tab taken away)
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
         statuses = dict(getattr(cls, "card_status", None) or {})  # {card title: fn() -> (linked, words)}
@@ -1727,6 +1729,10 @@ class SettingsDialog(CardDialog):
                 row = self._card_row(key, defaults, settings)
                 if row is None:
                     continue
+                few = dict.get(self.fields, key)
+                if self._few_words(key) and isinstance(few, QComboBox):  # (user 2026-12-10 "the gap too wide")
+                    few.setStyleSheet(few.styleSheet().replace(BOLD_COMBO, ""))  # like the snug ones sharing a line
+                    snug_combo(few)
                 box.addWidget(row)
                 self.rows[key] = row
             self._small_line(box, small, units)
@@ -1900,9 +1906,14 @@ class SettingsDialog(CardDialog):
     def _short_choice(self, key: str) -> bool:
         """A fixed list of a few short words (Speed, Quality, Corner): a snug drop-down that shares a line. Lists
         made from the garden (sources, blooms, rewards) keep the whole width: their names can be long."""
+        if key in self.shows_when:  # one shown or hidden alone keeps its own line (snug there: _few_words)
+            return False
+        return self._few_words(key)
+
+    def _few_words(self, key: str) -> bool:
+        """A fixed list of a few short words."""
         options = self.choices.get(key)
-        if (options is None or callable(options) or key in self.secrets or key in self.follows
-                or key in self.shows_when):  # one shown or hidden alone keeps its own line
+        if options is None or callable(options) or key in self.secrets or key in self.follows:
             return False
         try:
             words = [str(label) for _, label in options]
