@@ -13,6 +13,7 @@ import 'dart:math';
 import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -56,6 +57,13 @@ class OwnChat extends ChangeNotifier {
   final Map<String, int> _count = {};
   Timer? _minute;
 
+  /// iPhone Screen Go Live: iOS suspends the app while the streamer is in a game (only the share extension runs), and a
+  /// socket that died meanwhile says nothing (Hawthorn 2026-12-11: Twitch chat stayed quiet after 16 minutes away).
+  /// Back in the app after [wakeAfter], every reader starts again.
+  AppLifecycleListener? _life;
+  DateTime? _away;
+  static const wakeAfter = Duration(seconds: 20);
+
   /// Read these places ({'twitch': login, 'kick': slug, 'youtube': 'channel/UC…' or '@handle'}).
   void start(Map<String, String> names) {
     stop();
@@ -74,6 +82,11 @@ class OwnChat extends ChangeNotifier {
       extras.want(e.key); // the global lists now; a channel's own once its id shows up
     }
     if (_readers.isNotEmpty) {
+      try {
+        _life = AppLifecycleListener(onHide: () => _away = DateTime.now(), onShow: () => back());
+      } catch (_) {
+        // no Flutter binding (plain tests): nothing to listen to
+      }
       PhoneLog.add('own chat: reading ${_readers.map((r) => r.place).join(', ')}');
       _count.clear();
       _minute = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -84,9 +97,29 @@ class OwnChat extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Back in the app: after [wakeAfter] away, each reader connects again (what it already showed stays).
+  @visibleForTesting
+  void back({DateTime? now}) {
+    final away = _away;
+    _away = null;
+    if (away == null || _readers.isEmpty) return;
+    final gone = (now ?? DateTime.now()).difference(away);
+    if (gone < wakeAfter) return;
+    PhoneLog.add('own chat: back after ${gone.inSeconds} s, reading again');
+    for (final r in _readers) {
+      r.wake();
+    }
+  }
+
+  @visibleForTesting
+  void wentAway(DateTime at) => _away = at;
+
   void stop() {
     _minute?.cancel();
     _minute = null;
+    _life?.dispose();
+    _life = null;
+    _away = null;
     for (final r in _readers) {
       r.stop();
     }
@@ -159,6 +192,15 @@ abstract class _Reader {
   static const backoff = [5, 15, 30, 60, 120, 300];
 
   void go();
+
+  /// Start again now (back in the app), as if fresh.
+  void wake() {
+    if (!_wanted) return;
+    _timer?.cancel();
+    _tries = 0;
+    chat._state(place, 'connecting');
+    go();
+  }
 
   void stop() {
     _wanted = false;
