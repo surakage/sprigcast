@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../camera/camera_slot.dart';
+import '../camera/camera_sender.dart' show Sending;
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
@@ -163,7 +164,25 @@ class CompanionModel extends ChangeNotifier {
 
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
-      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb);
+      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
+        ..addListener(() => _sendPaused());
+
+  /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
+  /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
+  final Map<String, bool> _pausedSent = {};
+  void _sendPaused({bool all = false}) {
+    if (link != Link.connected || !features.contains('source.standBy')) return; // PCs that know `paused` (1736)
+    for (final slot in _slots.values) {
+      final code = slot.link?.url.pathSegments.lastOrNull;
+      if (code == null || code.isEmpty) continue;
+      final s = slot.sender;
+      final paused = s != null && s.paused && s.state != Sending.off && s.state != Sending.failed;
+      if (!all && _pausedSent[code] == paused) continue;
+      _pausedSent[code] = paused;
+      client.ask('phone.update', {'code': code, 'paused': paused}).catchError((_) => <String, dynamic>{});
+    }
+  }
+
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
@@ -226,6 +245,7 @@ class CompanionModel extends ChangeNotifier {
     );
     await _refreshPins().catchError((_) {});
     _watchBattery(link == Link.connected);
+    _sendPaused(all: true);
   }
 
   static const _device = MethodChannel('sprigcast/device');
@@ -238,7 +258,8 @@ class CompanionModel extends ChangeNotifier {
   /// Battery news for SprigCast (phone.update, Root PR 1605: shown on the phone leaves; feature "phone.status"), while connected to a PC that takes
   /// it. Android tells the app when it changes (no polling); sent at most every 30 s, at once when charging changes.
   void _watchBattery(bool on) {
-    final want = on && features.contains('phone.status');
+    // the PC lists the action itself ("phone.update"); "phone.status" kept for older test builds
+    final want = on && (features.contains('phone.update') || features.contains('phone.status'));
     if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
     _batteryOn = want;
     if (!want) _batteryLater?.cancel();
