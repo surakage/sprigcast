@@ -206,7 +206,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 frames++
             }
             if (preview != EGL14.EGL_NO_SURFACE) {
-                drawAll(preview, previewWidth, previewHeight)
+                // the phone's own view keeps the camera while paused (only the stream gets the plain picture)
+                drawAll(preview, previewWidth, previewHeight, stream = false)
                 if (!EGL14.eglSwapBuffers(display, preview)) {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     EGL14.eglDestroySurface(display, preview)
@@ -231,12 +232,12 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
-    private fun drawAll(surface: EGLSurface, w: Int, h: Int) {
+    private fun drawAll(surface: EGLSurface, w: Int, h: Int, stream: Boolean = true) {
         EGL14.eglMakeCurrent(display, surface, surface, context)
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // Night Canopy #0A0E0C
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (paused) return
+        if (paused && stream) return
         val s = screen
         val c = camera
         if (s != null) {

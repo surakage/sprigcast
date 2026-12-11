@@ -578,6 +578,21 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                   child: Stack(
                     children: [
                       Positioned(left: 0, top: 0, right: sideways ? 90 : 70, child: _top()),
+                      // the phone still shows the camera while paused; only the stream gets the plain picture
+                      if (cameraPaused)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Center(
+                              child: _chip(
+                                Text(
+                                  'Paused · Viewers See A Plain Picture',
+                                  key: const Key('pausedNote'),
+                                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       Positioned(
                         right: 0,
                         top: sideways ? 0 : 54,

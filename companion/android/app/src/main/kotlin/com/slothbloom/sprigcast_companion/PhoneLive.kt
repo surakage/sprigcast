@@ -256,7 +256,14 @@ object PhoneLive {
     }
 
     fun pause(on: Boolean) {
+        if (gl?.paused == on) return
         gl?.paused = on
+        // a fresh keyframe each way (user 2026-12-10: pausing froze and stuttered on stream): after seconds of a
+        // flat picture the encoder's next change would otherwise ride on tiny P-frames until the next keyframe
+        try {
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {}
+        Log.i(TAG, "live: camera ${if (on) "paused" else "back"}")
     }
 
     @Synchronized
