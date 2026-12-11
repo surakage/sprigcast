@@ -145,7 +145,6 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
 
     init {
         sync { setUp() }
-        handler.postDelayed(keepUp, 1000L / fps)
     }
 
     /** A surface the screen's VirtualDisplay draws into (the encoder's size). */
@@ -202,7 +201,11 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             EGL14.eglDestroySurface(display, encoder)
             encoder = EGL14.EGL_NO_SURFACE
         }
-        if (surface != null) encoder = window(surface)
+        if (surface != null) {
+            encoder = window(surface)
+            handler.removeCallbacks(keepUp)
+            handler.postDelayed(keepUp, 1000L / fps)
+        }
     }
 
     fun preview(surface: Surface?, w: Int, h: Int) = sync {
