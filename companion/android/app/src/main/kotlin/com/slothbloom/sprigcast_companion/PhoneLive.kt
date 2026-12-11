@@ -541,10 +541,10 @@ object PhoneLive {
     private const val TALK_HOLD_NS = 400_000_000L // stays ducked 0.4 s after the last word
     private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
     private const val DUCK_UP = 0.00008 // ~250 ms to come back
-    private const val GATE_OPEN_RMS = 500.0 // about -36 dBFS after the boost: a voice opens the gate
-    private const val GATE_CLOSED = 0.06 // about -24 dB between words, not dead silence
-    private const val CLICK_CREST = 7.0 // peak / average above this = a click or tap, not speech
-    private const val GATE_HOLD_NS = 300_000_000L // stays open 0.3 s after the voice
+    private const val GATE_OPEN_RMS = 300.0 // about -41 dBFS after the boost: even a soft voice opens the gate
+    private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
+    private const val CLICK_CREST = 9.0 // peak / average above this = a click or tap, not speech
+    private const val GATE_HOLD_NS = 500_000_000L // stays open 0.5 s after the voice (word endings, soft syllables)
     private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
     private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
@@ -701,11 +701,11 @@ object PhoneLive {
             // spike (a key click's peak is many times its average; a voice's is a few), for 2 blocks in a row (~40 ms,
             // longer than a click). Once open, the voice keeps it open.
             val gateOpen = nowBlock < gateOpenNs
-            val threshold = max(GATE_OPEN_RMS, noiseFloor * 3.2)
+            val threshold = max(GATE_OPEN_RMS, noiseFloor * 2.2) // ~7 dB over the room
             val crest = if (rms > 0) top * MIC_GAIN / rms else 99.0
             val voiced = rms > threshold && (gateOpen || crest < CLICK_CREST)
             voicedBlocks = if (voiced) voicedBlocks + 1 else 0
-            if (voiced && (gateOpen || voicedBlocks >= 2)) gateOpenNs = nowBlock + GATE_HOLD_NS
+            if (voiced && (gateOpen || voicedBlocks >= 2 || crest < 4.0)) gateOpenNs = nowBlock + GATE_HOLD_NS
             // the room's level: follows quiet blocks down quickly, creeps up slowly (a fan turning on)
             if (n > 0 && !voiced) noiseFloor = if (rms < noiseFloor) noiseFloor * 0.8 + rms * 0.2 else noiseFloor * 0.995 + rms * 0.005
             val gateTo = if (nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
