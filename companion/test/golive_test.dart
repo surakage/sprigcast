@@ -462,6 +462,52 @@ void main() {
     expect(find.text('Android stopped the screen share.'), findsOneWidget);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
   });
+
+  testWidgets('iPhone: Screen goes through the sheet, no Both; a closed sheet goes back to the Ready Check', (
+    tester,
+  ) async {
+    GoSetup.testAndroid = false;
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({
+        'golive.key.twitch': 'live_1',
+        'golive.on.twitch': 'on',
+        'golive.source': 'screen',
+      });
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    expect(GoSetup.supported, isTrue);
+    expect(GoSetup.bothAllowed, isFalse);
+    final calls = <String>[];
+    final m = tester.binding.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), (call) async {
+      calls.add(call.method);
+      return switch (call.method) {
+        'allow' => {'camera': true, 'mic': true},
+        'start' => {'textureId': -1},
+        _ => null,
+      };
+    });
+    m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), (call) async {
+      calls.add('direct.${call.method}');
+      return true;
+    });
+    final live = PhoneLive();
+    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
+    expect(find.text('Turn On in the Sheet'), findsOneWidget);
+    expect(find.text('Pop-ups'), findsNothing);
+    await tester.tap(find.byKey(const Key('goLive')));
+    await tester.pumpAndSettle();
+    expect(calls, ['allow', 'start']);
+    expect(find.text('Your Screen Is Live'), findsOneWidget);
+    live.onEvent({'type': 'ended', 'why': "Screen sharing didn't start.", 'cancelled': true});
+    await tester.pumpAndSettle();
+    expect(find.text('Ready Check'), findsOneWidget);
+    expect(find.text("Screen sharing didn't start."), findsOneWidget);
+    m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
+    m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), null);
+  });
 }
 
 Future<void> show2(WidgetTester tester, Widget page) =>
