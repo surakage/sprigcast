@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show Clipboard, HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../api/client.dart' show ApiError;
 import '../ui/theme.dart';
 import 'phone_live.dart';
 
@@ -80,9 +81,14 @@ class PlaceLogo extends StatelessWidget {
 
 /// The setup: Places and Stream cards, then Next (to the Ready Check).
 class GoLiveSetup extends StatelessWidget {
-  const GoLiveSetup({super.key, required this.setup, required this.onNext});
+  const GoLiveSetup({super.key, required this.setup, required this.onNext, this.askPc});
   final GoSetup setup;
   final VoidCallback onNext;
+
+  /// Asks the linked PC for its saved stream keys (phone.streamKeys: {waiting: true} until the streamer answers the
+  /// PC's pop-up, then {places}). Null hides
+  /// Get Keys From My PC: no PC linked, or a PC that can't send them.
+  final Future<Map<String, dynamic>> Function()? askPc;
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +198,10 @@ class GoLiveSetup extends StatelessWidget {
                 ],
               ),
             ),
+          if (askPc != null) ...[
+            SizedBox(height: tight ? 6 : 10),
+            _FromPc(key: const Key('keysFromPc'), setup: setup, ask: askPc!),
+          ],
         ],
       ),
     );
@@ -364,6 +374,60 @@ class _AddKey extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Get Keys From My PC: the PC shows "Send your stream keys?" and answers with the keys of its places.
+class _FromPc extends StatefulWidget {
+  const _FromPc({super.key, required this.setup, required this.ask});
+  final GoSetup setup;
+  final Future<Map<String, dynamic>> Function() ask;
+
+  @override
+  State<_FromPc> createState() => _FromPcState();
+}
+
+class _FromPcState extends State<_FromPc> {
+  bool waiting = false;
+
+  Future<void> _get() async {
+    setState(() => waiting = true);
+    String said;
+    try {
+      // the PC asks "Send Your Stream Keys?" and answers {waiting: true} until the streamer picks (Linden: poll every
+      // 2 s; Don't Send or 60 s without an answer = "declined"). Keys are never logged.
+      var answer = await widget.ask();
+      final until = DateTime.now().add(const Duration(seconds: 75));
+      while (answer['waiting'] == true && mounted) {
+        if (DateTime.now().isAfter(until)) throw ApiError('declined', 'Not Sent');
+        await Future<void>.delayed(const Duration(seconds: 2));
+        answer = await widget.ask();
+      }
+      final got = widget.setup.takeFromPc(answer['places'] as List? ?? const []);
+      said = got == 0
+          ? 'No Twitch, YouTube or Kick Keys on Your PC'
+          : got == 1
+          ? '1 Key Saved'
+          : '$got Keys Saved';
+      if (got > 0) HapticFeedback.mediumImpact();
+    } on ApiError catch (e) {
+      said = e.code == 'declined' ? 'Not Sent' : e.message;
+    } catch (e) {
+      said = '$e';
+    }
+    if (!mounted) return;
+    setState(() => waiting = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said), backgroundColor: Canopy.panel));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CanopyButton.job(
+      Canopy.apply,
+      icon: Icons.computer_rounded,
+      label: waiting ? 'Answer on Your PC' : 'Get Keys From My PC',
+      onTap: waiting ? null : _get,
+    );
+  }
 }
 
 /// The Add Key sheet: the stream key (hidden until the eye is tapped), Paste, Scan QR, and the server.

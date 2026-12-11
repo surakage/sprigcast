@@ -136,6 +136,29 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Keys sent from the PC (phone.streamKeys: places [{service, server, key}]). Twitch, YouTube and Kick only;
+  /// a key already saved here is replaced. Answers how many were saved.
+  int takeFromPc(List<dynamic> places) {
+    var got = 0;
+    final taken = <String>{};
+    // a PC can have a horizontal and a vertical place for one service: the horizontal one wins
+    final sorted = [...places]
+      ..sort(
+        (a, b) =>
+            (a is Map && a['shape'] == 'vertical' ? 1 : 0).compareTo(b is Map && b['shape'] == 'vertical' ? 1 : 0),
+      );
+    for (final p in sorted) {
+      if (p is! Map) continue;
+      final id = '${p['service'] ?? ''}'.toLowerCase();
+      final key = '${p['key'] ?? ''}'.trim();
+      if (key.isEmpty || !goPlaces.any((g) => g.id == id) || !taken.add(id)) continue;
+      final server = '${p['server'] ?? ''}'.trim();
+      saveKey(id, key, server.isEmpty ? null : server);
+      got++;
+    }
+    return got;
+  }
+
   List<GoPlace> get picked => [
     for (final p in goPlaces)
       if (on.contains(p.id) && keys.containsKey(p.id)) p,
