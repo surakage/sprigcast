@@ -302,6 +302,11 @@ class MainActivity : FlutterActivity() {
                     PhoneLive.pause(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
+                "standBy" -> {
+                    val rgba = call.argument<ByteArray>("rgba")
+                    if (rgba != null) PhoneLive.standBy(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
+                    result.success(null)
+                }
                 "network" -> {
                     // Go Live setup's network test: Wi-Fi, mobile data or cable (mobile gets gentler settings)
                     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager

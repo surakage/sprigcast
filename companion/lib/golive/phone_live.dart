@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../log.dart';
 import 'sign_in.dart';
+import 'stand_by.dart';
 
 /// A place the phone can stream to. The servers are the same ones the PC app uses.
 class GoPlace {
@@ -64,6 +65,12 @@ class GoSetup extends ChangeNotifier {
   /// The title a YouTube stream made at Go Live gets ('' = your last stream's).
   String title = '';
 
+  /// The Stand By card a camera pause shows (stand_by.dart): a style id or Surprise Me, and its bottom line:
+  /// 'joke' (a new joke each pause), 'own' ([standByOwn]) or 'none'.
+  String standByStyle = surprise;
+  String standByLine = 'joke';
+  String standByOwn = '';
+
   /// The channel each place's chat is read from in a phone stream (own_chat.dart): filled by Sign In, or typed.
   final Map<String, String> chatNames = {};
 
@@ -98,6 +105,11 @@ class GoSetup extends ChangeNotifier {
       }
       youtubeSignIn = all['golive.youtube.signin'];
       title = all['golive.title'] ?? '';
+      final style = all['golive.standby.style'] ?? surprise;
+      standByStyle = style == surprise || standByStyles.contains(style) ? style : surprise;
+      final line = all['golive.standby.line'] ?? 'joke';
+      standByLine = const ['joke', 'own', 'none'].contains(line) ? line : 'joke';
+      standByOwn = all['golive.standby.own'] ?? '';
     } catch (_) {}
     loaded = true;
     notifyListeners();
@@ -135,6 +147,24 @@ class GoSetup extends ChangeNotifier {
   void setTitle(String t) {
     title = t.trim();
     _keep('golive.title', title.isEmpty ? null : title);
+  }
+
+  /// The Stand By card's picks (any null = unchanged).
+  void setStandBy({String? style, String? line, String? own}) {
+    if (style != null) {
+      standByStyle = style;
+      _keep('golive.standby.style', style);
+    }
+    if (line != null) {
+      standByLine = line;
+      _keep('golive.standby.line', line);
+    }
+    if (own != null) {
+      final o = own.trim();
+      standByOwn = o.length > standByLineMost ? o.substring(0, standByLineMost) : o;
+      _keep('golive.standby.own', standByOwn.isEmpty ? null : standByOwn);
+    }
+    notifyListeners();
   }
 
   /// The channel to read [place]'s chat from in a phone stream ('' forgets it).
@@ -256,7 +286,14 @@ class PhoneLive extends ChangeNotifier {
 
   bool live = false;
   bool starting = false;
+  bool paused = false;
   int textureId = -1;
+
+  /// The Stand By card that's ready for the next pause (style, line), drawn ahead so pausing never waits.
+  String cardStyle = '', cardLine = '';
+  GoSetup? _setup;
+  int _cardW = 1280, _cardH = 720;
+  Future<void>? _carding;
   String source = 'camera';
   bool muted = false, bubbleOn = true, popupsHidden = false;
 
@@ -423,6 +460,14 @@ class PhoneLive extends ChangeNotifier {
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
+      _setup = setup;
+      paused = false;
+      // the card fits the stream's shape, at most 1280 on its long side (the stream scales it)
+      final w = upright ? q.short : q.long, h = upright ? q.long : q.short;
+      final scale = (w > h ? w : h) > 1280 ? 1280 / (w > h ? w : h) : 1.0;
+      _cardW = (w * scale).round();
+      _cardH = (h * scale).round();
+      unawaited(readyStandBy());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
       seconds = 0;
@@ -476,6 +521,7 @@ class PhoneLive extends ChangeNotifier {
   void _finish(Map<String, dynamic> s) {
     if (!live) return;
     live = false;
+    paused = false;
     textureId = -1;
     summary = {'seconds': seconds, ...s};
     if (popupsHidden) {
@@ -493,8 +539,45 @@ class PhoneLive extends ChangeNotifier {
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
   }
 
-  /// Camera off for a moment (the picture holds dark), sound keeps going.
-  Future<void> pause(bool on) => _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
+  /// Camera off for a moment: viewers see the Stand By card, the mic keeps going (user 2026-12-11: "pause the
+  /// camera so they do not show something private but still can talk"). Coming back draws the next card ahead.
+  Future<void> pause(bool on) async {
+    paused = on;
+    if (on && _carding != null) await _carding; // the card is drawn at start; only a just-changed pick waits
+    await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
+    if (!on) unawaited(readyStandBy());
+  }
+
+  /// Draws the next Stand By card from the setup's picks (Surprise Me: a new style; joke: a new joke) and hands
+  /// it to the stream, so the next pause swaps in a finished picture.
+  Future<void> readyStandBy() {
+    final setup = _setup;
+    if (setup == null) return Future.value();
+    final style = pickStandByStyle(setup.standByStyle, last: cardStyle);
+    final line = switch (setup.standByLine) {
+      'own' => setup.standByOwn,
+      'none' => '',
+      _ => nextStandByJoke(last: cardLine),
+    };
+    Future<void> go() async {
+      try {
+        final card = await standByRgba(style, line, _cardW, _cardH);
+        await _ch.invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+        cardStyle = style;
+        cardLine = line;
+        PhoneLog.add('go live: stand by card ready ($style)');
+      } catch (e) {
+        PhoneLog.add('go live: stand by card not drawn: $e');
+      }
+    }
+
+    final previous = _carding ?? Future.value();
+    final next = _carding = previous.then((_) => go());
+    next.whenComplete(() {
+      if (identical(_carding, next)) _carding = null;
+    });
+    return next;
+  }
 
   Future<void> flip() async {
     front = !front;

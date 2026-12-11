@@ -101,6 +101,9 @@ Future<void> loadFonts() async {
     nunito.addFont(File('assets/fonts/Nunito-$w.ttf').readAsBytes().then((b) => ByteData.sublistView(b)));
   }
   await nunito.load();
+  await (FontLoader(
+    'PressStart2P',
+  )..addFont(File('assets/fonts/PressStart2P-Regular.ttf').readAsBytes().then((b) => ByteData.sublistView(b)))).load();
   final root = Platform.environment['FLUTTER_ROOT'];
   final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   if (root != null && icons.existsSync()) {
