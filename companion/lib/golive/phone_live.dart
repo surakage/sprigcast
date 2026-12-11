@@ -333,6 +333,9 @@ class PlaceNow {
   String state; // connecting | live | retrying | failed | stopped
   String words;
   int dropped = 0;
+
+  /// It was live at some point in this stream (the end screen says "Ended Cleanly" only then).
+  bool wasLive = false;
 }
 
 /// The phone's own battery, heat and saver, for the Ready Check.
@@ -431,6 +434,7 @@ class PhoneLive extends ChangeNotifier {
         if (p.state != '${e['state']}') PhoneLog.add('go live: $name ${e['state']} (${e['words'] ?? ''})');
         p.state = '${e['state']}';
         p.words = '${e['words'] ?? p.state}';
+        if (p.state == 'live') p.wasLive = true;
       case 'stats':
         seconds = (e['seconds'] as num?)?.toInt() ?? seconds;
         kbps = (e['kbps'] as num?)?.toInt() ?? kbps;
@@ -634,9 +638,15 @@ class PhoneLive extends ChangeNotifier {
     // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so
     // none is left showing live (iPhone + S25 2026-12-11: places still said live after Hold to End)
     for (final p in places.values) {
-      if (p.state != 'stopped' && p.state != 'failed') {
+      if (p.state == 'stopped' || p.state == 'failed') continue;
+      if (p.wasLive) {
         p.state = 'stopped';
         p.words = 'stopped';
+      } else {
+        // never reached live (iPhone build 19: Twitch retried the whole stream, yet ended "cleanly")
+        PhoneLog.add('go live: ${p.name} never went live (${p.words})');
+        p.words = 'Never Went Live: ${p.words}';
+        p.state = 'failed';
       }
     }
     WakelockPlus.disable().catchError((_) {});
