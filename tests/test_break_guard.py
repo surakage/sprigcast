@@ -292,7 +292,24 @@ def _tiktok_api(bg, places):
     return api, stopped, started
 
 
+def test_tiktok_is_never_stopped_or_started_now(bg, monkeypatch):
+    # User 2026-12-11: "Turn all TikTok actions off", even for older settings that asked for them.
+    places = [{"id": "tw", "service": "twitch", "on": True}, {"id": "tt", "service": "tiktok", "on": True}]
+    api, stopped, started = _tiktok_api(bg, places)
+    s = {**bg.BreakGuardSource.defaults, "tiktok_after_starting": True, "tiktok_breaks": True,
+         "tiktok_off_at_ending": True}
+    bg._tiktok_off.clear()
+    bg._stream_seen[0] = None
+    monkeypatch.setattr(bg, "output_since", lambda what: 5.0 if what == "stream" else None)
+    bg.look_tiktok_and_clip(api, s)  # live on Starting Soon
+    api.col.active_scenes["main"] = "s3"
+    bg.look_tiktok_and_clip(api, s)
+    assert stopped == [] and started == [] and places[1]["on"]
+    assert bg.TIKTOK_ACTIONS is False
+
+
 def test_tiktok_waits_through_starting_soon_stops_for_breaks_and_at_the_ending(bg, monkeypatch):
+    monkeypatch.setattr(bg, "TIKTOK_ACTIONS", True)  # the old path, kept in case TikTok returns
     places = [{"id": "tw", "service": "twitch", "on": True}, {"id": "tt", "service": "tiktok", "on": True}]
     api, stopped, started = _tiktok_api(bg, places)
     s = {**bg.BreakGuardSource.defaults, "tiktok_after_starting": True}

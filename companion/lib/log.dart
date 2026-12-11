@@ -202,7 +202,9 @@ class LogSender {
     if (lines.isEmpty) return;
     _busy = true;
     try {
-      await ask('phone.log', {'lines': lines});
+      for (final piece in logPieces(lines)) {
+        await ask('phone.log', {'lines': piece});
+      }
       PhoneLog.unsent.removeRange(0, taken.clamp(0, PhoneLog.unsent.length));
       await PhoneLog.clearScreenShare();
     } catch (_) {
@@ -222,8 +224,14 @@ class LogSender {
     }
     final lines = [...PhoneLog.recent, ...await PhoneLog.screenShareLines()];
     try {
-      await ask('phone.log', {'lines': lines, 'all': true}).timeout(wait);
+      // the PC takes at most 500 lines a call (iPhone: the app's lines plus the screen share's log went over)
+      var first = true;
+      for (final piece in lines.isEmpty ? [<String>[]] : logPieces(lines)) {
+        await ask('phone.log', {'lines': piece, if (first) 'all': true}).timeout(wait);
+        first = false;
+      }
       PhoneLog.unsent.clear();
+      await PhoneLog.clearScreenShare();
       return (ok: true, words: 'Logs Sent to Your PC (${lines.length} ${lines.length == 1 ? 'Line' : 'Lines'})');
     } on TimeoutException {
       return (ok: false, words: "Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open.");
@@ -237,3 +245,12 @@ class LogSender {
     arm();
   }
 }
+
+/// The PC's phone.log takes at most this many lines a call.
+const logPieceMax = 500;
+
+/// [lines] cut into pieces of at most [logPieceMax], in order.
+List<List<String>> logPieces(List<String> lines) => [
+  for (var i = 0; i < lines.length; i += logPieceMax)
+    lines.sublist(i, i + logPieceMax > lines.length ? lines.length : i + logPieceMax),
+];

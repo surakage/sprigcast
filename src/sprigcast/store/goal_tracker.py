@@ -57,7 +57,7 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 6, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 8, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
           "new": "Back to the line-and-bar card in every look, seasonal and holiday ones included, with Round, Leaf or Square corners."}
@@ -91,6 +91,16 @@ PLACES = ("twitch", "youtube", "kick")
 NAMES_OF = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 CANT = {("kick", "follows"): "Kick doesn't share a follower count",
         ("youtube", "subs"): "YouTube doesn't share a member count"}
+
+
+def from_choices(tracks: Any) -> list[tuple[str, str]]:
+    """The places a goal of this kind can come from: only those that can give its number (user 2026-12-10, "let
+    goals from only show what can actually be pulled"). Follows: Twitch and YouTube (Kick shares no follower
+    count); Subs: Twitch and Kick (YouTube's members can't be read); Bits: Twitch only; My own: every place."""
+    if tracks == "bits":
+        return [("twitch", "Twitch")]
+    places = [p for p in PLACES if (p, tracks) not in CANT]
+    return ([("all", "All places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
 
 
 def _key(n: int, part: str) -> str:
@@ -421,6 +431,7 @@ class GoalTrackerSource(Source):
         "text_scale": 100, "corners": "leaf", "custom_look": "",
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
+    follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
     placeholders = {_key(n, "name"): "Follows, Subs… (empty: the kind)" for n in GOALS}
     labels = {_key(n, "real"): "Start From My Real Count" for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
@@ -462,8 +473,11 @@ class GoalTrackerSource(Source):
         if simulation:  # Simulate (sweep #31): the sample's counts, then that event counted on its goal
             base = cls._sample_settings(s)
             return paint(s, simulated_rows(base, simulation), detail)
+        ask_real(s)  # (user, build 9: Follows showed "1 / 1") a real count is read for the Preview too
         rows = goals(s)
         for n, goal in enumerate(rows):
+            if goal["real"] and (goal["tracks"], goal["from"]) in READINGS:
+                continue  # the real count as read, not a made-up one
             goal["count"] = max(goal["count"], round(goal["target"] * (0.64 - 0.2 * n)))
             goal["share"] = min(1.0, goal["count"] / max(1, goal["target"]))
             places = [place for place, _shown in split_places(goal)]
