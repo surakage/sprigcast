@@ -418,7 +418,11 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     ended = true
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
-    queue.async { self.session.stopRunning() }
+    queue.async {
+      self.session.stopRunning()
+      // let music and other apps' sound carry on as before
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
     let id = textureId
     if id >= 0 { textures?.unregisterTexture(id) }
   }
