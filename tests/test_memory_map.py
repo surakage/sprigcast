@@ -103,3 +103,35 @@ def test_the_memory_map_line_says_what_the_engine_holds(monkeypatch):
     assert memory_map.engine_note() == ""
     monkeypatch.setattr(memory_map, "engine_holds", None)
     assert memory_map.engine_note() == ""
+
+
+def test_heap_summary_and_compact_only_touch_the_process_heap(monkeypatch):
+    """Mikedog151, 0.6 build 9: HeapSummary on a DLL's heap destroyed between GetProcessHeaps and the call crashed
+    the app from the memory map thread. Only the process's own heap is asked about or compacted."""
+    import ctypes
+    import types
+
+    from sprigcast.core import memory_map
+
+    asked = []
+
+    class Fn:
+        def __init__(self, name):
+            self.name = name
+
+        def __call__(self, *args):
+            first = args[0] if args else None
+            asked.append((self.name, first.value if isinstance(first, ctypes.c_void_p) else first))
+            if self.name == "GetProcessHeap":
+                return 0x1000
+            if self.name == "GetProcessHeaps":
+                raise AssertionError("other heaps must not be touched")
+            return 0  # HeapSummary fails, HeapCompact gives back nothing
+
+    kernel32 = types.SimpleNamespace(**{n: Fn(n) for n in ("GetProcessHeap", "GetProcessHeaps", "HeapSummary",
+                                                            "HeapCompact")})
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: kernel32, raising=False)
+    memory_map.windows_heap_use()
+    memory_map.compact_heaps()
+    touched = {heap for name, heap in asked if name in ("HeapSummary", "HeapCompact")}
+    assert touched == {0x1000}

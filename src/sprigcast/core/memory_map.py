@@ -117,8 +117,23 @@ def windows_heaps() -> frozenset[int]:
     return frozenset(h for h in handles[:count] if h)
 
 
+def own_heap() -> frozenset[int]:
+    """The process's default heap (GetProcessHeap), the one Python and the C runtime allocate from. It lives as
+    long as the process, so asking about it is safe from any thread; the other heaps GetProcessHeaps lists belong
+    to DLLs that may destroy them at any moment, and HeapSummary on one destroyed between the list and the call
+    crashed the app (Mikedog151, 0.6 build 9: access violation in windows_heap_use, idle, from the memory map
+    thread)."""
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
+    get = kernel32.GetProcessHeap
+    get.restype, get.argtypes = ctypes.c_void_p, []
+    heap = get()
+    return frozenset({heap}) if heap else frozenset()
+
+
 def windows_heap_use() -> list[tuple[int, int, int]]:
-    """(heap base, bytes handed out, bytes committed) for each of this process's heaps (HeapSummary: no walk, no
+    """(heap base, bytes handed out, bytes committed) for the process's default heap (HeapSummary: no walk, no
     heap lock held for long). A heap that commits far more than it hands out is holding freed memory
     (compact_heaps may give it back); one where the two are close is holding what was asked of it."""
     import ctypes
@@ -132,7 +147,7 @@ def windows_heap_use() -> list[tuple[int, int, int]]:
     summary = kernel32.HeapSummary
     summary.restype, summary.argtypes = wintypes.BOOL, [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
     out = []
-    for heap in sorted(windows_heaps()):
+    for heap in sorted(own_heap()):  # never another DLL's heap: it can be destroyed mid-call (own_heap)
         info = Summary()
         info.cb = ctypes.sizeof(Summary)
         if summary(ctypes.c_void_p(heap), 0, ctypes.byref(info)):
@@ -165,7 +180,7 @@ def compact_heaps() -> int:
     compact = kernel32.HeapCompact
     compact.restype, compact.argtypes = ctypes.c_size_t, [ctypes.c_void_p, wintypes.DWORD]
     before = sum(c for _, _, c in windows_heap_use())
-    for heap in windows_heaps():
+    for heap in own_heap():  # (see own_heap: another DLL's heap can be destroyed mid-call)
         compact(ctypes.c_void_p(heap), 0)
     return max(0, before - sum(c for _, _, c in windows_heap_use()))
 

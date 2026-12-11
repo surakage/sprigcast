@@ -62,4 +62,12 @@ inline bool regions_taken_by(const char *encoder) {
     return false;
 }
 
+// Whether this encoder, with these options, uses regions of interest: x264 only with adaptive quantization on,
+// which its ultrafast preset turns off unless aq-mode says otherwise (it logs "skipping ROI" and ignores them).
+inline bool regions_with(const char *encoder, const char *preset, const char *aq_mode) {
+    if (!encoder || std::strcmp(encoder, "libx264") != 0) return true;
+    if (aq_mode && *aq_mode) return std::strcmp(aq_mode, "0") != 0;
+    return !(preset && std::strcmp(preset, "ultrafast") == 0);
+}
+
 }  // namespace sc
