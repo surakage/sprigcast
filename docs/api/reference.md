@@ -25,7 +25,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -1181,6 +1181,19 @@ Save the companion app's log lines on this PC (one rolling file per paired devic
 
 ```json
 {"id": "1", "do": "phone.log", "lines": []}
+```
+
+#### `phone.streamKeys`
+
+The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `waiting` | boolean | the PC is still asking the person: ask again in 2 s |
+| `places` | array | after Send: {place, service (twitch, youtube or kick), name, shape, server, key} for each place with a saved key |
+
+```json
+{"id": "1", "do": "phone.streamKeys"}
 ```
 
 #### `phone.thumb`
@@ -3526,6 +3539,7 @@ High volume: only when asked for by name.
 | `doctor_warnings` | Going live or recording would have asked first: nothing started; warnings lists why, force: true goes ahead. |
 | `places_differ` | stream.start was given places and the places switched on aren't exactly those: nothing started; places lists the ones switched on. |
 | `plugin_missing` | The action comes with a store plugin that isn't added; the message names it. |
+| `declined` | The person at the PC said no (Don't Send), or no one answered in time: nothing was sent. |
 | `failed` | Something went wrong inside SprigCast. |
 
 ## Error reasons
@@ -3543,6 +3557,7 @@ High volume: only when asked for by name.
 | `not_mine` | Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one. |
 | `needs_affiliate` | The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions). |
 | `missing_scope` | The sign-in is missing a permission; scope names it, and Settings → Stream reconnects. |
+| `not_paired` | Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in. |
 
 ## Close codes
 
