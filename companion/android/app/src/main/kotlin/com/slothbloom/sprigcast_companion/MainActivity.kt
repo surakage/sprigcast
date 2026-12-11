@@ -193,7 +193,7 @@ class MainActivity : FlutterActivity() {
                             },
                         )
                     }
-                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt())
+                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt(), call.argument<Boolean>("fresh") == true)
                     result.success(null)
                 }
                 else -> result.notImplemented()

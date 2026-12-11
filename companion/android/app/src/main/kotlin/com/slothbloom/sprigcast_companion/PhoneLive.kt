@@ -186,11 +186,13 @@ object PhoneLive {
     fun stop(): Map<String, Any?> {
         val summary = summary()
         if (!running && gl == null) return summary
-        running = false
         statsTimer?.let { main.removeCallbacks(it) }
         statsTimer = null
-        // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread
+        // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread. The
+        // video reader keeps emptying the encoder until then (S25 2026-12-11: with running off first, the last swap
+        // waited on a full encoder and Hold to End took 3 s)
         try { gl?.encoder(null) } catch (e: Exception) { AppLog.w(TAG, "encoder surface not let go: $e") }
+        running = false
         for (o in outs) o.stop()
         // the summary's places as they ended (it was read while they were still live)
         val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
@@ -669,15 +671,21 @@ object PhoneLive {
     // Tap filter (user 2026-12-11 "it hears every tap i make or shuffle with my fingers"): the phone's mic sits
     // under the fingers. A short hop that jumps well over the mic's running level all at once is a tap or rub,
     // not speech (a voice builds up over tens of ms), so it's turned down 18 dB for ~20 ms, even mid-sentence.
+    // Build 283 lesson (S25 2026-12-11): jumps alone also caught the start of words (up to 36 a 30 s while talking,
+    // "slight cut off when talking"). A tap is also SHORT: it falls ~6 dB within the next two hops; a word keeps going.
     private const val TAP_HOP = 128 // ~2.7 ms
-    private const val TAP_JUMP = 6.3 // energy over the running level: ~8 dB
-    private const val TAP_ONSET = 4.0 // energy over the hop before: ~6 dB in 2.7 ms
+    private const val TAP_JUMP = 31.6 // energy over the running level: ~15 dB
+    private const val TAP_ONSET = 10.0 // energy over the hop before: ~10 dB in 2.7 ms
+    private const val TAP_FALL = 0.25 // the next two hops are both ~6 dB under it
     private const val TAP_GAIN = 0.125 // -18 dB
-    private const val TAP_HOPS = 8 // ~21 ms
+    private const val TAP_HOPS = 5 // ~13 ms
     private const val GATE_OPEN_RMS = 300.0 // about -41 dBFS after the boost: even a soft voice opens the gate
     private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
+    // with the phone's voice processing: only -10 dB between words (user 2026-12-11 "a lot of background noise"; a
+    // full gate there ate soft words on the iPhone)
+    private const val GATE_SOFT = 0.32
     private const val CLICK_CREST = 9.0 // peak / average above this = a click or tap, not speech
-    private const val GATE_HOLD_NS = 500_000_000L // stays open 0.5 s after the voice (word endings, soft syllables)
+    private const val GATE_HOLD_NS = 700_000_000L // stays open 0.7 s after the voice (word endings, soft syllables)
     private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
     private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
@@ -787,15 +795,27 @@ object PhoneLive {
     private var taps = 0
     private var lastTapLogNs = 0L
 
+    private val hopEnergy = DoubleArray(16)
+
     /** Turns down taps and finger rubs in [x] (the first [n] samples, already boosted by [boost]) in place. */
     private fun cutTaps(x: DoubleArray, n: Int, boost: Double) {
+        // each hop's energy first: a tap is judged by what comes after it too (the whole block is here)
+        val hops = (n + TAP_HOP - 1) / TAP_HOP
+        for (k in 0 until hops) {
+            val from = k * TAP_HOP
+            val end = min(n, from + TAP_HOP)
+            var e = 0.0
+            for (i in from until end) e += x[i] * x[i]
+            hopEnergy[k] = e * boost * boost / (end - from)
+        }
         var h = 0
+        var k = 0
         while (h < n) {
             val end = min(n, h + TAP_HOP)
-            var e = 0.0
-            for (i in h until end) e += x[i] * x[i]
-            e = e * boost * boost / (end - h)
-            val tap = e > tapLevel * TAP_JUMP && e > tapPrev * TAP_ONSET && e > GATE_OPEN_RMS * GATE_OPEN_RMS
+            val e = hopEnergy[k]
+            // short: the two hops after it are both well down (at the block's end there's nothing to see: not a tap)
+            val short = k + 2 < hops && hopEnergy[k + 1] < e * TAP_FALL && hopEnergy[k + 2] < e * TAP_FALL
+            val tap = short && e > tapLevel * TAP_JUMP && e > tapPrev * TAP_ONSET && e > GATE_OPEN_RMS * GATE_OPEN_RMS
             if (tap) {
                 if (tapLeft == 0) taps++
                 tapLeft = TAP_HOPS
@@ -812,6 +832,7 @@ object PhoneLive {
                 x[i] *= tapGain
             }
             h = end
+            k++
         }
         val now = System.nanoTime()
         if (taps > 0 && now - lastTapLogNs > 30_000_000_000L) {
@@ -896,7 +917,7 @@ object PhoneLive {
             if (n > 0 && !voiced) noiseFloor = if (rms < noiseFloor) noiseFloor * 0.8 + rms * 0.2 else noiseFloor * 0.995 + rms * 0.005
             // with the phone's voice processing on, it already took the room down: a gate on top eats soft words
             // (iPhone build 7 lesson), so the gate only works on the plain camcorder mic
-            val gateTo = if (voiceProcessed || nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
+            val gateTo = if (nowBlock < gateOpenNs) 1.0 else if (voiceProcessed) GATE_SOFT else GATE_CLOSED
             // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
             if (rms > TALK_RMS && crest < CLICK_CREST) talkHoldNs = nowBlock + TALK_HOLD_NS
             val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
