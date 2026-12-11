@@ -318,7 +318,7 @@ final class VideoEncoder {
       lastReopen = now
       if open(size) {
         let again = VTCompressionSessionEncodeFrame(
-          session!, imageBuffer: buffer, presentationTimeStamp: pts, duration: .invalid,
+          self.session!, imageBuffer: buffer, presentationTimeStamp: pts, duration: .invalid,
           frameProperties: nil, infoFlagsOut: nil
         ) { [weak self] status, _, sample in
           guard status == noErr, let sample, let self else { return }

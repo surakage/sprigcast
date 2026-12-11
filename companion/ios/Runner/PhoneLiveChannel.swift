@@ -223,6 +223,7 @@ final class PhoneLiveChannel {
     for e in PhoneLiveBridge.events() {
       guard let seq = e["seq"] as? Int, seq > lastSeq else { continue }
       lastSeq = seq
+      if screenStarted != nil { closeSheet() }
       screenStarted = nil  // the extension is running
       var out = e
       out.removeValue(forKey: "seq")
@@ -246,8 +247,22 @@ final class PhoneLiveChannel {
   }
 
   /// Every second while the sheet may be up: a sheet closed without starting = "ended" (as the Screen tab does).
+  private static var sheetClosedForThem = false
+
+  /// Sharing has started: close iOS's Start Broadcast sheet for the streamer (iOS 26 leaves it up), so it isn't
+  /// left over the screen viewers see.
+  private static func closeSheet() {
+    guard !sheetClosedForThem else { return }
+    let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+    guard let sheet = window?.rootViewController?.presentedViewController else { return }
+    sheetClosedForThem = true
+    sheet.dismiss(animated: true)
+    PhoneLog.write("go live: sharing started, closed the Start Broadcast sheet")
+  }
+
   private static func watchSheet() {
     watchTimer?.invalidate()
+    sheetClosedForThem = false
     watchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
       pump()
       guard screenOn, let since = screenStarted else { return timer.invalidate() }
@@ -255,6 +270,8 @@ final class PhoneLiveChannel {
       if window?.rootViewController?.presentedViewController != nil {
         sheetSeen = true
         sheetGoneAt = nil
+        // sharing has started: close iOS's sheet for the streamer, so it isn't left over the screen viewers see
+        if UIScreen.main.isCaptured { closeSheet() }
         return
       }
       let gone = sheetGoneAt ?? Date()

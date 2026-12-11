@@ -230,6 +230,8 @@ final class PhoneLiveStream {
         self.video.previewOnly(pixels, orientation: orientation)
         return
       }
+      // Screen: the first second is iOS's Start Broadcast sheet closing; viewers don't need to see it
+      if self.kind == "screen", Date().timeIntervalSince(self.startedAt) < 1.0 { return }
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
       if self.kind == "screen", !self.metaShaped {
