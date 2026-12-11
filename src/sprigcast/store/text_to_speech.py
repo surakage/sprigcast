@@ -1,7 +1,9 @@
 """Text to Speech: SprigCast reads chat, channel point redemptions and alert messages out loud, in a voice you pick.
 
 Add Text to Speech (+ → Plugins → Text to Speech) to the blooms where it should talk (or to a sprig they share).
-It has no picture: its sound gets a strip in Sound like your mic, with its own fader, mute and ducking.
+Its sound gets a strip in Sound like your mic, with its own fader, mute and ducking. On screen it shows nothing
+unless you switch on Show a Card While Reading (user 2026-12-11): then, while a line is said, a glass card shows who
+sent it and their whole message (wrapped, never cut), in the Style tab's Look like the other plugin cards.
 
     Voice          Free: your computer's own voices (Windows, Mac and Linux all have some) or Piper (free,
                    offline, if you have it). Your Own Key: ElevenLabs, Amazon Polly, Azure, Google Cloud, IBM
@@ -51,17 +53,18 @@ import numpy as np
 from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import cards, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 12, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 13, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Its settings open at once: the computer's voices are read in the background. Default Voice shows in your language."}
+          "new": "Looks on the Style tab, and Show a Card While Reading (off: nothing on screen). The card shows the whole message and the voice by its name."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -689,6 +692,7 @@ def speak(text: str, settings: dict[str, Any], secrets: dict[str, str] | None = 
 class Line:
     text: str
     who: str = ""  # "twitch:123": the viewer, for their wait
+    name: str = ""  # who sent it, for the card (Show a Card While Reading)
     samples: np.ndarray | None = None
     failed: bool = False
 
@@ -697,6 +701,44 @@ _SOURCES: weakref.WeakSet = weakref.WeakSet()  # Text to Speech leaves on air
 _PAUSED = [False]
 _SEEN: list = [-1, None]  # chat: the feed version last looked at, the newest line read (None: not looked yet)
 _LAST: dict[str, float] = {}  # viewer -> time.monotonic() they were last read (Wait per Viewer)
+
+
+# The card (Show a Card While Reading) ------------------------------------------------------------------------------
+
+BOX = (780, cards.H)  # the glass card with the viewer's picture, like Fan Crown and the alerts
+EYEBROW = "Text to Speech"
+_SAMPLE_LINE = ("Fern", "Hello chat, the sloths say hi!")
+
+
+def voice_name(settings: dict[str, Any]) -> str:
+    """The voice as the form lists it ("Microsoft Aria"), never its id (a OneCore registry path)."""
+    engine = str(settings.get("engine") or "system")
+    group = ENGINES.get(engine, ("Computer Voices", ""))[0]
+    voice = str(settings.get("voice") or "").strip()
+    if not voice:
+        return group
+    named = dict(voices_listed() if engine == "system" else CLOUD_VOICES.get(engine, []))
+    name = named.get(voice) or re.split(r"[\\/:]", voice.rstrip("\\/"))[-1].replace("_", " ")
+    return f"{group}  ·  {name}" if name else group
+
+
+def card_text(line: "Line") -> str:
+    """The message on the card: what was said, without the "Fern says:" the voice adds (the card names them)."""
+    if line.name and line.text.startswith(f"{line.name} says: "):
+        return line.text[len(line.name) + 7:]
+    return line.text
+
+
+def paint_card(name: str, text: str, foot: str, settings: dict[str, Any], detail: float = 1.0):
+    """The glass card: the viewer's picture, their name, their whole message wrapped (user 2026-12-10, nothing on a
+    card is cut) and, in the Preview, which voice reads it."""
+    from sprigcast.core import people_card
+
+    look = cards.look_of(settings)
+    line = f"{text}  ·  {foot}" if foot else text
+    shown = cards.Words(cards.marked(name) if name else "Someone", eyebrow=EYEBROW)
+    person = people_card.Person(name, people_card.face(name) if name else None)
+    return people_card.paint_spotlight(BOX[0], shown, person, line, look, detail, height=BOX[1])
 
 
 @register(KIND)
@@ -711,6 +753,10 @@ class TextToSpeechSource(Source):
         "reward_on": True, "make_reward": True, "reward": "", "reward_cost": 300, "alerts_on": True, "min_bits": 100,
         "skip_links": True, "max_letters": 200, "viewer_wait": 30, "blocked_words": FILTERS_DEFAULT,
         **community.WAIT_DEFAULTS,
+        # (user 2026-12-11 "tts does not have looks ... the option to not show overlay") off: nothing on screen
+        "show_card": False,
+        "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
+        "corners": "leaf", "custom_look": "",
     }
     ranges = {"speed": (50, 200, 5, " %"), "max_letters": (20, 500, 10, ""), "viewer_wait": (0, 600, 5, " s"),
               "min_bits": (1, 10000, 1, ""), "reward_cost": (1, 1_000_000, 50, ""), **community.WAIT_RANGES}
@@ -745,36 +791,32 @@ class TextToSpeechSource(Source):
                             "reward_id", "reward", "alerts_on", "min_bits")),
         ("Filters", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
         ("Queue", community.WAIT_KEYS),
+        ("On Screen", ("show_card",)),
     )
     # (user 2026-12-08) your own reward is picked from Tools > Rewards (its cost is set there); off: another app's
     # reward, by its title
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}
     form_hides = ("reward_cost",)
-    labels = {"make_reward": "Use One of My Rewards", "reward_id": "Reward", "reward": "Reward Title", **community.WAIT_LABELS}
+    labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Reward", "reward": "Reward Title", **community.WAIT_LABELS}
     placeholders = {"reward": "Read My Message", "blocked_words": "Words never read, with commas",
                     "watson_url": "https://api.us-south.text-to-speech.watson.cloud.ibm.com/instances/…",
                     "voice": "Pick one, or type a voice id"}
     listed_sound = True  # its own strip in Sound: fader, mute, ducking
     sleeps = True
+    keeps_picture = True
+    sharp = True
+    channel_order = painted.Frame.channel_order
 
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """What it would read, and in which voice, on a card (the Preview). It shows nothing on stream: it's a
-        voice. Nothing is spoken here."""
+        """The card a line gets while it's said (the Preview, and its look in Build): who sent it, their message,
+        and the voice by its name. Nothing is spoken here."""
         from sprigcast.community import SAMPLE_NAMES
-        from sprigcast.core import cards
 
         s = {**cls.defaults, **settings}
-        engine = ENGINES.get(str(s.get("engine") or "system"), ("Computer voice", ""))[0]
-        voice = str(s.get("voice") or "").strip()
         command = str(s.get("chat_command") or "!tts").strip()
-        line = "Hello chat, the sloths say hi!"
-        said = f"{SAMPLE_NAMES[0]} says {line}" if s.get("say_name", True) else line
         how = f"From chat by {command}" if s.get("chat_mode", "command") == "command" else "From chat"
-        # (Dew, 0.6 test build 2: the second line was cut) the line itself is already on top: how, and which voice
-        shown = cards.Words(said, f"{how}  ·  {engine}{f' ({voice})' if voice else ''}")
-        look = cards.look_of({})
-        return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+        return paint_card(SAMPLE_NAMES[0], "Hello chat, the sloths say hi!", f"{how}  ·  {voice_name(s)}", s, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -787,11 +829,43 @@ class TextToSpeechSource(Source):
         self._sound_at = 0
         self._quiet: np.ndarray | None = None
         self.status = "waiting for something to read"
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self._show = showing.Showing()
+        self._hidden_key: tuple | None = None
         _SOURCES.add(self)
 
     @property
     def size(self) -> tuple[int, int]:
-        return (0, 0)  # sound only
+        return BOX if self.settings.get("show_card", False) else (0, 0)  # off: sound only
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._hidden_key = None
+        self._card.forget()
+
+    def video_frame(self) -> np.ndarray | None:
+        """While a line is said (and Show a Card While Reading is on), the card; else nothing on screen."""
+        settings = self.settings
+        if not settings.get("show_card", False):
+            return None
+        line = self._now if (self._sound is not None or self._making) else None
+        self._show.step(line is not None)
+        if line is None and self._show.hidden:
+            self._show.gone()
+            if self._hidden_key == BOX:
+                return None
+            self._hidden_key = BOX
+            self._card.drop()
+            self._frame.release()
+            return painted.clear_frame(*BOX)
+        self._hidden_key = None
+        if line is not None:
+            self._shown = (line.name, card_text(line))
+        name, text = getattr(self, "_shown", None) or _SAMPLE_LINE  # Build, before anything was said: the sample
+        key = (name, text, cards.look_of(settings).key, self.detail)
+        frame = self._card.picture(key, paint_card, name, text, "", dict(settings), self.detail)
+        return self._show.out(frame)
 
     def wake(self) -> None:
         _SOURCES.add(self)
@@ -802,17 +876,18 @@ class TextToSpeechSource(Source):
         with self._lock:
             self._waiting.clear()
         self._sound = None
+        self._frame.release()
 
     def stop(self) -> None:
         self.sleep()
 
     # Lines in (UI thread) ----------------------------------------------------------------------------------------
 
-    def offer(self, text: str, who: str = "") -> bool:
+    def offer(self, text: str, who: str = "", name: str = "") -> bool:
         if not text:
             return False
         with self._lock:
-            self._waiting.append(Line(text, who))
+            self._waiting.append(Line(text, who, name=name))
             while len(self._waiting) > MOST_WAITING:
                 self._waiting.popleft()
         self._next()
@@ -913,7 +988,7 @@ def read_chat(now: float | None = None) -> None:
             if text is None:
                 continue
             who = f"{message.platform}:{message.user_id or message.user.lower()}"
-            source.offer(take(text, message.user, who, settings, now))
+            source.offer(take(text, message.user, who, settings, now), who, message.user)
     _SEEN[1] = newest
 
 
@@ -927,7 +1002,8 @@ def _heard(event: StreamEvent) -> None:
         text = from_event(event, source.settings)
         if text:
             heard = True
-            taken = source.offer(take(text, event.user, "", source.settings, time.monotonic())) or taken
+            taken = source.offer(take(text, event.user, "", source.settings, time.monotonic()), "",
+                                 event.user) or taken
     if heard and event.kind == "redeem" and event.reward_id and event.reward_id == REWARD.id:
         REWARD.settle(event.ref, taken)  # not read (a wait, a filter): the viewer's points go back
 
