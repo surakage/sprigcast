@@ -558,12 +558,16 @@ final class NoiseCut {
   private var bodyLevel: Float = 0
   private var lastSum: Float = 0
   private var tapLeft = 0
+  private var tapMaybe: Float = 0  // loudest hop of what looked like a tap, waiting for a fall to confirm it
+  private var tapWait = 0  // hops left to see that fall
   private var taps = 0  // ducked taps since the log last read them
   private static let tapJump: Float = 6  // about 8 dB above the recent level
   private static let tapFlat: Float = 0.3  // spectral flatness above this = noise-like (voice is usually under 0.15)
   private static let tapDuck: Float = 0.03  // -30 dB
   private static let tapHops = 11  // about 60 ms: a tap on glass right by the mic rings for several hops
   private static let tapSnap: Float = 4  // 6 dB up within one hop (5 ms): a snap, where a voice swells over 20-50 ms
+  private static let tapFall: Float = 0.25  // a click falls 6 dB from its peak within ~10 ms; the start of a word doesn't
+  private static let tapFirst: Float = 0.3  // about -10 dB on the hops that are still being checked
 
   /// Taps ducked since last asked (for the 10 s log line).
   func takeTaps() -> Int {
@@ -619,18 +623,35 @@ final class NoiseCut {
     }
     let count = Float(hi - lo + 1)
     let flatness = exp(logSum / count) / (sum / count)
+    // raw power of the newest hop alone (the FFT frame overlaps two hops, so it can't see a fall that quick)
+    var hopPower: Float = 0
+    for x in hop { hopPower += x * x }
+    hopPower /= Float(h)
     // a tap: far above the recent level AND either noise-like or a sudden snap (user 2026-12-11: taps on glass
-    // still came through; they ring, so flatness alone missed them)
-    if !learning, bodyLevel > 0, sum > bodyLevel * Self.tapJump,
+    // still came through; they ring, so flatness alone missed them). Then it has to fall 6 dB within two hops
+    // (S25 log 2026-12-11: jumps alone also fired on word starts and cut the voice; Briar's Android PR 1771).
+    var checking = false
+    if tapWait > 0 {
+      tapWait -= 1
+      if hopPower < tapMaybe * Self.tapFall {
+        if tapLeft == 0 { taps += 1 }
+        tapLeft = Self.tapHops
+        tapWait = 0
+      } else {
+        tapMaybe = max(tapMaybe, hopPower)  // a tap can start late in a hop, so its peak may be the next one
+        checking = tapWait > 0
+      }
+    } else if tapLeft == 0, !learning, bodyLevel > 0, sum > bodyLevel * Self.tapJump,
       flatness > Self.tapFlat || sum > lastSum * Self.tapSnap
     {
-      if tapLeft == 0 { taps += 1 }
-      tapLeft = Self.tapHops
+      tapMaybe = max(hopPower, 1e-12)
+      tapWait = 2
+      checking = true
     }
     lastSum = sum
     // the level follows slowly, and not through a tap (so a run of taps doesn't lift it)
-    if tapLeft == 0 { bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05 }
-    let duck: Float = tapLeft > 0 ? Self.tapDuck : 1
+    if tapLeft == 0, !checking { bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05 }
+    let duck: Float = tapLeft > 0 ? Self.tapDuck : checking ? Self.tapFirst : 1
     if tapLeft > 0 { tapLeft -= 1 }
     for k in 0...half {
       let re = k == 0 ? real[0] : (k == half ? imag[0] : real[k])
