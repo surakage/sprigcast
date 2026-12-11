@@ -513,8 +513,18 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         PhoneLog.write("go live: app left the screen (camera stops until it's back)")
       })
     observers.append(
-      center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+      center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+        [weak self] _ in
         PhoneLog.write("go live: app back on screen")
+        self?.wake()
+      })
+    // iOS can stop the camera for good while the app is away (or on a camera error): start it again
+    observers.append(
+      center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) {
+        [weak self] note in
+        let code = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.code ?? 0
+        PhoneLog.write("go live: camera error \(code), starting it again")
+        self?.wake()
       })
     observers.append(
       center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
@@ -555,6 +565,20 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
   }
 
+  /// Back from the background (or a camera error): the camera must run again, and the stream needs a fresh keyframe
+  /// (Android froze after pause + minimise until a flip, user 2026-12-11; iOS can leave the session stopped).
+  private func wake() {
+    queue.async {
+      guard !self.ended else { return }
+      if !self.session.isRunning {
+        self.session.startRunning()
+        PhoneLog.write("go live: camera started again (\(self.session.isRunning ? "running" : "still stopped"))")
+      }
+      self.turn()
+      self.stream.keyframeNext()
+    }
+  }
+
   /// On [queue]: pictures come upright for the way the phone is held (flat or face-down keeps the last way).
   private func turn(_ now: UIDeviceOrientation? = nil) {
     if let now, now.isPortrait || now.isLandscape { held = now }
@@ -570,7 +594,10 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       connection.videoOrientation = way
       PhoneLog.write("go live: camera turned (\(held.isLandscape ? "sideways" : "upright"))")
     }
-    if connection.isVideoMirroringSupported { connection.isVideoMirrored = false }  // viewers see the real way
+    if connection.isVideoMirroringSupported {
+      connection.automaticallyAdjustsVideoMirroring = false  // setting it by hand needs this off
+      connection.isVideoMirrored = false
+    }  // viewers see the real way
   }
 
   func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
