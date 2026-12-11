@@ -104,6 +104,7 @@ FEATURES = (
     "chat.parts",          # chat.received parts (words and emote pictures), badgeInfo, first
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
+    "source.standBy",      # source.standBy: the Stand By card on / off; phone.update paused shows it too
     "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
     "chat.checkNow",       # chat.checkNow: chats waiting for a stream to start look again now (phone Go Live)
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
@@ -1684,6 +1685,25 @@ class NativeApi:
         running.reload()
         return {"refreshed": source.name}
 
+    @action("source.standBy", "Show the joke \"Please Stand By\" card in place of a camera, capture card or phone "
+            "leaf, or take it down. The stream goes on; the camera stays open (its light stays on) so it comes back "
+            "at once. source.changed says when it changes (settings.stand_by).",
+            source="name or id", on="?true or false (default: switch it)")
+    def source_stand_by(self, data):
+        from sprigcast.app import stand_by_menu
+
+        source = self._source(data, "source")
+        if not stand_by_menu.can_stand_by(source):
+            raise ApiError("not_allowed", f"{source.name} isn't a camera, capture card or phone: it has no Stand By.",
+                           reason="kind")
+        on = _get(data, "on", bool, optional=True, default=None)
+        on = not stand_by_menu.is_on(source) if on is None else on
+        if on != stand_by_menu.is_on(source):
+            stand_by_menu.set_on(source, on)
+            log.info("leaf %s stand by %s (an app)", source.id, "on" if on else "off")
+            self.host.commit("sources")
+        return {"source": source.name, "on": on}
+
     # Undo, and several changes as one --------------------------------------------------------------
 
     @action("edit.undo", "Undo the last change to the garden (as Ctrl+Z in SprigCast).")
@@ -1897,7 +1917,8 @@ class NativeApi:
 
     @action("phone.update", "The companion app says how its phone is doing, when it changes (at most every 30 s): "
             "its battery, shown on the Phone leaf's pop-up.", code="the leaf's code (phone.cameras)",
-            battery="?{pct: 0-100, charging: true/false}")
+            battery="?{pct: 0-100, charging: true/false}",
+            paused="?true while the app's Privacy Pause is on: the leaf shows its Stand By card")
     def phone_update(self, data):
         from sprigcast.app import phone_camera
 
@@ -1911,7 +1932,15 @@ class NativeApi:
             if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
                 raise _bad("battery.pct is a number from 0 to 100.", field="battery")
             kept = (int(round(pct)), bool(charging))
-        phone_camera.server().note_status(code, kept)
+        paused = _get(data, "paused", bool, optional=True, default=None)
+        if paused is not None:
+            from sprigcast.render import stand_by_frames
+
+            if stand_by_frames.set_paused(code, paused):
+                log.info("phone leaf %s: the app %s (Stand By card %s)", code[:4] + "…",
+                         "paused" if paused else "goes on", "up" if paused else "down")
+        if battery is not None or paused is None:  # (a pause alone says nothing of the battery)
+            phone_camera.server().note_status(code, kept)
         return {}
 
     # phone.streamKeys asks waiting for the person at the PC: paired device key -> {"state", "at", "places", "card"}

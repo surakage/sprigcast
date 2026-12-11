@@ -81,6 +81,7 @@ from sprigcast.app.hotkeys import (
     SAVE_REPLAY,
     SCENE_PREFIX,
     GAME_PREFIX,
+    STAND_BY_PREFIX,
     MEDIA_PREFIX,
     SCREENSHOT,
     STATE_PREFIX,
@@ -12492,6 +12493,15 @@ class MainWindow(QMainWindow):
             plugin_hooks.run_hotkey(self.api, action, self._hotkey_note)
         elif action.startswith(GAME_PREFIX):
             self._game_grab(action[len(GAME_PREFIX):])
+        elif action.startswith(STAND_BY_PREFIX):
+            from sprigcast.app import stand_by_menu
+
+            source_id = action[len(STAND_BY_PREFIX):]
+            config = next((c for c in self.collection.sources if c.id == source_id), None)
+            if not stand_by_menu.can_stand_by(config):
+                return False
+            stand_by_menu.set_on(config, not stand_by_menu.is_on(config))
+            self._stand_by_changed(source_id)
         elif action.startswith(MEDIA_PREFIX):
             source_id, _, what = action[len(MEDIA_PREFIX):].rpartition(":")
             self.media_control(source_id, what)

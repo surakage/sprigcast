@@ -32,7 +32,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
-  - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
+  - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
@@ -1301,6 +1301,7 @@ The companion app says how its phone is doing, when it changes (at most every 30
 | --- | --- | --- | --- |
 | `code` | yes | string | the leaf's code (phone.cameras) |
 | `battery` | no | object | {pct: 0-100, charging: true/false} |
+| `paused` | no | boolean | true while the app's Privacy Pause is on: the leaf shows its Stand By card |
 
 ```json
 {"id": "1", "do": "phone.update", "code": "Name"}
@@ -1740,6 +1741,19 @@ Change some of a source's settings: text, a browser page's url, an image file, a
 
 ```json
 {"id": "1", "do": "source.set", "source": "Name", "settings": {}}
+```
+
+#### `source.standBy`
+
+Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down. The stream goes on; the camera stays open (its light stays on) so it comes back at once. source.changed says when it changes (settings.stand_by).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | yes | string | name or id |
+| `on` | no | boolean | true or false (default: switch it) |
+
+```json
+{"id": "1", "do": "source.standBy", "source": "Name"}
 ```
 
 #### `sources.list`
