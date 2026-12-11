@@ -81,7 +81,14 @@ void main() {
           'items': [
             for (final b in bound)
               {
-                'contentDetails': {'boundStreamId': b},
+                'id': 'w1',
+                'status': {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': false, 'lifeCycleStatus': 'ready'},
+                'contentDetails': {
+                  'boundStreamId': b,
+                  'latencyPreference': 'normal',
+                  'enableDvr': true,
+                  'monitorStream': {'enableMonitorStream': true, 'broadcastStreamDelayMs': 0},
+                },
               },
           ],
         };
@@ -103,9 +110,48 @@ void main() {
       final made = yt.sent[yt.asked.indexWhere((a) => a.startsWith('POST liveBroadcasts?part'))] as Map;
       expect((made['snippet'] as Map)['title'], 'Cozy Sloth Night');
       expect((made['status'] as Map)['privacyStatus'], 'public');
-      expect(made['contentDetails'], {'enableAutoStart': true, 'enableAutoStop': true});
+      expect((made['status'] as Map)['selfDeclaredMadeForKids'], false);
+      expect(made['contentDetails'], {
+        'enableAutoStart': true,
+        'enableAutoStop': true,
+        'enableDvr': true,
+        'latencyPreference': 'normal',
+      });
       expect(yt.asked.last, 'POST bind?id=b9&part=id&streamId=s1');
       expect((yt.sent.first as Map)['grant_type'], 'refresh_token');
+    });
+
+    test('a waiting stream keeps its own settings unless picked in Stream Details', () async {
+      final yt = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s1']));
+      await yt.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd');
+      expect(yt.asked.where((a) => a.startsWith('PUT liveBroadcasts')), isEmpty, reason: 'unlisted stays unlisted');
+      final picked = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s1']));
+      await picked.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd', madeForKids: true, latency: 'ultraLow');
+      final status = picked.sent[picked.asked.indexOf('PUT liveBroadcasts?part=status')] as Map;
+      expect(status['status'], {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': true});
+      final cd = picked.sent[picked.asked.indexOf('PUT liveBroadcasts?part=contentDetails')] as Map;
+      expect((cd['contentDetails'] as Map)['latencyPreference'], 'ultraLow');
+      expect((cd['contentDetails'] as Map)['enableDvr'], true);
+      expect((cd['contentDetails'] as Map)['monitorStream'], {
+        'enableMonitorStream': true,
+        'broadcastStreamDelayMs': 0,
+      });
+    });
+
+    test('a new stream takes the picked audience, delay and rewind', () async {
+      final yt = FakeYoutube(channel);
+      await yt.youtubeReady(
+        refresh: 'r',
+        key: 'aaaa-bbbb-cccc-dddd',
+        privacy: 'unlisted',
+        madeForKids: true,
+        latency: 'low',
+        dvr: false,
+      );
+      final made = yt.sent[yt.asked.indexWhere((a) => a.startsWith('POST liveBroadcasts?part'))] as Map;
+      expect(made['status'], {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': true});
+      expect((made['contentDetails'] as Map)['latencyPreference'], 'low');
+      expect((made['contentDetails'] as Map)['enableDvr'], false);
     });
 
     test('a typed title wins', () async {
