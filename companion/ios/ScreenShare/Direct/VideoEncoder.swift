@@ -199,6 +199,28 @@ final class VideoEncoder {
     return submit(out, time: time)
   }
 
+  /// Stand By card: [card] fitted whole into the picture being sent now, #0A0E0C around it. [last] is left alone.
+  func encodeCard(_ card: CIImage, time: Double) -> Bool {
+    guard session != nil, size != .zero, let pool = session.flatMap(VTCompressionSessionGetPixelBufferPool) else {
+      return false
+    }
+    var out: CVPixelBuffer?
+    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+    guard let out else { return false }
+    Self.tag709(out)
+    let box = CGRect(origin: .zero, size: size)
+    let c = card.extent
+    guard c.width > 0, c.height > 0 else { return false }
+    let fit = min(size.width / c.width, size.height / c.height)
+    var image = card.transformed(by: CGAffineTransform(translationX: -c.minX, y: -c.minY))
+    image = image.transformed(by: CGAffineTransform(scaleX: fit, y: fit))
+    image = image.transformed(
+      by: CGAffineTransform(translationX: (size.width - image.extent.width) / 2, y: (size.height - image.extent.height) / 2))
+    image = image.composited(over: CIImage(color: CIColor(red: 10 / 255, green: 14 / 255, blue: 12 / 255)).cropped(to: box))
+    context.render(image.cropped(to: box), to: out)
+    return submit(out, time: time)
+  }
+
   /// Privacy Pause: a plain dark picture (#0A0E0C) with [text] in the middle, at the size being sent now, in
   /// place of the real one ([last] keeps the real picture for when the pause ends). [turns]: the rotation note's
   /// quarter turns clockwise that SprigCast will apply (0 when the pictures are turned here), so the words are

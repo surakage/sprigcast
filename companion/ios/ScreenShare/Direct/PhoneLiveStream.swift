@@ -9,6 +9,7 @@
 //
 // Accurate words (project rule): "weak" and a lower quality only when a place really drops pictures; quality
 // steps back up after 30 calm seconds. A hot phone steps down too, and says so.
+import CoreImage
 import CoreMedia
 import Foundation
 import UIKit
@@ -209,6 +210,14 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
+      if self.paused, let card = self.card {
+        // Stand By: the card at the camera's own pace (players stay smooth), the phone's preview keeps the camera
+        self.lastVideo = ProcessInfo.processInfo.systemUptime
+        self.lastTime = time
+        self.video.previewOnly(pixels, orientation: orientation)
+        _ = self.video.encodeCard(card, time: time)
+        return
+      }
       if self.paused {
         // the plain picture goes out from everyTick (it only runs when no real picture came for 0.5 s, so
         // lastVideo must not move here: it did, and the stream got one plain frame then nothing, which froze and
@@ -266,6 +275,27 @@ final class PhoneLiveStream {
   }
 
   /// Pause: viewers see a dark picture, the sound keeps going.
+  /// Stand By card (camera pause): goes out in place of the camera at the normal frame rate, fitted into the stream
+  /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
+  private var card: CIImage?
+
+  func setCard(_ image: CIImage) {
+    work.async { [weak self] in self?.card = image }
+  }
+
+  /// A Stand By card from Dart's raw RGBA (premultiplied, top row first).
+  static func card(rgba: Data, width: Int, height: Int) -> CIImage? {
+    guard width > 0, height > 0, rgba.count >= width * height * 4,
+      let provider = CGDataProvider(data: rgba as CFData),
+      let image = CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
+        decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    else { return nil }
+    return CIImage(cgImage: image)
+  }
+
   func setPaused(_ on: Bool) {
     work.async { [weak self] in
       guard let self, self.paused != on else { return }
@@ -273,7 +303,11 @@ final class PhoneLiveStream {
       ShareLog.write(on ? "go live: picture paused" : "go live: picture back")
       self.video.keyframeNext()
       let time = self.nextStillTime()
-      _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      if on, let card = self.card {
+        _ = self.video.encodeCard(card, time: time)
+      } else {
+        _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      }
     }
   }
 
