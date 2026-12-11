@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/client.dart' show ApiError;
+import '../log.dart';
 import '../ui/theme.dart';
 import 'net_check.dart';
 import 'phone_live.dart';
@@ -674,6 +675,13 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
     });
     try {
       final got = await run.fetch(widget.place, saved: widget.setup.keys[widget.place]);
+      // Saved at once, even while the app is still behind the sign-in page or the sheet was closed (S26 2026-12-11:
+      // Twitch finished in 5 s while the app was paused and looked like it failed)
+      final s = widget.setup;
+      s.saveKey(widget.place, got.key, got.server != null && got.server != p.server ? got.server : null);
+      if (got.chat != null) s.setChatName(widget.place, got.chat!);
+      s.keepSignIn(widget.place, got.refresh);
+      PhoneLog.add('${widget.place} key: saved from sign-in');
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       setState(() {
@@ -684,7 +692,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
           ownServer = true;
           server.text = got.server!;
         }
-        fetched = (ok: true, words: 'Key Added From ${got.account}. Tap Save.');
+        fetched = (ok: true, words: 'Signed In As ${got.account}. Key Saved.');
       });
     } catch (e) {
       if (!mounted) return;

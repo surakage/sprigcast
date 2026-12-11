@@ -285,7 +285,8 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Key Added From cozysloth. Tap Save.'), findsOneWidget);
+      expect(find.text('Signed In As cozysloth. Key Saved.'), findsOneWidget);
+      expect(s.keys['kick'], 'sk_us-west-2_AbC123xyz', reason: 'saved at once, even if the sheet is never saved');
       expect(tester.widget<TextField>(find.byKey(const Key('chatName'))).controller!.text, 'cozysloth');
       final field = tester.widget<TextField>(find.byKey(const Key('keyField')));
       expect(field.controller!.text, 'sk_us-west-2_AbC123xyz');
