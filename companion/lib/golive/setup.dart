@@ -410,6 +410,10 @@ class GoLiveSetup extends StatelessWidget {
               ],
             ],
           ),
+          if (setup.on.contains('youtube') && setup.youtubeSignIn != null) ...[
+            SizedBox(height: 10),
+            _YoutubeTitle(setup: setup),
+          ],
           SizedBox(height: 10),
           Row(
             children: [
@@ -596,6 +600,9 @@ class KeySheet extends StatefulWidget {
 
 class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
   late final key = TextEditingController(text: widget.setup.keys[widget.place] ?? '');
+
+  /// The last sign-in here: YouTube's is kept on Save when its key is the one saved.
+  Fetched? signedIn;
   late final server = TextEditingController(text: widget.setup.servers[widget.place] ?? '');
   bool show = false, ownServer = false;
 
@@ -664,6 +671,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       setState(() {
+        signedIn = got;
         key.text = got.key;
         if (got.server != null && got.server != p.server) {
           ownServer = true;
@@ -699,22 +707,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
     if (got != null && got.trim().isNotEmpty) setState(() => key.text = got.trim());
   }
 
-  InputDecoration _box({Widget? suffix, String? hint}) => InputDecoration(
-    filled: true,
-    fillColor: Canopy.chrome,
-    hintText: hint,
-    hintStyle: TextStyle(color: Canopy.muted),
-    suffixIcon: suffix,
-    contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Canopy.accent, width: 1.5),
-    ),
-  );
+  InputDecoration _box({Widget? suffix, String? hint}) => goBox(suffix: suffix, hint: hint);
 
   Widget _label(String text) => Padding(
     padding: EdgeInsets.only(bottom: 6),
@@ -919,6 +912,9 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                           ? null
                           : () {
                               widget.setup.saveKey(widget.place, key.text, ownServer ? server.text : null);
+                              if (widget.place == 'youtube' && signedIn != null && key.text.trim() == signedIn!.key) {
+                                widget.setup.keepYoutubeSignIn(signedIn!.refresh);
+                              }
                               Navigator.pop(context);
                             },
                     ),
@@ -958,4 +954,51 @@ class _ScanKeyState extends State<_ScanKey> {
       ),
     );
   }
+}
+
+/// A Go Live text box (the key sheet's look).
+InputDecoration goBox({Widget? suffix, String? hint}) => InputDecoration(
+  filled: true,
+  fillColor: Canopy.chrome,
+  hintText: hint,
+  hintStyle: TextStyle(color: Canopy.muted),
+  suffixIcon: suffix,
+  contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+  enabledBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(color: Canopy.accent, width: 1.5),
+  ),
+);
+
+/// The title a YouTube stream made at Go Live gets. Shown only while YouTube is on with a phone sign-in.
+class _YoutubeTitle extends StatefulWidget {
+  const _YoutubeTitle({required this.setup});
+  final GoSetup setup;
+  @override
+  State<_YoutubeTitle> createState() => _YoutubeTitleState();
+}
+
+class _YoutubeTitleState extends State<_YoutubeTitle> {
+  late final text = TextEditingController(text: widget.setup.title);
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: const Key('youtubeTitle'),
+    controller: text,
+    maxLength: 100,
+    textCapitalization: TextCapitalization.sentences,
+    style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+    decoration: goBox(hint: 'YouTube Title (Empty = Your Last One)').copyWith(counterText: ''),
+    onChanged: widget.setup.setTitle,
+  );
 }

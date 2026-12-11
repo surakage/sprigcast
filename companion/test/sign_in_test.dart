@@ -24,8 +24,117 @@ class FakeSignIn extends KeySignIn {
   Future<Fetched> fetch(String place, {String? saved}) => answer(place);
 }
 
+/// YouTube for youtubeReady: answers each call from [reply] and keeps what was asked.
+class FakeYoutube extends KeySignIn {
+  FakeYoutube(this.reply);
+  final Map<String, dynamic> Function(String method, String url, Object? json) reply;
+  final asked = <String>[];
+  final sent = <Object?>[];
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    Uri url, {
+    Map<String, String>? form,
+    Object? json,
+    String? token,
+    Map<String, String> headers = const {},
+    required String who,
+  }) async {
+    asked.add('$method ${url.path.split('/').last}${url.query.isEmpty ? '' : '?${url.query}'}');
+    sent.add(json ?? form);
+    return {'_status': 200, ...reply(method, '$url', json)};
+  }
+}
+
+Map<String, dynamic> ytStream(String id, String key) => {
+  'id': id,
+  'cdn': {
+    'ingestionInfo': {'streamName': key},
+  },
+};
+
 void main() {
   setUpAll(loadFonts);
+
+  group('Go Live sets up YouTube', () {
+    Map<String, dynamic> channel(String method, String url, Object? json, {List bound = const []}) {
+      if (url.contains('sign') || url.endsWith('/token')) return {'access_token': 'at'};
+      if (url.contains('liveStreams')) {
+        return {
+          'items': [ytStream('s1', 'aaaa-bbbb-cccc-dddd'), ytStream('s2', 'k2')],
+        };
+      }
+      if (url.contains('broadcastStatus=completed')) {
+        return {
+          'items': [
+            {
+              'snippet': {'title': 'Old', 'actualEndTime': '2026-12-01T00:00:00Z'},
+            },
+            {
+              'snippet': {'title': 'Cozy Sloth Night', 'actualEndTime': '2026-12-09T00:00:00Z'},
+            },
+          ],
+        };
+      }
+      if (url.contains('liveBroadcasts?') && method == 'GET') {
+        return {
+          'items': [
+            for (final b in bound)
+              {
+                'contentDetails': {'boundStreamId': b},
+              },
+          ],
+        };
+      }
+      if (url.contains('bind')) return {};
+      if (method == 'POST') return {'id': 'b9'};
+      return {};
+    }
+
+    test('a stream already waiting on the key: nothing made', () async {
+      final yt = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s1']));
+      expect(await yt.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'), 'waiting');
+      expect(yt.asked.where((a) => a.startsWith('POST liveBroadcasts')), isEmpty);
+    });
+
+    test('nothing waiting: makes one with the last title, auto start, bound to the key', () async {
+      final yt = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s2']));
+      expect(await yt.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'), 'made');
+      final made = yt.sent[yt.asked.indexWhere((a) => a.startsWith('POST liveBroadcasts?part'))] as Map;
+      expect((made['snippet'] as Map)['title'], 'Cozy Sloth Night');
+      expect((made['status'] as Map)['privacyStatus'], 'public');
+      expect(made['contentDetails'], {'enableAutoStart': true, 'enableAutoStop': true});
+      expect(yt.asked.last, 'POST bind?id=b9&part=id&streamId=s1');
+      expect((yt.sent.first as Map)['grant_type'], 'refresh_token');
+    });
+
+    test('a typed title wins', () async {
+      final yt = FakeYoutube(channel);
+      await yt.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd', title: '  Phone Stream ');
+      final made = yt.sent[yt.asked.indexWhere((a) => a.startsWith('POST liveBroadcasts?part'))] as Map;
+      expect((made['snippet'] as Map)['title'], 'Phone Stream');
+    });
+
+    test('a key that is not on the channel, or a sign-in that ran out, says so', () async {
+      final other = FakeYoutube(channel);
+      await expectLater(other.youtubeReady(refresh: 'r', key: 'zzzz'), throwsA(isA<SignInProblem>()));
+      final out = FakeYoutube((m, u, j) => u.endsWith('/token') ? {'error': 'invalid_grant'} : channel(m, u, j));
+      await expectLater(
+        out.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'),
+        throwsA(predicate((e) => '$e'.contains('Sign in to YouTube again'))),
+      );
+    });
+
+    test('a new key forgets the YouTube sign-in', () {
+      FlutterSecureStorage.setMockInitialValues({});
+      final s = GoSetup()..saveKey('youtube', 'aaaa-bbbb-cccc-dddd', null);
+      s.keepYoutubeSignIn('r');
+      s.saveKey('youtube', 'aaaa-bbbb-cccc-dddd', null);
+      expect(s.youtubeSignIn, 'r');
+      s.saveKey('youtube', 'eeee-ffff-gggg-hhhh', null);
+      expect(s.youtubeSignIn, isNull);
+    });
+  });
 
   test('PKCE challenge is the S256 of the verifier, like the PC', () {
     final (verifier, challenge) = pkcePair();
@@ -121,7 +230,12 @@ void main() {
       await tester.tap(find.byKey(const Key('signInKey')));
       await tester.pump();
       expect(find.text('Waiting for Kick…'), findsOneWidget);
-      waiting.complete((key: 'sk_us-west-2_AbC123xyz', server: 'rtmps://example.kick/app', account: 'cozysloth'));
+      waiting.complete((
+        key: 'sk_us-west-2_AbC123xyz',
+        server: 'rtmps://example.kick/app',
+        account: 'cozysloth',
+        refresh: null,
+      ));
       await tester.pump();
       await tester.pump();
       expect(find.text('Key Added From cozysloth. Tap Save.'), findsOneWidget);
