@@ -370,6 +370,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
     "phone.log": [("saved", "integer", "how many lines were kept")],
+    "phone.streamKeys": [("waiting", "boolean", "the PC is still asking the person: ask again in 2 s"),
+                         ("places", "array", ("after Send: {place, service (twitch, youtube or kick), name, "
+                                              "shape, server, key} for each place with a saved key"))],
     "phone.cameras": [("cameras", "array", "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a "
                                          "home network), code (the leaf's code: phone.keyframe and phone.health name it), "
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
@@ -447,6 +450,7 @@ ERROR_CODES: dict[str, str] = {
     "places_differ": "stream.start was given places and the places switched on aren't exactly those: nothing "
                      "started; places lists the ones switched on.",
     "plugin_missing": "The action comes with a store plugin that isn't added; the message names it.",
+    "declined": "The person at the PC said no (Don't Send), or no one answered in time: nothing was sent.",
     "failed": "Something went wrong inside SprigCast.",
 }
 
@@ -462,6 +466,7 @@ ERROR_REASONS: dict[str, str] = {
     "not_mine": "Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one.",
     "needs_affiliate": "The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions).",
     "missing_scope": "The sign-in is missing a permission; scope names it, and Settings → Stream reconnects.",
+    "not_paired": "Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in.",
 }
 
 CLOSE_CODES: dict[int, str] = {

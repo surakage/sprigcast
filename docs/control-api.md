@@ -101,6 +101,7 @@ Error codes:
 | `doctor_warnings` | going live or recording would have asked first (the Stream doctor, low space): nothing started; `warnings` lists why, and `force: true` goes ahead |
 | `places_differ` | stream.start was given `places` and the places switched on aren't exactly those: nothing started; `places` lists the ones switched on |
 | `plugin_missing` | the action comes with a store plugin that isn't added; the message names it |
+| `declined` | the person at the PC said no (Don't Send), or no one answered in time: nothing was sent |
 | `failed` | something went wrong inside SprigCast |
 
 These codes are never renamed; new ones may be added. `app.actions` returns every action with its fields, so a plugin can build its menus from it.
@@ -490,6 +491,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `phone.log` | Save the companion app's log lines on this PC, so reports and opt-in log sharing carry them with the PC's logs. One rolling file per paired device (`phone-<name>.log`, about 1 MB plus one older copy) in SprigCast's logs folder; lines are cleaned again with the PC's privacy rules. Answers `saved`. | `lines` (up to 500, each up to 2000 characters), `all` (optional: a whole Send Logs Now batch) |
+| `phone.streamKeys` | The companion app asks for the stream keys saved in SprigCast, to go live from the phone. Only a paired device can ask (`not_allowed`, reason `not_paired`, otherwise). The first call shows **Send Your Stream Keys?** on the PC and answers `waiting`; ask again every 2 seconds. After Send it answers `places`: `{place, service, name, shape, server, key}` for each Twitch, YouTube and Kick place with a saved key (a sign-in-only place has none). Don't Send, or no answer in 60 seconds, answers `declined`. Keys are never written to the logs. | none |
 | `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery, onAir, bloom}], plus `pcId`, `usb` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `bloom` is the bloom it shows in: the one on air, else the first holding it (left out when none). `url` is the phone's page (https on the home network, empty without one). | |
 | `phone.thumb` | A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards: `jpeg` (base64), `width`, `height`. Ask while the card is on screen, at most every 10 s. | `code` (the leaf's pairing code), `maxSide` (optional, 32-480, default 160) |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |

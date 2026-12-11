@@ -182,6 +182,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `actions.rewards` | `rewards.list`, and `reward.pause`, `reward.resume`, `reward.toggle` for rewards SprigCast made; `rewardId` |
 | `events.alert` | Event groups `alert` (follows, subs, cheers, raids, redemptions from plugins) and `chat` (chat lines, only when asked for by name) |
 | `phone.log` | `phone.log` {`lines`, `all`} keeps the companion app's log lines with the PC's logs (reports, log sharing) |
+| `phone.streamKeys` | `phone.streamKeys`: a paired phone gets the saved stream keys after Send on the PC |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |
 | `events.chat` | Events `chat.received`, `chat.deleted`, `chat.cleared` (group `chat`, asked for by name), `chat.recent`, and the phone chat page at `/phone` |
 | `chat.parts` | `chat.received` has `parts` (words and emote pictures), `badgeInfo` and `first` |

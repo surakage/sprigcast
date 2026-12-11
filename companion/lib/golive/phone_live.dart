@@ -15,7 +15,8 @@ class GoPlace {
 }
 
 const goPlaces = [
-  GoPlace('twitch', 'Twitch', 'rtmp://live.twitch.tv/app'),
+  // RTMPS (Twitch's global ingest, url_template_secure in ingest.twitch.tv/ingests): keys and video stay encrypted
+  GoPlace('twitch', 'Twitch', 'rtmps://ingest.global-contribute.live-video.net:443/app'),
   GoPlace('youtube', 'YouTube', 'rtmps://a.rtmps.youtube.com:443/live2'),
   GoPlace('kick', 'Kick', 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/'),
 ];
@@ -155,7 +156,9 @@ class GoSetup extends ChangeNotifier {
       final id = '${p['service'] ?? ''}'.toLowerCase();
       final key = '${p['key'] ?? ''}'.trim();
       if (key.isEmpty || !goPlaces.any((g) => g.id == id) || !taken.add(id)) continue;
-      final server = '${p['server'] ?? ''}'.trim();
+      var server = '${p['server'] ?? ''}'.trim();
+      // the PC's plain Twitch default: use the phone's encrypted one instead
+      if (server.startsWith('rtmp://live.twitch.tv')) server = '';
       saveKey(id, key, server.isEmpty ? null : server);
       got++;
     }
