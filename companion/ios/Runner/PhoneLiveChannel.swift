@@ -326,6 +326,18 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
 
   /// On [queue]. Nil when ready, else words for the user.
   private func setUp() -> String? {
+    // The mic through iOS's own voice processing (as FaceTime does): it takes out keyboard clicks, fans and room
+    // noise far better than a gate, and lets Control Center's Mic Mode (Voice Isolation) work for this app.
+    let audioSession = AVAudioSession.sharedInstance()
+    do {
+      try audioSession.setCategory(.playAndRecord, mode: .videoChat, options: [.defaultToSpeaker, .allowBluetooth])
+      try audioSession.setActive(true)
+      session.automaticallyConfiguresApplicationAudioSession = false
+      session.usesApplicationAudioSession = true
+      PhoneLog.write("go live: mic with iOS voice processing (video chat mode)")
+    } catch {
+      PhoneLog.write("go live: voice processing not available (\(error.localizedDescription)), plain mic")
+    }
     session.beginConfiguration()
     defer { session.commitConfiguration() }
     session.sessionPreset = max(plan.width, plan.height) > 1280 ? .hd1920x1080 : .hd1280x720
