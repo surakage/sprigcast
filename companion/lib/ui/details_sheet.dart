@@ -75,16 +75,25 @@ class StreamDetails {
 }
 
 class DetailsSheet extends StatefulWidget {
-  const DetailsSheet({super.key, required this.ask, this.platform = 'twitch'});
+  const DetailsSheet({super.key, required this.ask, this.platform = 'twitch', this.platforms, this.onNext});
   final Ask ask;
   final String platform;
+
+  /// The places to show (default all three); Go Live On Phone shows only the signed-in ones.
+  final List<(String, String)>? platforms;
+
+  /// Go Live On Phone's step (user 2026-12-11): a Next button under Save (it saves what changed first), and no
+  /// handle or Close.
+  final VoidCallback? onNext;
 
   @override
   State<DetailsSheet> createState() => DetailsSheetState();
 }
 
 class DetailsSheetState extends State<DetailsSheet> {
-  late String platform = widget.platform;
+  late String platform = widget.platforms?.first.$1 ?? widget.platform;
+  List<(String, String)> get _platforms => widget.platforms ?? detailsPlatforms;
+  bool nexting = false;
   final Map<String, StreamDetails> loaded = {};
   final Map<String, String> problem = {};
   bool loading = false, saving = false;
@@ -126,6 +135,24 @@ class DetailsSheetState extends State<DetailsSheet> {
 
   String get _name => detailsPlatforms.firstWhere((p) => p.$1 == platform).$2;
 
+  /// Next: what changed on each loaded place is saved first; a place that didn't save stays on screen.
+  Future<void> _next() async {
+    setState(() => nexting = true);
+    for (final MapEntry(key: which, value: d) in loaded.entries.toList()) {
+      if (d.changes().isEmpty) continue;
+      if (which != platform) setState(() => platform = which);
+      await _save(d);
+      if (!mounted) return;
+      if (result?.ok != true) {
+        setState(() => nexting = false);
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => nexting = false);
+    widget.onNext!();
+  }
+
   Future<void> _load(String which, {bool again = false}) async {
     if (loaded.containsKey(which) && !again) return;
     setState(() {
@@ -140,6 +167,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     } catch (e) {
       if (!mounted) return;
       problem[which] = words(e, detailsPlatforms.firstWhere((p) => p.$1 == which).$2);
+      PhoneLog.add('details: $which not read: ${problem[which]}');
     }
     if (mounted) setState(() => loading = false);
   }
@@ -306,14 +334,16 @@ class DetailsSheetState extends State<DetailsSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 5,
-                  decoration: BoxDecoration(color: Canopy.edge, borderRadius: BorderRadius.circular(3)),
+              if (widget.onNext == null) ...[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 5,
+                    decoration: BoxDecoration(color: Canopy.edge, borderRadius: BorderRadius.circular(3)),
+                  ),
                 ),
-              ),
-              SizedBox(height: 10),
+                SizedBox(height: 10),
+              ],
               Row(
                 children: [
                   const HeaderDisc(fill: Canopy.edit, icon: Icons.edit_rounded, iconColor: Color(0xFF2B2405), size: 34),
@@ -324,16 +354,16 @@ class DetailsSheetState extends State<DetailsSheet> {
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: Canopy.text),
-                  ),
+                  if (widget.onNext == null)
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, color: Canopy.text),
+                    ),
                 ],
               ),
               gap,
-              GoPick(options: detailsPlatforms, value: platform, onChanged: _pick),
-              gap,
+              if (_platforms.length > 1) ...[GoPick(options: _platforms, value: platform, onChanged: _pick), gap],
               if (why != null) ...[
                 _note(why, bad: true, key: const Key('detailsProblem')),
                 SizedBox(height: 10),
@@ -345,6 +375,16 @@ class DetailsSheetState extends State<DetailsSheet> {
                 )
               else
                 ..._form(d, gap),
+              if (widget.onNext != null) ...[
+                gap,
+                CanopyButton.job(
+                  Canopy.apply,
+                  key: const Key('detailsNext'),
+                  icon: Icons.arrow_forward_rounded,
+                  label: nexting ? 'Saving…' : 'Next: Ready Check',
+                  onTap: nexting || saving ? null : _next,
+                ),
+              ],
             ],
           ),
         ),

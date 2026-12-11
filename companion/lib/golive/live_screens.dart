@@ -15,8 +15,11 @@ import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'net_check.dart';
+import '../ui/details_sheet.dart' show Ask, DetailsSheet, detailsPlatforms;
+import '../log.dart';
 import '../ui/event_look.dart';
 import 'own_chat.dart';
+import 'phone_details.dart';
 import 'phone_live.dart';
 import 'setup.dart';
 
@@ -104,11 +107,63 @@ class GoLivePage extends StatelessWidget {
   }
 }
 
-Future<void> openReadyCheck(BuildContext context, {CompanionModel? model}) => Navigator.of(context).push(
-  MaterialPageRoute(
+/// Next on the setup: the Stream Details step first when a picked place is signed in on the phone (user 2026-12-11:
+/// change the title, tags, description and category there), then the Ready Check.
+Future<void> openReadyCheck(BuildContext context, {CompanionModel? model, PhoneDetails? details}) {
+  final ready = MaterialPageRoute<void>(
     builder: (_) => ReadyCheck(setup: goSetup, live: phoneLive, model: model),
-  ),
-);
+  );
+  final places = goSetup.detailsPlaces;
+  if (places.isEmpty) return Navigator.of(context).push(ready);
+  PhoneLog.add('go live: stream details for ${places.join(', ')}');
+  final phone = details ?? PhoneDetails(goSetup);
+  return Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (context) => DetailsStep(
+        ask: phone.ask,
+        places: places,
+        model: model,
+        onNext: () => Navigator.of(context).pushReplacement(ready),
+      ),
+    ),
+  );
+}
+
+/// The Stream Details step: the Live tab's sheet as a page, only the signed-in places, Next to the Ready Check.
+class DetailsStep extends StatelessWidget {
+  const DetailsStep({super.key, required this.ask, required this.places, required this.onNext, this.model});
+  final Ask ask;
+  final List<String> places;
+  final VoidCallback onNext;
+  final CompanionModel? model;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Column(
+        children: [
+          GoHeader('Go Live On Phone', model: model),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: DetailsSheet(
+                  ask: ask,
+                  platforms: [
+                    for (final p in detailsPlatforms)
+                      if (places.contains(p.$1)) p,
+                  ],
+                  onNext: onNext,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 String _places(List<GoPlace> places) => switch (places.length) {
   0 => '',

@@ -1,0 +1,215 @@
+// Stream Details for Go Live On Phone (user 2026-12-11): the step between Next and the Ready Check. It answers the
+// same three asks the linked PC answers for the Live tab's sheet (details.get / details.set / details.categories,
+// ui/details_sheet.dart), but with the phone's own kept sign-ins, so the one sheet serves both:
+// - Twitch: helix channels (title, category, tags), with channel:manage:broadcast from Sign In and Get My Key.
+// - Kick: public/v1/channels (stream_title, category_id, custom_tags), with channel:write.
+// - YouTube: kept on the phone and sent when Go Live sets up the YouTube stream (KeySignIn.youtubeReady), since a
+//   phone stream may not have a YouTube stream waiting yet.
+// Limits as on the PC's card (output/stream_details.py): titles Twitch 140, YouTube 100, Kick 100; Twitch 10 tags of
+// 25 letters; YouTube 500 letters of tags.
+import 'dart:async';
+
+import '../log.dart';
+import 'phone_live.dart';
+import 'sign_in.dart';
+
+const youtubeVideoCategories = {
+  '1': 'Film & Animation', '2': 'Autos & Vehicles', '10': 'Music', '15': 'Pets & Animals', '17': 'Sports', //
+  '19': 'Travel & Events', '20': 'Gaming', '22': 'People & Blogs', '23': 'Comedy', '24': 'Entertainment', //
+  '25': 'News & Politics', '26': 'Howto & Style', '27': 'Education', '28': 'Science & Technology', //
+  '29': 'Nonprofits & Activism',
+};
+
+class PhoneDetails {
+  PhoneDetails(this.setup, {KeySignIn Function()? signIn}) : _signIn = signIn ?? KeySignIn.new;
+  final GoSetup setup;
+  final KeySignIn Function() _signIn;
+  final _tokens = <String, (String, DateTime)>{};
+  String? _twitchId;
+
+  static const _helix = 'https://api.twitch.tv/helix';
+  static const _kick = 'https://api.kick.com/public/v1';
+
+  /// The same shape as the PC's Control API asks, for DetailsSheet's [Ask].
+  Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}]) async {
+    final place = '${data['platform'] ?? ''}';
+    switch (action) {
+      case 'details.get':
+        return _get(place);
+      case 'details.set':
+        await _set(place, data);
+        PhoneLog.add('details: saved on $place from the phone (${data.keys.where((k) => k != 'platform').join(', ')})');
+        return _get(place);
+      case 'details.categories':
+        return {'categories': await _search(place, '${data['query'] ?? ''}')};
+    }
+    throw SignInProblem('Not on the phone: $action');
+  }
+
+  Future<String> _token(String place) async {
+    final kept = _tokens[place];
+    if (kept != null && DateTime.now().isBefore(kept.$2)) return kept.$1;
+    final refresh = setup.signInFor(place);
+    if (refresh == null) throw SignInProblem('Sign in to ${_name(place)} under Places first.');
+    final token = await _signIn().access(place, refresh, rotated: (next) => setup.keepSignIn(place, next));
+    _tokens[place] = (token, DateTime.now().add(const Duration(minutes: 30)));
+    return token;
+  }
+
+  static String _name(String place) => switch (place) {
+    'twitch' => 'Twitch',
+    'kick' => 'Kick',
+    _ => 'YouTube',
+  };
+
+  /// One call to the place; a refused one says what to do.
+  Future<Map<String, dynamic>> _call(String place, String method, String url, {Object? json}) async {
+    final token = await _token(place);
+    final r = await _signIn().send(
+      method,
+      Uri.parse(url),
+      token: token,
+      json: json,
+      headers: place == 'twitch' ? const {'Client-Id': twitchClientId} : const {},
+      who: _name(place),
+    );
+    final status = r['_status'] as int? ?? 200;
+    if (status == 401 || status == 403) {
+      _tokens.remove(place);
+      throw SignInProblem(
+        '${_name(place)} needs one more permission to change these. Tap ${_name(place)} under Places, '
+        'Sign In again and allow it.',
+      );
+    }
+    if (status >= 300) {
+      final e = r['message'] ?? r['error'] ?? 'error $status';
+      throw SignInProblem('${_name(place)} said: $e');
+    }
+    return r;
+  }
+
+  Future<String> _twitchUser() async {
+    if (_twitchId != null) return _twitchId!;
+    final me = ((await _call('twitch', 'GET', '$_helix/users'))['data'] as List?)?.whereType<Map>().firstOrNull;
+    final id = '${me?['id'] ?? ''}';
+    if (id.isEmpty) throw SignInProblem("Twitch didn't return your account.");
+    return _twitchId = id;
+  }
+
+  Future<Map> _kickChannel() async {
+    final r = await _call('kick', 'GET', '$_kick/channels');
+    final c = (r['data'] as List?)?.whereType<Map>().firstOrNull;
+    if (c == null) throw SignInProblem("Kick didn't return your channel.");
+    return c;
+  }
+
+  Future<Map<String, dynamic>> _get(String place) async {
+    switch (place) {
+      case 'twitch':
+        final id = await _twitchUser();
+        final c =
+            ((await _call('twitch', 'GET', '$_helix/channels?broadcaster_id=$id'))['data'] as List?)
+                ?.whereType<Map>()
+                .firstOrNull ??
+            const {};
+        final game = '${c['game_id'] ?? ''}';
+        return {
+          'title': '${c['title'] ?? ''}',
+          'category': game.isEmpty || game == '0' ? null : {'id': game, 'name': '${c['game_name'] ?? ''}'},
+          'tags': [for (final t in (c['tags'] as List? ?? const [])) '$t'],
+          'limits': {'title': 140, 'tags': 10, 'tagLength': 25},
+          'canTags': true,
+        };
+      case 'kick':
+        final c = await _kickChannel();
+        final cat = c['category'] is Map ? c['category'] as Map : const {};
+        final stream = c['stream'] is Map ? c['stream'] as Map : const {};
+        final named = '${cat['name'] ?? ''}'.isNotEmpty; // Kick sends an empty category while you're offline
+        return {
+          'title': '${c['stream_title'] ?? ''}',
+          'category': named ? {'id': '${cat['id']}', 'name': '${cat['name']}'} : null,
+          'tags': [for (final t in (stream['custom_tags'] as List? ?? c['custom_tags'] as List? ?? const [])) '$t'],
+          'limits': {'title': 100},
+          'canTags': true,
+        };
+      default:
+        return {
+          'title': setup.title,
+          'description': setup.ytDescription ?? '',
+          'privacy': setup.ytPrivacy,
+          'videoCategoryId': setup.ytCategory.isEmpty ? '20' : setup.ytCategory,
+          'videoCategories': [
+            for (final e in youtubeVideoCategories.entries) {'id': e.key, 'name': e.value},
+          ],
+          'tags': setup.ytTags,
+          'limits': {'title': 100, 'tagLetters': 500},
+          'canTags': true,
+          'note': 'YouTube gets these when you go live.',
+        };
+    }
+  }
+
+  Future<void> _set(String place, Map<String, dynamic> d) async {
+    List<String>? tags() => d['tags'] is List ? [for (final t in d['tags'] as List) '$t'] : null;
+    switch (place) {
+      case 'twitch':
+        final id = await _twitchUser();
+        await _call(
+          'twitch',
+          'PATCH',
+          '$_helix/channels?broadcaster_id=$id',
+          json: {
+            if (d['title'] != null) 'title': '${d['title']}',
+            if (d.containsKey('categoryId')) 'game_id': '${d['categoryId']}'.isEmpty ? '0' : '${d['categoryId']}',
+            'tags': ?tags(),
+          },
+        );
+      case 'kick':
+        final cat = '${d['categoryId'] ?? ''}';
+        await _call(
+          'kick',
+          'PATCH',
+          '$_kick/channels',
+          json: {
+            if (d['title'] != null) 'stream_title': '${d['title']}',
+            if (cat.isNotEmpty && int.tryParse(cat) != null) 'category_id': int.parse(cat),
+            'custom_tags': ?tags(),
+          },
+        );
+      default:
+        setup.setYoutubeDetails(
+          title: d['title'] != null ? '${d['title']}' : setup.title,
+          description: d['description'] != null ? '${d['description']}' : setup.ytDescription,
+          privacy: d['privacy'] as String?,
+          category: d['videoCategoryId'] as String?,
+          tags: tags(),
+        );
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _search(String place, String query) async {
+    final q = Uri.encodeQueryComponent(query.trim());
+    if (q.isEmpty) return const [];
+    if (place == 'twitch') {
+      final r = await _call('twitch', 'GET', '$_helix/search/categories?query=$q&first=12');
+      return [
+        for (final c in (r['data'] as List? ?? const []).whereType<Map>()) {'id': '${c['id']}', 'name': '${c['name']}'},
+      ];
+    }
+    if (place == 'kick') {
+      Map<String, dynamic> r;
+      try {
+        r = await _call('kick', 'GET', '$_kick/categories?q=$q');
+      } on SignInProblem {
+        r = await _call('kick', 'GET', 'https://api.kick.com/public/v2/categories?name=$q&limit=12');
+      }
+      var found = r['data'];
+      if (found is Map) found = found['categories'] ?? found['data'];
+      return [
+        for (final c in (found is List ? found : const []).whereType<Map>())
+          if (c['id'] != null && c['name'] != null) {'id': '${c['id']}', 'name': '${c['name']}'},
+      ].take(12).toList();
+    }
+    return const [];
+  }
+}

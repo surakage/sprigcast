@@ -66,6 +66,56 @@ class GoSetup extends ChangeNotifier {
   /// The title a YouTube stream made at Go Live gets ('' = your last stream's).
   String title = '';
 
+  /// Twitch's and Kick's kept sign-ins (refresh tokens): the Stream Details step reads and changes the channel's
+  /// title, category and tags with them (user 2026-12-11). YouTube's is [youtubeSignIn].
+  final Map<String, String> signIns = {};
+
+  /// YouTube's details from the Stream Details step, sent when Go Live sets up the YouTube stream. Null description:
+  /// leave YouTube's as it is.
+  String? ytDescription;
+  String ytPrivacy = 'public';
+  String ytCategory = '';
+  List<String> ytTags = [];
+
+  /// The kept sign-in for [place], or null.
+  String? signInFor(String place) => place == 'youtube' ? youtubeSignIn : signIns[place];
+
+  /// Picked places that are signed in on the phone: the ones the Stream Details step shows.
+  List<String> get detailsPlaces => [
+    for (final p in picked)
+      if (signInFor(p.id) != null) p.id,
+  ];
+
+  /// Keep (or with null forget) a place's sign-in.
+  void keepSignIn(String place, String? refresh) {
+    if (place == 'youtube') return keepYoutubeSignIn(refresh);
+    if (refresh == null) {
+      signIns.remove(place);
+    } else {
+      signIns[place] = refresh;
+    }
+    _keep('golive.signin.$place', refresh);
+  }
+
+  void setYoutubeDetails({
+    required String title,
+    String? description,
+    String? privacy,
+    String? category,
+    List<String>? tags,
+  }) {
+    setTitle(title);
+    ytDescription = description;
+    _keep('golive.yt.description', description);
+    if (privacy != null) _keep('golive.yt.privacy', ytPrivacy = privacy);
+    if (category != null) _keep('golive.yt.category', ytCategory = category);
+    if (tags != null) {
+      ytTags = tags;
+      _keep('golive.yt.tags', tags.isEmpty ? null : tags.join('\n'));
+    }
+    notifyListeners();
+  }
+
   /// The Stand By card a camera pause shows (stand_by.dart): a style id or Surprise Me, and its bottom line:
   /// 'joke' (a new joke each pause), 'own' ([standByOwn]) or 'none'.
   String standByStyle = surprise;
@@ -105,6 +155,14 @@ class GoSetup extends ChangeNotifier {
         if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
       youtubeSignIn = all['golive.youtube.signin'];
+      for (final p in const ['twitch', 'kick']) {
+        final r = all['golive.signin.$p'];
+        if (r != null && r.isNotEmpty && keys.containsKey(p)) signIns[p] = r;
+      }
+      ytDescription = all['golive.yt.description'];
+      ytPrivacy = all['golive.yt.privacy'] ?? 'public';
+      ytCategory = all['golive.yt.category'] ?? '';
+      ytTags = (all['golive.yt.tags'] ?? '').split('\n').where((t) => t.isNotEmpty).toList();
       title = all['golive.title'] ?? '';
       final style = all['golive.standby.style'] ?? surprise;
       standByStyle = style == surprise || standByStyles.contains(style) ? style : surprise;
@@ -191,7 +249,8 @@ class GoSetup extends ChangeNotifier {
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
   void saveKey(String place, String key, String? server) {
     final k = key.trim();
-    if (place == 'youtube' && k != keys[place]) keepYoutubeSignIn(null); // another key: the sign-in went with the old
+    // another key: the sign-in went with the old one
+    if (k != keys[place] && signInFor(place) != null) keepSignIn(place, null);
     if (k.isEmpty) {
       keys.remove(place);
       on.remove(place);
@@ -512,7 +571,15 @@ class PhoneLive extends ChangeNotifier {
     if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
     try {
       final did = await _signIn()
-          .youtubeReady(refresh: signIn, key: key, title: setup.title)
+          .youtubeReady(
+            refresh: signIn,
+            key: key,
+            title: setup.title,
+            privacy: setup.ytPrivacy,
+            description: setup.ytDescription,
+            tags: setup.ytTags,
+            category: setup.ytCategory,
+          )
           .timeout(const Duration(seconds: 20));
       PhoneLog.add('go live: youtube $did');
       return did == 'made' ? 'YouTube Stream Set Up' : null;
