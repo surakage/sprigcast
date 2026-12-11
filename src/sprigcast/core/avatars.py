@@ -69,6 +69,17 @@ def want(event) -> None:
     workers.run(_fetch, event, key, name="profile picture")
 
 
+def want_known(platform: str, user_id: str, name: str) -> None:
+    """A viewer already on a card from before (a saved leaderboard: Roll Call's top three, First Five's places, the
+    Fan Crown holder) whose picture this run hasn't read yet (user 2026-12-11: "make sure the profile pictures from
+    the redeemer is actually shown"). Once per viewer a run, like want()."""
+    from types import SimpleNamespace
+
+    if user_id or name:
+        want(SimpleNamespace(platform=platform or "twitch", user_id=str(user_id or ""), user=str(name or ""),
+                             picture="", test=False))
+
+
 def _url(event) -> str:
     url = str(getattr(event, "picture", "") or "")
     if url or (event.platform or "twitch") != "twitch":
