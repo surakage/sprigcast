@@ -144,6 +144,10 @@ object PhoneLive {
             standByCard?.let { try { drawing.standBy(it) } catch (_: Exception) {} }
             outs = places.map { p ->
                 RtmpOut(p["name"] ?: "Place", p["server"] ?: "", p["key"] ?: "") { o, state, words ->
+                    // a place that just connected waits for a keyframe: ask for one now, not at the next 2 s mark
+                    if (state == "live") try {
+                        video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+                    } catch (_: Exception) {}
                     main.post { onEvent?.invoke("place", mapOf("name" to o.name, "state" to state, "words" to words)) }
                 }
             }
