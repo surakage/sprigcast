@@ -1379,6 +1379,10 @@
       "about": "The action comes with a store plugin that isn't added; the message names it."
     },
     {
+      "code": "declined",
+      "about": "The person at the PC said no (Don't Send), or no one answered in time: nothing was sent."
+    },
+    {
       "code": "failed",
       "about": "Something went wrong inside SprigCast."
     }
@@ -1427,6 +1431,10 @@
     {
       "reason": "missing_scope",
       "about": "The sign-in is missing a permission; scope names it, and Settings \u2192 Stream reconnects."
+    },
+    {
+      "reason": "not_paired",
+      "about": "Only a paired device (Settings \u2192 Connections) may ask this, not a web link or password sign-in."
     }
   ],
   "closeCodes": [
@@ -1509,6 +1517,7 @@
     "chat.moderate",
     "chat.pin",
     "chat.status",
+    "phone.streamKeys",
     "phone.log",
     "sound.musicMode",
     "item.transition",
@@ -5259,6 +5268,26 @@
           "name": "saved",
           "type": "integer",
           "about": "how many lines were kept"
+        }
+      ]
+    },
+    {
+      "name": "phone.streamKeys",
+      "group": "phone",
+      "about": "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "waiting",
+          "type": "boolean",
+          "about": "the PC is still asking the person: ask again in 2 s"
+        },
+        {
+          "name": "places",
+          "type": "array",
+          "about": "after Send: {place, service (twitch, youtube or kick), name, shape, server, key} for each place with a saved key"
         }
       ]
     },

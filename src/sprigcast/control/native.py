@@ -105,6 +105,7 @@ FEATURES = (
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
     "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
+    "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
     "sound.musicMode",     # sound.musicMode {sound, on}; sounds.list musicMode
     "item.transition",     # item.transition {item, onShow, onHide}: a leaf's Show / Hide transitions
@@ -259,6 +260,22 @@ def _vod_safe(source: Any) -> bool:
     from sprigcast.audio.mixer import is_music
 
     return bool(source.settings.get("vod", not is_music(source)))
+
+
+def _monotonic() -> float:
+    import time
+
+    return time.monotonic()
+
+
+def _close_card(card: Any) -> None:
+    """Close a pop-up an answer no longer needs (it may be gone already)."""
+    if card is None:
+        return
+    try:
+        card.reject()
+    except RuntimeError:  # its window went first
+        pass
 
 
 def _missing(message: str, what: str = "", name: Any = None) -> ApiError:
@@ -1894,6 +1911,81 @@ class NativeApi:
             kept = (int(round(pct)), bool(charging))
         phone_camera.server().note_status(code, kept)
         return {}
+
+    # phone.streamKeys asks waiting for the person at the PC: paired device key -> {"state", "at", "places", "card"}
+    _key_asks: dict[str, dict[str, Any]] = {}  # noqa: RUF012 (shared by every app's session)
+    KEY_ASK_S = 60
+
+    def _paired_device(self) -> Any:
+        """The paired device (Settings → Connections) this message came from, or None (a web link, an app that
+        signed in with the API password)."""
+        caller = getattr(self, "caller", None)
+        pairing, key = getattr(caller, "pairing", None), getattr(caller, "key", "")
+        return next((d for d in (pairing.devices if pairing is not None else ()) if key and d.key == key), None)
+
+    def _stream_keys(self) -> list[dict[str, Any]]:
+        """Twitch, YouTube and Kick places with a saved stream key: what Send hands the phone (never logged)."""
+        from sprigcast.output.keys import get_key
+        from sprigcast.output.stream import SERVICES
+
+        names = place_names(self.col)
+        out = []
+        for o in self.col.outputs:
+            if o.type != "stream" or o.service not in ("twitch", "youtube", "kick"):
+                continue
+            key = get_key(o.key_ref)
+            if not key:
+                continue  # a sign-in-only place (its key comes at Go Live) or no key saved
+            service = SERVICES[o.service]
+            out.append({"place": o.id, "service": o.service, "name": names[o.id], "shape": o.canvas,
+                        "server": service.server or o.server or service.default_server, "key": key})
+        return out
+
+    @action("phone.streamKeys", "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, "
+            "Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: "
+            "the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers "
+            "places, or declined (Don't Send, or no answer in 60 s).")
+    def phone_stream_keys(self, data):
+        device = self._paired_device()
+        if device is None:
+            raise ApiError("not_allowed", "Only a paired device (Settings → Connections) can ask for stream keys.",
+                           reason="not_paired")
+        asks = NativeApi._key_asks
+        ask = asks.get(device.key)
+        now = _monotonic()
+        if ask is not None and ask["state"] == "waiting" and now - ask["at"] > self.KEY_ASK_S:
+            ask["state"] = "declined"
+            _close_card(ask.get("card"))
+        if ask is None:
+            show = getattr(self.host, "ask_send_keys", None)
+            if show is None:
+                raise ApiError("not_allowed", "SprigCast can't ask about stream keys right now.")
+            ask = asks[device.key] = {"state": "waiting", "at": now, "places": None, "card": None}
+
+            def answered(send: bool, ask=ask) -> None:
+                if ask["state"] != "waiting":
+                    return  # too late: it already said declined
+                if not send:
+                    ask["state"] = "declined"
+                    log.info("control: stream keys not sent (Don't Send)")
+                    return
+                try:
+                    ask["places"] = self._stream_keys()
+                except Exception:  # the store couldn't be read: say so as a refusal
+                    log.exception("control: stream keys couldn't be read")
+                    ask["state"] = "declined"
+                    return
+                ask["state"] = "sent"
+                log.info("control: %d stream keys sent to a paired device", len(ask["places"]))
+
+            ask["card"] = show(device.name or "Your phone", answered)
+            return {"waiting": True}
+        if ask["state"] == "waiting":
+            return {"waiting": True}
+        del asks[device.key]
+        if ask["state"] == "sent":
+            return {"places": ask["places"]}
+        raise ApiError("declined", "The stream keys weren't sent (Don't Send was picked, or no one answered).")
 
     def _caller_name(self) -> str:
         """The asking app's paired name (Settings → Connections), else what it called itself; "" for a web link."""

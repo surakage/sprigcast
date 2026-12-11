@@ -298,6 +298,45 @@ class WindowHost:
     def mark_moment(self, name: str = "") -> tuple[str | None, list[str]]:
         return self.w.mark_moment(name)
 
+    def ask_send_keys(self, device: str, answer):
+        """phone.streamKeys: "Send Your Stream Keys?" on the PC, not waiting (the app asks again until it's
+        answered). answer(True) only for Send; Don't Send, Esc, closing it or 60 s unanswered is answer(False).
+        Enter is Don't Send's, so a stray key never sends them."""
+        from PySide6.QtCore import QTimer
+
+        from sprigcast.app.message import MessageCard
+        from sprigcast.core.lang import tr
+
+        card = MessageCard(tr("Send Your Stream Keys?"),
+                           tr("{device} asks for the Twitch, YouTube and Kick stream keys saved in SprigCast, to go "
+                              "live from the phone. Send them only to your own phone.", device=device),
+                           self.w, "ask")
+        no = card.add_button("Don't Send")
+        yes = card.add_button("Send", primary=True)
+        card.set_default(no)
+        told = []
+
+        def finished(*_):
+            if not told:
+                told.append(True)
+                answer(card.clicked is yes)
+                card.deleteLater()
+
+        card.finished.connect(finished)
+        def too_late():
+            if not told:
+                try:
+                    card.reject()
+                except RuntimeError:  # gone with its window
+                    pass
+
+        QTimer.singleShot(60_000, too_late)
+        log.info("control: a paired device asked for the stream keys")
+        card.show()
+        card.raise_()
+        card.activateWindow()
+        return card
+
     def phone_thumb_later(self, source_id: str, max_side: int) -> Later:
         return self.w._phone_thumb_later(source_id, max_side)
 
