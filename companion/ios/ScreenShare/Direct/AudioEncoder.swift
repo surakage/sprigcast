@@ -312,11 +312,11 @@ final class AudioEncoder {
   /// Samples spent ducked / mixed since the log last asked (for the 10 s line).
   private var duckedFrames = 0, mixedFrames = 0
 
-  /// For the 10 s log: share of the time the game was ducked under the voice, and taps the mic filter ducked.
-  func takeMixStats() -> (duckedPct: Int, taps: Int) {
+  /// For the 10 s log: share of the time the game was ducked under the voice, and taps and rubs the mic filter ducked.
+  func takeMixStats() -> (duckedPct: Int, taps: Int, rubs: Int) {
     defer { duckedFrames = 0; mixedFrames = 0 }
     let pct = mixedFrames > 0 ? duckedFrames * 100 / mixedFrames : 0
-    return (pct, cleanMic ? noiseCut.takeTaps() : 0)
+    return (pct, cleanMic ? noiseCut.takeTaps() : 0, cleanMic ? noiseCut.takeRubs() : 0)
   }
 
   /// Adds waiting mic sound into [buffer] (both channels).
@@ -446,8 +446,11 @@ struct MicGate {
   private static let floor: Float = 0.05  // -26 dB when shut (the starts and ends of words still come through)
   /// Screen's mic (bottom mic, no iOS voice processing): only a voice close to the phone opens it, and it shuts
   /// much deeper (user 2026-12-11: voices and noise far away came through). Camera keeps the softer settings.
-  private let openAt: Float, closeAt: Float, shutTo: Float
+  private let openAt: Float, closeAt: Float, shutTo: Float, lowHz: Float
   init(strict: Bool = false) {
+    // Screen: 150 Hz (user 2026-12-11: fingers shifting and the phone moving in the hand still came through; those
+    // thumps sit low, a voice on a phone mic keeps what makes it clear)
+    lowHz = strict ? 150 : 100
     openAt = strict ? 0.025 : Self.open  // about -32 dBFS
     closeAt = strict ? 0.0126 : Self.close  // about -38 dBFS
     shutTo = strict ? 0.016 : Self.floor  // -36 dB when shut
@@ -465,7 +468,7 @@ struct MicGate {
   private mutating func lowCut(_ data: UnsafePointer<UnsafeMutablePointer<Float>>, channels: Int, frames: Int, rate: Float) {
     if rate != lowRate {
       lowRate = rate
-      let w = 2 * Float.pi * 100 / rate
+      let w = 2 * Float.pi * lowHz / rate
       let q: Float = 0.7071
       let alpha = sin(w) / (2 * q)
       let a0 = 1 + alpha
@@ -561,6 +564,16 @@ final class NoiseCut {
   private var tapMaybe: Float = 0  // loudest hop of what looked like a tap, waiting for a fall to confirm it
   private var tapWait = 0  // hops left to see that fall
   private var taps = 0  // ducked taps since the log last read them
+  private var rubRun = 0  // hops in a row that sounded like rubbing
+  private var rubLeft = 0  // hops the rub duck still holds
+  private var rubGain: Float = 1
+  private var rubs = 0  // rubs ducked since the log last read them
+  private static let rubFlat: Float = 0.35  // 150 Hz-3 kHz flatness: rubbing is noise-like there, a voiced word is
+  // peaky, and an "s" or "f" has little down there
+  private static let rubJump: Float = 3  // about 5 dB above the recent level
+  private static let rubAfter = 3  // ~15 ms of it first, so a "p" or "t" burst passes
+  private static let rubDuck: Float = 0.15  // -16 dB
+  private static let rubHold = 6  // ~30 ms after it stops
   private static let tapJump: Float = 6  // about 8 dB above the recent level
   private static let tapFlat: Float = 0.3  // spectral flatness above this = noise-like (voice is usually under 0.15)
   private static let tapDuck: Float = 0.03  // -30 dB
@@ -573,6 +586,12 @@ final class NoiseCut {
   func takeTaps() -> Int {
     defer { taps = 0 }
     return taps
+  }
+
+  /// Finger rubs and phone handling ducked since last asked (for the 10 s log line).
+  func takeRubs() -> Int {
+    defer { rubs = 0 }
+    return rubs
   }
 
   deinit {
@@ -623,6 +642,23 @@ final class NoiseCut {
     }
     let count = Float(hi - lo + 1)
     let flatness = exp(logSum / count) / (sum / count)
+    // rub check on 150 Hz-3 kHz: fingers moving on the phone and the phone shifting in the hand are noise-like and
+    // last (not a tap); voiced speech is harmonic there (user 2026-12-11: "still hear when my fingers move around")
+    let top3k = min(hi, Int(3_000 / hz))
+    var lowSum: Float = 0, lowLog: Float = 0
+    for k in lo...top3k {
+      let p = real[k] * real[k] + imag[k] * imag[k] + 1e-12
+      lowSum += p
+      lowLog += log(p)
+    }
+    let lowCount = Float(top3k - lo + 1)
+    let lowFlat = exp(lowLog / lowCount) / (lowSum / lowCount)
+    let rubbing = !learning && bodyLevel > 0 && sum > bodyLevel * Self.rubJump && lowFlat > Self.rubFlat
+    rubRun = rubbing ? rubRun + 1 : 0
+    if rubRun >= Self.rubAfter {
+      if rubLeft == 0 { rubs += 1 }
+      rubLeft = Self.rubHold
+    }
     // raw power of the newest hop alone (the FFT frame overlaps two hops, so it can't see a fall that quick)
     var hopPower: Float = 0
     for x in hop { hopPower += x * x }
@@ -650,8 +686,14 @@ final class NoiseCut {
     }
     lastSum = sum
     // the level follows slowly, and not through a tap (so a run of taps doesn't lift it)
-    if tapLeft == 0, !checking { bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05 }
-    let duck: Float = tapLeft > 0 ? Self.tapDuck : checking ? Self.tapFirst : 1
+    if tapLeft == 0, !checking, rubRun == 0, rubLeft == 0 {
+      bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05
+    }
+    // rub duck eases in over ~2 hops and out over ~4, so it doesn't click
+    let rubTarget: Float = rubLeft > 0 ? Self.rubDuck : 1
+    rubGain += (rubTarget - rubGain) * (rubTarget < rubGain ? 0.5 : 0.25)
+    if rubLeft > 0 { rubLeft -= 1 }
+    let duck: Float = (tapLeft > 0 ? Self.tapDuck : checking ? Self.tapFirst : 1) * rubGain
     if tapLeft > 0 { tapLeft -= 1 }
     for k in 0...half {
       let re = k == 0 ? real[0] : (k == half ? imag[0] : real[k])
