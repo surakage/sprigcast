@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprigcast_companion/log.dart';
 
@@ -36,13 +38,25 @@ void main() {
     PhoneLog.add('hello');
     await sender.sendNew();
     expect(asked, isEmpty);
-    expect(await sender.sendNow(), contains('too old'));
+    expect((await sender.sendNow()).words, contains('Too Old'));
     features = {'phone.log'};
     await sender.sendNew();
     expect(asked.single['do'], 'phone.log');
     expect((asked.single['lines'] as List).single, endsWith('hello'));
     expect(PhoneLog.unsent, isEmpty);
-    expect(await sender.sendNow(), startsWith('Sent 1'));
+    final sent = await sender.sendNow();
+    expect(sent.ok, isTrue);
+    expect(sent.words, 'Logs Sent to Your PC (1 Line)');
+  });
+
+  test('Send Logs Now gives up when the PC never answers', () async {
+    final sender = LogSender(
+      (action, [data = const {}]) => Completer<Map<String, dynamic>>().future,
+      () => {'phone.log'},
+    );
+    final r = await sender.sendNow(wait: const Duration(milliseconds: 50));
+    expect(r.ok, isFalse);
+    expect(r.words, contains("Didn't Answer"));
   });
 
   testWidgets('sends only when something new was logged, and waits while the app is out of sight', (tester) async {

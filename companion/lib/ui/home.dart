@@ -91,7 +91,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 label: 'Send Log',
                 onPressed: () async {
                   final said = await model.logs.sendNow();
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said.words)));
                 },
               )
             : null,
