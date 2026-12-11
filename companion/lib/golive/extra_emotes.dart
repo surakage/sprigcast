@@ -154,6 +154,9 @@ List<ChatPart> withExtras(String text, List<ChatPart> parts, Map<String, Emote> 
 class ExtraEmotes {
   ExtraEmotes({Future<Object?> Function(String url)? fetch}) : _fetch = fetch ?? _get;
   final Future<Object?> Function(String url) _fetch;
+
+  /// How long to wait before a failed list is fetched once more.
+  static Duration retryAfter = const Duration(seconds: 3);
   final _sets = <String, Map<String, Emote>>{}; // platform -> name -> Emote
   final _rooms = <String, String>{};
   final _tried = <String, DateTime>{};
@@ -183,7 +186,16 @@ class ExtraEmotes {
     final counts = <String>[];
     for (final (what, parse, url) in lists) {
       try {
-        final found = parse(await _fetch(url));
+        Object? got;
+        try {
+          got = await _fetch(url);
+        } catch (_) {
+          // one more try a moment later (S25/iPhone 2026-12-11: FFZ failed right after coming back to the app,
+          // before the network was up again)
+          await Future<void>.delayed(retryAfter);
+          got = await _fetch(url);
+        }
+        final found = parse(got);
         all.addAll(found); // later lists win
         counts.add('$what ${found.length}');
       } catch (_) {
