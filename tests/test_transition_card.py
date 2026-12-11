@@ -60,19 +60,25 @@ def test_time_box_has_room_to_type(app):
     from sprigcast.app.transition_card import TransitionCard
     from sprigcast.core.scene import LeafTransition, SceneItem
 
+    sheet, palette, font = app.styleSheet(), app.palette(), app.font()
     theme.apply_theme(app)
-    item = SceneItem(source="ff")
-    item.show_transition = LeafTransition(kind="slide", direction="up", duration_ms=400)
-    card = TransitionCard([item])
-    host = QWidget()
-    QVBoxLayout(host).addWidget(card.frame)
-    host.show()
-    box = card.show.time
-    assert box.buttonSymbols() != QAbstractSpinBox.ButtonSymbols.NoButtons
-    assert "QAbstractSpinBox" in box.styleSheet()
-    assert box.lineEdit().width() >= 40
-    box.lineEdit().selectAll()
-    QTest.keyClicks(box.lineEdit(), "1.5")
-    QTest.keyClick(box.lineEdit(), Qt.Key.Key_Tab)
-    assert box.value() == 1.5
-    host.close()
+    try:
+        item = SceneItem(source="ff")
+        item.show_transition = LeafTransition(kind="slide", direction="up", duration_ms=400)
+        card = TransitionCard([item])
+        host = QWidget()
+        QVBoxLayout(host).addWidget(card.frame)
+        host.show()
+        box = card.show.time
+        assert box.buttonSymbols() != QAbstractSpinBox.ButtonSymbols.NoButtons
+        assert "QAbstractSpinBox" in box.styleSheet()
+        assert box.lineEdit().width() >= 40
+        box.lineEdit().selectAll()
+        QTest.keyClicks(box.lineEdit(), "1.5")
+        QTest.keyClick(box.lineEdit(), Qt.Key.Key_Tab)
+        assert box.value() == 1.5
+        host.close()
+    finally:  # the app's look goes back: later tests (the update pop-up's sizes) see the plain one
+        app.setStyleSheet(sheet)
+        app.setPalette(palette)
+        app.setFont(font)
