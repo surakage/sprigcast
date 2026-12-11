@@ -15,12 +15,13 @@ import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
+import 'whats_new.dart' show buildLabel;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // Upright everywhere; only the Deck tab turns the app sideways, and leaving it turns it back (user 2026-12-10)
   SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
-  PhoneLog.start();
+  PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   runApp(CompanionApp());
 }
 

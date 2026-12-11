@@ -16,6 +16,8 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../log.dart';
+
 /// SprigCast's public Client IDs, the same as the PC (src/sprigcast/output/twitch_auth.py, service_signin.py).
 const twitchClientId = 'jsv3nwvolg6ph5e5s9tyzphwzcyvbp';
 const youtubeClientId = '497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.googleusercontent.com';
@@ -379,6 +381,7 @@ class KeySignIn {
     final chatName = mine?['id'] is String ? 'channel/${mine!['id']}' : null;
     final all = (list['items'] as List? ?? const []).whereType<Map>().toList();
     final picked = pickYoutubeKey(items.isEmpty ? all : items, saved: saved, waiting: waiting);
+    PhoneLog.add('youtube key: $youtubeKeyWhy');
     if (picked.isNotEmpty) {
       return (key: picked, server: null, account: channel, refresh: signIn.refresh, chat: chatName);
     }
@@ -505,15 +508,28 @@ class KeySignIn {
 /// Which of the channel's YouTube stream keys to send to (the PC's pick_youtube_key): the saved key while a stream
 /// waits on it; else the first key a stream waits on ([waiting]: bound stream ids, live and soonest first); else the
 /// saved key while the channel still has it; else the first. '' when the channel has none.
+/// Why [pickYoutubeKey] took the key it did, for the phone log (never the key itself).
+String youtubeKeyWhy = '';
+
 String pickYoutubeKey(List<Map> streams, {String? saved, List<String> waiting = const []}) {
   String key(Map s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}';
   final keys = streams.where((s) => key(s).isNotEmpty).toList();
   final mine = keys.where((s) => saved != null && saved.isNotEmpty && key(s) == saved).firstOrNull;
-  if (mine != null && waiting.contains('${mine['id']}')) return saved!;
+  if (mine != null && waiting.contains('${mine['id']}')) {
+    youtubeKeyWhy = 'saved key, a broadcast waits on it';
+    return saved!;
+  }
   for (final id in waiting) {
     final bound = keys.where((s) => '${s['id']}' == id).firstOrNull;
-    if (bound != null) return key(bound);
+    if (bound != null) {
+      youtubeKeyWhy = 'bound to a waiting broadcast';
+      return key(bound);
+    }
   }
-  if (mine != null) return saved!;
+  if (mine != null) {
+    youtubeKeyWhy = 'saved key';
+    return saved!;
+  }
+  youtubeKeyWhy = keys.isEmpty ? 'channel has no key' : 'first key (${keys.length} on the channel)';
   return keys.isEmpty ? '' : key(keys.first);
 }

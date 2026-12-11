@@ -39,6 +39,9 @@ class PhoneLog {
   static int _bytes = 0;
   static final _iosScreen = MethodChannel('sprigcast/logs');
 
+  /// Android's own lines (AppLog.kt): encoders, links, Go Live, sharing.
+  static final _appLog = MethodChannel('sprigcast/appLog');
+
   /// Opens the log file and catches every error the app doesn't. Safe to call twice.
   static Future<void> start() async {
     if (folder != null) return;
@@ -56,6 +59,12 @@ class PhoneLog {
       add('error: $error\n$stack'.trimRight());
       return false;
     };
+    if (!kIsWeb && Platform.isAndroid) {
+      _appLog.setMethodCallHandler((call) async {
+        if (call.method == 'line') add('android ${call.arguments}');
+        return null;
+      });
+    }
     try {
       final base = Platform.isAndroid ? await getExternalStorageDirectory() : await getApplicationDocumentsDirectory();
       if (base == null) return;
@@ -219,9 +228,24 @@ class LogSender {
 
   /// The menu's Send Logs Now: the last lines once, whether sending is on or not. Answers whether it went and what
   /// to tell the streamer. Gives up after [wait] when the PC doesn't answer.
+  /// The phone also writes its own line about it ("logs sent to the PC (N lines)" / "logs not sent: why"), so the
+  /// phone's log shows a send happened, not only the PC's.
   Future<({bool ok, String words})> sendNow({Duration wait = const Duration(seconds: 10)}) async {
+    final r = await _sendNow(wait);
+    PhoneLog.add(
+      r.ok ? 'logs sent to the PC (${r.lines} ${r.lines == 1 ? 'line' : 'lines'})' : 'logs not sent: ${r.why}',
+    );
+    return (ok: r.ok, words: r.words);
+  }
+
+  Future<({bool ok, String words, int lines, String why})> _sendNow(Duration wait) async {
     if (!pcTakesLogs) {
-      return (ok: false, words: "Couldn't Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.");
+      return (
+        ok: false,
+        words: "Couldn't Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.",
+        lines: 0,
+        why: 'this SprigCast is too old for phone logs',
+      );
     }
     final lines = [...PhoneLog.recent, ...await PhoneLog.screenShareLines()];
     try {
@@ -233,11 +257,21 @@ class LogSender {
       }
       PhoneLog.unsent.clear();
       await PhoneLog.clearScreenShare();
-      return (ok: true, words: 'Logs Sent to Your PC (${lines.length} ${lines.length == 1 ? 'Line' : 'Lines'})');
+      return (
+        ok: true,
+        words: 'Logs Sent to Your PC (${lines.length} ${lines.length == 1 ? 'Line' : 'Lines'})',
+        lines: lines.length,
+        why: '',
+      );
     } on TimeoutException {
-      return (ok: false, words: "Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open.");
+      return (
+        ok: false,
+        words: "Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open.",
+        lines: 0,
+        why: "the PC didn't answer in ${wait.inSeconds} s",
+      );
     } catch (e) {
-      return (ok: false, words: "Couldn't Send: $e");
+      return (ok: false, words: "Couldn't Send: $e", lines: 0, why: '$e');
     }
   }
 

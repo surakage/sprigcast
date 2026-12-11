@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show ApiError;
 import '../golive/setup.dart' show GoPick, PlaceLogo;
+import '../log.dart';
 import 'theme.dart';
 
 typedef Ask = Future<Map<String, dynamic>> Function(String action, [Map<String, dynamic> data]);
@@ -227,10 +228,12 @@ class DetailsSheetState extends State<DetailsSheet> {
       loaded[which] = StreamDetails({'platform': which, ...r});
       HapticFeedback.mediumImpact();
       result = (ok: true, words: 'Saved on $_name');
+      PhoneLog.add('details: saved on $platform (${changes.keys.join(', ')})');
     } catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
       result = (ok: false, words: "Couldn't Save: ${words(e, _name)}");
+      PhoneLog.add('details: not saved on $platform: ${words(e, _name)}');
     }
     if (mounted) setState(() => saving = false);
   }
