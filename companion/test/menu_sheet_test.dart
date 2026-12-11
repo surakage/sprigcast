@@ -68,6 +68,23 @@ void main() {
             await File('$shots/menu-$name-${dark ? 'dark' : 'light'}.png').writeAsBytes(png!.buffer.asUint8List());
           });
         }
+        // Send Logs Now answers in the sheet itself (a SnackBar would hide behind it)
+        await tester.ensureVisible(find.text('Send Logs Now'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Send Logs Now'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('logSendResult')), findsOneWidget);
+        expect(find.textContaining("Couldn't Send"), findsOneWidget);
+        if (shots != null) {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+          await tester.runAsync(() async {
+            final png = await (await boundary.toImage(pixelRatio: 2)).toByteData(format: ui.ImageByteFormat.png);
+            await File('$shots/menu-logs-$name-${dark ? 'dark' : 'light'}.png').writeAsBytes(png!.buffer.asUint8List());
+          });
+        }
+        await tester.ensureVisible(find.text('Dark Mode'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Dark Mode'));
         await tester.pump();
         expect(look.value, dark ? 'light' : 'dark');

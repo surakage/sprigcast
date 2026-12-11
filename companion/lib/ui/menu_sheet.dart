@@ -31,6 +31,7 @@ class MenuSheet extends StatefulWidget {
 
 class _MenuSheetState extends State<MenuSheet> {
   bool sending = false;
+  ({bool ok, String words})? sent;
 
   /// Dark now: the saved pick, or the phone's own look until one is picked.
   bool get _dark => look.value == 'system'
@@ -51,12 +52,24 @@ class _MenuSheetState extends State<MenuSheet> {
     setState(() {});
   }
 
+  /// The answer shows in the sheet itself (a SnackBar would land behind it).
   Future<void> _sendNow() async {
-    setState(() => sending = true);
+    HapticFeedback.lightImpact();
+    setState(() {
+      sending = true;
+      sent = null;
+    });
     final said = await widget.model.logs.sendNow();
     if (!mounted) return;
-    setState(() => sending = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+    if (said.ok) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.heavyImpact();
+    }
+    setState(() {
+      sending = false;
+      sent = said;
+    });
   }
 
   @override
@@ -134,6 +147,27 @@ class _MenuSheetState extends State<MenuSheet> {
                       label: sending ? 'Sending…' : 'Send Logs Now',
                       onTap: sending ? null : _sendNow,
                     ),
+                    if (sent case final r?) ...[
+                      SizedBox(height: 8),
+                      Row(
+                        key: const Key('logSendResult'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            r.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                            size: 18,
+                            color: r.ok ? Canopy.add : Canopy.remove.fill,
+                          ),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              r.words,
+                              style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
