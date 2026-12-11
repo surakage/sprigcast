@@ -302,7 +302,7 @@ final class RTMPPublisher {
 
   // MARK: Media
 
-  /// The stream's description (@setDataFrame onMetaData), sent after each publish.
+  /// The stream's description (@setDataFrame onMetaData), sent after each publish (and at once if already live).
   func setMeta(width: Int, height: Int, fps: Int, kbps: Int, audio: Bool) {
     var items: [(String, Any)] = [
       ("width", Double(width)), ("height", Double(height)), ("framerate", Double(fps)),
@@ -310,7 +310,11 @@ final class RTMPPublisher {
     ]
     if audio { items += [("audiocodecid", 10.0), ("audiosamplerate", 48000.0), ("audiochannels", 2.0), ("stereo", true)] }
     let body = AMF.encode(["@setDataFrame", "onMetaData", AMF.object(items)])
-    queue.async { self.meta = body }
+    queue.async {
+      self.meta = body
+      // already live: say the new size at once (Screen learns its shape from the first picture)
+      if self.publishing { self.sendMessage(type: 18, csid: 5, stream: self.streamID, time: 0, body: body) }
+    }
   }
 
   /// One H.264 picture: [avcc] length-prefixed NAL units; [config] the AVCDecoderConfigurationRecord when it

@@ -106,6 +106,7 @@ final class PhoneLiveStream {
   private var hottest = 0.0
   private var battery = -1  // read on main, used on [work]
   private var frames = 0
+  private var metaShaped = false  // Screen: places told the stream's real shape
 
   init(plan: PhoneLivePlan, kind: String) {
     self.plan = plan
@@ -195,7 +196,17 @@ final class PhoneLiveStream {
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
       if self.paused { return }  // the dark picture is sent instead (everyTick)
-      if self.kind == "screen" { self.video.shapeCanvas(pixels, orientation: orientation) }
+      if self.kind == "screen", !self.metaShaped {
+        self.video.shapeCanvas(pixels, orientation: orientation)
+        if let shape = self.video.canvas {
+          // the places were told the asked size; players size the picture by it, so the phone's shape looked squeezed
+          self.metaShaped = true
+          for out in self.outs {
+            out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
+          }
+          ShareLog.write("go live: screen stream is \(Int(shape.width))x\(Int(shape.height))")
+        }
+      }
       _ = self.video.encode(pixels, orientation: orientation, time: time)
       self.frames += 1
     }
