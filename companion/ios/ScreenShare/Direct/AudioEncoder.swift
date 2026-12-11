@@ -426,7 +426,7 @@ final class AudioEncoder {
 
 /// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
 /// the hand, desk knocks, hum; a voice keeps its body), then a noise gate that opens when the sound stays past about
-/// -38 dBFS for a moment (a key click is too short), holds 0.25 s after it falls, then closes over 0.15 s down to
+/// -38 dBFS for a moment (a key click is too short), holds 0.45 s after it falls, then closes over 0.25 s down to
 /// -26 dB. Screen's mic goes through [NoiseCut] first, so the room is already quiet when the gate hears it. It follows the
 /// loudest channel and changes every channel the same. A few multiplies per sample.
 struct MicGate {
@@ -483,8 +483,10 @@ struct MicGate {
     let up = 1 - exp(-1 / (0.012 * rate))  // level rises in ~12 ms: a key click (a few ms) can't open it, a word can
     let down = 1 - exp(-1 / (0.06 * rate))  // and falls in ~60 ms
     let opening = 1 - exp(-1 / (0.004 * rate))  // gain opens in ~4 ms
-    let closing = 1 - exp(-1 / (0.15 * rate))  // and closes in ~150 ms
-    let hold = Int(0.25 * rate)
+    // held 0.45 s after the voice drops and closing over ~250 ms, so the gaps between words and soft word endings
+    // aren't cut (user 2026-12-11: speech felt cut at 0.25 s / 150 ms)
+    let closing = 1 - exp(-1 / (0.25 * rate))
+    let hold = Int(0.45 * rate)
     for i in 0..<Int(buffer.frameLength) {
       var loud: Float = 0
       for ch in 0..<channels { loud = max(loud, abs(data[ch][i])) }
