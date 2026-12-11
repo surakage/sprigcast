@@ -309,6 +309,15 @@ final class AudioEncoder {
   private var talkLevel: Float = 0
   private var talkHold = 0
   private var duck: Float = 0.5
+  /// Samples spent ducked / mixed since the log last asked (for the 10 s line).
+  private var duckedFrames = 0, mixedFrames = 0
+
+  /// For the 10 s log: share of the time the game was ducked under the voice, and taps the mic filter ducked.
+  func takeMixStats() -> (duckedPct: Int, taps: Int) {
+    defer { duckedFrames = 0; mixedFrames = 0 }
+    let pct = mixedFrames > 0 ? duckedFrames * 100 / mixedFrames : 0
+    return (pct, cleanMic ? noiseCut.takeTaps() : 0)
+  }
 
   /// Adds waiting mic sound into [buffer] (both channels).
   private func mixMic(into buffer: AVAudioPCMBuffer) {
@@ -345,6 +354,8 @@ final class AudioEncoder {
       // -24 dB while talking, else -6 dB (user 2026-12-11: -16 dB wasn't heard as ducking under a loud game)
       let target: Float = talkHold > 0 ? 0.063 : 0.5
       duck += (target - duck) * (target < duck ? down : up)
+      mixedFrames += 1
+      if talkHold > 0 { duckedFrames += 1 }
       let v = Self.softLimit(voice)
       for ch in 0..<Int(pcm.channelCount) {
         let p = buffer.floatChannelData![ch]
@@ -537,11 +548,20 @@ final class NoiseCut {
   /// [bodyLevel] follows the 150 Hz-4 kHz power slowly; a frame far above it that is also flat is ducked for a few
   /// hops (about 20 ms), even while talking.
   private var bodyLevel: Float = 0
+  private var lastSum: Float = 0
   private var tapLeft = 0
+  private var taps = 0  // ducked taps since the log last read them
   private static let tapJump: Float = 6  // about 8 dB above the recent level
   private static let tapFlat: Float = 0.3  // spectral flatness above this = noise-like (voice is usually under 0.15)
-  private static let tapDuck: Float = 0.12  // -18 dB
-  private static let tapHops = 4
+  private static let tapDuck: Float = 0.06  // -24 dB
+  private static let tapHops = 7  // about 37 ms: a tap on glass rings for a few hops
+  private static let tapSnap: Float = 4  // 6 dB up within one hop (5 ms): a snap, where a voice swells over 20-50 ms
+
+  /// Taps ducked since last asked (for the 10 s log line).
+  func takeTaps() -> Int {
+    defer { taps = 0 }
+    return taps
+  }
 
   deinit {
     if let setup { vDSP_destroy_fftsetup(setup) }
@@ -591,9 +611,15 @@ final class NoiseCut {
     }
     let count = Float(hi - lo + 1)
     let flatness = exp(logSum / count) / (sum / count)
-    if !learning, bodyLevel > 0, sum > bodyLevel * Self.tapJump, flatness > Self.tapFlat {
+    // a tap: far above the recent level AND either noise-like or a sudden snap (user 2026-12-11: taps on glass
+    // still came through; they ring, so flatness alone missed them)
+    if !learning, bodyLevel > 0, sum > bodyLevel * Self.tapJump,
+      flatness > Self.tapFlat || sum > lastSum * Self.tapSnap
+    {
+      if tapLeft == 0 { taps += 1 }
       tapLeft = Self.tapHops
     }
+    lastSum = sum
     // the level follows slowly, and not through a tap (so a run of taps doesn't lift it)
     if tapLeft == 0 { bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05 }
     let duck: Float = tapLeft > 0 ? Self.tapDuck : 1
