@@ -267,7 +267,7 @@ class MainActivity : FlutterActivity() {
                                 front = call.argument<Boolean>("front") != false,
                                 mic = mic && call.argument<Boolean>("mic") != false,
                             )
-                            result.success(mapOf("textureId" to id))
+                            result.success(mapOf("textureId" to id, "faceOverlay" to PhoneLive.faceOverlay))
                         } catch (e: Exception) {
                             ShareService.stop(applicationContext)
                             result.error("start", e.message ?: "The stream didn't start.", null)
@@ -294,6 +294,20 @@ class MainActivity : FlutterActivity() {
                 "pause" -> {
                     PhoneLive.pause(call.argument<Boolean>("on") == true)
                     result.success(null)
+                }
+                "network" -> {
+                    // Go Live setup's network test: Wi-Fi, mobile data or cable (mobile gets gentler settings)
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                    val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    result.success(
+                        when {
+                            caps == null -> "none"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+                            else -> ""
+                        }
+                    )
                 }
                 "status" -> {
                     // the Ready Check: battery, charging, battery heat and Battery Saver

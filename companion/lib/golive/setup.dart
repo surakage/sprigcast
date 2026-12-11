@@ -3,13 +3,129 @@
 import 'package:flutter/services.dart' show Clipboard, HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/client.dart' show ApiError;
 import '../ui/theme.dart';
+import 'net_check.dart';
 import 'phone_live.dart';
+import 'sign_in.dart';
 
-/// The last upload check (Mbps), so the setup's dot can say if the picked quality fits. Null: not checked yet.
-double? lastUploadMbps;
+/// The network test's result and the best settings for it, with Use Best Settings and Test Again.
+class NetworkCard extends StatefulWidget {
+  const NetworkCard({super.key, required this.setup, required this.net});
+  final GoSetup setup;
+  final NetCheck net;
+
+  @override
+  State<NetworkCard> createState() => _NetworkCardState();
+}
+
+class _NetworkCardState extends State<NetworkCard> {
+  @override
+  void initState() {
+    super.initState();
+    widget.net.run();
+  }
+
+  static (IconData, String) _kind(String network) => switch (network) {
+    'wifi' => (Icons.wifi_rounded, 'Wi-Fi'),
+    'mobile' => (Icons.signal_cellular_alt_rounded, 'Mobile Data'),
+    'ethernet' => (Icons.settings_ethernet_rounded, 'Cable'),
+    'none' => (Icons.wifi_off_rounded, 'No Connection'),
+    _ => (Icons.public_rounded, 'Connection'),
+  };
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.net, widget.setup]),
+    builder: (context, _) {
+      final net = widget.net, setup = widget.setup;
+      final places = setup.picked.isEmpty ? 1 : setup.picked.length;
+      final (icon, name) = _kind(net.network);
+      final up = net.mbps;
+      final best = up == null ? null : bestFor(up, places, net.network);
+      final current = goQuality(setup.quality);
+      final words = TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14.5);
+      final quiet = TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 13.5);
+      final placesWord = places == 1 ? '1 place' : '$places places';
+      String label(GoQuality q) => '${q.label} ${q.fps} fps';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 22, color: net.network == 'none' ? Canopy.bad : Canopy.bright),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(name, style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
+              ),
+              Text(
+                key: const Key('netSpeed'),
+                net.running
+                    ? 'Testing…'
+                    : up != null
+                    ? '${up.toStringAsFixed(1)} Mbps up'
+                    : net.done
+                    ? "Couldn't Test"
+                    : '',
+                style: words,
+              ),
+            ],
+          ),
+          if (best != null && !net.running) ...[
+            SizedBox(height: 8),
+            Text(
+              key: const Key('netBest'),
+              best.fits
+                  ? 'Best for $placesWord: ${label(best.quality)}'
+                  : 'Too slow for $placesWord, even at ${label(best.quality)}. Try fewer places'
+                        '${net.network == 'mobile' ? ' or Wi-Fi' : ' or move closer to the router'}.',
+              style: words.copyWith(color: best.fits ? Canopy.bright : Canopy.warn),
+            ),
+            if (net.network == 'mobile')
+              Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Mobile data: about ${gbPerHour(best.quality.kbps, places).toStringAsFixed(1)} GB an hour.',
+                  style: quiet,
+                ),
+              ),
+          ] else if (net.done && !net.running && net.network != 'none') ...[
+            SizedBox(height: 8),
+            Text("The upload test didn't finish. You can still go live; Ready Check tests again.", style: quiet),
+          ],
+          SizedBox(height: 10),
+          Row(
+            children: [
+              if (best != null && best.quality.id != current.id && !net.running) ...[
+                Expanded(
+                  child: CanopyButton.job(
+                    Canopy.apply,
+                    key: const Key('netUseBest'),
+                    label: 'Use Best Settings',
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setup.setQuality(best.quality.id);
+                    },
+                  ),
+                ),
+                SizedBox(width: 9),
+              ],
+              Expanded(
+                child: CanopyButton(
+                  key: const Key('netAgain'),
+                  label: net.running ? 'Testing…' : 'Test Again',
+                  onTap: net.running ? null : () => net.run(force: true),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
 
 /// A row of silver picks in a dark well (the Live tab's With My PC / Phone Only).
 class GoPick extends StatelessWidget {
@@ -81,9 +197,12 @@ class PlaceLogo extends StatelessWidget {
 
 /// The setup: Places and Stream cards, then Next (to the Ready Check).
 class GoLiveSetup extends StatelessWidget {
-  const GoLiveSetup({super.key, required this.setup, required this.onNext, this.askPc});
+  const GoLiveSetup({super.key, required this.setup, required this.onNext, this.askPc, this.net});
   final GoSetup setup;
   final VoidCallback onNext;
+
+  /// The network test shown first (default: the app's one [netCheck]).
+  final NetCheck? net;
 
   /// Asks the linked PC for its saved stream keys (phone.streamKeys: {waiting: true} until the streamer answers the
   /// PC's pop-up, then {places}). Null hides
@@ -100,6 +219,9 @@ class GoLiveSetup extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // before anything: Wi-Fi or mobile, the upload, and the best settings for it (user 2026-12-10)
+            _card(context, tight, 'Network', NetworkCard(setup: setup, net: net ?? netCheck)),
+            SizedBox(height: gap),
             _places(context, tight),
             SizedBox(height: gap),
             _stream(context, tight),
@@ -441,19 +563,48 @@ Future<void> showKeySheet(BuildContext context, GoSetup setup, String place) {
   );
 }
 
+/// Where each place shows its stream key, and what to tap there (Get My Key: no PC needed).
+const keyPages = {
+  'twitch': ('https://dashboard.twitch.tv/settings/stream', 'Tap Copy beside Primary Stream Key, then come back.'),
+  'youtube': ('https://studio.youtube.com/channel/UC/livestreaming', 'Tap Copy beside Stream Key, then come back.'),
+  'kick': ('https://kick.com/dashboard/settings/stream', 'Open Stream URL & Key, tap Copy on the key, then come back.'),
+};
+
+/// Whether [text] looks like [place]'s stream key (so Get My Key only fills in a real key from the clipboard).
+bool looksLikeKey(String place, String text) {
+  final t = text.trim();
+  if (t.isEmpty || t.contains(RegExp(r'\s')) || t.length < 10 || t.length > 200) return false;
+  return switch (place) {
+    'twitch' => RegExp(r'^live_[A-Za-z0-9_]+$').hasMatch(t),
+    'youtube' => RegExp(r'^[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){3,4}$').hasMatch(t),
+    'kick' => RegExp(r'^sk_[A-Za-z0-9_.-]+$').hasMatch(t),
+    _ => !t.contains('://'),
+  };
+}
+
 class KeySheet extends StatefulWidget {
-  const KeySheet({super.key, required this.setup, required this.place});
+  const KeySheet({super.key, required this.setup, required this.place, this.signIn});
   final GoSetup setup;
   final String place;
+
+  /// Tests: makes the sign-in (default: the real one).
+  final KeySignIn Function()? signIn;
 
   @override
   State<KeySheet> createState() => _KeySheetState();
 }
 
-class _KeySheetState extends State<KeySheet> {
+class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
   late final key = TextEditingController(text: widget.setup.keys[widget.place] ?? '');
   late final server = TextEditingController(text: widget.setup.servers[widget.place] ?? '');
   bool show = false, ownServer = false;
+
+  /// Get My Key opened the place's key page: on coming back, take a copied key from the clipboard.
+  bool fetching = false;
+  ({bool ok, String words})? fetched;
+
+  /// Sign In and Get My Key: the sign-in that's running (null when none).
+  KeySignIn? signingIn;
 
   GoPlace get p => goPlace(widget.place);
 
@@ -461,10 +612,77 @@ class _KeySheetState extends State<KeySheet> {
   void initState() {
     super.initState();
     ownServer = widget.setup.servers.containsKey(widget.place);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && fetching) takeCopiedKey();
+  }
+
+  Future<void> _getMyKey() async {
+    final page = keyPages[widget.place];
+    if (page == null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      fetching = true;
+      fetched = null;
+    });
+    await launchUrl(Uri.parse(page.$1), mode: LaunchMode.externalApplication).catchError((_) => false);
+  }
+
+  /// Back from the key page: fills in the copied key, or says what to do.
+  Future<void> takeCopiedKey() async {
+    fetching = false;
+    String? t;
+    try {
+      t = (await Clipboard.getData('text/plain'))?.text?.trim();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      if (t != null && looksLikeKey(widget.place, t)) {
+        key.text = t;
+        fetched = (ok: true, words: 'Key Added From Your Copy. Tap Save.');
+        HapticFeedback.mediumImpact();
+      } else {
+        fetched = (ok: false, words: 'No ${p.name} key was copied. Tap Get My Key and copy the key there.');
+      }
+    });
+  }
+
+  /// Signs in to the place on this phone (the same sign-ins as SprigCast on the PC) and fills in its key.
+  Future<void> _signIn() async {
+    HapticFeedback.selectionClick();
+    final run = widget.signIn?.call() ?? KeySignIn();
+    setState(() {
+      signingIn = run;
+      fetched = null;
+      fetching = false;
+    });
+    try {
+      final got = await run.fetch(widget.place);
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        key.text = got.key;
+        if (got.server != null && got.server != p.server) {
+          ownServer = true;
+          server.text = got.server!;
+        }
+        fetched = (ok: true, words: 'Key Added From ${got.account}. Tap Save.');
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => fetched = (ok: false, words: '$e'));
+    } finally {
+      if (mounted) setState(() => signingIn = null);
+    }
   }
 
   @override
   void dispose() {
+    signingIn?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     key.dispose();
     server.dispose();
     super.dispose();
@@ -555,6 +773,67 @@ class _KeySheetState extends State<KeySheet> {
                 ),
               ),
             ),
+            if (keyPages[widget.place] case final page?) ...[
+              SizedBox(height: 10),
+              // No PC needed: sign in here and the key fills in (the token is dropped, only the key is kept)
+              CanopyButton.job(
+                Canopy.apply,
+                key: const Key('signInKey'),
+                icon: Icons.login_rounded,
+                label: signingIn != null ? 'Waiting for ${p.name}…' : 'Sign In and Get My Key',
+                onTap: signingIn != null ? null : _signIn,
+              ),
+              if (signingIn != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => signingIn?.cancel(),
+                    child: Text(
+                      'Cancel',
+                      style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                )
+              else
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const Key('getMyKey'),
+                    onPressed: _getMyKey,
+                    style: TextButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 2)),
+                    child: Text(
+                      'Or open the ${p.name} key page and copy it',
+                      style: TextStyle(color: Canopy.accent, fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                  ),
+                ),
+              if (fetching)
+                Text(
+                  page.$2,
+                  style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 13.5),
+                ),
+            ],
+            if (fetched case final f?) ...[
+              SizedBox(height: 8),
+              Row(
+                key: const Key('getMyKeyResult'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    f.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                    size: 18,
+                    color: f.ok ? Canopy.add : Canopy.warn,
+                  ),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      f.words,
+                      style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             SizedBox(height: 10),
             Row(
               children: [
