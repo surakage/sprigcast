@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
+import '../golive/extra_emotes.dart' show withExtras;
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
@@ -71,7 +72,8 @@ class ChatLine {
       action: d['action'] == true,
       notice: d['notice'] == true,
       first: d['first'] == true || names.contains('first'),
-      parts: ((d['parts'] as List?) ?? const []).map(ChatPart.from).whereType<ChatPart>().toList(),
+      // a Twitch cheer from the PC: "Cheer100" gets its animated cheer picture (the PC sends the word only)
+      parts: _cheerParts(d, ((d['parts'] as List?) ?? const []).map(ChatPart.from).whereType<ChatPart>().toList()),
       badges: info.isNotEmpty
           ? [for (final b in info) ChatBadge('${b['id'] ?? ''}', '${b['title'] ?? b['id'] ?? ''}', '${b['url'] ?? ''}')]
           : [for (final n in names) ChatBadge(n, n)],
@@ -129,6 +131,11 @@ class ChatLine {
     money: money,
     reward: reward,
   );
+
+  static List<ChatPart> _cheerParts(Map<String, dynamic> d, List<ChatPart> parts) {
+    if (d['platform'] != 'twitch' || '${d['kind'] ?? ''}'.toLowerCase() != 'cheer') return parts;
+    return withExtras(d['text'] as String? ?? '', parts, const {}, bits: true);
+  }
 
   static Color? _color(Object? hex) {
     if (hex is! String) return null;

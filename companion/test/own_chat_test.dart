@@ -317,4 +317,11 @@ void main() {
     expect(chat.lines.single.parts.single.url, 'https://cdn.7tv.app/emote/01/2x.webp');
     chat.stop();
   });
+
+  test('a cheer from the PC gets its cheer picture', () {
+    final l = ChatLine.from({'platform': 'twitch', 'id': 'c', 'user': 'Leaf', 'text': 'Cheer100 gg', 'kind': 'Cheer'});
+    expect(l.parts.first.url, contains('/cheer/dark/animated/100/'));
+    final plain = ChatLine.from({'platform': 'twitch', 'id': 'p', 'user': 'Leaf', 'text': 'Cheer100 gg'});
+    expect(plain.parts, isEmpty);
+  });
 }
