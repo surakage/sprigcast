@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
                 "stop" -> { SignInService.stop(applicationContext); result.success(true) }
                 // done: the app back over the sign-in page (CLEAR_TOP drops the Custom Tab above it in this task)
                 "front" -> {
+                    SignInService.done(applicationContext, call.argument<String>("place") ?: SignInService.place)
                     try {
                         startActivity(
                             Intent(this, MainActivity::class.java)
@@ -414,6 +415,7 @@ class MainActivity : FlutterActivity() {
         DirectCamera.resume()
         PhoneLive.resumed()
         ChatBubble.front(true)
+        SignInService.clearDone(applicationContext)
     }
 
     override fun onPause() {

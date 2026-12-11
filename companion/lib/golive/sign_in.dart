@@ -109,7 +109,7 @@ class KeySignIn {
         _ => kick(),
       };
       PhoneLog.add('sign-in: $place done');
-      await _toFront();
+      await _toFront(name);
       return got;
     } catch (e) {
       PhoneLog.add('sign-in: $place ended: $e');
@@ -126,10 +126,11 @@ class KeySignIn {
     await _signInChannel.invokeMethod(on ? 'start' : 'stop', {'place': name}).catchError((_) => null);
   }
 
-  /// Android: back over the sign-in page when it's done (a Custom Tab can't be closed from the app).
-  Future<void> _toFront() async {
+  /// Android: back over the sign-in page when it's done (a Custom Tab can't be closed from the app), and a "Signed In,
+  /// tap to go back" note for when Android won't let the app come forward by itself.
+  Future<void> _toFront(String place) async {
     if (!Platform.isAndroid) return;
-    await _signInChannel.invokeMethod('front').catchError((_) => null);
+    await _signInChannel.invokeMethod('front', {'place': place}).catchError((_) => null);
   }
 
   // HTTP ---------------------------------------------------------------------------------------------------------
