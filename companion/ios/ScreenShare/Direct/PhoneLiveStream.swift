@@ -109,15 +109,20 @@ final class PhoneLiveStream {
   /// Off: Twitch's player keeps the first size, so a mid-stream size change showed the wide picture squeezed into
   /// the tall box (user test 2026-12-10). The stream keeps the shape the phone had at the start; turns fit inside.
   static let followTurns = false
-  private var metaShaped = false  // Screen: places told the stream's real shape
+  private var metaShaped = true  // Screen used to take the phone's shape at the first picture; now a set shape
+  /// The stream's shape (user 2026-12-11, same as Android): Camera is always tall, Screen always wide. A tall phone
+  /// screen fits inside the wide stream with bars on the sides, never squeezed or cut; a camera held sideways fits
+  /// inside the tall one the same way. Told to the places before publishing, so every player sizes it right from the start.
+  let size: CGSize
 
   init(plan: PhoneLivePlan, kind: String) {
     self.plan = plan
     self.kind = kind
     kbps = plan.kbps
+    let long = max(plan.width, plan.height) & ~1, short = min(plan.width, plan.height) & ~1
+    size = kind == "screen" ? CGSize(width: long, height: short) : CGSize(width: short, height: long)
     video = VideoEncoder(
-      longSide: CGFloat(max(plan.width, plan.height)), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps,
-      canvas: CGSize(width: plan.width, height: plan.height))
+      longSide: CGFloat(long), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps, canvas: size)
     muted = !plan.mic
     audio.micOn = plan.mic
     if kind == "screen" { video.neverCrop = true }
@@ -137,7 +142,7 @@ final class PhoneLiveStream {
         ShareLog.write("go live: \(p.name)'s server address isn't rtmp:// or rtmps://")
         continue
       }
-      out.setMeta(width: plan.width, height: plan.height, fps: plan.fps, kbps: plan.kbps, audio: true)
+      out.setMeta(width: Int(size.width), height: Int(size.height), fps: plan.fps, kbps: plan.kbps, audio: true)
       out.onState = { [weak self, weak out] state, words in
         guard let self, let out else { return }
         self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words])
@@ -148,7 +153,7 @@ final class PhoneLiveStream {
     }
     guard !outs.isEmpty else { return false }
     ShareLog.write(
-      "go live (\(kind)): \(plan.width)x\(plan.height) \(plan.fps) fps, \(plan.kbps) kbps H.264 + AAC to "
+      "go live (\(kind)): \(Int(size.width))x\(Int(size.height)) \(plan.fps) fps, \(plan.kbps) kbps H.264 + AAC to "
         + outs.map(\.name).joined(separator: ", "))
     video.onSample = { [weak self] sample in self?.packVideo(sample) }
     audio.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
