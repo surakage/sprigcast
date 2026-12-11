@@ -73,9 +73,18 @@ class GoSetup extends ChangeNotifier {
   /// YouTube's details from the Stream Details step, sent when Go Live sets up the YouTube stream. Null description:
   /// leave YouTube's as it is.
   String? ytDescription;
-  String ytPrivacy = 'public';
+
+  /// Null until picked in Stream Details: a new YouTube stream is Public, a waiting one keeps YouTube's own.
+  String? ytPrivacy;
   String ytCategory = '';
   List<String> ytTags = [];
+
+  /// YouTube's audience, stream delay and rewind (YouTube Studio's Details and Customization, user 2026-12-11).
+  /// Made for kids turns off YouTube chat and comments for the stream. Null until picked: a new stream gets not for
+  /// kids, normal delay and rewind on; a waiting one keeps what it has.
+  bool? ytKids;
+  String? ytLatency;
+  bool? ytDvr;
 
   /// The kept sign-in for [place], or null.
   String? signInFor(String place) => place == 'youtube' ? youtubeSignIn : signIns[place];
@@ -103,6 +112,9 @@ class GoSetup extends ChangeNotifier {
     String? privacy,
     String? category,
     List<String>? tags,
+    bool? kids,
+    String? latency,
+    bool? dvr,
   }) {
     setTitle(title);
     ytDescription = description;
@@ -113,6 +125,9 @@ class GoSetup extends ChangeNotifier {
       ytTags = tags;
       _keep('golive.yt.tags', tags.isEmpty ? null : tags.join('\n'));
     }
+    if (kids != null) _keep('golive.yt.kids', (ytKids = kids) ? 'yes' : 'no');
+    if (latency != null && youtubeLatencies.contains(latency)) _keep('golive.yt.latency', ytLatency = latency);
+    if (dvr != null) _keep('golive.yt.dvr', (ytDvr = dvr) ? 'on' : 'off');
     notifyListeners();
   }
 
@@ -160,9 +175,13 @@ class GoSetup extends ChangeNotifier {
         if (r != null && r.isNotEmpty && keys.containsKey(p)) signIns[p] = r;
       }
       ytDescription = all['golive.yt.description'];
-      ytPrivacy = all['golive.yt.privacy'] ?? 'public';
+      ytPrivacy = all['golive.yt.privacy'];
       ytCategory = all['golive.yt.category'] ?? '';
       ytTags = (all['golive.yt.tags'] ?? '').split('\n').where((t) => t.isNotEmpty).toList();
+      final kids = all['golive.yt.kids'], dvr = all['golive.yt.dvr'], latency = all['golive.yt.latency'];
+      ytKids = kids == null ? null : kids == 'yes';
+      ytLatency = youtubeLatencies.contains(latency) ? latency : null;
+      ytDvr = dvr == null ? null : dvr == 'on';
       title = all['golive.title'] ?? '';
       final style = all['golive.standby.style'] ?? surprise;
       standByStyle = style == surprise || standByStyles.contains(style) ? style : surprise;
@@ -579,6 +598,9 @@ class PhoneLive extends ChangeNotifier {
             description: setup.ytDescription,
             tags: setup.ytTags,
             category: setup.ytCategory,
+            madeForKids: setup.ytKids,
+            latency: setup.ytLatency,
+            dvr: setup.ytDvr,
           )
           .timeout(const Duration(seconds: 20));
       PhoneLog.add('go live: youtube $did');

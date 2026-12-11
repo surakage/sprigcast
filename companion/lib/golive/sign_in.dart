@@ -528,10 +528,13 @@ class KeySignIn {
     required String refresh,
     required String key,
     String title = '',
-    String privacy = 'public',
+    String? privacy,
     String? description,
     List<String> tags = const [],
     String category = '',
+    bool? madeForKids,
+    String? latency,
+    bool? dvr,
   }) async {
     final r = await send(
       'POST',
@@ -585,12 +588,56 @@ class KeySignIn {
       }
     }
 
+    final picked = const ['public', 'unlisted', 'private'].contains(privacy) ? privacy : null;
+    final lat = youtubeLatencies.contains(latency) ? latency : null;
+    // A waiting stream takes what was picked in Stream Details (Who Can Watch, Made for Kids, delay, rewind) and keeps
+    // the rest. YouTube keeps the delay and rewind once a stream is live, and some streams (Stream now) refuse
+    // changes: logged, never stops Go Live.
+    Future<void> settings(Map b) async {
+      final status = (b['status'] as Map?) ?? const {};
+      final kidsWas = status['selfDeclaredMadeForKids'] ?? status['madeForKids'];
+      final seenNow = picked ?? '${status['privacyStatus'] ?? 'public'}';
+      if ((picked != null && status['privacyStatus'] != picked) || (madeForKids != null && kidsWas != madeForKids)) {
+        try {
+          await yt('PUT', 'liveBroadcasts?part=status', {
+            'id': b['id'],
+            'status': {'privacyStatus': seenNow, 'selfDeclaredMadeForKids': madeForKids ?? kidsWas ?? false},
+          });
+        } on SignInProblem catch (e) {
+          PhoneLog.add('go live: youtube who can watch / made for kids not saved: $e');
+        }
+      }
+      final cd = (b['contentDetails'] as Map?) ?? const {};
+      final latNow = lat ?? cd['latencyPreference'] ?? 'normal';
+      final dvrNow = dvr ?? cd['enableDvr'] ?? true;
+      if (status['lifeCycleStatus'] == 'live' || (latNow == cd['latencyPreference'] && dvrNow == cd['enableDvr'])) {
+        return;
+      }
+      try {
+        final monitor = Map<String, dynamic>.from(cd['monitorStream'] as Map? ?? const {'enableMonitorStream': false});
+        await yt('PUT', 'liveBroadcasts?part=contentDetails', {
+          'id': b['id'],
+          'contentDetails': {
+            'monitorStream': monitor,
+            'enableAutoStart': cd['enableAutoStart'] ?? true,
+            'enableAutoStop': cd['enableAutoStop'] ?? true,
+            'enableDvr': dvrNow,
+            'latencyPreference': latNow,
+            if (cd['enableEmbed'] != null) 'enableEmbed': cd['enableEmbed'],
+            if (cd['recordFromStart'] != null) 'recordFromStart': cd['recordFromStart'],
+          },
+        });
+      } on SignInProblem catch (e) {
+        PhoneLog.add('go live: youtube delay / rewind not saved: $e');
+      }
+    }
+
     for (final q in [
       'broadcastStatus=active&broadcastType=all',
       'broadcastStatus=upcoming&broadcastType=all',
       'broadcastType=persistent&mine=true',
     ]) {
-      final bs = items(await yt('GET', 'liveBroadcasts?part=id,snippet,contentDetails&$q&maxResults=50'));
+      final bs = items(await yt('GET', 'liveBroadcasts?part=id,snippet,status,contentDetails&$q&maxResults=50'));
       final waiting = bs.where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id).firstOrNull;
       if (waiting == null) continue;
       if (details) {
@@ -614,6 +661,7 @@ class KeySignIn {
           }
         }
       }
+      await settings(waiting);
       await video('${waiting['id']}');
       return 'waiting';
     }
@@ -633,10 +681,13 @@ class KeySignIn {
     final soon = DateTime.now().toUtc().add(const Duration(minutes: 1)).toIso8601String();
     final made = await yt('POST', 'liveBroadcasts?part=snippet,status,contentDetails', {
       'snippet': {'title': name, 'scheduledStartTime': soon, 'description': ?description},
-      'status': {
-        'privacyStatus': const ['public', 'unlisted', 'private'].contains(privacy) ? privacy : 'public',
+      'status': {'privacyStatus': picked ?? 'public', 'selfDeclaredMadeForKids': madeForKids ?? false},
+      'contentDetails': {
+        'enableAutoStart': true,
+        'enableAutoStop': true,
+        'enableDvr': dvr ?? true,
+        'latencyPreference': lat ?? 'normal',
       },
-      'contentDetails': {'enableAutoStart': true, 'enableAutoStop': true},
     });
     final newId = '${made['id'] ?? ''}';
     if (newId.isEmpty) throw SignInProblem("YouTube didn't make the stream.");
@@ -650,6 +701,9 @@ class KeySignIn {
     return '${s['actualEndTime'] ?? s['scheduledStartTime'] ?? ''}';
   }
 }
+
+/// YouTube's stream delay picks (liveBroadcast contentDetails.latencyPreference).
+const youtubeLatencies = ['normal', 'low', 'ultraLow'];
 
 /// Which of the channel's YouTube stream keys to send to (the PC's pick_youtube_key): the saved key while a stream
 /// waits on it; else the first key a stream waits on ([waiting]: bound stream ids, live and soonest first); else the

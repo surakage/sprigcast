@@ -32,7 +32,10 @@ class StreamDetails {
       category = raw['category'] is Map ? Map<String, dynamic>.from(raw['category'] as Map) : null,
       tags = [for (final t in (raw['tags'] as List? ?? const [])) '$t'],
       privacy = '${raw['privacy'] ?? 'public'}',
-      videoCategoryId = raw['videoCategoryId'] == null ? null : '${raw['videoCategoryId']}';
+      videoCategoryId = raw['videoCategoryId'] == null ? null : '${raw['videoCategoryId']}',
+      kids = raw['madeForKids'] as bool?,
+      latency = raw['latency'] as String?,
+      dvr = raw['dvr'] as bool?;
 
   final Map<String, dynamic> raw;
   final TextEditingController title, description;
@@ -40,6 +43,11 @@ class StreamDetails {
   List<String> tags;
   String privacy;
   String? videoCategoryId;
+
+  /// YouTube's audience, stream delay and rewind: only when the details carry them (the phone's own; the PC's
+  /// details.get doesn't), so null hides the row.
+  bool? kids, dvr;
+  String? latency;
 
   Map<String, dynamic> get limits => Map<String, dynamic>.from(raw['limits'] as Map? ?? const {});
   int get titleMax => (limits['title'] as num?)?.toInt() ?? 140;
@@ -64,6 +72,9 @@ class StreamDetails {
       if (privacy != '${raw['privacy'] ?? 'public'}') out['privacy'] = privacy;
       final oldVideo = raw['videoCategoryId'] == null ? null : '${raw['videoCategoryId']}';
       if (videoCategoryId != oldVideo && videoCategoryId != null) out['videoCategoryId'] = videoCategoryId;
+      if (kids != null && kids != raw['madeForKids']) out['madeForKids'] = kids;
+      if (latency != null && latency != raw['latency']) out['latency'] = latency;
+      if (dvr != null && dvr != raw['dvr']) out['dvr'] = dvr;
     }
     return out;
   }
@@ -592,6 +603,58 @@ class DetailsSheetState extends State<DetailsSheet> {
           result = null;
         }),
       ),
+      if (d.kids != null) ...[
+        gap,
+        _label('Made for Kids'),
+        GoPick(
+          key: const Key('detailsKids'),
+          options: const [('no', 'No'), ('yes', 'Yes')],
+          value: d.kids! ? 'yes' : 'no',
+          onChanged: (v) => setState(() {
+            d.kids = v == 'yes';
+            result = null;
+          }),
+        ),
+        if (d.kids!) ...[
+          SizedBox(height: 6),
+          Text(
+            'YouTube turns off chat and comments on streams made for kids.',
+            style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ],
+      if (d.latency != null) ...[
+        gap,
+        _label('Stream Delay'),
+        GoPick(
+          key: const Key('detailsLatency'),
+          options: const [('normal', 'Normal'), ('low', 'Low'), ('ultraLow', 'Ultra Low')],
+          value: d.latency!,
+          onChanged: (v) => setState(() {
+            d.latency = v;
+            result = null;
+          }),
+        ),
+        SizedBox(height: 6),
+        Text(switch (d.latency) {
+          'normal' => 'Best picture and fewest stalls. Chat sees you the latest.',
+          'low' => 'Chat sees you sooner, with a little more risk of stalls.',
+          _ => 'Talk with chat almost live. Most likely to stall on slow mobile data.',
+        }, style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700)),
+      ],
+      if (d.dvr != null) ...[
+        gap,
+        _label('Let Viewers Rewind'),
+        GoPick(
+          key: const Key('detailsDvr'),
+          options: const [('on', 'On'), ('off', 'Off')],
+          value: d.dvr! ? 'on' : 'off',
+          onChanged: (v) => setState(() {
+            d.dvr = v == 'on';
+            result = null;
+          }),
+        ),
+      ],
       if (d.raw['waiting'] == false) ...[
         SizedBox(height: 10),
         Text(
