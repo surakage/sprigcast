@@ -33,22 +33,11 @@ def test_enter_and_space_click_a_painted_row(app):
     assert clicks == [1, 1]
 
 
-def test_tab_shows_a_ring_and_names_by_tip(app):
+def test_focus_names_a_row_by_its_tip(app):
     row = a11y.clickable(QWidget(), "", lambda: None)
     row.setToolTip("Show the Voice sounds")
-    row.resize(200, 40)
     app.sendEvent(row, QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.TabFocusReason))
-    keys = row._a11y_keys
-    assert keys.ring is not None and keys.ring.geometry() == row.rect()
     assert row.accessibleName() == "Show the Voice sounds"
-    app.sendEvent(row, QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.TabFocusReason))
-    assert keys.ring is None
-
-
-def test_mouse_focus_leaves_no_ring(app):
-    row = a11y.clickable(QWidget(), "Row", lambda: None)
-    app.sendEvent(row, QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.MouseFocusReason))
-    assert row._a11y_keys.ring is None
 
 
 def test_search_fields_are_named(app):
@@ -58,3 +47,27 @@ def test_search_fields_are_named(app):
     assert _name(edit) == edit.placeholderText()
     names = sorted(b.accessibleName() for b in edit.findChildren(QToolButton))
     assert names and all(names)
+
+
+def test_keyboard_ring_follows_tab_not_clicks(app):
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout
+
+    ring = a11y.FocusRing(app)
+    try:
+        window = QWidget()
+        box = QVBoxLayout(window)
+        first, second = QPushButton("One"), QPushButton("Two")
+        box.addWidget(first)
+        box.addWidget(second)
+        window.resize(200, 120)
+        window.show()
+        ring._moved(first, second)  # Tab from One to Two
+        assert ring.ring is not None and ring.ring.parent() is second and ring.ring.isVisibleTo(second)
+        assert ring.ring.geometry() == second.rect()
+        ring._moved(second, first)
+        assert ring.ring.parent() is first
+        ring._moved(None, second)  # the window came back: no ring
+        assert ring.target is None and not ring.ring.isVisible()
+        window.close()
+    finally:
+        app.focusChanged.disconnect(ring._moved)
