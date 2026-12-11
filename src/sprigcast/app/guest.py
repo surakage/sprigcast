@@ -144,15 +144,36 @@ def co_stream_items(collection, session: Session, camera_box, screen_box, name: 
     from sprigcast.core.edit import cover
     from sprigcast.core.scene import SceneItem, SourceConfig
 
-    config = SourceConfig(id=collection.new_source_id("browser"), kind="browser", name=f"{name} (Guest)",
-                          settings=leaf_settings(session, PART_W, 2 * PART_H, two=True))
-    collection.sources.append(config)
+    config = next((c for c in collection.sources if c.id == session.source_id and is_guest(c)), None)
+    if config is not None:
+        make_two(collection, config, session)  # the link already open (Guest Link card): its page splits in two
+    else:
+        config = SourceConfig(id=collection.new_source_id("browser"), kind="browser", name=f"{name} (Guest)",
+                              settings=leaf_settings(session, PART_W, 2 * PART_H, two=True))
+        collection.sources.append(config)
     (left, top, right, bottom), scale = cover((PART_W, PART_H), (round(camera_box[2]), round(camera_box[3])))
     camera = SceneItem(source=config.id, x=camera_box[0], y=camera_box[1], scale=scale,
                        crop=(left, top, right, bottom + PART_H))
     x, y, scale = fit((PART_W, PART_H), screen_box)
     screen = SceneItem(source=config.id, x=x, y=y, scale=scale, crop=(0, PART_H, 0, 0))
     return [camera, screen], Session(**{**session.__dict__, "source_id": config.id})
+
+
+def make_two(collection, config, session: Session) -> None:
+    """Turn a one-part guest leaf into Co-Stream's two-part page (camera on top, screen below). Where it's already
+    placed it keeps showing just the camera: those placements are cut to the top half."""
+    settings = dict(config.settings or {})
+    if str(settings.get("url", "")).endswith(TWO):
+        return
+    settings.update(url=session.host_url + TWO, width=PART_W, height=2 * PART_H)
+    old_h = int((config.settings or {}).get("height", PART_H) or PART_H)
+    config.settings = settings
+    for scene in collection.scenes:
+        for item in scene.items:
+            if item.source == config.id:
+                left, top, right, bottom = item.crop
+                # (its old page was old_h tall, all camera: the new one is the camera's PART_H, then the screen)
+                item.crop = (left, top, right, bottom + 2 * PART_H - old_h)
 
 
 def start(collection, scene, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> Session:

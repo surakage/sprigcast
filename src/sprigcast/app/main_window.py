@@ -5748,11 +5748,8 @@ class MainWindow(QMainWindow):
             return found.name, found.path
 
         session = None
-        if partner == "link":
-            if getattr(self, "_guest_session", None) is not None:
-                raise costream.CoStreamError(tr("A guest link is already open. End it first, then make the "
-                                                "Co-Stream bloom."))
-            session = guest.new_link()
+        if partner == "link":  # the link already open (the Guest Link card) is used, else a new one is made
+            session = getattr(self, "_guest_session", None) or guest.new_link()
         bloom = costream.make_bloom(self.collection, partner, camera=device(camera), mic=mic,
                                     capture=device(capture), session=session)
         if session is not None:

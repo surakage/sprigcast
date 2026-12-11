@@ -121,3 +121,19 @@ def test_nothing_covers_the_screens():
     for item in sprig.items:
         if collection.source(item.source).kind == PART_KIND:
             assert item.y >= screens_bottom, collection.source(item.source).name
+
+
+def test_an_open_guest_link_is_reused_and_split_in_two():
+    """Bramble's Guest Link card: the link is open (its leaf in a bloom) when Make Co-Stream Bloom is pressed."""
+    collection = _garden()
+    from sprigcast.core.scene import Scene
+
+    talk = Scene(id="talk", name="Talking", canvas="horizontal")
+    collection.scenes.append(talk)
+    session = guest.start(collection, talk, opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
+    bloom = costream.make_bloom(collection, "link", session=session)
+    leaves = [c for c in collection.sources if guest.is_guest(c)]
+    assert [c.id for c in leaves] == [session.source_id]  # still one page, one call
+    assert leaves[0].settings["url"].endswith(".2") and leaves[0].settings["height"] == 1440
+    assert talk.items[0].crop[3] == 720  # where it already was: still just the camera (top half)
+    assert len([i for i in _sprig(collection, bloom).items if i.source == session.source_id]) == 2
