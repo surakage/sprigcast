@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 16, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 17, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "The card shows the month's top three as profile pictures, 1st in the middle with a crown."}
+          "new": "The top three's names shrink to fit (never cut), and their profile pictures show even when they checked in before SprigCast was reopened."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -168,6 +168,8 @@ def look_now(api) -> None:
         return
     _SETTINGS.update(settings)
     _winner(BOOK.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
+    for uid, row in BOOK.ranked()[:3]:  # the top three's pictures, saved from an earlier run (user 2026-12-11)
+        avatars.want_known("twitch", uid, row.get("name", ""))
     REWARD.ensure(str(settings.get("title") or TITLE), int(number(settings, "cost", 100, 1, 1_000_000)),
                   picked=settings.get("reward_id"))
 

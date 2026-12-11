@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 16, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 17, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "The card shows each place as the viewer's profile picture, 1st in the middle with a crown."}
+          "new": "Names under the pictures shrink to fit (never cut), and pictures of places taken before SprigCast was reopened show too."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -249,6 +249,8 @@ def look_now(api) -> None:
         return
     _SETTINGS.update(settings)
     _winner(BOARD.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
+    for place in BOARD.places:  # pictures of places taken in an earlier run (user 2026-12-11)
+        avatars.want_known("twitch", place.get("id", ""), place.get("name", ""))
     cost = int(number(settings, "cost", 100, 1, 1_000_000))
     count = count_of(settings)
     for i, reward in enumerate(REWARDS[:count]):  # only the places used are made (1 place: 1 reward)

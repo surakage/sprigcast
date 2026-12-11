@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 16, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 17, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "The card shows the holder's profile picture with a crown and how long they've held it."}
+          "new": "The holder's profile picture shows even when they took the crown before SprigCast was reopened."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -287,6 +287,8 @@ def look_now(api) -> None:
     _SETTINGS.update(settings)
     _winner(CROWN.turn_month(time.time(), settings), settings)
     look_mods(settings)
+    if CROWN.holder:  # the holder's picture when they took it in an earlier run (user 2026-12-11)
+        avatars.want_known("twitch", CROWN.holder.get("id", ""), CROWN.holder.get("name", ""))
     holder_title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) \
         if CROWN.holder else ""
     REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
