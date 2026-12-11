@@ -659,11 +659,21 @@ object PhoneLive {
     private const val BLOCK = 1024 // AAC frame size
     private const val MIC_GAIN = 2.0 // +6 dB: the camcorder mic comes in quiet next to the phone's own sound
     private const val GAME_BASE = 0.5 // -6 dB: all phone sound (game, music, videos) sits under the voice
-    private const val GAME_DUCKED = 0.15 // about -16 dB while talking
-    private const val TALK_RMS = 900.0 // about -31 dBFS after the boost: talking, not room noise
-    private const val TALK_HOLD_NS = 400_000_000L // stays ducked 0.4 s after the last word
+    // user 2026-12-11 "ducking isnt working when i speak the game should be lower": 18 dB of ducking (was 10),
+    // set off by softer speech, and the game waits longer before coming back up
+    private const val GAME_DUCKED = 0.063 // about -24 dB while talking (18 dB under GAME_BASE)
+    private const val TALK_RMS = 500.0 // about -36 dBFS after the boost: talking, not room noise
+    private const val TALK_HOLD_NS = 800_000_000L // stays ducked 0.8 s after the last word
     private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
-    private const val DUCK_UP = 0.00008 // ~250 ms to come back
+    private const val DUCK_UP = 0.00003 // ~700 ms to come back
+    // Tap filter (user 2026-12-11 "it hears every tap i make or shuffle with my fingers"): the phone's mic sits
+    // under the fingers. A short hop that jumps well over the mic's running level all at once is a tap or rub,
+    // not speech (a voice builds up over tens of ms), so it's turned down 18 dB for ~20 ms, even mid-sentence.
+    private const val TAP_HOP = 128 // ~2.7 ms
+    private const val TAP_JUMP = 6.3 // energy over the running level: ~8 dB
+    private const val TAP_ONSET = 4.0 // energy over the hop before: ~6 dB in 2.7 ms
+    private const val TAP_GAIN = 0.125 // -18 dB
+    private const val TAP_HOPS = 8 // ~21 ms
     private const val GATE_OPEN_RMS = 300.0 // about -41 dBFS after the boost: even a soft voice opens the gate
     private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
     private const val CLICK_CREST = 9.0 // peak / average above this = a click or tap, not speech
@@ -733,6 +743,7 @@ object PhoneLive {
         lowCut = LowCut(RATE, 100.0)
         gateGain = 0.0
         gateOpenNs = 0L
+        tapLevel = 1e4; tapPrev = 1e4; tapLeft = 0; tapGain = 1.0; taps = 0
         mic?.startRecording()
         phoneSound?.startRecording()
         soundThread = Thread({ soundLoop(codec) }, "SprigCastLiveSound").apply { start() }
@@ -769,6 +780,46 @@ object PhoneLive {
         }
     }
     private var talkHoldNs = 0L
+    private var tapLevel = 1e4 // the mic's running energy per sample (after the boost), taps left out
+    private var tapPrev = 1e4 // the hop before's energy
+    private var tapLeft = 0 // hops still turned down
+    private var tapGain = 1.0
+    private var taps = 0
+    private var lastTapLogNs = 0L
+
+    /** Turns down taps and finger rubs in [x] (the first [n] samples, already boosted by [boost]) in place. */
+    private fun cutTaps(x: DoubleArray, n: Int, boost: Double) {
+        var h = 0
+        while (h < n) {
+            val end = min(n, h + TAP_HOP)
+            var e = 0.0
+            for (i in h until end) e += x[i] * x[i]
+            e = e * boost * boost / (end - h)
+            val tap = e > tapLevel * TAP_JUMP && e > tapPrev * TAP_ONSET && e > GATE_OPEN_RMS * GATE_OPEN_RMS
+            if (tap) {
+                if (tapLeft == 0) taps++
+                tapLeft = TAP_HOPS
+            } else {
+                // the running level follows speech and the room, never the taps (~100 ms)
+                tapLevel += (e - tapLevel) * 0.03
+            }
+            tapPrev = e
+            val to = if (tapLeft > 0) TAP_GAIN else 1.0
+            if (tapLeft > 0) tapLeft--
+            for (i in h until end) {
+                // ~0.3 ms down (the tap's first hop is already caught: the whole block is here), ~3 ms back up
+                tapGain += (to - tapGain) * (if (to < tapGain) 0.07 else 0.007)
+                x[i] *= tapGain
+            }
+            h = end
+        }
+        val now = System.nanoTime()
+        if (taps > 0 && now - lastTapLogNs > 30_000_000_000L) {
+            AppLog.i(TAG, "live: turned down $taps taps or finger noises on the mic")
+            taps = 0
+            lastTapLogNs = now
+        }
+    }
 
     /** Rounds off peaks above about -3 dB instead of hard clipping (the mic boost and the mix). */
     private fun soft(x: Double): Int {
@@ -820,6 +871,16 @@ object PhoneLive {
                 sum += x * x
                 if (Math.abs(x) > top) top = Math.abs(x)
             }
+            // taps first, so they neither open the gate nor duck the game
+            if (n > 0) {
+                cutTaps(micClean, n, MIC_GAIN)
+                sum = 0.0
+                top = 0.0
+                for (i in 0 until n) {
+                    sum += micClean[i] * micClean[i]
+                    if (Math.abs(micClean[i]) > top) top = Math.abs(micClean[i])
+                }
+            }
             val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
             val nowBlock = System.nanoTime()
             // The gate opens for speech, not for every sound: louder than the room by ~10 dB, steady rather than a
@@ -837,7 +898,7 @@ object PhoneLive {
             // (iPhone build 7 lesson), so the gate only works on the plain camcorder mic
             val gateTo = if (voiceProcessed || nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
             // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
-            if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
+            if (rms > TALK_RMS && crest < CLICK_CREST) talkHoldNs = nowBlock + TALK_HOLD_NS
             val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
             for (i in 0 until BLOCK) {
                 val raw = if (i < n) micBuf[i].toInt() else 0
