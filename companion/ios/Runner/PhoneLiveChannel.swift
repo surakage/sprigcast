@@ -242,7 +242,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private let audioQueue = DispatchQueue(label: "sprigcast.golive.mic", qos: .userInitiated)
   private var videoInput: AVCaptureDeviceInput?
   private var videoConnection: AVCaptureConnection?
-  private var textureId: Int64 = 0
+  private var textureId: Int64 = -1  // -1 = none; Flutter can hand out 0 as a real id
   private let previewLock = NSLock()
   private var preview: CVPixelBuffer?
   private var observers: [NSObjectProtocol] = []
@@ -282,7 +282,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
                 self.close()
                 return done(0, "None of the places has a usable server address.")
               }
-              self.textureId = self.textures?.register(self) ?? 0
+              self.textureId = self.textures?.register(self) ?? -1
               self.watch()
               self.queue.async { self.session.startRunning() }
               done(self.textureId, nil)
@@ -377,7 +377,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     observers = []
     queue.async { self.session.stopRunning() }
     let id = textureId
-    if id != 0 { textures?.unregisterTexture(id) }
+    if id >= 0 { textures?.unregisterTexture(id) }
   }
 
   private func watch() {
@@ -422,7 +422,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     previewLock.lock()
     preview = pixels
     previewLock.unlock()
-    if textureId != 0 { textures?.textureFrameAvailable(textureId) }
+    if textureId >= 0 { textures?.textureFrameAvailable(textureId) }
     stream.picture(pixels, orientation: .up, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
   }
 

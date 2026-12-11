@@ -106,7 +106,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
   private var stream: DirectStream?
   private var videoInput: AVCaptureDeviceInput?
   private var videoConnection: AVCaptureConnection?
-  private var textureId: Int64 = 0
+  private var textureId: Int64 = -1  // -1 = none; Flutter can hand out 0 as a real id
   private let previewLock = NSLock()
   private var preview: CVPixelBuffer?
   private var observers: [NSObjectProtocol] = []
@@ -141,7 +141,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
             return DispatchQueue.main.async { done(0, problem) }
           }
           DispatchQueue.main.async {
-            self.textureId = Self.textures?.register(self) ?? 0
+            self.textureId = Self.textures?.register(self) ?? -1
             self.watch()
             self.queue.async { self.session.startRunning() }
             done(self.textureId, nil)
@@ -242,7 +242,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
     stream = nil
     queue.async { self.session.stopRunning() }
     let id = textureId
-    DispatchQueue.main.async { if id != 0 { Self.textures?.unregisterTexture(id) } }
+    DispatchQueue.main.async { if id >= 0 { Self.textures?.unregisterTexture(id) } }
     ShareLog.write("camera stream stopped")
     if !quiet { Self.event("ended", "Stopped.") }
   }
@@ -317,7 +317,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
     previewLock.lock()
     preview = pixels
     previewLock.unlock()
-    if textureId != 0 { Self.textures?.textureFrameAvailable(textureId) }
+    if textureId >= 0 { Self.textures?.textureFrameAvailable(textureId) }
     stream?.screen(pixels, orientation: .up, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
     if !live {
       live = true
