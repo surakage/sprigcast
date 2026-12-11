@@ -319,6 +319,28 @@ def test_a_hidden_phone_leafs_sound_isnt_kept(devices, caplog):
                 s.close()
 
 
+def test_a_phone_stream_that_goes_quiet_opens_again_instead_of_waiting_for_ever(devices, caplog):
+    """The stream connects but nothing comes (build 8, S25 HEVC screen share after a turn: the reopened stream sat in
+    "reading what the camera gives" for minutes). The open gives up after 6 s and the player connects again (which
+    asks the phone for a keyframe), and the picture shows once the phone sends."""
+    caplog.set_level("INFO", logger="sprigcast.native")
+    player = sprigcore.MediaPlayer(playing=True)
+    server = conn = again = None
+    try:
+        server, conn = _open(player)  # connected, and nothing sent
+        server.settimeout(14)
+        started = time.monotonic()
+        again, _addr = server.accept()
+        assert time.monotonic() - started < 13
+        again.sendall(_ts(176, 320, 30, 200, hevc=True))
+        assert _wait(lambda: (player.info().width, player.info().height) == (176, 320)), player.info()
+    finally:
+        player.close()
+        for s in (again, conn, server):
+            if s is not None:
+                s.close()
+
+
 def test_a_phone_stream_in_hevc_shows_and_turns(devices):
     """\"mpegts-hevc\": HEVC instead of H.264 in the same stream, about 40% fewer bits for the same picture (less
     Wi-Fi and phone battery). The engine decodes it the same way (on the card where there is one), turns included."""
