@@ -275,11 +275,11 @@ class ReadyCheckState extends State<ReadyCheck> {
       ..clear()
       ..start(widget.setup.chatToRead);
     widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
-    // the live screen takes the stream's shape, so the stream and the screen agree
+    // the live screen takes the stream's shape, so the stream and the screen agree. iPhone Screen turns freely: iOS's
+    // own Start Broadcast sheet is still up here and a landscape lock squeezed it into a thin strip (Hawthorn
+    // 2026-12-11); the stream is one landscape box either way.
     SystemChrome.setPreferredOrientations(
-      widget.setup.source == 'camera'
-          ? const [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-          : const [DeviceOrientation.landscapeLeft],
+      widget.setup.source == 'camera' || GoSetup.iPhone ? _anyWay : const [DeviceOrientation.landscapeLeft],
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
