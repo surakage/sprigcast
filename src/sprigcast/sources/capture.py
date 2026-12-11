@@ -92,6 +92,9 @@ class _CaptureSource(Source):
         self._serial = 0
         self._asleep = False  # sleep() said so: a Wayland share with no kept answer is held, not ended
         self._held: tuple[tuple, wayland_screen.Share] | None = None  # (kind, cursor, pick), the open share
+        # Wayland: the share that was canceled (kind, cursor, pick) and what was said. It isn't asked again until
+        # the leaf asks (double-click bumps "pick"): hidden and shown again, it asked by itself (0.6 test build 9).
+        self._declined: tuple[tuple, str] | None = None
 
     # Subclasses say what to capture. Return None when the target is not available right now.
     def _target(self) -> dict[str, Any] | None:
@@ -515,12 +518,20 @@ class _CaptureSource(Source):
                 self.status = "waiting for target"
                 self._restart.wait(RETRY_SECONDS)
                 continue
-            said = self._grab_wayland(target, stop)
-            if stop.is_set() or self._restart.is_set():
-                continue
+            key = (int(target["wayland"]), bool(self.settings.get("cursor", True)),
+                   int(self.settings.get("pick", 0) or 0))
+            declined = self._declined
+            if declined is not None and declined[0] == key:
+                said = declined[1]  # canceled before (maybe before a bloom switch): wait for the leaf to ask
+            else:
+                self._declined = None
+                said = self._grab_wayland(target, stop)
+                if stop.is_set() or self._restart.is_set():
+                    continue
             if said not in (wayland_screen.CANCELLED, wayland_screen.REFUSED):
                 self._closed()
             else:
+                self._declined = (key, said)
                 self.status = said
                 while not (stop.is_set() or self._restart.is_set()):
                     self._restart.wait(RETRY_SECONDS)  # until the leaf asks again
@@ -551,8 +562,12 @@ class _CaptureSource(Source):
             held[1].close()  # another screen, window or pointer setting: a new share
         for attempt in (1, 2):
             share = wayland_screen.Share(key[0], key[1], token)
+            # Asked once more after a refusal, the desktop may still be restarting its crashed share helper and
+            # show no question at all: the note "your desktop is asking" (said for the words below) waited for
+            # one that never came (0.6 test build 9), so the second try doesn't claim a question is open.
             self.status = ("starting the screen share" if token
-                           else "waiting for your answer to the system's screen-share question")
+                           else "waiting for your answer to the system's screen-share question" if attempt == 1
+                           else "asking the desktop again for the screen share")
             try:
                 try:
                     fd, node = share.open(stop)

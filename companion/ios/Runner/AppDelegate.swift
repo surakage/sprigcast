@@ -10,7 +10,6 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    ScreenShareKeeper.shared.watch()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -270,87 +269,3 @@ enum PhoneLog {
   }
 }
 
-/// Keeps the app running in the background while the phone's screen is being broadcast.
-///
-/// The ScreenShare extension only hands frames to this app; the app is what sends them on to SprigCast. iOS
-/// suspends an app a few seconds after the user leaves it, which froze the shared screen and dropped the link
-/// until the user came back. While the screen is captured and the app is in the background, a silent, muted
-/// sound loop (audio background mode, mixed with other apps' sound) keeps it awake. It stops the moment the
-/// app comes back or the broadcast ends, so it costs nothing the rest of the time.
-///
-/// Not for the direct share: there the extension sends straight to SprigCast and the app isn't in the path, so
-/// iOS may suspend the app as usual (saves battery, and no background audio to explain to App Review).
-final class ScreenShareKeeper {
-  static let shared = ScreenShareKeeper()
-  private var player: AVAudioPlayer?
-
-  func watch() {
-    let center = NotificationCenter.default
-    center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-      self.update(background: true)
-    }
-    center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
-      self.update(background: false)
-    }
-    center.addObserver(forName: UIScreen.capturedDidChangeNotification, object: nil, queue: .main) { _ in
-      self.update(background: UIApplication.shared.applicationState == .background)
-    }
-  }
-
-  private func update(background: Bool) {
-    // a direct share or Go Live On Phone streams from the extension itself: the app needn't stay awake
-    if background && UIScreen.main.isCaptured && !Self.directShare && !PhoneLiveBridge.running { start() } else { stop() }
-  }
-
-  /// The app saved a direct link (setDirectLink) for this share: the extension does the sending itself.
-  private static var directShare: Bool {
-    guard
-      let file = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareChannel.group)?
-        .appendingPathComponent("direct-link.json")
-    else { return false }
-    return FileManager.default.fileExists(atPath: file.path)
-  }
-
-  private func start() {
-    guard player == nil else { return }
-    let session = AVAudioSession.sharedInstance()
-    do {
-      // flutter_webrtc may already hold the session for a call; only set it up when it is free
-      if session.category != .playAndRecord {
-        try session.setCategory(.playback, options: [.mixWithOthers])
-      }
-      try session.setActive(true)
-      let silent = try AVAudioPlayer(data: Self.silence())
-      silent.numberOfLoops = -1
-      silent.volume = 0
-      silent.play()
-      player = silent
-      PhoneLog.write("in the background while the screen is shared: staying awake")
-    } catch {
-      player = nil
-      PhoneLog.write("couldn't stay awake in the background: \(error.localizedDescription)")
-    }
-  }
-
-  private func stop() {
-    if player != nil { PhoneLog.write("back in front or the share ended: no longer keeping awake") }
-    player?.stop()
-    player = nil
-  }
-
-  /// One second of 8 kHz mono 16-bit silence as a WAV file.
-  private static func silence() -> Data {
-    let rate: UInt32 = 8000
-    let samples = Data(count: Int(rate) * 2)
-    var wav = Data()
-    func add<T>(_ value: T) { withUnsafeBytes(of: value) { wav.append(contentsOf: $0) } }
-    wav.append(contentsOf: Array("RIFF".utf8)); add(UInt32(36 + samples.count).littleEndian)
-    wav.append(contentsOf: Array("WAVEfmt ".utf8)); add(UInt32(16).littleEndian)
-    add(UInt16(1).littleEndian); add(UInt16(1).littleEndian)
-    add(rate.littleEndian); add((rate * 2).littleEndian)
-    add(UInt16(2).littleEndian); add(UInt16(16).littleEndian)
-    wav.append(contentsOf: Array("data".utf8)); add(UInt32(samples.count).littleEndian)
-    wav.append(samples)
-    return wav
-  }
-}

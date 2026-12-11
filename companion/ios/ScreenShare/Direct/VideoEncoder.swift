@@ -27,7 +27,53 @@ final class VideoEncoder {
   private let fps: Int
   /// Go Live On Phone: every picture is this size whatever way the phone is held; the picture fills it when the
   /// shapes nearly match, else fits inside with dark bars (a turn never changes the stream's size).
-  private let canvas: CGSize?
+  /// Screen sets it from its first picture (see [shapeCanvas]) so the stream has the phone's own shape.
+  private(set) var canvas: CGSize?
+  /// Screen: never fill (that would cut off the top and bottom of the phone's screen), always fit.
+  var neverCrop = false
+  /// Go Live On Phone, Camera: a small BGRA copy of each picture exactly as it goes out (blurred sides and all), for
+  /// the phone's own preview, so the phone shows what viewers see. Called on the encoder's queue.
+  var onPreview: ((CVPixelBuffer) -> Void)?
+  private var previewPool: CVPixelBufferPool?
+  private var previewPoolSize: CGSize = .zero
+
+  private func previewBuffer(_ want: CGSize) -> CVPixelBuffer? {
+    if previewPool == nil || previewPoolSize != want {
+      previewPool = nil
+      let attrs: [String: Any] = [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: Int(want.width), kCVPixelBufferHeightKey as String: Int(want.height),
+        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        kCVPixelBufferMetalCompatibilityKey as String: true,
+      ]
+      CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &previewPool)
+      previewPoolSize = want
+    }
+    guard let previewPool else { return nil }
+    var out: CVPixelBuffer?
+    CVPixelBufferPoolCreatePixelBuffer(nil, previewPool, &out)
+    return out
+  }
+
+  /// Go Live On Phone, Screen: the empty sides around a fitted picture show a soft, dimmed, blurred copy of it
+  /// instead of black bars (user 2026-12-11, same as Android).
+  var blurBars = false
+
+  /// The picture stretched to fill [box], blurred and a little darker. Light: it is shrunk to 1/16 first, blurred
+  /// there (a few thousand pixels), and scaled back up, which also softens it further.
+  private static func blurredBack(_ image: CIImage, full: CGSize, box: CGRect) -> CIImage {
+    let small: CGFloat = 16
+    let cover = max(box.width / full.width, box.height / full.height) / small
+    var b = image.transformed(by: CGAffineTransform(scaleX: cover, y: cover))
+    b = b.clampedToExtent()
+      .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 3])
+      .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.12, kCIInputSaturationKey: 0.9])
+      .cropped(to: CGRect(x: 0, y: 0, width: full.width * cover, height: full.height * cover))
+    b = b.transformed(by: CGAffineTransform(scaleX: small, y: small))
+    b = b.transformed(
+      by: CGAffineTransform(translationX: (box.width - b.extent.width) / 2, y: (box.height - b.extent.height) / 2))
+    return b.clampedToExtent().cropped(to: box)
+  }
 
   init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000, hevc: Bool = false, fps: Int = 30, canvas: CGSize? = nil) {
     self.longSide = longSide
@@ -35,6 +81,29 @@ final class VideoEncoder {
     self.fps = max(15, min(60, fps))
     self.canvas = canvas.map { CGSize(width: CGFloat(Int($0.width) & ~1), height: CGFloat(Int($0.height) & ~1)) }
     self.bitrate = hevc ? bitrate * 6 / 10 : bitrate
+  }
+
+  /// Screen, before the first picture: the canvas takes the shape of the screen as it is held (same long side as
+  /// asked), so the whole screen shows with no bars. Later turns fit inside it.
+  func shapeCanvas(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+    guard let asked = canvas, size == .zero else { return }
+    var w = CGFloat(CVPixelBufferGetWidth(pixels)), h = CGFloat(CVPixelBufferGetHeight(pixels))
+    if Self.upright(orientation).rawValue >= 5 { swap(&w, &h) }  // .left/.right kinds: the picture turns a quarter
+    guard w > 0, h > 0 else { return }
+    let long = max(asked.width, asked.height)
+    let shaped = w >= h ? CGSize(width: long, height: long * h / w) : CGSize(width: long * w / h, height: long)
+    canvas = CGSize(width: CGFloat(Int(shaped.width) & ~1), height: CGFloat(Int(shaped.height) & ~1))
+  }
+
+  /// Screen, after the first picture: the phone turned (tall <-> wide), so the stream turns with it: the canvas
+  /// swaps its sides and the next picture opens a new encoder at that size (new SPS/PPS keyframe). True when it did.
+  func followTurn(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> Bool {
+    guard let now = canvas else { return false }
+    var w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
+    if Self.upright(orientation).rawValue >= 5 { swap(&w, &h) }
+    guard w != h, (w > h) != (now.width > now.height) else { return false }
+    canvas = CGSize(width: now.height, height: now.width)
+    return true
   }
 
   deinit { close() }
@@ -65,15 +134,17 @@ final class VideoEncoder {
   /// Ask for a keyframe on the next frame (after frames were dropped, so SprigCast can pick up cleanly).
   func keyframeNext() { forceKey = true }
 
-  /// A new screen frame: turn it upright, scale it, encode it.
-  func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
+  /// The picture upright and at the size it goes out (fitted into the canvas when there is one).
+  private func compose(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> (CIImage, CGSize) {
     var image = CIImage(cvPixelBuffer: pixels).oriented(Self.upright(orientation))
     let full = image.extent.size
     image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
     let want: CGSize
     if let canvas {
       want = canvas
-      let fill = abs(full.width / full.height - canvas.width / canvas.height) < 0.1
+      let fill = abs(full.width / full.height - canvas.width / canvas.height) < (neverCrop ? 0.01 : 0.1)
+      let box = CGRect(origin: .zero, size: canvas)
+      let back = !fill && blurBars ? Self.blurredBack(image, full: full, box: box) : nil
       let fit = fill
         ? max(canvas.width / full.width, canvas.height / full.height)
         : min(canvas.width / full.width, canvas.height / full.height)
@@ -81,8 +152,8 @@ final class VideoEncoder {
       image = image.transformed(
         by: CGAffineTransform(
           translationX: (canvas.width - image.extent.width) / 2, y: (canvas.height - image.extent.height) / 2))
-      let box = CGRect(origin: .zero, size: canvas)
-      image = image.cropped(to: box).composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: box))
+      image = image.cropped(to: box).composited(
+        over: back ?? CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: box))
     } else {
       let scale = min(1, longSide / max(full.width, full.height))
       // even sizes for the encoder
@@ -90,6 +161,30 @@ final class VideoEncoder {
       image = image.transformed(
         by: CGAffineTransform(scaleX: want.width / full.width, y: want.height / full.height))
     }
+    return (image, want)
+  }
+
+  /// Go Live paused: the phone's own preview keeps showing the camera (as it would go out) while the stream gets
+  /// the plain picture.
+  func previewOnly(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+    guard onPreview != nil, canvas != nil else { return }
+    let (image, want) = compose(pixels, orientation: orientation)
+    preview(image, want)
+  }
+
+  private func preview(_ image: CIImage, _ want: CGSize) {
+    guard let onPreview, canvas != nil else { return }
+    // at most 960 wide (the phone shows it small), same picture as the stream
+    let scale = min(1, 960 / want.width)
+    let small = CGSize(width: CGFloat(Int(want.width * scale) & ~1), height: CGFloat(Int(want.height * scale) & ~1))
+    guard let p = previewBuffer(small) else { return }
+    context.render(image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)), to: p)
+    onPreview(p)
+  }
+
+  /// A new screen frame: turn it upright, scale it, encode it.
+  func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
+    let (image, want) = compose(pixels, orientation: orientation)
     if want != size || session == nil {
       guard open(want) else { return false }
     }
@@ -100,6 +195,29 @@ final class VideoEncoder {
     Self.tag709(out)  // before rendering: CoreImage converts to YCbCr with the buffer's own matrix
     context.render(image, to: out)
     last = out
+    preview(image, want)
+    return submit(out, time: time)
+  }
+
+  /// Stand By card: [card] fitted whole into the picture being sent now, #0A0E0C around it. [last] is left alone.
+  func encodeCard(_ card: CIImage, time: Double) -> Bool {
+    guard session != nil, size != .zero, let pool = session.flatMap(VTCompressionSessionGetPixelBufferPool) else {
+      return false
+    }
+    var out: CVPixelBuffer?
+    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+    guard let out else { return false }
+    Self.tag709(out)
+    let box = CGRect(origin: .zero, size: size)
+    let c = card.extent
+    guard c.width > 0, c.height > 0 else { return false }
+    let fit = min(size.width / c.width, size.height / c.height)
+    var image = card.transformed(by: CGAffineTransform(translationX: -c.minX, y: -c.minY))
+    image = image.transformed(by: CGAffineTransform(scaleX: fit, y: fit))
+    image = image.transformed(
+      by: CGAffineTransform(translationX: (size.width - image.extent.width) / 2, y: (size.height - image.extent.height) / 2))
+    image = image.composited(over: CIImage(color: CIColor(red: 10 / 255, green: 14 / 255, blue: 12 / 255)).cropped(to: box))
+    context.render(image.cropped(to: box), to: out)
     return submit(out, time: time)
   }
 

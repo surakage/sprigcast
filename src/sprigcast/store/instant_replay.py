@@ -48,7 +48,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 9, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 10, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
           "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
@@ -1373,7 +1373,9 @@ class InstantReplaySource(Source):
             except ValueError as exc:
                 self._detach_locked()
                 if self.status != str(exc):  # once, not again at every bloom switch (Hemlock soak: 40 lines in 12 min)
-                    log.warning("instant replay %s: can't keep replays: %s", self.id, exc)
+                    # Nothing picked yet is a replay not set up, not a problem (Maple, build 9: a warning at idle)
+                    say = log.info if not look.get("capture") else log.warning
+                    say("instant replay %s: can't keep replays: %s", self.id, exc)
                 self.status = str(exc)
                 return
             from sprigcast.output.recorder import resolve_codec, shrink_to

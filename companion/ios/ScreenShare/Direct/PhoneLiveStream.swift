@@ -9,8 +9,10 @@
 //
 // Accurate words (project rule): "weak" and a lower quality only when a place really drops pictures; quality
 // steps back up after 30 calm seconds. A hot phone steps down too, and says so.
+import CoreImage
 import CoreMedia
 import Foundation
+import Network
 import UIKit
 
 /// What Dart's "start" asked for. The Screen mode hands it to the extension through the App Group.
@@ -70,12 +72,17 @@ struct PhoneLivePlan {
 }
 
 final class PhoneLiveStream {
-  /// Events for Dart: {type: "place"|"stats"|"stepdown"|"ended", ...} (shapes in companion/lib/golive/phone_live.dart).
+  /// Events for Dart: {type: "place"|"stats"|"stepdown"|"ended"|"level", ...} (shapes in companion/lib/golive/phone_live.dart).
   var onEvent: (([String: Any]) -> Void)?
 
   let plan: PhoneLivePlan
   private let kind: String  // "camera" or "screen"
   private let video: VideoEncoder
+  /// Camera: the picture as it goes out, for the phone's preview (see [VideoEncoder.onPreview]).
+  var onPreview: ((CVPixelBuffer) -> Void)? {
+    get { video.onPreview }
+    set { video.onPreview = newValue }
+  }
   private let audio = AudioEncoder()
   private var outs: [RTMPPublisher] = []
   private let net = DispatchQueue(label: "sprigcast.golive.net", qos: .userInitiated)
@@ -106,16 +113,32 @@ final class PhoneLiveStream {
   private var hottest = 0.0
   private var battery = -1  // read on main, used on [work]
   private var frames = 0
+  /// Off: Twitch's player keeps the first size, so a mid-stream size change showed the wide picture squeezed into
+  /// the tall box (user test 2026-12-10). The stream keeps the shape the phone had at the start; turns fit inside.
+  static let followTurns = false
+  private var metaShaped = true  // Screen used to take the phone's shape at the first picture; now a set shape
+  /// The stream's shape (user 2026-12-11): always a wide box, for Camera and Screen. Whatever way the phone is held,
+  /// the whole picture fits inside it (soft blurred sides around a tall one), never squeezed or cut. Told to the places before publishing, so every player sizes it right from the start.
+  let size: CGSize
 
   init(plan: PhoneLivePlan, kind: String) {
     self.plan = plan
     self.kind = kind
     kbps = plan.kbps
+    let long = max(plan.width, plan.height) & ~1, short = min(plan.width, plan.height) & ~1
+    size = CGSize(width: long, height: short)  // always wide (user 2026-12-11 "yes do that too": Camera as well)
     video = VideoEncoder(
-      longSide: CGFloat(max(plan.width, plan.height)), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps,
-      canvas: CGSize(width: plan.width, height: plan.height))
+      longSide: CGFloat(long), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps, canvas: size)
     muted = !plan.mic
     audio.micOn = plan.mic
+    video.neverCrop = true  // the whole picture always shows
+    video.blurBars = true  // soft blurred sides around a tall picture, not black bars
+    audio.gateOn = true
+    audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
+    audio.cleanMic = kind == "screen"  // the extension's mic has no iOS voice clean-up
+    // Camera: iOS voice processing already takes out the noise, so no gate on top (it ate soft words); +6 dB
+    audio.gateMain = false
+    audio.boostMain = kind == "camera"
   }
 
   /// Starts every place. False when none could be set up (bad server address).
@@ -126,7 +149,7 @@ final class PhoneLiveStream {
         ShareLog.write("go live: \(p.name)'s server address isn't rtmp:// or rtmps://")
         continue
       }
-      out.setMeta(width: plan.width, height: plan.height, fps: plan.fps, kbps: plan.kbps, audio: true)
+      out.setMeta(width: Int(size.width), height: Int(size.height), fps: plan.fps, kbps: plan.kbps, audio: true)
       out.onState = { [weak self, weak out] state, words in
         guard let self, let out else { return }
         self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words])
@@ -137,11 +160,13 @@ final class PhoneLiveStream {
     }
     guard !outs.isEmpty else { return false }
     ShareLog.write(
-      "go live (\(kind)): \(plan.width)x\(plan.height) \(plan.fps) fps, \(plan.kbps) kbps H.264 + AAC to "
+      "go live (\(kind)): \(Int(size.width))x\(Int(size.height)) \(plan.fps) fps, \(plan.kbps) kbps H.264 + AAC to "
         + outs.map(\.name).joined(separator: ", "))
     video.onSample = { [weak self] sample in self?.packVideo(sample) }
     audio.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
     outs.forEach { $0.start() }
+    watchNetwork()
+    ShareLog.write("go live: heat \(Self.heatWord()), Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
     readBattery()
     let t = DispatchSource.makeTimerSource(queue: work)
     t.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
@@ -161,6 +186,8 @@ final class PhoneLiveStream {
     timer = nil
     outs.forEach { $0.stop() }
     work.async { self.video.close() }
+    path?.cancel()
+    path = nil
     ShareLog.write("go live: stopped")
     return summary()
   }
@@ -188,9 +215,42 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
+      if self.paused, let card = self.card {
+        // Stand By: the card at the camera's own pace (players stay smooth), the phone's preview keeps the camera
+        self.lastVideo = ProcessInfo.processInfo.systemUptime
+        self.lastTime = time
+        self.video.previewOnly(pixels, orientation: orientation)
+        _ = self.video.encodeCard(card, time: time)
+        return
+      }
+      if self.paused {
+        // the plain picture goes out from everyTick (it only runs when no real picture came for 0.5 s, so
+        // lastVideo must not move here: it did, and the stream got one plain frame then nothing, which froze and
+        // stuttered players, user 2026-12-11). The phone's own preview keeps the camera.
+        self.video.previewOnly(pixels, orientation: orientation)
+        return
+      }
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
-      if self.paused { return }  // the dark picture is sent instead (everyTick)
+      if self.kind == "screen", !self.metaShaped {
+        self.video.shapeCanvas(pixels, orientation: orientation)
+        if let shape = self.video.canvas {
+          // the places were told the asked size; players size the picture by it, so the phone's shape looked squeezed
+          self.metaShaped = true
+          for out in self.outs {
+            out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
+          }
+          ShareLog.write("go live: screen stream is \(Int(shape.width))x\(Int(shape.height))")
+        }
+      } else if self.kind == "screen", Self.followTurns, self.video.followTurn(pixels, orientation: orientation),
+        let shape = self.video.canvas
+      {
+        // turned: the stream turns too (a sideways game fills the stream, not a small box in a tall one)
+        for out in self.outs {
+          out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
+        }
+        ShareLog.write("go live: turned, screen stream is now \(Int(shape.width))x\(Int(shape.height))")
+      }
       _ = self.video.encode(pixels, orientation: orientation, time: time)
       self.frames += 1
     }
@@ -220,14 +280,44 @@ final class PhoneLiveStream {
   }
 
   /// Pause: viewers see a dark picture, the sound keeps going.
+  /// Stand By card (camera pause): goes out in place of the camera at the normal frame rate, fitted into the stream
+  /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
+  private var card: CIImage?
+
+  func setCard(_ image: CIImage) {
+    work.async { [weak self] in
+      self?.card = image
+      ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+    }
+  }
+
+  /// A Stand By card from Dart's raw RGBA (premultiplied, top row first).
+  static func card(rgba: Data, width: Int, height: Int) -> CIImage? {
+    guard width > 0, height > 0, rgba.count >= width * height * 4,
+      let provider = CGDataProvider(data: rgba as CFData),
+      let image = CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
+        decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    else { return nil }
+    return CIImage(cgImage: image)
+  }
+
   func setPaused(_ on: Bool) {
     work.async { [weak self] in
       guard let self, self.paused != on else { return }
       self.paused = on
-      ShareLog.write(on ? "go live: picture paused" : "go live: picture back")
+      ShareLog.write(
+        on ? (self.card != nil ? "go live: picture paused, stand by card on" : "go live: picture paused (plain picture)")
+          : "go live: picture back")
       self.video.keyframeNext()
       let time = self.nextStillTime()
-      _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      if on, let card = self.card {
+        _ = self.video.encodeCard(card, time: time)
+      } else {
+        _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      }
     }
   }
 
@@ -300,6 +390,13 @@ final class PhoneLiveStream {
     }
     tick += 1
     if tick % 20 == 0 { stats() }
+    // Camera: the mic meter, 10 times a second (loudest sample since the last report, 0-1; 0 while muted).
+    // Screen leaves it out: its events cross to the app through files, too slow and busy for a meter.
+    if kind == "camera", tick % 2 == 0 {
+      let level = muted ? 0 : audio.meter
+      audio.meter = 0
+      onEvent?(["type": "level", "level": Double(level)])
+    }
   }
 
   private func checkAllFailed() {
@@ -368,9 +465,15 @@ final class PhoneLiveStream {
       "heat": heat, "battery": battery, "places": places,
     ])
     if tick % 200 == 0 {
+      // mic: loudest sample in these 10 s (dBFS; "muted" / "no sound" so a silent stream shows up in the log)
+      let peak = audio.peak
+      audio.peak = 0
+      let mic = muted ? "muted" : peak > 0.0001 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "no sound"
       ShareLog.write(
-        "go live: \(placeKbps) kbps each, \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
-          + String(format: "memory %.0f MB", DirectStream.footprintMB()))
+        "go live: \(placeKbps) kbps each (aim \(kbps)), \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
+          + String(format: "memory %.0f MB", DirectStream.footprintMB())
+          + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
+          + (paused ? ", paused" : ""))
     }
   }
 
@@ -394,6 +497,37 @@ final class PhoneLiveStream {
 
   /// iOS doesn't tell apps the phone's temperature, only how hot it is in four steps: these are rough degrees
   /// for the live screen's heat line (41 and up = iOS says "serious": time to step down).
+  static func heatWord() -> String {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return "normal"
+    case .fair: return "warm"
+    case .serious: return "hot"
+    case .critical: return "very hot"
+    @unknown default: return "?"
+    }
+  }
+
+  // The network under the stream: a switch (Wi-Fi <-> mobile, or lost) is logged as it happens.
+  private var path: NWPathMonitor?
+  private var lastNet = ""
+
+  private func watchNetwork() {
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { [weak self] p in
+      let kind =
+        p.status != .satisfied ? "none"
+        : p.usesInterfaceType(.wifi) ? "Wi-Fi"
+        : p.usesInterfaceType(.cellular) ? "mobile data"
+        : p.usesInterfaceType(.wiredEthernet) ? "cable" : "other"
+      let words = kind + (p.isConstrained ? " (Low Data Mode)" : "") + (p.isExpensive && kind != "mobile data" ? " (hotspot)" : "")
+      guard let self, words != self.lastNet else { return }
+      ShareLog.write(self.lastNet.isEmpty ? "go live: network \(words)" : "go live: network changed to \(words)")
+      self.lastNet = words
+    }
+    monitor.start(queue: net)
+    path = monitor
+  }
+
   static func heatC() -> Double {
     switch ProcessInfo.processInfo.thermalState {
     case .nominal: return 30
