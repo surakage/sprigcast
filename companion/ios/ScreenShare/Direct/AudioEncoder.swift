@@ -41,7 +41,7 @@ final class AudioEncoder {
   var boostMain = false
   var gateOn = false  // Go Live On Phone turns it on; SprigCast on the PC has its own filters
   private var mainGate = MicGate()
-  private var micGate = MicGate()
+  private lazy var micGate = MicGate(strict: cleanMic)
   /// Go Live On Phone, Screen: ReplayKit's mic gets none of iOS's voice clean-up (Camera does), so it hears the
   /// whole room. [NoiseCut] takes the steady noise out before the gate (user 2026-12-11).
   var cleanMic = false
@@ -444,6 +444,14 @@ struct MicGate {
   private static let open: Float = 0.012  // about -38 dBFS (a soft voice still opens it; room hum stays under)
   private static let close: Float = 0.006  // about -44 dBFS
   private static let floor: Float = 0.05  // -26 dB when shut (the starts and ends of words still come through)
+  /// Screen's mic (bottom mic, no iOS voice processing): only a voice close to the phone opens it, and it shuts
+  /// much deeper (user 2026-12-11: voices and noise far away came through). Camera keeps the softer settings.
+  private let openAt: Float, closeAt: Float, shutTo: Float
+  init(strict: Bool = false) {
+    openAt = strict ? 0.025 : Self.open  // about -32 dBFS
+    closeAt = strict ? 0.0126 : Self.close  // about -38 dBFS
+    shutTo = strict ? 0.016 : Self.floor  // -36 dB when shut
+  }
   private var level: Float = 0  // follows the sound: quick up, slow down
   private var gain: Float = 1
   private var holdLeft = 0
@@ -502,13 +510,13 @@ struct MicGate {
       var loud: Float = 0
       for ch in 0..<channels { loud = max(loud, abs(data[ch][i])) }
       level += (loud - level) * (loud > level ? up : down)
-      if level > Self.open {
+      if level > openAt {
         shut = false
         holdLeft = hold
-      } else if level < Self.close {
+      } else if level < closeAt {
         if holdLeft > 0 { holdLeft -= 1 } else { shut = true }
       }
-      let target: Float = shut ? Self.floor : 1
+      let target: Float = shut ? shutTo : 1
       gain += (target - gain) * (target > gain ? opening : closing)
       for ch in 0..<channels { data[ch][i] *= gain }
     }
