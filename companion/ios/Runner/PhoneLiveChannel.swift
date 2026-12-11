@@ -276,6 +276,9 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private var textureId: Int64 = -1  // -1 = none; Flutter can hand out 0 as a real id
   private let previewLock = NSLock()
   private var preview: CVPixelBuffer?
+  /// The stream's own picture (landscape box, blurred sides): the live screen draws the texture into a 16:9 box,
+  /// so the raw camera (tall when held upright) would be stretched. The raw camera only shows until the first one.
+  private var streamPreview: CVPixelBuffer?
   private var observers: [NSObjectProtocol] = []
   private var held: UIDeviceOrientation = .portrait
   private var ended = false
@@ -286,6 +289,13 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     self.textures = textures
     stream = PhoneLiveStream(plan: plan, kind: "camera")
     super.init()
+    stream.onPreview = { [weak self] picture in
+      guard let self else { return }
+      self.previewLock.lock()
+      self.streamPreview = picture
+      self.previewLock.unlock()
+      if self.textureId >= 0 { self.textures?.textureFrameAvailable(self.textureId) }
+    }
     stream.onEvent = { [weak self] e in
       PhoneLiveChannel.event(e)
       if e["type"] as? String == "ended" {
@@ -468,14 +478,15 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
     previewLock.lock()
     preview = pixels
+    let own = streamPreview != nil
     previewLock.unlock()
-    if textureId >= 0 { textures?.textureFrameAvailable(textureId) }
+    if textureId >= 0, !own { textures?.textureFrameAvailable(textureId) }
     stream.picture(pixels, orientation: .up, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
   }
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
     previewLock.lock()
     defer { previewLock.unlock() }
-    return preview.map { Unmanaged.passRetained($0) }
+    return (streamPreview ?? preview).map { Unmanaged.passRetained($0) }
   }
 }
