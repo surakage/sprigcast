@@ -401,12 +401,12 @@ final class AudioEncoder {
 
 
 /// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
-/// the hand, desk knocks, hum; a voice keeps its body), then a light noise gate that opens fast when the sound rises past about -42 dBFS, holds 0.25 s after it
+/// the hand, desk knocks, hum; a voice keeps its body), then a light noise gate that opens when the sound stays past about -34 dBFS for a moment (a key click is too short), holds 0.25 s after it
 /// falls, then closes over 0.15 s down to -30 dB (not to silence, so the room never sounds cut off). It follows the
 /// loudest channel and changes every channel the same. A few multiplies per sample.
 struct MicGate {
-  private static let open: Float = 0.008  // about -42 dBFS
-  private static let close: Float = 0.004  // about -48 dBFS
+  private static let open: Float = 0.02  // about -34 dBFS (room noise and hum stay under it)
+  private static let close: Float = 0.01  // about -40 dBFS
   private static let floor: Float = 0.03  // -30 dB when shut
   private var level: Float = 0  // follows the sound: quick up, slow down
   private var gain: Float = 1
@@ -455,7 +455,7 @@ struct MicGate {
     let rate = Float(buffer.format.sampleRate)
     let channels = Int(buffer.format.channelCount)
     lowCut(data, channels: channels, frames: Int(buffer.frameLength), rate: rate)
-    let up = 1 - exp(-1 / (0.002 * rate))  // level rises in ~2 ms
+    let up = 1 - exp(-1 / (0.012 * rate))  // level rises in ~12 ms: a key click (a few ms) can't open it, a word can
     let down = 1 - exp(-1 / (0.06 * rate))  // and falls in ~60 ms
     let opening = 1 - exp(-1 / (0.004 * rate))  // gain opens in ~4 ms
     let closing = 1 - exp(-1 / (0.15 * rate))  // and closes in ~150 ms
