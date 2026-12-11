@@ -77,12 +77,6 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     /** Whether the stream's picture gets the bubble drawn in (FaceBubble: not when its circle is captured already). */
     @Volatile var bubbleInStream: () -> Boolean = { true }
 
-    /**
-     * Spots of the screen to cover in the stream ((x0, y0, x1, y1), 0..1 of the shared screen, top-left): the chat
-     * bubble over the entire screen (ChatBubble.spots). Each gets a strong blur of the screen, so viewers can't read it.
-     */
-    @Volatile var masks: () -> List<FloatArray> = { emptyList() }
-
     /** Privacy: the stream gets the Stand By card ([standBy]), or a plain Night Canopy picture before one is set. */
     @Volatile var paused = false
 
@@ -331,24 +325,6 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
-    /** Covers [masks] on the shared screen (drawn at sx0, sy0 size fw x fh of the w x h picture) with a heavy blur. */
-    private fun coverSpots(s: Input, sx0: Float, sy0: Float, fw: Float, fh: Float, w: Int, h: Int) {
-        val spots = try { masks() } catch (_: Exception) { emptyList() }
-        if (spots.isEmpty()) return
-        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
-        for (m in spots) {
-            if (m.size < 4) continue
-            val x0 = ((sx0 + m[0].coerceIn(0f, 1f) * fw) * w).toInt()
-            val x1 = ((sx0 + m[2].coerceIn(0f, 1f) * fw) * w).toInt()
-            val y0 = ((sy0 + m[1].coerceIn(0f, 1f) * fh) * h).toInt()
-            val y1 = ((sy0 + m[3].coerceIn(0f, 1f) * fh) * h).toInt()
-            if (x1 <= x0 || y1 <= y0) continue
-            GLES20.glScissor(x0, h - y1, x1 - x0, y1 - y0) // GL counts from the bottom
-            draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false, blur = 0.12f)
-        }
-        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
-    }
-
     /** The stream drawn at [scale] into a small picture, then stretched over the whole encoder surface. */
     private fun drawSmall(scale: Float) {
         val sw = max(2, (width * scale).toInt() and 1.inv())
@@ -418,7 +394,6 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             // Drawn only inside the bars (scissor), so it costs only those pixels.
             blurredBars(s, fw, fh, w, h, turn = 0, mirror = false, natural = false)
             draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
-            coverSpots(s, sx0, sy0, fw, fh, w, h)
             if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
                 // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
                 val side = bubbleSize * min(fw * w, fh * h)

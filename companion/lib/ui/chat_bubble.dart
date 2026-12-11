@@ -22,12 +22,8 @@ class BubbleState {
     this.sharing = false,
     this.oneApp = false,
     this.showing = false,
-    this.masked = false,
   });
   final bool possible, allowed, sharing, oneApp, showing;
-
-  /// Go Live On Phone covers the bubble in its own stream, so it shows with the entire screen too.
-  final bool masked;
 
   static BubbleState from(Object? raw) => raw is Map
       ? BubbleState(
@@ -36,7 +32,6 @@ class BubbleState {
           sharing: raw['sharing'] == true,
           oneApp: raw['oneApp'] == true,
           showing: raw['showing'] == true,
-          masked: raw['masked'] == true,
         )
       : const BubbleState();
 }
@@ -213,8 +208,6 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
             ? 'Pick A Single App (your game) when you share, so only you see the bubble.'
             : s.oneApp
             ? 'Showing over your game. Viewers never see it.'
-            : s.masked
-            ? 'Showing over the entire screen. Your stream covers it with a blur, so viewers can\'t read it.'
             : 'Hidden: the entire screen is shared, so viewers would see it.';
         return Semantics(
           toggled: f.wanted,

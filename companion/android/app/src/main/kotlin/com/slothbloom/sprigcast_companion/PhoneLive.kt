@@ -477,9 +477,6 @@ object PhoneLive {
         contentSize = null
         fitted = null
         ChatBubble.sharing(context, true)
-        // the stream covers the chat bubble itself (LiveGl.masks), so it may show with the entire screen too
-        ChatBubble.covered(context, true)
-        gl?.masks = { if (ChatBubble.singleApp) emptyList() else ChatBubble.spots }
         p.registerCallback(object : MediaProjection.Callback() {
             // Android 14+: a single app is out of sight at first; tells the chat bubble it may show
             override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
@@ -518,7 +515,6 @@ object PhoneLive {
                 if (!running || id != android.view.Display.DEFAULT_DISPLAY) return
                 // Both: the face bubble stays upright as the phone turns (S25 2026-12-11: it stayed sideways)
                 if (source == "both") gl?.cameraTurn = rotation(context) * 90
-                ChatBubble.relook()
                 if (contentSize != null) return
                 val (w, h) = screenNow(context)
                 refit(w, h)

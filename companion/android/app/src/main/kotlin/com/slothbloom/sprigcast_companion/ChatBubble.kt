@@ -50,9 +50,7 @@ import kotlin.math.abs
  *  - Safety net: if this app comes back in front and the capture still says "visible" a second later, it is the
  *    entire screen (a single app would be hidden behind us), so the bubble goes for the rest of that share.
  *
- * Go Live On Phone draws the stream itself (LiveGl), so there the bubble also shows with the entire screen (user
- * 2026-12-11 "add them for both app and full screen"): LiveGl covers the bubble's spots ([spots]) with a soft blur of
- * the screen, so viewers never read it. [maskable] says the stream can do that; a PC share (DirectScreen) can't.
+ * User 2026-12-11: a blur over it on an entire-screen stream would look odd, so it stays single-app only.
  */
 object ChatBubble {
     private const val TAG = "ChatBubble"
@@ -70,13 +68,6 @@ object ChatBubble {
     data class Line(val user: String, val text: String, val color: Int?, val emotes: List<Triple<Int, Int, String>>)
 
     private var lines: List<Line> = emptyList()
-
-    /** Go Live On Phone's own drawing covers the bubble in the stream, so it may show with the entire screen too. */
-    @Volatile var maskable = false
-
-    /** Where the bubble and its card are on the screen right now: (x0, y0, x1, y1), 0..1 of the screen, top-left. */
-    @Volatile var spots: List<FloatArray> = emptyList()
-        private set
 
     // emote pictures (Twitch, 7TV, BetterTTV, FrankerFaceZ, Kick, YouTube), loaded once off the main thread
     private val pictures = LruCache<String, Bitmap>(80)
@@ -127,7 +118,7 @@ object ChatBubble {
 
     fun state(context: Context): Map<String, Any> = mapOf(
         "possible" to possible, "allowed" to allowed(context), "sharing" to sharing, "oneApp" to oneApp,
-        "showing" to (disc != null), "masked" to maskable,
+        "showing" to (disc != null),
     )
 
     fun want(context: Context, on: Boolean) = main.post {
@@ -178,7 +169,6 @@ object ChatBubble {
     fun ended() = main.post {
         sharing = false
         oneApp = false
-        maskable = false
         shareId++
         refresh()
     }
@@ -207,42 +197,9 @@ object ChatBubble {
 
     private const val KEEP = 40 // lines the card keeps (it scrolls, user 2026-12-11 "i cant scroll")
 
-    /** Go Live On Phone's stream covers the bubble ([on]), so it shows with the entire screen too. */
-    fun covered(context: Context, on: Boolean) = main.post {
-        app = context.applicationContext
-        maskable = on
-        if (on) AppLog.i(TAG, "the stream covers the bubble: it shows with one app or the entire screen")
-        refresh()
-    }
-
-    /** The screen turned: the spots are worked out again. */
-    fun relook() = main.post { measure() }
-
-    /** Works out [spots] from the bubble's and card's windows, with a small margin (their shadows, a moving drag). */
-    private fun measure() {
-        val c = app
-        val views = listOfNotNull(disc, card)
-        if (c == null || views.isEmpty() || Build.VERSION.SDK_INT < 30) {
-            spots = emptyList()
-            return
-        }
-        val wm = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val b = wm.currentWindowMetrics.bounds
-        val sw = b.width().toFloat().coerceAtLeast(1f)
-        val sh = b.height().toFloat().coerceAtLeast(1f)
-        val pad = dp(c, 8f)
-        val at = IntArray(2)
-        spots = views.map { v ->
-            v.getLocationOnScreen(at)
-            floatArrayOf(
-                (at[0] - pad) / sw, (at[1] - pad) / sh, (at[0] + v.width + pad) / sw, (at[1] + v.height + pad) / sh,
-            )
-        }
-    }
-
     private fun refresh() {
         val c = app ?: return
-        val show = wanted && sharing && (oneApp || maskable) && possible && allowed(c)
+        val show = wanted && sharing && oneApp && possible && allowed(c)
         if (show && disc == null) open(c) else if (!show && disc != null) close()
     }
 
@@ -308,7 +265,6 @@ object ChatBubble {
                         p.x = (x + dx).toInt(); p.y = (y + dy).toInt()
                         try { wm.updateViewLayout(frame, p) } catch (_: Exception) {}
                         card?.let { k -> (k.layoutParams as? WindowManager.LayoutParams)?.let { kp -> kp.x = p.x; kp.y = p.y + size + dp(c, 6f); try { wm.updateViewLayout(k, kp) } catch (_: Exception) {} } }
-                        main.post { measure() }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -321,7 +277,6 @@ object ChatBubble {
             }
             true
         }
-        frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> measure() }
         try {
             wm.addView(frame, p)
             disc = frame
@@ -340,7 +295,6 @@ object ChatBubble {
             card = null
             cardLines = null
             scroll = null
-            measure()
             return
         }
         unread = 0
@@ -373,7 +327,6 @@ object ChatBubble {
         val p = params(c, dp(c, 260f), WindowManager.LayoutParams.WRAP_CONTENT).apply {
             y = this@ChatBubble.y + dp(c, 62f)
         }
-        box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> measure() }
         try {
             wm.addView(box, p)
             card = box
@@ -452,6 +405,5 @@ object ChatBubble {
         scroll = null
         disc = null
         count = null
-        spots = emptyList()
     }
 }
