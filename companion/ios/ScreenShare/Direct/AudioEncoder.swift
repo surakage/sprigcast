@@ -303,8 +303,8 @@ final class AudioEncoder {
   }
 
   /// Go Live On Phone, Screen: the voice always on top (user 2026-12-10, same as Android PR 1706): mic +6 dB with a
-  /// soft limit, the phone's own sound at -6 dB, ducking to about -16 dB while the streamer talks (down in 5 ms,
-  /// held 0.4 s after the last word, back up over about 250 ms).
+  /// soft limit, the phone's own sound at -6 dB, ducking to about -24 dB while the streamer talks (down in 5 ms,
+  /// held 0.6 s after the last word, back up over about 250 ms).
   var voiceFirst = false
   private var talkLevel: Float = 0
   private var talkHold = 0
@@ -335,14 +335,15 @@ final class AudioEncoder {
     let rate = Float(Self.sampleRate)
     let follow = 1 - exp(-1 / (0.005 * rate)), fall = 1 - exp(-1 / (0.08 * rate))
     let down = 1 - exp(-1 / (0.005 * rate)), up = 1 - exp(-1 / (0.25 * rate))
-    let hold = Int(0.4 * rate)
+    let hold = Int(0.6 * rate)
     var loudest: Float = 0
     for i in 0..<frames {
       let voice = i < n ? micWaiting[i] * 2 : 0  // +6 dB
       let a = abs(voice)
       talkLevel += (a - talkLevel) * (a > talkLevel ? follow : fall)
-      if talkLevel > 0.02 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -34 dBFS = talking
-      let target: Float = talkHold > 0 ? 0.158 : 0.5  // -16 dB while talking, else -6 dB
+      if talkLevel > 0.012 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -38 dBFS = talking
+      // -24 dB while talking, else -6 dB (user 2026-12-11: -16 dB wasn't heard as ducking under a loud game)
+      let target: Float = talkHold > 0 ? 0.063 : 0.5
       duck += (target - duck) * (target < duck ? down : up)
       let v = Self.softLimit(voice)
       for ch in 0..<Int(pcm.channelCount) {
