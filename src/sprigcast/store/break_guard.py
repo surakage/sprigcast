@@ -83,13 +83,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 15, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 16, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "A new card starts at the same base size as the others. New card look: a header row with a status chip. One card size for Break, Ending and the whole "
-                  "countdown (15:00 to 9:59 no longer narrows it). The break and ending cards show for 10 seconds at "
-                  "each quarter of the warning. Switching to your Ending bloom yourself starts the ending now: the ad, "
-                  "the raid, then offline. Chat messages when the ending starts and when the raid goes."}
+          "new": "The TikTok tab is gone from its settings; what was saved there stays as it was."}
 
 KIND = "break_guard"
 H = cards.H
@@ -409,8 +406,9 @@ class BreakGuardSource(Source):
              ("Raid", ("raid_to", "raid_followed", "raid_category", "raid_clip", "viewer_raid_picks",
                        "raid_pick_cost")),
              ("Chat Messages", ("end_chat", "end_message", "raid_message")),
-             ("TikTok", ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")),
              ("Card Words", ("label", "text", "card_times")))
+    # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
+    unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")
     shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,)),
                   "end_message": ("end_chat", (True,)), "raid_message": ("end_chat", (True,))}
     units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min"}
