@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/model.dart';
+import '../golive/own_chat.dart' show ownChat;
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
 
@@ -46,7 +47,7 @@ class ChatBubbleFeed extends ChangeNotifier {
 
   bool wanted = false;
   BubbleState state = const BubbleState();
-  int _seen = 0;
+  int _seen = 0, _ownSeen = 0;
   Timer? _soon;
 
   bool get android => defaultTargetPlatform == TargetPlatform.android;
@@ -88,9 +89,12 @@ class ChatBubbleFeed extends ChangeNotifier {
 
   void _wire(bool on) {
     model.removeListener(_changed);
+    ownChat.removeListener(_changed);
     if (on) {
       _seen = model.chat.length;
+      _ownSeen = ownChat.lines.length;
       model.addListener(_changed);
+      ownChat.addListener(_changed); // a phone stream's own chat (own_chat.dart)
       _send(0);
     }
     _ch.invokeMethod('want', {'on': on}).catchError((_) {});
@@ -101,15 +105,16 @@ class ChatBubbleFeed extends ChangeNotifier {
     // a burst of lines is sent once
     _soon = Timer(const Duration(milliseconds: 300), () {
       _soon = null;
-      final now = model.chat.length;
-      final added = now > _seen ? now - _seen : 0;
+      final now = model.chat.length, own = ownChat.lines.length;
+      final added = ownChat.on ? (own > _ownSeen ? own - _ownSeen : 0) : (now > _seen ? now - _seen : 0);
       _seen = now;
+      _ownSeen = own;
       if (added > 0) _send(added);
     });
   }
 
   void _send(int added) {
-    final last = model.chat.where((l) => !l.isEvent && l.text.isNotEmpty).toList();
+    final last = (ownChat.on ? ownChat.lines : model.chat).where((l) => !l.isEvent && l.text.isNotEmpty).toList();
     _ch
         .invokeMethod('lines', {
           'added': added,
@@ -129,6 +134,7 @@ class ChatBubbleFeed extends ChangeNotifier {
   void dispose() {
     _soon?.cancel();
     model.removeListener(_changed);
+    ownChat.removeListener(_changed);
     super.dispose();
   }
 }

@@ -64,6 +64,9 @@ class GoSetup extends ChangeNotifier {
   /// The title a YouTube stream made at Go Live gets ('' = your last stream's).
   String title = '';
 
+  /// The channel each place's chat is read from in a phone stream (own_chat.dart): filled by Sign In, or typed.
+  final Map<String, String> chatNames = {};
+
   /// Both (screen with a face bubble) is Android only: an iPhone screen share can't open the camera.
   static bool get bothAllowed => testAndroid ?? (!kIsWeb && Platform.isAndroid);
 
@@ -87,6 +90,8 @@ class GoSetup extends ChangeNotifier {
         final s = all['golive.server.${p.id}'];
         if (s != null && s.isNotEmpty) servers[p.id] = s;
         if (all['golive.on.${p.id}'] == 'on' && keys.containsKey(p.id)) on.add(p.id);
+        final c = all['golive.chat.${p.id}'];
+        if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
       youtubeSignIn = all['golive.youtube.signin'];
       title = all['golive.title'] ?? '';
@@ -128,6 +133,20 @@ class GoSetup extends ChangeNotifier {
     title = t.trim();
     _keep('golive.title', title.isEmpty ? null : title);
   }
+
+  /// The channel to read [place]'s chat from in a phone stream ('' forgets it).
+  void setChatName(String place, String name) {
+    final n = name.trim();
+    n.isEmpty ? chatNames.remove(place) : chatNames[place] = n;
+    _keep('golive.chat.$place', n.isEmpty ? null : n);
+    notifyListeners();
+  }
+
+  /// The places whose chat a phone stream reads: picked, with a channel.
+  Map<String, String> get chatToRead => {
+    for (final p in picked)
+      if ((chatNames[p.id] ?? '').isNotEmpty) p.id: chatNames[p.id]!,
+  };
 
   /// Keep (or with null forget) YouTube's sign-in for Go Live.
   void keepYoutubeSignIn(String? refresh) {
