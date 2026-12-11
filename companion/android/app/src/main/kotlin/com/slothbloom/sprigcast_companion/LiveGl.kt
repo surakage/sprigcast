@@ -13,7 +13,6 @@ import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -281,7 +280,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "draw failed: $e")
+            AppLog.w(TAG, "draw failed: $e")
         }
     }
 
@@ -435,7 +434,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             GLES20.glCompileShader(it)
             val ok = IntArray(1)
             GLES20.glGetShaderiv(it, GLES20.GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) Log.w(TAG, "shader: ${GLES20.glGetShaderInfoLog(it)}")
+            if (ok[0] == 0) AppLog.w(TAG, "shader: ${GLES20.glGetShaderInfoLog(it)}")
         }
         return GLES20.glCreateProgram().also {
             GLES20.glAttachShader(it, shader(GLES20.GL_VERTEX_SHADER, vertex))
@@ -467,7 +466,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
         if (!done.await(3, TimeUnit.SECONDS)) {
             if (!quietWhenStopping) throw IllegalStateException("drawing didn't answer")
-            Log.w(TAG, "drawing didn't answer within 3 s while stopping; letting it go")
+            AppLog.w(TAG, "drawing didn't answer within 3 s while stopping; letting it go")
             released = true
             thread.quitSafely()
             return

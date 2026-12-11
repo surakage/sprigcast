@@ -12,7 +12,6 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -173,7 +172,7 @@ object FaceBubble {
             view = frame
             place(c, p)
         } catch (e: Exception) {
-            Log.w(TAG, "can't show the face bubble: $e")
+            AppLog.w(TAG, "can't show the face bubble: $e")
             showing = false
             return
         }

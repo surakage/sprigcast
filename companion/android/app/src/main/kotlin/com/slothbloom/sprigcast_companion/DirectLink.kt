@@ -7,7 +7,6 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.view.Surface
 import java.io.IOException
 import java.io.OutputStream
@@ -111,7 +110,7 @@ class DirectLink(
         val codec = try {
             if (useHevc) encoder(true, fps, repeatUs) else null
         } catch (e: Exception) {
-            Log.w(tag, "HEVC encoder refused, using H.264: $e")
+            AppLog.w(tag, "HEVC encoder refused, using H.264: $e")
             null
         } ?: run {
             if (useHevc) {
@@ -129,7 +128,7 @@ class DirectLink(
         val thread = Thread({ drainVideo(codec) }, "SprigCastDirectVideo-$kind")
         thread.start()
         videoThread = thread
-        Log.i(tag, "$kind ${width}x$height at $fps fps, ${if (useHevc) "HEVC" else "H.264"} ${bitrate / 1000} kbps")
+        AppLog.i(tag, "$kind ${width}x$height at $fps fps, ${if (useHevc) "HEVC" else "H.264"} ${bitrate / 1000} kbps")
         return surface
     }
 
@@ -302,7 +301,7 @@ class DirectLink(
             if (now - lastCut < 2_000_000_000L) return
             lastCut = now
             setBitrate(max(target * 4 / 10, (bitrate * 0.75).toInt()))
-            Log.i(tag, "SprigCast ${behindMs} ms behind: ${bitrate / 1000} kbps")
+            AppLog.i(tag, "SprigCast ${behindMs} ms behind: ${bitrate / 1000} kbps")
         } else if (behindMs < 100 && bitrate < target) {
             if (++lowTimes >= 3) {
                 lowTimes = 0
@@ -328,7 +327,7 @@ class DirectLink(
                 start()
             }
         } catch (e: Exception) {
-            Log.w(tag, "no AAC encoder: $e")
+            AppLog.w(tag, "no AAC encoder: $e")
             record.release()
             return false
         }
@@ -336,7 +335,7 @@ class DirectLink(
         try {
             record.startRecording()
         } catch (e: Exception) {
-            Log.w(tag, "sound didn't start: $e")
+            AppLog.w(tag, "sound didn't start: $e")
             record.release()
             codec.release()
             synchronized(muxLock) { mux.hasAudio = false }
@@ -378,7 +377,7 @@ class DirectLink(
                     }
                 }
             } catch (e: Exception) {
-                Log.w(tag, "sound stopped: $e")
+                AppLog.w(tag, "sound stopped: $e")
             } finally {
                 if (soundRecord === record) soundRecord = null
                 try { record.stop() } catch (_: Exception) {}
@@ -389,7 +388,7 @@ class DirectLink(
         }, "SprigCastDirectSound-$kind")
         thread.start()
         audioThread = thread
-        Log.i(tag, "$kind sound on (AAC $rate Hz, $channels ch)")
+        AppLog.i(tag, "$kind sound on (AAC $rate Hz, $channels ch)")
         return true
     }
 
@@ -413,7 +412,7 @@ class DirectLink(
             } catch (e: InterruptedException) {
                 return
             } catch (e: Exception) {
-                Log.w(tag, "link lost: $e")
+                AppLog.w(tag, "link lost: $e")
                 "Lost SprigCast. Trying again…"
             }
             if (!running) return
@@ -486,7 +485,7 @@ class DirectLink(
         askKeyframe()
         if (now - lastDrop > 2_000_000_000L) {
             setBitrate(max(1_000_000, (bitrate * 0.7).toInt()))
-            Log.i(tag, "behind: dropped to ${bitrate / 1000} kbps")
+            AppLog.i(tag, "behind: dropped to ${bitrate / 1000} kbps")
         }
         lastDrop = now
     }

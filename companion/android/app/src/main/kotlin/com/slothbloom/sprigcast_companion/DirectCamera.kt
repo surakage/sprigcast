@@ -15,7 +15,6 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.util.Log
 import android.util.Range
 import android.util.Size
 import android.view.Surface
@@ -112,7 +111,7 @@ object DirectCamera {
         displays = dm
         PhoneWatch.sharing(app, true)
         direct.stepDown(PhoneWatch.steppedDown)
-        Log.i(TAG, "started ${if (front) "front" else "back"} camera ${cameraSize.width}x${cameraSize.height}, mic $mic")
+        AppLog.i(TAG, "started ${if (front) "front" else "back"} camera ${cameraSize.width}x${cameraSize.height}, mic $mic")
         return preview!!.id()
     }
 
@@ -138,7 +137,7 @@ object DirectCamera {
         cameraThread?.quitSafely()
         cameraThread = null
         cameraHandler = null
-        Log.i(TAG, "stopped")
+        AppLog.i(TAG, "stopped")
     }
 
     /** Back/front while sending: the same stream goes on with the other camera. */
@@ -262,12 +261,12 @@ object DirectCamera {
                                     tell("live", "Live in SprigCast")
                                 }
                             } catch (e: Exception) {
-                                Log.w(TAG, "camera request failed: $e")
+                                AppLog.w(TAG, "camera request failed: $e")
                             }
                         }
 
                         override fun onConfigureFailed(s: CameraCaptureSession) {
-                            Log.w(TAG, "camera session refused")
+                            AppLog.w(TAG, "camera session refused")
                             cameraLost()
                         }
                     }, handler)
@@ -280,14 +279,14 @@ object DirectCamera {
                 }
 
                 override fun onError(device: CameraDevice, error: Int) {
-                    Log.w(TAG, "camera error $error")
+                    AppLog.w(TAG, "camera error $error")
                     device.close()
                     if (camera === device) camera = null
                     cameraLost()
                 }
             }, handler)
         } catch (e: Exception) {
-            Log.w(TAG, "camera didn't open: $e")
+            AppLog.w(TAG, "camera didn't open: $e")
             cameraLost()
         }
     }
@@ -369,12 +368,12 @@ object DirectCamera {
                 max(AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), rate * 2 / 5),
             )
         } catch (e: Exception) {
-            Log.w(TAG, "no mic: $e")
+            AppLog.w(TAG, "no mic: $e")
             return
         }
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            Log.w(TAG, "mic refused")
+            AppLog.w(TAG, "mic refused")
             return
         }
         direct.startSound(record, rate, 1)

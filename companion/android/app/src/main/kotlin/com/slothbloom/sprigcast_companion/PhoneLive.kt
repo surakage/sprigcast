@@ -25,7 +25,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.util.Log
 import android.util.Range
 import android.util.Size
 import android.view.Surface
@@ -169,10 +168,10 @@ object PhoneLive {
             }
             PhoneWatch.sharing(app, true)
             stats()
-            Log.i(TAG, "live: $source ${this.width}x${this.height} at $fps fps, $kbps kbps, ${outs.size} places")
+            AppLog.i(TAG, "live: $source ${this.width}x${this.height} at $fps fps, $kbps kbps, ${outs.size} places")
             return textureId
         } catch (e: Exception) {
-            Log.w(TAG, "didn't start: $e")
+            AppLog.w(TAG, "didn't start: $e")
             stop()
             throw e
         }
@@ -186,7 +185,7 @@ object PhoneLive {
         statsTimer?.let { main.removeCallbacks(it) }
         statsTimer = null
         // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread
-        try { gl?.encoder(null) } catch (e: Exception) { Log.w(TAG, "encoder surface not let go: $e") }
+        try { gl?.encoder(null) } catch (e: Exception) { AppLog.w(TAG, "encoder surface not let go: $e") }
         for (o in outs) o.stop()
         outs = emptyList()
         try { session?.close() } catch (_: Exception) {}
@@ -225,14 +224,14 @@ object PhoneLive {
         }
         video = null
         audio = null
-        try { gl?.release() } catch (e: Exception) { Log.w(TAG, "drawing not released: $e") }
+        try { gl?.release() } catch (e: Exception) { AppLog.w(TAG, "drawing not released: $e") }
         gl = null
         videoSurface?.release()
         videoSurface = null
         preview?.release()
         preview = null
         appContext?.let { PhoneWatch.sharing(it, false) }
-        Log.i(TAG, "stopped")
+        AppLog.i(TAG, "stopped")
         return summary
     }
 
@@ -267,7 +266,7 @@ object PhoneLive {
         bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba)) // ARGB_8888 is RGBA byte order in memory
         standByCard?.recycle()
         standByCard = bitmap
-        try { gl?.standBy(bitmap) } catch (e: Exception) { Log.w(TAG, "live: stand by card not set: $e") }
+        try { gl?.standBy(bitmap) } catch (e: Exception) { AppLog.w(TAG, "live: stand by card not set: $e") }
     }
 
     fun pause(on: Boolean) {
@@ -278,7 +277,7 @@ object PhoneLive {
         try {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (_: Exception) {}
-        Log.i(TAG, "live: camera ${if (on) "paused" else "back"}")
+        AppLog.i(TAG, "live: camera ${if (on) "paused" else "back"}")
     }
 
     @Synchronized
@@ -401,7 +400,7 @@ object PhoneLive {
             override fun onCapturedContentResize(w: Int, h: Int) {
                 if (!running || w <= 0 || h <= 0) return
                 contentSize = Pair(w, h)
-                Log.i(TAG, "live: shared content now ${w}x$h")
+                AppLog.i(TAG, "live: shared content now ${w}x$h")
                 refit(w, h)
             }
 
@@ -476,7 +475,7 @@ object PhoneLive {
         val next = fit(w, h)
         if (next == fitted) return
         fitted = next
-        Log.i(TAG, "live: screen box now ${next.first}x${next.second} in ${width}x$height")
+        AppLog.i(TAG, "live: screen box now ${next.first}x${next.second} in ${width}x$height")
         gl?.screenSize(next.first, next.second)
         try {
             vd.resize(next.first, next.second, screenDpi)
@@ -486,7 +485,7 @@ object PhoneLive {
             vd.surface = s
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (e: Exception) {
-            Log.w(TAG, "live: resize failed: $e")
+            AppLog.w(TAG, "live: resize failed: $e")
         }
     }
 
@@ -540,12 +539,12 @@ object PhoneLive {
                             }
                             s.setRepeatingRequest(request.build(), null, handler)
                         } catch (e: Exception) {
-                            Log.w(TAG, "camera request failed: $e")
+                            AppLog.w(TAG, "camera request failed: $e")
                         }
                     }
 
                     override fun onConfigureFailed(s: CameraCaptureSession) {
-                        Log.w(TAG, "camera session refused")
+                        AppLog.w(TAG, "camera session refused")
                     }
                 }, handler)
             }
@@ -556,7 +555,7 @@ object PhoneLive {
             }
 
             override fun onError(device: CameraDevice, error: Int) {
-                Log.w(TAG, "camera error $error")
+                AppLog.w(TAG, "camera error $error")
                 device.close()
                 if (camera === device) camera = null
             }
@@ -603,12 +602,12 @@ object PhoneLive {
             AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minMono, RATE))
                 .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
         } catch (e: Exception) {
-            Log.w(TAG, "mic source $source refused: $e"); null
+            AppLog.w(TAG, "mic source $source refused: $e"); null
         }
         mic = open(MediaRecorder.AudioSource.VOICE_COMMUNICATION) ?: open(MediaRecorder.AudioSource.CAMCORDER)
         voiceProcessed = mic?.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION
         mic?.let { m ->
-            Log.i(TAG, "live: mic ${if (m.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "voice processing" else "camcorder"}")
+            AppLog.i(TAG, "live: mic ${if (m.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "voice processing" else "camcorder"}")
             try {
                 if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
                     echo = android.media.audiofx.AcousticEchoCanceler.create(m.audioSessionId)?.apply { enabled = true }
@@ -631,7 +630,7 @@ object PhoneLive {
                     .build()
                     .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
             } catch (e: Exception) {
-                Log.w(TAG, "no phone sound: $e"); null
+                AppLog.w(TAG, "no phone sound: $e"); null
             }
         }
         // the phone's own noise filter on the mic, where it has one (fans, hum, room hiss)
@@ -641,7 +640,7 @@ object PhoneLive {
                     noise = android.media.audiofx.NoiseSuppressor.create(m.audioSessionId)?.apply { enabled = true }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "no noise filter: $e")
+                AppLog.w(TAG, "no noise filter: $e")
             }
         }
         lowCut = LowCut(RATE, 100.0)

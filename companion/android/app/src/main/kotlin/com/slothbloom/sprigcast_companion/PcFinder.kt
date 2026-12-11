@@ -5,7 +5,6 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import java.util.ArrayDeque
 
 /**
@@ -54,7 +53,7 @@ object PcFinder {
             override fun onDiscoveryStarted(type: String) {}
             override fun onDiscoveryStopped(type: String) {}
             override fun onStartDiscoveryFailed(type: String, error: Int) {
-                Log.w(TAG, "browse failed: $error")
+                AppLog.w(TAG, "browse failed: $error")
             }
             override fun onStopDiscoveryFailed(type: String, error: Int) {}
             override fun onServiceFound(info: NsdServiceInfo) {
@@ -65,14 +64,14 @@ object PcFinder {
         try {
             nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (e: Exception) {
-            Log.w(TAG, "can't browse: $e")
+            AppLog.w(TAG, "can't browse: $e")
             done(emptyList())
             return
         }
         main.postDelayed({
             finished = true
             try { nsd.stopServiceDiscovery(listener) } catch (_: Exception) {}
-            Log.i(TAG, "found ${found.size} SprigCast PC(s)")
+            AppLog.i(TAG, "found ${found.size} SprigCast PC(s)")
             done(found.toList())
         }, timeoutMs.coerceIn(500, 15_000))
     }

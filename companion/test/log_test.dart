@@ -42,11 +42,14 @@ void main() {
     features = {'phone.log'};
     await sender.sendNew();
     expect(asked.single['do'], 'phone.log');
-    expect((asked.single['lines'] as List).single, endsWith('hello'));
+    final batch = asked.single['lines'] as List;
+    expect(batch.first, endsWith('hello'));
+    expect(batch.last, contains('logs not sent: this SprigCast is too old'), reason: 'the phone notes a failed send');
     expect(PhoneLog.unsent, isEmpty);
     final sent = await sender.sendNow();
     expect(sent.ok, isTrue);
-    expect(sent.words, 'Logs Sent to Your PC (1 Line)');
+    expect(sent.words, 'Logs Sent to Your PC (2 Lines)');
+    expect(PhoneLog.recent.last, endsWith('logs sent to the PC (2 lines)'), reason: 'the phone notes the send too');
   });
 
   test('logs go in pieces of at most 500 lines, in order, the first marked all', () async {
@@ -74,6 +77,7 @@ void main() {
     final r = await sender.sendNow(wait: const Duration(milliseconds: 50));
     expect(r.ok, isFalse);
     expect(r.words, contains("Didn't Answer"));
+    expect(PhoneLog.recent.last, contains("logs not sent: the PC didn't answer"));
   });
 
   testWidgets('sends only when something new was logged, and waits while the app is out of sight', (tester) async {

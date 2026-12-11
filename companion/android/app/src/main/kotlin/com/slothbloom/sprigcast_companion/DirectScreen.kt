@@ -20,7 +20,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
-import android.util.Log
 import android.view.Surface
 import android.view.WindowManager
 import java.io.IOException
@@ -116,7 +115,7 @@ object DirectScreen {
         val p = try {
             manager.getMediaProjection(consentCode, data)
         } catch (e: Exception) {
-            Log.w(TAG, "no projection: $e"); null
+            AppLog.w(TAG, "no projection: $e"); null
         } ?: return false
         consentData = null // each yes is good for one share
         projection = p
@@ -137,7 +136,7 @@ object DirectScreen {
                 if (!running || w <= 0 || h <= 0) return
                 val before = contentSize
                 contentSize = Pair(w, h)
-                Log.i(TAG, "shared content now ${w}x$h")
+                AppLog.i(TAG, "shared content now ${w}x$h")
                 if (before != null && (w > h) == (width > height)) return // same shape: nothing to redo
                 if (before == null && (w > h) == (width > height)) return // first report matches what we opened
                 turn(context)
@@ -180,7 +179,7 @@ object DirectScreen {
         startSending(url, key, fingerprint)
         PhoneWatch.sharing(context, true)
         stepDown(PhoneWatch.steppedDown)
-        Log.i(TAG, "started ${if (useHevc) "HEVC" else "H.264"} ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
+        AppLog.i(TAG, "started ${if (useHevc) "HEVC" else "H.264"} ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
         return true
     }
 
@@ -210,7 +209,7 @@ object DirectScreen {
                     d.surface = null
                     d.surface = surface
                 } catch (e: Exception) {
-                    Log.w(TAG, "redraw after turn: $e")
+                    AppLog.w(TAG, "redraw after turn: $e")
                 }
             }
         }
@@ -241,7 +240,7 @@ object DirectScreen {
         quietContext?.let { PhoneQuiet.restore(it) }
         quietContext?.let { PhoneWatch.sharing(it, false) }
         stepDown(false)
-        Log.i(TAG, "stopped")
+        AppLog.i(TAG, "stopped")
     }
 
     // Privacy Pause (a text, a bank app): the screen leaves the virtual display and a "paused" card is drawn on the
@@ -264,7 +263,7 @@ object DirectScreen {
             openVideo(ctx, pauseMax, pauseFps)
         }
         askKeyframe()
-        Log.i(TAG, if (on) "privacy pause" else "resumed")
+        AppLog.i(TAG, if (on) "privacy pause" else "resumed")
     }
 
     private fun paintPaused() {
@@ -281,7 +280,7 @@ object DirectScreen {
             canvas.drawText("Screen paused", width / 2f, height / 2f, paint)
             surface.unlockCanvasAndPost(canvas)
         } catch (e: Exception) {
-            Log.w(TAG, "pause card: $e")
+            AppLog.w(TAG, "pause card: $e")
         }
     }
 
@@ -326,7 +325,7 @@ object DirectScreen {
         val codec = try {
             if (useHevc) encoder(true, fps) else null
         } catch (e: Exception) {
-            Log.w(TAG, "HEVC encoder refused, using H.264: $e")
+            AppLog.w(TAG, "HEVC encoder refused, using H.264: $e")
             null
         } ?: run {
             if (useHevc) {
@@ -355,7 +354,7 @@ object DirectScreen {
         thread.start()
         videoThread = thread
         if (paused) paintPaused() // turned while paused: the card at the new shape
-        Log.i(TAG, "screen ${width}x$height (rotation $rotation)")
+        AppLog.i(TAG, "screen ${width}x$height (rotation $rotation)")
     }
 
     /** A configured (not started) video encoder at the current size, fps and bitrate. Throws if it won't open. */
@@ -533,7 +532,7 @@ object DirectScreen {
             if (now - lastCut < 2_000_000_000L) return
             lastCut = now
             setBitrate(max(target * 4 / 10, (bitrate * 0.75).toInt()))
-            Log.i(TAG, "SprigCast ${behindMs} ms behind: ${bitrate / 1000} kbps")
+            AppLog.i(TAG, "SprigCast ${behindMs} ms behind: ${bitrate / 1000} kbps")
         } else if (behindMs < 100 && bitrate < target) {
             if (++lowTimes >= 3) {
                 lowTimes = 0
@@ -564,7 +563,7 @@ object DirectScreen {
                 .setAudioPlaybackCaptureConfig(capture)
                 .build()
         } catch (e: Exception) {
-            Log.w(TAG, "phone sound refused: $e")
+            AppLog.w(TAG, "phone sound refused: $e")
             return false
         }
         val codec = try {
@@ -580,7 +579,7 @@ object DirectScreen {
                 start()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "no AAC encoder: $e")
+            AppLog.w(TAG, "no AAC encoder: $e")
             record.release()
             return false
         }
@@ -623,12 +622,12 @@ object DirectScreen {
                         codec.releaseOutputBuffer(out, false)
                     }
                     if (++frames % 235 == 0) { // ~5 s
-                        Log.i(TAG, "phone sound peak $peak")
+                        AppLog.i(TAG, "phone sound peak $peak")
                         peak = 0
                     }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "phone sound stopped: $e")
+                AppLog.w(TAG, "phone sound stopped: $e")
             } finally {
                 if (soundRecord === record) soundRecord = null
                 try { record.stop() } catch (_: Exception) {}
@@ -639,7 +638,7 @@ object DirectScreen {
         }, "SprigCastDirectSound")
         thread.start()
         audioThread = thread
-        Log.i(TAG, "phone sound on (AAC $rate Hz stereo)")
+        AppLog.i(TAG, "phone sound on (AAC $rate Hz stereo)")
         return true
     }
 
@@ -677,7 +676,7 @@ object DirectScreen {
                 } catch (e: InterruptedException) {
                     return@Thread
                 } catch (e: Exception) {
-                    Log.w(TAG, "link lost: $e")
+                    AppLog.w(TAG, "link lost: $e")
                     "Lost SprigCast. Trying again…"
                 }
                 if (!running) return@Thread
@@ -761,7 +760,7 @@ object DirectScreen {
         askKeyframe()
         if (now - lastDrop > 2_000_000_000L) {
             setBitrate(max(1_000_000, (bitrate * 0.7).toInt()))
-            Log.i(TAG, "behind: dropped to ${bitrate / 1000} kbps")
+            AppLog.i(TAG, "behind: dropped to ${bitrate / 1000} kbps")
         }
         lastDrop = now
     }
