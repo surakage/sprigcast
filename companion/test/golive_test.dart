@@ -408,6 +408,11 @@ void main() {
           ),
         );
         expect(find.byKey(const Key('keysFromPc')), findsNothing);
+        // a pasted Twitch key has no sign-in: the row says how to get Stream Details
+        expect(find.byKey(const Key('signInHint-twitch')), findsOneWidget);
+        s.keepSignIn('twitch', 'refresh-token');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('signInHint-twitch')), findsNothing);
       });
 
       testWidgets('Ready Check, $name', (tester) async {

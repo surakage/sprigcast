@@ -104,6 +104,7 @@ class GoSetup extends ChangeNotifier {
       signIns[place] = refresh;
     }
     _keep('golive.signin.$place', refresh);
+    notifyListeners();
   }
 
   void setYoutubeDetails({
@@ -263,6 +264,7 @@ class GoSetup extends ChangeNotifier {
   void keepYoutubeSignIn(String? refresh) {
     youtubeSignIn = refresh;
     _keep('golive.youtube.signin', refresh);
+    notifyListeners();
   }
 
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
@@ -629,6 +631,14 @@ class PhoneLive extends ChangeNotifier {
     if (!live) return;
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
+    // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so
+    // none is left showing live (iPhone + S25 2026-12-11: places still said live after Hold to End)
+    for (final p in places.values) {
+      if (p.state != 'stopped' && p.state != 'failed') {
+        p.state = 'stopped';
+        p.words = 'stopped';
+      }
+    }
     WakelockPlus.disable().catchError((_) {});
     paused = false;
     textureId = -1;

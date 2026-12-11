@@ -303,7 +303,15 @@ class GoLiveSetup extends StatelessWidget {
                             p.name,
                             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5, color: Canopy.bright),
                           ),
-                          if (!tight)
+                          if (needsSignIn(setup, p.id))
+                            // a pasted key can't change the title: say so instead of skipping Stream Details quietly
+                            // (iPhone 2026-12-11: keys from before sign-ins were kept, Details never showed)
+                            Text(
+                              tight ? 'Tap To Sign In For Details' : 'Key Saved · Tap To Sign In For Details',
+                              key: Key('signInHint-${p.id}'),
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.accent),
+                            )
+                          else if (!tight)
                             Text(
                               setup.keys.containsKey(p.id) ? 'Key Saved' : 'No Key',
                               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
@@ -570,6 +578,10 @@ Future<void> showKeySheet(BuildContext context, GoSetup setup, String place) {
 }
 
 /// Where each place shows its stream key, and what to tap there (Get My Key: no PC needed).
+/// [place] has a key but no kept sign-in, so Stream Details can't change its title (Sign In and Get My Key fixes it).
+bool needsSignIn(GoSetup setup, String place) =>
+    keyPages.containsKey(place) && setup.keys.containsKey(place) && setup.signInFor(place) == null;
+
 const keyPages = {
   'twitch': ('https://dashboard.twitch.tv/settings/stream', 'Tap Copy beside Primary Stream Key, then come back.'),
   'youtube': ('https://studio.youtube.com/channel/UC/livestreaming', 'Tap Copy beside Stream Key, then come back.'),
