@@ -1914,8 +1914,9 @@ void own_view(const sc::cam::Frame &got, const sc::cam::Colors &colors, AVFrame 
     case Layout::nv12:
         f->format = AV_PIX_FMT_NV12;
         f->data[0] = base;
-        f->data[1] = base + plane;
-        f->linesize[0] = f->linesize[1] = stride;
+        f->data[1] = got.chroma ? const_cast<uint8_t *>(got.chroma) : base + plane;
+        f->linesize[0] = stride;
+        f->linesize[1] = got.chroma ? got.chroma_stride : stride;
         break;
     case Layout::i420:
     case Layout::yv12: {
