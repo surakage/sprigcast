@@ -4,9 +4,9 @@
 // - YouTube and Kick: a browser sign-in back to a one-shot server on this phone (127.0.0.1, like the PC's loopback)
 //   with PKCE; the code goes to SprigCast's sign-in helper (signin.slothbloom.com), which holds the secrets, for a
 //   token; then the key is read (YouTube: a reusable key, made when there is none; Kick: key and server).
-// Twitch and Kick keep only the key. YouTube also keeps its sign-in (the refresh token, in the Keychain / Keystore
-// with the keys) so Go Live can make the YouTube stream itself when nothing waits on the key, like the PC's Stream
-// Details (user 2026-12-10). The page opens inside the app (Custom Tab / Safari view), so the phone keeps listening.
+// Each place also keeps its sign-in (the refresh token, in the Keychain / Keystore with the keys): YouTube so Go Live
+// can make the YouTube stream itself when nothing waits on the key, like the PC's Stream Details (user 2026-12-10),
+// and all three for the Stream Details step before the Ready Check (title, category, tags; user 2026-12-11). The page opens inside the app (Custom Tab / Safari view), so the phone keeps listening.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -44,7 +44,7 @@ class SignInProblem implements Exception {
 }
 
 /// What a sign-in found: the key, and Kick's server when it has its own.
-/// refresh: YouTube's sign-in, kept for [KeySignIn.youtubeReady] (null for the others).
+/// refresh: the sign-in, kept for Stream Details and [KeySignIn.youtubeReady] (null when the place gave none).
 /// chat: the channel the phone reads chat from in a phone stream (Twitch login, Kick slug, 'channel/UC…').
 typedef Fetched = ({String key, String? server, String account, String? refresh, String? chat});
 
@@ -186,7 +186,8 @@ class KeySignIn {
   // Twitch: device code -------------------------------------------------------------------------------------------
 
   Future<Fetched> twitch({Duration every = const Duration(seconds: 5)}) async {
-    const scopes = 'channel:read:stream_key';
+    // channel:manage:broadcast: the Stream Details step changes the title, category and tags (as on the PC)
+    const scopes = 'channel:read:stream_key channel:manage:broadcast';
     final start = await send(
       'POST',
       Uri.parse('https://id.twitch.tv/oauth2/device'),
@@ -203,7 +204,7 @@ class KeySignIn {
     final wait = Duration(seconds: (start['interval'] as num?)?.toInt() ?? every.inSeconds);
     final until = DateTime.now().add(Duration(seconds: (start['expires_in'] as num?)?.toInt() ?? 1800));
     await _open(Uri.parse(page));
-    String? token;
+    String? token, refresh;
     var misses = 0;
     PhoneLog.add('twitch sign-in: code made, waiting for the streamer (every ${wait.inSeconds} s)');
     // Back from the browser: ask Twitch at once instead of waiting out the pause (Android may have cut the last ask)
@@ -241,6 +242,7 @@ class KeySignIn {
         }
         if (r['access_token'] is String) {
           token = r['access_token'] as String;
+          refresh = r['refresh_token'] is String ? r['refresh_token'] as String : null;
           break;
         }
         final said = _said(r);
@@ -276,7 +278,7 @@ class KeySignIn {
       key: key,
       server: null,
       account: '${me['display_name'] ?? me['login'] ?? 'Twitch'}',
-      refresh: null,
+      refresh: refresh,
       chat: me['login'] is String ? me['login'] as String : null,
     );
   }
@@ -363,7 +365,8 @@ class KeySignIn {
     final r = await send(
       'POST',
       Uri.parse(signInHelper),
-      form: {'service': service, 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect},
+      // keep: the helper hands back the refresh token too (Stream Details and YouTube's Go Live use it)
+      form: {'service': service, 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect, 'keep': '1'},
       who: "SprigCast's sign-in helper",
     );
     final token = r['access_token'];
@@ -462,13 +465,14 @@ class KeySignIn {
         'response_type': 'code',
         'client_id': kickClientId,
         'redirect_uri': redirect,
-        'scope': 'user:read channel:read streamkey:read',
+        'scope': 'user:read channel:read channel:write streamkey:read',
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
         'state': state,
       }),
     );
-    final token = (await _swap('kick', code, verifier, redirect, 'Kick')).access;
+    final signIn = await _swap('kick', code, verifier, redirect, 'Kick');
+    final token = signIn.access;
     final r = await send('GET', Uri.parse('https://api.kick.com/public/v1/channels'), token: token, who: 'Kick');
     final channel = (r['data'] as List?)?.whereType<Map>().firstOrNull;
     if (channel == null) throw SignInProblem("Kick didn't return your channel. Allow every permission Kick asks for.");
@@ -481,9 +485,39 @@ class KeySignIn {
       key: key,
       server: url.isEmpty ? null : url,
       account: slug.isEmpty ? 'Kick' : slug,
-      refresh: null,
+      refresh: signIn.refresh,
       chat: slug.isEmpty ? null : slug,
     );
+  }
+
+  /// A fresh access token from a kept sign-in. Twitch's public app refreshes straight with Twitch; YouTube and Kick go
+  /// through the sign-in helper (it holds their secrets). [rotated] gets a new refresh token when the place sends one.
+  Future<String> access(String place, String refresh, {void Function(String refresh)? rotated}) async {
+    final r = place == 'twitch'
+        ? await send(
+            'POST',
+            Uri.parse('https://id.twitch.tv/oauth2/token'),
+            form: {'client_id': twitchClientId, 'grant_type': 'refresh_token', 'refresh_token': refresh},
+            who: 'Twitch',
+          )
+        : await send(
+            'POST',
+            Uri.parse(signInHelper),
+            form: {'service': place, 'grant_type': 'refresh_token', 'refresh_token': refresh},
+            who: "SprigCast's sign-in helper",
+          );
+    final token = r['access_token'];
+    final name = place == 'twitch'
+        ? 'Twitch'
+        : place == 'kick'
+        ? 'Kick'
+        : 'YouTube';
+    if (token is! String || token.isEmpty) {
+      throw SignInProblem('The $name sign-in ran out. Sign in to $name again under Places.');
+    }
+    final next = r['refresh_token'];
+    if (next is String && next.isNotEmpty && next != refresh) rotated?.call(next);
+    return token;
   }
 
   /// Go Live, YouTube: makes sure a YouTube stream waits on [key], so YouTube goes live without Studio open. A live,
@@ -495,6 +529,9 @@ class KeySignIn {
     required String key,
     String title = '',
     String privacy = 'public',
+    String? description,
+    List<String> tags = const [],
+    String category = '',
   }) async {
     final r = await send(
       'POST',
@@ -525,13 +562,60 @@ class KeySignIn {
       );
     }
     final id = '${stream['id']}';
+    // Stream Details set on the phone (user 2026-12-11): a waiting stream takes them too; never stops Go Live
+    final details = title.trim().isNotEmpty || description != null;
+    Future<void> video(String videoId) async {
+      if (tags.isEmpty && category.isEmpty && !details) return;
+      try {
+        final v = items(await yt('GET', 'videos?part=snippet&id=$videoId')).firstOrNull;
+        final old = (v?['snippet'] as Map?) ?? const {};
+        await yt('PUT', 'videos?part=snippet', {
+          'id': videoId,
+          'snippet': {
+            for (final k in const ['defaultLanguage', 'defaultAudioLanguage'])
+              if (old[k] != null) k: old[k],
+            'title': title.trim().isNotEmpty ? title.trim() : '${old['title'] ?? 'Live'}',
+            'description': description ?? '${old['description'] ?? ''}',
+            'categoryId': category.isNotEmpty ? category : '${old['categoryId'] ?? '20'}',
+            'tags': tags.isNotEmpty ? tags : (old['tags'] as List? ?? const []),
+          },
+        });
+      } catch (e) {
+        PhoneLog.add('go live: youtube category or tags not saved: $e');
+      }
+    }
+
     for (final q in [
       'broadcastStatus=active&broadcastType=all',
       'broadcastStatus=upcoming&broadcastType=all',
       'broadcastType=persistent&mine=true',
     ]) {
-      final bs = items(await yt('GET', 'liveBroadcasts?part=id,contentDetails&$q&maxResults=50'));
-      if (bs.any((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id)) return 'waiting';
+      final bs = items(await yt('GET', 'liveBroadcasts?part=id,snippet,contentDetails&$q&maxResults=50'));
+      final waiting = bs.where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id).firstOrNull;
+      if (waiting == null) continue;
+      if (details) {
+        final old = (waiting['snippet'] as Map?) ?? const {};
+        final snippet = {
+          'title': title.trim().isNotEmpty ? title.trim() : '${old['title'] ?? 'Live'}',
+          'description': description ?? '${old['description'] ?? ''}',
+          if (old['scheduledStartTime'] != null) 'scheduledStartTime': old['scheduledStartTime'],
+        };
+        try {
+          await yt('PUT', 'liveBroadcasts?part=snippet', {'id': waiting['id'], 'snippet': snippet});
+        } on SignInProblem {
+          // a stream that started, or whose start passed, takes no start time at all: send none
+          try {
+            await yt('PUT', 'liveBroadcasts?part=snippet', {
+              'id': waiting['id'],
+              'snippet': {...snippet}..remove('scheduledStartTime'),
+            });
+          } on SignInProblem catch (e) {
+            PhoneLog.add('go live: youtube title not saved on the waiting stream: $e');
+          }
+        }
+      }
+      await video('${waiting['id']}');
+      return 'waiting';
     }
     var name = title.trim();
     if (name.isEmpty) {
@@ -548,7 +632,7 @@ class KeySignIn {
     if (name.length > 100) name = name.substring(0, 100);
     final soon = DateTime.now().toUtc().add(const Duration(minutes: 1)).toIso8601String();
     final made = await yt('POST', 'liveBroadcasts?part=snippet,status,contentDetails', {
-      'snippet': {'title': name, 'scheduledStartTime': soon},
+      'snippet': {'title': name, 'scheduledStartTime': soon, 'description': ?description},
       'status': {
         'privacyStatus': const ['public', 'unlisted', 'private'].contains(privacy) ? privacy : 'public',
       },
@@ -557,6 +641,7 @@ class KeySignIn {
     final newId = '${made['id'] ?? ''}';
     if (newId.isEmpty) throw SignInProblem("YouTube didn't make the stream.");
     await yt('POST', 'liveBroadcasts/bind?id=$newId&part=id&streamId=$id');
+    await video(newId);
     return 'made';
   }
 

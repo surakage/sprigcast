@@ -776,7 +776,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
             ),
             if (keyPages[widget.place] case final page?) ...[
               SizedBox(height: 10),
-              // No PC needed: sign in here and the key fills in (the token is dropped, only the key is kept)
+              // No PC needed: sign in here and the key fills in (the sign-in is kept for Stream Details)
               CanopyButton.job(
                 Canopy.apply,
                 key: const Key('signInKey'),
@@ -937,8 +937,9 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                           : () {
                               widget.setup.saveKey(widget.place, key.text, ownServer ? server.text : null);
                               widget.setup.setChatName(widget.place, chatName.text);
-                              if (widget.place == 'youtube' && signedIn != null && key.text.trim() == signedIn!.key) {
-                                widget.setup.keepYoutubeSignIn(signedIn!.refresh);
+                              // the sign-in stays with its key: Stream Details (and YouTube's Go Live) use it
+                              if (signedIn != null && key.text.trim() == signedIn!.key) {
+                                widget.setup.keepSignIn(widget.place, signedIn!.refresh);
                               }
                               Navigator.pop(context);
                             },

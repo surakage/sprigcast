@@ -8,6 +8,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/golive/live_screens.dart' show DetailsStep;
+import 'package:sprigcast_companion/golive/phone_details.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup;
+import 'package:sprigcast_companion/golive/sign_in.dart' show SignInProblem;
 import 'package:sprigcast_companion/ui/details_sheet.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -156,6 +160,63 @@ void main() {
         await shot(tester, 'details-kick');
         expect(tester.takeException(), isNull);
       });
+
+      testWidgets('Go Live step: only signed-in places, Next saves then goes on, $tag', (tester) async {
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        Canopy.use(dark);
+        final pc = FakePc();
+        var next = 0;
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: DetailsStep(ask: pc.ask, places: const ['twitch', 'youtube'], onNext: () => next++),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Stream Details'), findsWidgets);
+        expect(find.byKey(const Key('pick-kick')), findsNothing);
+        expect(find.byTooltip('Close'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'details-step');
+        await tester.enterText(find.byKey(const Key('detailsTitle')), 'Phone stream with chat');
+        await tester.ensureVisible(find.byKey(const Key('detailsNext')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('detailsNext')));
+        await tester.pumpAndSettle();
+        expect(pc.asked.lastWhere((a) => a['do'] == 'details.set')['title'], 'Phone stream with chat');
+        expect(next, 1);
+      });
     }
   }
+
+  test('phone details: YouTube waits on the phone, a place with no sign-in says where to sign in', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final setup = GoSetup();
+    final d = PhoneDetails(setup);
+    await d.ask('details.set', {
+      'platform': 'youtube',
+      'title': 'From my phone',
+      'description': 'hi',
+      'tags': ['cozy'],
+      'videoCategoryId': '22',
+    });
+    final got = await d.ask('details.get', {'platform': 'youtube'});
+    expect((got['title'], got['description'], got['videoCategoryId']), ('From my phone', 'hi', '22'));
+    expect(got['tags'], ['cozy']);
+    expect(setup.ytTags, ['cozy']);
+    expect(() => d.ask('details.get', {'platform': 'twitch'}), throwsA(isA<SignInProblem>()));
+    setup
+      ..saveKey('twitch', 'live_1', null)
+      ..keepSignIn('twitch', 'refresh');
+    expect(setup.detailsPlaces, ['twitch']);
+    setup.saveKey('twitch', 'live_2', null);
+    expect(setup.detailsPlaces, isEmpty, reason: 'a new key drops the old sign-in');
+  });
 }
