@@ -114,10 +114,10 @@ object PhoneLive {
         this.kbps = kbps
         micOn = mic
         bubbleWanted = true
-        // Camera: the stream keeps the shape the phone is held in when it starts (upright = tall, sideways = wide).
+        // Camera is always tall and Screen/Both always wide (user 2026-12-10 "camera should be portrait and screen should be landscape").
         // Screen: always wide like the places' players; the shared app or screen sits in it as big as it fits
         // (user 2026-12-10: a game shared upright-started came out tiny inside a tall stream).
-        val sideways = source != "camera" || rotation(app) % 2 == 1
+        val sideways = source != "camera" // user 2026-12-10: Camera = portrait, Screen and Both = landscape
         val long = max(width, height)
         val short = min(width, height)
         this.width = if (sideways) long else short
