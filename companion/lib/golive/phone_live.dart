@@ -8,6 +8,9 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIs
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../log.dart';
+import 'sign_in.dart';
+
 /// A place the phone can stream to. The servers are the same ones the PC app uses.
 class GoPlace {
   const GoPlace(this.id, this.name, this.server);
@@ -55,6 +58,12 @@ class GoSetup extends ChangeNotifier {
   final Set<String> on = {};
   bool loaded = false;
 
+  /// YouTube's sign-in from Get My Key (refresh token): Go Live sets up the YouTube stream with it. Null = pasted key.
+  String? youtubeSignIn;
+
+  /// The title a YouTube stream made at Go Live gets ('' = your last stream's).
+  String title = '';
+
   /// Both (screen with a face bubble) is Android only: an iPhone screen share can't open the camera.
   static bool get bothAllowed => testAndroid ?? (!kIsWeb && Platform.isAndroid);
 
@@ -79,6 +88,8 @@ class GoSetup extends ChangeNotifier {
         if (s != null && s.isNotEmpty) servers[p.id] = s;
         if (all['golive.on.${p.id}'] == 'on' && keys.containsKey(p.id)) on.add(p.id);
       }
+      youtubeSignIn = all['golive.youtube.signin'];
+      title = all['golive.title'] ?? '';
     } catch (_) {}
     loaded = true;
     notifyListeners();
@@ -113,9 +124,21 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setTitle(String t) {
+    title = t.trim();
+    _keep('golive.title', title.isEmpty ? null : title);
+  }
+
+  /// Keep (or with null forget) YouTube's sign-in for Go Live.
+  void keepYoutubeSignIn(String? refresh) {
+    youtubeSignIn = refresh;
+    _keep('golive.youtube.signin', refresh);
+  }
+
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
   void saveKey(String place, String key, String? server) {
     final k = key.trim();
+    if (place == 'youtube' && k != keys[place]) keepYoutubeSignIn(null); // another key: the sign-in went with the old
     if (k.isEmpty) {
       keys.remove(place);
       on.remove(place);
@@ -198,14 +221,16 @@ class PhoneStatus {
 
 /// The live stream: talks to the phone's encoder, keeps the numbers the live screen shows.
 class PhoneLive extends ChangeNotifier {
-  PhoneLive({MethodChannel? channel, MethodChannel? direct, MethodChannel? device})
-    : _ch = channel ?? const MethodChannel('sprigcast/phoneLive'),
+  PhoneLive({MethodChannel? channel, MethodChannel? direct, MethodChannel? device, KeySignIn Function()? signIn})
+    : _signIn = signIn ?? KeySignIn.new,
+      _ch = channel ?? const MethodChannel('sprigcast/phoneLive'),
       _direct = direct ?? const MethodChannel('sprigcast/direct'),
       _device = device ?? const MethodChannel('sprigcast/device'),
       _bubble = const MethodChannel('sprigcast/bubble') {
     _ch.setMethodCallHandler(_onCall);
   }
   final MethodChannel _ch, _direct, _device, _bubble;
+  final KeySignIn Function() _signIn;
 
   bool live = false;
   bool starting = false;
@@ -354,6 +379,7 @@ class PhoneLive extends ChangeNotifier {
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
         if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
       }
+      final youtube = await _youtubeReady(setup);
       places
         ..clear()
         ..addAll({for (final p in setup.picked) p.name: PlaceNow(p.name)});
@@ -380,6 +406,7 @@ class PhoneLive extends ChangeNotifier {
       summary = null;
       endedWhy = null;
       bubbleOn = true;
+      if (youtube != null) _say(youtube);
       if (hidePopups && !kIsWeb && Platform.isAndroid) {
         popupsHidden = await _device.invokeMethod<bool>('popups', {'hide': true}).catchError((_) => false) == true;
       }
@@ -388,6 +415,24 @@ class PhoneLive extends ChangeNotifier {
     } finally {
       starting = false;
       notifyListeners();
+    }
+  }
+
+  /// YouTube on and signed in on the phone: a YouTube stream waits on the key before the video starts, so YouTube
+  /// goes live without Studio open (user 2026-12-10). Never stops Go Live: answers a note for the live screen, or null.
+  Future<String?> _youtubeReady(GoSetup setup) async {
+    final signIn = setup.youtubeSignIn;
+    final key = setup.keys['youtube'];
+    if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
+    try {
+      final did = await _signIn()
+          .youtubeReady(refresh: signIn, key: key, title: setup.title)
+          .timeout(const Duration(seconds: 20));
+      PhoneLog.add('go live: youtube $did');
+      return did == 'made' ? 'YouTube Stream Set Up' : null;
+    } catch (e) {
+      PhoneLog.add('go live: youtube not set up: $e');
+      return e is SignInProblem ? 'YouTube: $e' : 'YouTube Didn\'t Answer: Check Studio If It Stays Off';
     }
   }
 
