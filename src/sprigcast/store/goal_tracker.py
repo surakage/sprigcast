@@ -9,7 +9,8 @@ Each goal (Goal 1, 2 and 3; leave one at Off and its line goes) tracks:
     Bits        Twitch bits cheered
     My own      what you count yourself: hotkeys, a right-click, or an app (below)
 from All your places together, or from one of Twitch, YouTube or Kick. Count is where it is now (set it to start
-from where you are), Target where it's going, Name the words on its line (empty: the kind, "Follows").
+from where you are), Target where it's going, Name the words on its line (20 letters at
+most, so it fits beside the count; empty: the kind, "Follows").
 
 Start From My Real Count (Follows and Subs, user 2026-12-08: "I have 11 subs and I want 20 ... shows 11 of 20"):
 the count is your channel's own total, read when you switch it on, when SprigCast opens and every 10 minutes
@@ -60,7 +61,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 7, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Long goal names and the per-place counts get smaller to fit instead of being cut."}
+          "new": "Goal names stop at 20 letters and shrink to fit beside the count, never cut. Count is greyed while Start From My Real Count reads it."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -74,6 +75,7 @@ SPLIT = 30  # room under a goal's bar for each place's own count (Start From My 
 SPLIT_PX = 20
 START_H = 2 * PAD + ROW + LINE + 2 * cards.EDGE  # a new card: two goals (the defaults)
 NAME_PX, COUNT_PX = 30, 34
+NAME_MOST = 20  # (user 2026-12-11 "limit title characters so that it does not get clipped") letters in a goal's Name
 LEAST_PX = 15  # a long goal name (or place counts line) gets this small before it is ever cut
 
 TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
@@ -115,7 +117,7 @@ def goals(settings: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         count = _int(settings.get(_key(n, "count")))
         target = max(1, _int(settings.get(_key(n, "target")), 1))
-        name = str(settings.get(_key(n, "name"), "") or "").strip()[:40] or NAMES[tracks]
+        name = str(settings.get(_key(n, "name"), "") or "").strip()[:NAME_MOST].strip() or NAMES[tracks]
         where = str(settings.get(_key(n, "from"), "all") or "all")
         real = bool(settings.get(_key(n, "real"), False)) and tracks in REAL_TRACKS
         parts, unread = {}, []
@@ -128,6 +130,14 @@ def goals(settings: dict[str, Any]) -> list[dict[str, Any]]:
                     "share": min(1.0, count / target), "done": count >= target, "real": real, "parts": parts,
                     "unread": unread})
     return out
+
+
+def unread_words(settings: dict[str, Any], n: int) -> str:
+    """The pop-up's line under Start From My Real Count: why the last reading left a place out ("" when none)."""
+    goal = next((g for g in goals(settings) if g["n"] == n), None)
+    if goal is None or not goal["real"]:
+        return ""
+    return " · ".join(dict.fromkeys(goal["unread"]))
 
 
 def heard(settings: dict[str, Any], kind: str, platform: str, amount: int) -> dict[str, Any] | None:
@@ -424,6 +434,14 @@ class GoalTrackerSource(Source):
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     placeholders = {_key(n, "name"): "Follows, Subs… (empty: the kind)" for n in GOALS}
+    longest = {_key(n, "name"): NAME_MOST for n in GOALS}  # fits the card beside its count, never cut
+    # (Root, user's build 9 report) Count is read from the places while Start From My Real Count is on: greyed
+    greys_when = {_key(n, "count"): ((_key(n, ""), _key(n, "real")),
+                                     lambda v, n=n: v.get(_key(n, "")) in REAL_TRACKS and bool(v.get(_key(n, "real"))))
+                  for n in GOALS}
+    # (Root) why a real count is short: "Kick doesn't share a follower count", "Sign in to YouTube…", a Twitch error
+    notes = {_key(n, "real"): ((_key(n, ""), _key(n, "from"), _key(n, "real")), lambda v, n=n: unread_words(v, n))
+             for n in GOALS}
     labels = {_key(n, "real"): "Start From My Real Count" for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
