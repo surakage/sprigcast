@@ -294,13 +294,13 @@ enum PhoneLog {
     stamp.locale = Locale(identifier: "en_US_POSIX")
     stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
     let line = Data("\(stamp.string(from: Date())) app: \(text)\n".utf8)
-    if let handle = try? FileHandle(forWritingTo: url) {
-      handle.seekToEndOfFile()
-      handle.write(line)
-      try? handle.close()
-    } else {
-      try? line.write(to: url, options: .atomic)
-    }
+    // Same rule as the extension's appendShared(): flock + O_APPEND, never replace the file.
+    let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+    guard fd >= 0 else { return }
+    defer { close(fd) }
+    flock(fd, LOCK_EX)
+    _ = line.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+    flock(fd, LOCK_UN)
   }
 }
 
