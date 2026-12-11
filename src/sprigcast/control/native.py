@@ -105,6 +105,7 @@ FEATURES = (
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
     "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
+    "chat.checkNow",       # chat.checkNow: chats waiting for a stream to start look again now (phone Go Live)
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
@@ -2027,6 +2028,18 @@ class NativeApi:
         from sprigcast.chat import to_apps
 
         return {"places": to_apps.status()}
+
+    @action("chat.checkNow", "You went live from somewhere else (a phone): chats still waiting for a stream to "
+            "start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast "
+            "does after its own Go Live, since the places take a moment to notice the stream.")
+    def chat_check_now(self, data):
+        from sprigcast.chat import to_apps
+
+        hub = to_apps.HUB
+        if hub is None or not getattr(hub, "readers", None):
+            return {"checking": []}
+        hub.check_now()
+        return {"checking": sorted(hub.readers)}
 
     def _moderate(self, platform: str, action: str, message: Any, user_id: str, seconds: int = 0) -> Any:
         """Delete, time out or ban as the Chat panel does (chat/moderation.py, on a worker), where the place lets

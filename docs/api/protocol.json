@@ -1517,6 +1517,7 @@
     "chat.moderate",
     "chat.pin",
     "chat.status",
+    "chat.checkNow",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -2135,6 +2136,21 @@
           "name": "queued",
           "type": "string",
           "about": "ban: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.checkNow",
+      "group": "chat",
+      "about": "You went live from somewhere else (a phone): chats still waiting for a stream to start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast does after its own Go Live, since the places take a moment to notice the stream.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "checking",
+          "type": "array",
+          "about": "the chats being read (twitch, youtube, kick); only those waiting for a stream look again"
         }
       ]
     },
