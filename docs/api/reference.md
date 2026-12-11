@@ -15,7 +15,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.recent`](#chatrecent), [`chat.send`](#chatsend)
+  - **chat**: [`chat.ban`](#chatban), [`chat.delete`](#chatdelete), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
@@ -321,6 +321,62 @@ Turn SprigCast Camera on if it's off, off if it's on.
 
 ### chat
 
+#### `chat.ban`
+
+Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id (chat.received) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `done` | string | ban: the place did it |
+| `queued` | string | ban: sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.ban", "platform": "Name", "userId": "Name"}
+```
+
+#### `chat.delete`
+
+Delete a chat line, where the place lets SprigCast (Twitch, YouTube).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `id` | yes | string | the line's id (chat.received) (chat line id (chat.received)) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `done` | string | delete: the place did it |
+| `queued` | string | delete: sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "Name", "do": "chat.delete", "platform": "Name"}
+```
+
+#### `chat.pin`
+
+Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for some seconds or until chat.unpin.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `id` | yes | string | the line's id (chat line id (chat.received)) |
+| `seconds` | no | number, 1.0 to 3600.0 | how long, 1 to 3600 (default: until unpinned or the plugin's own Unpin after) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `platform` | string | the line's platform |
+| `id` | string | the line's id |
+| `until` | number | when it comes down (seconds since 1970), or null until unpinned |
+
+```json
+{"id": "Name", "do": "chat.pin", "platform": "Name"}
+```
+
 #### `chat.recent`
 
 The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines are kept only while an app asks for chat (events ["chat"]).
@@ -350,6 +406,50 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 
 ```json
 {"id": "1", "do": "chat.send", "text": "Name"}
+```
+
+#### `chat.status`
+
+How reading each chat is going: connected, connecting, failed (why) or off. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off |
+
+```json
+{"id": "1", "do": "chat.status"}
+```
+
+#### `chat.timeout`
+
+Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id (chat.received) |
+| `seconds` | yes | number, 1.0 to 1209600.0 | how long, 1 to 1209600 (two weeks) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `done` | string | timeout: the place did it |
+| `queued` | string | timeout: sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.timeout", "platform": "Name", "userId": "Name", "seconds": 1.0}
+```
+
+#### `chat.unpin`
+
+Take the pinned chat line down.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `platform` | string | the line that was pinned (empty if none) |
+| `id` | string | its id (empty if none) |
+
+```json
+{"id": "1", "do": "chat.unpin"}
 ```
 
 ### clip
@@ -3398,7 +3498,10 @@ High volume: only when asked for by name.
 | --- | --- | --- |
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
+| `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 
 ### phone events
 
