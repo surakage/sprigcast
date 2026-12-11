@@ -28,15 +28,18 @@ inline int turn_shape(double w, double h) {
 
 // The shape every item showing `source` has on screen: -2 none of them has a fixed box (they follow the picture),
 // else the shape (turn_shape) of the first fixed one that isn't about square. layout: the source's laid-out size
-// (sc_engine_source_media_size), 0 x 0 when unset.
+// (sc_engine_source_media_size), 0 x 0 when unset: a picture is drawn squeezed into it until the leaf refits, so it
+// counts first. A fit or fill_same box fits a turned picture whole and never turns itself (a phone's places are
+// canvas-sized boxes, Collection.fit_places), so it holds nothing back: a USB phone turned to portrait on a wide
+// canvas waited the full second every time (build 8). Only fill and stretch boxes, which crop or squeeze, count.
 inline int turn_box_shape(const std::vector<sc_item> &items, uint64_t source, std::pair<int, int> layout) {
     for (const sc_item &it : items) {
         if (it.source != source || it.part) continue;
         int shape = 0;
-        if (it.bounds >= 1 && it.bounds <= 4 && it.bounds_size[0] > 0 && it.bounds_size[1] > 0)
-            shape = turn_shape(it.bounds_size[0], it.bounds_size[1]);
-        else if (layout.first > 0 && layout.second > 0)
+        if (layout.first > 0 && layout.second > 0)
             shape = turn_shape(layout.first, layout.second);
+        else if ((it.bounds == 2 || it.bounds == 3) && it.bounds_size[0] > 0 && it.bounds_size[1] > 0)
+            shape = turn_shape(it.bounds_size[0], it.bounds_size[1]);
         else
             continue;
         if (shape) return shape;

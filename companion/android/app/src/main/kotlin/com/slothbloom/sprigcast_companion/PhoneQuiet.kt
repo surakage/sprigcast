@@ -8,7 +8,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 
 /**
  * The phone stays quiet while its sound goes to SprigCast (user, 2026-12-09: "i dont want to hear it on the phone").
@@ -33,10 +32,10 @@ object PhoneQuiet {
         try {
             kept = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-            Log.i(TAG, "phone speaker quiet while sharing (was $kept)")
+            AppLog.i(TAG, "phone speaker quiet while sharing (was $kept)")
         } catch (e: Exception) {
             kept = -1
-            Log.w(TAG, "couldn't quiet the phone: $e")
+            AppLog.w(TAG, "couldn't quiet the phone: $e")
             return
         }
         val receiver = object : BroadcastReceiver() {
@@ -48,7 +47,7 @@ object PhoneQuiet {
                     if (kept >= 0 && !restoring && audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
                         try {
                             audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-                            Log.i(TAG, "volume key while sharing: speaker back to quiet")
+                            AppLog.i(TAG, "volume key while sharing: speaker back to quiet")
                         } catch (_: Exception) {}
                     }
                 }, 150)
@@ -72,9 +71,9 @@ object PhoneQuiet {
         restoring = true
         try {
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, kept, 0)
-            Log.i(TAG, "phone volume back to $kept")
+            AppLog.i(TAG, "phone volume back to $kept")
         } catch (e: Exception) {
-            Log.w(TAG, "couldn't give the volume back: $e")
+            AppLog.w(TAG, "couldn't give the volume back: $e")
         } finally {
             restoring = false
         }
@@ -105,7 +104,7 @@ object PopupQuiet {
                 Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         } catch (e: Exception) {
-            Log.w(TAG, "no Do Not Disturb settings: $e")
+            AppLog.w(TAG, "no Do Not Disturb settings: $e")
         }
     }
 
@@ -120,11 +119,11 @@ object PopupQuiet {
             if (was == android.app.NotificationManager.INTERRUPTION_FILTER_ALL) {
                 prefs.edit().putInt(KEPT, was).commit()
                 nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS)
-                Log.i(TAG, "pop-ups hidden while sharing")
+                AppLog.i(TAG, "pop-ups hidden while sharing")
             } // already in Do Not Disturb: leave the streamer's own setting alone
             true
         } catch (e: Exception) {
-            Log.w(TAG, "couldn't hide pop-ups: $e")
+            AppLog.w(TAG, "couldn't hide pop-ups: $e")
             false
         }
     }
@@ -138,10 +137,10 @@ object PopupQuiet {
             if (allowed(context)) {
                 (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
                     .setInterruptionFilter(kept)
-                Log.i(TAG, "pop-ups back")
+                AppLog.i(TAG, "pop-ups back")
             }
         } catch (e: Exception) {
-            Log.w(TAG, "couldn't bring pop-ups back: $e")
+            AppLog.w(TAG, "couldn't bring pop-ups back: $e")
         }
         prefs.edit().remove(KEPT).commit()
     }

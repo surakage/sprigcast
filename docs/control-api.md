@@ -101,6 +101,7 @@ Error codes:
 | `doctor_warnings` | going live or recording would have asked first (the Stream doctor, low space): nothing started; `warnings` lists why, and `force: true` goes ahead |
 | `places_differ` | stream.start was given `places` and the places switched on aren't exactly those: nothing started; `places` lists the ones switched on |
 | `plugin_missing` | the action comes with a store plugin that isn't added; the message names it |
+| `declined` | the person at the PC said no (Don't Send), or no one answered in time: nothing was sent |
 | `failed` | something went wrong inside SprigCast |
 
 These codes are never renamed; new ones may be added. `app.actions` returns every action with its fields, so a plugin can build its menus from it.
@@ -219,7 +220,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 | `custom` | `custom` (data), sent by another app with `app.broadcast` |
 | `plugin` | `plugins.changed` (plugins, added, removed: plugin ids) when a plugin is added or removed, and events sent by added plugins (`<plugin>.<what>`, see below) |
 | `alert` | Your Twitch channel's events, while a plugin that reacts to them is added and Twitch is connected: `alert.follow`, `alert.sub`, `alert.resub`, `alert.gift`, `alert.cheer`, `alert.raid`, `alert.redeem`, `alert.online`, `alert.offline` (kind, platform, user, userId, amount: bits, raid viewers, subs given, months or points, text, reward, rewardId, tier: 1, 2, 3 or prime, test, id). `events.test` {kind} sends a made-up one to try your alerts. Follows, subs and bits need Twitch connected again once after updating |
-| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
+| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty), `chat.status` (places: each chat connected, connecting, failed or off), `chat.pinned` (platform, id, until), `chat.unpinned` (platform, id). `chat.received` also has `parts` (the words in order: `{text}` or an emote picture `{emote, url, w, h}`), `badgeInfo` (`{id, title, url}` per badge) and `first` (their first line in the channel). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
 | `meters` | `meters` (levels per sound: peakDb, rmsDb), about 15 a second, only when asked for by name |
 
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
@@ -440,6 +441,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
 | `source.rename` | Give a source a new name. | `source`: name or id, `name`: new name |
 | `source.refresh` | Load a web page source again, now. `not_allowed` while the page isn't open (off screen): it loads fresh when it's shown. | `source`: name or id |
+| `source.standBy` | Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down (`on`, default: switch it). The stream goes on; the camera stays open, so it comes back at once. `source.changed` says when it changes (`settings.stand_by`). Hotkey `stand-by:<source id>` does the same. | `source`, `on?` |
 | `source.remove` | Remove a source, taking it out of every bloom and sprig it's in. Answers `removed`, `places`. | `source`: name or id |
 | `source.rotate` | Turn a source to an angle wherever it's shown (0: upright again). | `source`: name or id, `degrees`: clockwise, -3600 to 3600 |
 | `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... | `source`: name or id, `settings`: {key: value} |
@@ -490,10 +492,11 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `phone.log` | Save the companion app's log lines on this PC, so reports and opt-in log sharing carry them with the PC's logs. One rolling file per paired device (`phone-<name>.log`, about 1 MB plus one older copy) in SprigCast's logs folder; lines are cleaned again with the PC's privacy rules. Answers `saved`. | `lines` (up to 500, each up to 2000 characters), `all` (optional: a whole Send Logs Now batch) |
+| `phone.streamKeys` | The companion app asks for the stream keys saved in SprigCast, to go live from the phone. Only a paired device can ask (`not_allowed`, reason `not_paired`, otherwise). The first call shows **Send Your Stream Keys?** on the PC and answers `waiting`; ask again every 2 seconds. After Send it answers `places`: `{place, service, name, shape, server, key}` for each Twitch, YouTube and Kick place with a saved key (a sign-in-only place has none). Don't Send, or no answer in 60 seconds, answers `declined`. Keys are never written to the logs. | none |
 | `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery, onAir, bloom}], plus `pcId`, `usb` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `bloom` is the bloom it shows in: the one on air, else the first holding it (left out when none). `url` is the phone's page (https on the home network, empty without one). | |
 | `phone.thumb` | A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards: `jpeg` (base64), `width`, `height`. Ask while the card is on screen, at most every 10 s. | `code` (the leaf's pairing code), `maxSide` (optional, 32-480, default 160) |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
-| `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}) |
+| `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. `paused` true (the app's Privacy Pause) shows the leaf's Stand By card until `paused` false; send it with each update. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}), `paused?` |
 
 ### chat
 
@@ -501,6 +504,16 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | --- | --- | --- |
 | `chat.recent` | The last chat lines (up to 50, oldest first) as `lines`, and `reading`: how each chat's reading is going. Lines are kept only while an app asks for chat (`events: ["chat"]`). | `count` (optional: 1 to 50, the default 50) |
 | `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in) |
+| `chat.status` | How reading each chat is going: `places` has `{platform, state, why}` for Twitch, YouTube and Kick, state `connected`, `connecting`, `failed` (why says what) or `off` (why `no channel named (Chat panel, Names)` when chat is read but that place has no channel). The `chat.status` event says when it changes. | none |
+| `chat.checkNow` | You went live from somewhere else (a phone): chats still waiting for a stream to start look again now. Ask again 15 to 45 s later too. Answers `checking`: the chats being read. | none |
+| `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
+| `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
+| `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |
+| `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
+| `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
+| `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Accounts; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
+| `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `videoCategoryId` (optional, YouTube) |
+| `details.categories` | Twitch or Kick categories matching what was typed (2 letters or more): `categories` `[{id, name}]`, at most 12. | `platform` (`twitch` or `kick`), `query` |
 
 ### reward
 

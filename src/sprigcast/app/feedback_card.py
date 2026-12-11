@@ -134,6 +134,9 @@ class _Drop(QFrame):
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.set_hot(False)
+        from sprigcast.app import a11y
+
+        a11y.clickable(self, tr("Add Pictures"), card.pick_pictures)
 
     def set_hot(self, hot: bool) -> None:
         edge = theme.ACCENT if hot else theme.EDGE_STRONG

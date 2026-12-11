@@ -12,7 +12,6 @@ import android.opengl.GLES20
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -168,7 +167,7 @@ class CameraGl(cameraWidth: Int, cameraHeight: Int) : SurfaceTexture.OnFrameAvai
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "draw failed: $e")
+            AppLog.w(TAG, "draw failed: $e")
         }
     }
 

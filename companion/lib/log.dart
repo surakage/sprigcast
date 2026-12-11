@@ -39,6 +39,9 @@ class PhoneLog {
   static int _bytes = 0;
   static final _iosScreen = MethodChannel('sprigcast/logs');
 
+  /// Android's own lines (AppLog.kt): encoders, links, Go Live, sharing.
+  static final _appLog = MethodChannel('sprigcast/appLog');
+
   /// Opens the log file and catches every error the app doesn't. Safe to call twice.
   static Future<void> start() async {
     if (folder != null) return;
@@ -56,6 +59,12 @@ class PhoneLog {
       add('error: $error\n$stack'.trimRight());
       return false;
     };
+    if (!kIsWeb && Platform.isAndroid) {
+      _appLog.setMethodCallHandler((call) async {
+        if (call.method == 'line') add('android ${call.arguments}');
+        return null;
+      });
+    }
     try {
       final base = Platform.isAndroid ? await getExternalStorageDirectory() : await getApplicationDocumentsDirectory();
       if (base == null) return;
@@ -128,7 +137,8 @@ class PhoneLog {
       final text = await _iosScreen.invokeMethod<String>('read') ?? '';
       return [
         for (final line in text.split('\n'))
-          if (line.trim().isNotEmpty) 'screen share: ${clean(line)}',
+          if (line.trim().isNotEmpty)
+            line.trimLeft().startsWith('screen share:') ? clean(line.trimLeft()) : 'screen share: ${clean(line)}',
       ];
     } on MissingPluginException {
       return const [];
@@ -202,7 +212,9 @@ class LogSender {
     if (lines.isEmpty) return;
     _busy = true;
     try {
-      await ask('phone.log', {'lines': lines});
+      for (final piece in logPieces(lines)) {
+        await ask('phone.log', {'lines': piece});
+      }
       PhoneLog.unsent.removeRange(0, taken.clamp(0, PhoneLog.unsent.length));
       await PhoneLog.clearScreenShare();
     } catch (_) {
@@ -214,16 +226,52 @@ class LogSender {
     if (PhoneLog.unsent.isNotEmpty && _on) _soon();
   }
 
-  /// The menu's Send Logs Now: the last lines once, whether sending is on or not. Answers what to tell the streamer.
-  Future<String> sendNow() async {
-    if (!pcTakesLogs) return 'This SprigCast is too old to take phone logs. Update SprigCast first.';
+  /// The menu's Send Logs Now: the last lines once, whether sending is on or not. Answers whether it went and what
+  /// to tell the streamer. Gives up after [wait] when the PC doesn't answer.
+  /// The phone also writes its own line about it ("logs sent to the PC (N lines)" / "logs not sent: why"), so the
+  /// phone's log shows a send happened, not only the PC's.
+  Future<({bool ok, String words})> sendNow({Duration wait = const Duration(seconds: 10)}) async {
+    final r = await _sendNow(wait);
+    PhoneLog.add(
+      r.ok ? 'logs sent to the PC (${r.lines} ${r.lines == 1 ? 'line' : 'lines'})' : 'logs not sent: ${r.why}',
+    );
+    return (ok: r.ok, words: r.words);
+  }
+
+  Future<({bool ok, String words, int lines, String why})> _sendNow(Duration wait) async {
+    if (!pcTakesLogs) {
+      return (
+        ok: false,
+        words: "Couldn't Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.",
+        lines: 0,
+        why: 'this SprigCast is too old for phone logs',
+      );
+    }
     final lines = [...PhoneLog.recent, ...await PhoneLog.screenShareLines()];
     try {
-      await ask('phone.log', {'lines': lines, 'all': true});
+      // the PC takes at most 500 lines a call (iPhone: the app's lines plus the screen share's log went over)
+      var first = true;
+      for (final piece in lines.isEmpty ? [<String>[]] : logPieces(lines)) {
+        await ask('phone.log', {'lines': piece, if (first) 'all': true}).timeout(wait);
+        first = false;
+      }
       PhoneLog.unsent.clear();
-      return 'Sent ${lines.length} log lines to SprigCast.';
+      await PhoneLog.clearScreenShare();
+      return (
+        ok: true,
+        words: 'Logs Sent to Your PC (${lines.length} ${lines.length == 1 ? 'Line' : 'Lines'})',
+        lines: lines.length,
+        why: '',
+      );
+    } on TimeoutException {
+      return (
+        ok: false,
+        words: "Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open.",
+        lines: 0,
+        why: "the PC didn't answer in ${wait.inSeconds} s",
+      );
     } catch (e) {
-      return "The logs didn't send: $e";
+      return (ok: false, words: "Couldn't Send: $e", lines: 0, why: '$e');
     }
   }
 
@@ -232,3 +280,12 @@ class LogSender {
     arm();
   }
 }
+
+/// The PC's phone.log takes at most this many lines a call.
+const logPieceMax = 500;
+
+/// [lines] cut into pieces of at most [logPieceMax], in order.
+List<List<String>> logPieces(List<String> lines) => [
+  for (var i = 0; i < lines.length; i += logPieceMax)
+    lines.sublist(i, i + logPieceMax > lines.length ? lines.length : i + logPieceMax),
+];

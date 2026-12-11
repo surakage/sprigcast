@@ -19,13 +19,83 @@ log = logging.getLogger(__name__)
 KEEP = 50  # lines chat.recent can give
 LINES: deque[dict[str, Any]] = deque(maxlen=KEEP)
 STATES: dict[str, str] = {}  # platform -> the reader's state ("live", "waiting: ...") while chat is read
+MODERATE_KEEP = 200  # lines an app can still delete, time out or pin by id (the ChatMessage itself)
+MESSAGES: dict[tuple[str, str], Any] = {}
+PLACES = ("twitch", "youtube", "kick")
+HUB: Any = None  # the Chat panel's hub (chat.delete/timeout/ban need its channel names)
+EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0"  # Twitch's own (chat_panel too)
+EMOTE_H = 28  # the size parts' w and h are given at (an emote's shape, for laying out before it loads)
+BADGE_TITLES = {"broadcaster": "Broadcaster", "moderator": "Moderator", "vip": "VIP", "subscriber": "Subscriber",
+                "member": "Member", "founder": "Founder", "verified": "Verified", "partner": "Partner",
+                "staff": "Staff", "first": "First Time Chatter", "owner": "Owner", "og": "OG"}
+
+
+def parts(message: Any) -> list[dict[str, Any]]:
+    """The line in order: {"text"} pieces and {"emote", "url", "w", "h"} pictures (Twitch, 7TV, BetterTTV,
+    FrankerFaceZ, Kick, YouTube: whatever the Chat panel shows as a picture)."""
+    text = message.text or ""
+    out: list[dict[str, Any]] = []
+    at = 0
+    for start, end, emote_id in sorted(getattr(message, "emotes", None) or [], key=lambda e: e[0]):
+        if start < at or end >= len(text) or end < start:
+            continue  # overlapping or outside the words: left as text
+        if start > at:
+            out.append({"text": text[at:start]})
+        ratio = (getattr(message, "ratios", None) or {}).get(emote_id, 1.0)
+        url = (getattr(message, "images", None) or {}).get(emote_id) or (
+            EMOTE_URL.format(id=emote_id) if message.platform == "twitch" else "")
+        if not url:  # no picture known: its word stays
+            out.append({"text": text[start:end + 1]})
+        else:
+            out.append({"emote": text[start:end + 1], "url": url, "w": round(EMOTE_H * ratio), "h": EMOTE_H})
+        at = end + 1
+    if at < len(text):
+        out.append({"text": text[at:]})
+    return out
+
+
+NOT_NAMED = "no channel named (Chat panel, Names)"
+
+
+def state_of(platform: str) -> dict[str, Any]:
+    """One chat's reading as apps get it: connected, connecting, failed or off, and why when there's a reason."""
+    readers = getattr(HUB, "readers", {}) if HUB is not None else {}
+    raw = (getattr(HUB, "states", {}) or {}).get(platform, "") if platform in readers else ""
+    if not raw:
+        named = getattr(HUB, "names", None)
+        try:
+            unnamed = bool(getattr(HUB, "reasons", None)) and callable(named) and not named().get(platform)
+        except Exception:  # noqa: BLE001 - the why is a hint only
+            unnamed = False
+        # Reading chat, but no channel there: the Chat panel's Names has none for it (or no sign-in named one).
+        return {"platform": platform, "state": "off", **({"why": NOT_NAMED} if unnamed else {})}
+    word, _, why = raw.partition(": ")
+    state = {"live": "connected", "connecting": "connecting", "waiting": "connecting"}.get(word, "failed")
+    return {"platform": platform, "state": state, **({"why": why} if why else {})}
+
+
+def status() -> list[dict[str, Any]]:
+    return [state_of(p) for p in PLACES]
+
+
+def find(platform: str, message_id: str) -> Any:
+    return MESSAGES.get((platform, message_id))
+
+
+def by_user(platform: str, user_id: str) -> Any:
+    """The newest kept line from this chatter (to check who they are before a timeout or ban)."""
+    return next((m for (p, _), m in reversed(MESSAGES.items()) if p == platform and m.user_id == user_id), None)
 
 
 def line(message: Any) -> dict[str, Any]:
     """A ChatMessage as apps get it (chat.received): plain text, no pictures."""
     return {"platform": message.platform, "id": message.id, "user": message.user, "userId": message.user_id,
             "text": message.text, "color": message.color, "badges": list(message.badges), "action": message.action,
-            "notice": message.notice, "kind": message.kind, "amountText": message.amount, "time": round(message.at, 3)}
+            "notice": message.notice, "kind": message.kind, "amountText": message.amount, "time": round(message.at, 3),
+            "first": "first" in message.badges, "parts": parts(message),
+            # (the Chat panel draws badges as words, so no pictures yet: url stays "" until it has them)
+            "badgeInfo": [{"id": b, "title": BADGE_TITLES.get(b, b.replace("_", " ").title()), "url": ""}
+                          for b in message.badges]}
 
 
 def recent(count: int = KEEP) -> list[dict[str, Any]]:
@@ -37,7 +107,9 @@ class ChatToApps:
 
     def __init__(self, hub: Any, send: Callable[[str, dict[str, Any]], None]):
         self.hub, self.send = hub, send
+        globals()["HUB"] = hub
         self.on = False
+        self._status: list[dict[str, Any]] = []
         hub.message.connect(self._message)
         hub.deleted.connect(self._deleted)
         hub.cleared.connect(self._cleared)
@@ -57,10 +129,15 @@ class ChatToApps:
         # (user 2026-12-09: "the chat does not show on phone"). 50 short lines.
         out = line(message)
         LINES.append(out)
+        if message.id and not message.notice:
+            MESSAGES[(message.platform, message.id)] = message
+            while len(MESSAGES) > MODERATE_KEEP:
+                MESSAGES.pop(next(iter(MESSAGES)))
         if self.on:
             self.send("chat.received", out)
 
     def _deleted(self, platform: str, message_id: str) -> None:
+        MESSAGES.pop((platform, message_id), None)
         for i, kept in enumerate(LINES):
             if kept["platform"] == platform and kept["id"] == message_id:
                 del LINES[i]
@@ -72,9 +149,16 @@ class ChatToApps:
         keep = [k for k in LINES if k["platform"] != platform or (user_id and k["userId"] != user_id)]
         LINES.clear()
         LINES.extend(keep)
+        for key in [k for k, m in MESSAGES.items() if k[0] == platform and (not user_id or m.user_id == user_id)]:
+            del MESSAGES[key]
         if self.on:
             self.send("chat.cleared", {"platform": platform, "userId": user_id})
 
     def _states(self) -> None:
         STATES.clear()
         STATES.update({p: s for p, s in getattr(self.hub, "states", {}).items() if p in getattr(self.hub, "readers", {})})
+        now = status()
+        if now != self._status:
+            self._status = now
+            if self.on:
+                self.send("chat.status", {"places": now})

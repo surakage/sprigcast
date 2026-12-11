@@ -694,6 +694,28 @@ def _stripe(p, shape, x: float, y: float, h: float, accent: str) -> None:
     p.restore()
 
 
+SMALL_LEAST = 0.7  # a long small line steps down to this share of its size before it's cut with "…"
+
+
+def _fit_small(text: str, font, room: float, least: float | None = None):
+    """(line, font, metrics): the small line at its size, or smaller (to SMALL_LEAST of it, 14 px at least, or to
+    `least` px when given) until it fits `room`; cut with "…" only past that."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetricsF
+
+    font = type(font)(font)
+    m = QFontMetricsF(font)
+    if least is None:
+        least = max(14, round(font.pixelSize() * SMALL_LEAST)) if font.pixelSize() > 0 else 0
+    while m.horizontalAdvance(text) > room and font.pixelSize() > least:
+        font.setPixelSize(font.pixelSize() - 1)
+        m = QFontMetricsF(font)
+    return m.elidedText(text, Qt.TextElideMode.ElideRight, room), font, m
+
+
+fit_small = _fit_small  # for plugins that draw their own lines (Goal Tracker)
+
+
 def paint(width: int, words: Words, text_colour: str | None = None, card_colour: str | None = None,
           detail: float = 1.0, look: style.Style | None = None):
     """The card as a premultiplied QImage, width x H box units drawn `detail` pixels per unit. With a look
@@ -738,8 +760,9 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         big_m = QFontMetricsF(big)
         text = big_m.elidedText(text, Qt.TextElideMode.ElideRight, room)
     small_m = QFontMetricsF(small)
-    line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room) \
-        if words.small else ""
+    line = ""
+    if words.small:  # (user 2026-12-10 "all message should be shown") a step smaller before anything is cut
+        line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room)
     # Lines from the top: [small] big [vine] or big [small], centred as a block in the card.
     on_top = words.small_on_top if not look.small_position else look.small_position == "top"
     small_h = small_m.capHeight() if line else 0.0
@@ -780,12 +803,12 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         if line and small.pixelSize() > 18:  # (173) the small line shrinks with them, so it never outgrows the big
             small.setPixelSize(max(18, int(small.pixelSize() * 0.94)))
             small_m = QFontMetricsF(small)
-            line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room)
+            line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room)
             small_h = small_m.capHeight()
     if line and small_m.capHeight() > cap * 0.8 and small.pixelSize() > 18:  # (173) small stays a step under big
         small.setPixelSize(max(18, int(small.pixelSize() * cap * 0.8 / small_m.capHeight())))
         small_m = QFontMetricsF(small)
-        line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room)
+        line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room)
         small_h = small_m.capHeight()
     rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
     big_w = big_m.horizontalAdvance(even(text)) if any(c.isdigit() for c in text) else big_m.horizontalAdvance(text)

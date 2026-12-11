@@ -64,6 +64,8 @@ from sprigcast.app.main import config_dir, load_collection
 from sprigcast.core.gardens import Shelf
 from sprigcast.core.scene import SourceConfig
 QSettings().setValue(getting_started.DONE, True)  # its window would ask to replace the blooms
+for key in ("general/optimized", "tour/offered", "sharing/asked"):  # first-start pop-ups: Optimize froze the window
+    QSettings().setValue(key, True)  # 23.5 s on build 8's Linux runner, so the check watched a pop-up
 from sprigcast.app import crash_report
 # A run this check ended before (it's ended by force) would make this one ask about safe mode and wait.
 (config_dir() / crash_report.MARK).unlink(missing_ok=True)

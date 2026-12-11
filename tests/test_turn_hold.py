@@ -17,9 +17,9 @@ INCLUDE = CORE.parent / "include"
 DRIVER = r"""
 #include "turn_hold.h"
 #include <cstdio>
-static sc_item boxed(uint64_t source, float w, float h) {
+static sc_item boxed(uint64_t source, float w, float h, int bounds = 2) {
     sc_item it{};
-    it.source = source; it.scale = 1; it.scale_y = 1; it.bounds = 1; it.bounds_size[0] = w; it.bounds_size[1] = h;
+    it.source = source; it.scale = 1; it.scale_y = 1; it.bounds = bounds; it.bounds_size[0] = w; it.bounds_size[1] = h;
     return it;
 }
 int main() {
@@ -40,6 +40,8 @@ int main() {
     std::printf("back %d %d\n", b1, b2);
     std::printf("free %d\n", t.feed(1080, 1920, -2, 4.0));            // a box that follows the picture: never held
     std::printf("square %d\n", t.feed(1000, 1010, wb, 5.0));          // about square: never held
+    std::vector<sc_item> fits = {boxed(9, 1920, 1080, 1), boxed(9, 1920, 1080, 4)};  // a phone's canvas-sized places
+    std::printf("fits %d %d\n", sc::turn_box_shape(fits, 9, {0, 0}), sc::turn_box_shape(fits, 9, {590, 1280}));
     std::printf("on %d\n", sc::turn_hold_allowed());
     return 0;
 }
@@ -68,6 +70,9 @@ def test_the_old_picture_stays_until_the_leaf_turns_too_or_a_second_is_up(tmp_pa
     assert got["back"] == "1 0"
     assert got["free"] == "0" and got["square"] == "0"
     assert got["on"] == "1"
+    # fit / fill_same boxes fit a turned picture whole and never turn: nothing held (USB phone, build 8: a full
+    # second each turn to portrait); the leaf's laid-out size still counts (a Wi-Fi phone's leaf refits)
+    assert got["fits"] == "-2 -1"
 
 
 def test_the_off_switch(tmp_path):

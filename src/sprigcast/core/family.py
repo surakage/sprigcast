@@ -516,9 +516,11 @@ def _foot(p, card: Card, x: float, y: float, w: float, kind: str) -> None:
         _bar(p, x + lw + 10, y + 22.5 / 2 - 4, max(10.0, w - lw - rw - 20), foot[2], acc)
     elif what == "quote":
         p.fillRect(QRectF(x, y, w, 1), _q(HAIR))
-        font = _font(15, 700)
-        m = QFontMetricsF(font)
-        _text(p, x, y + 9 + (22.5 + m.capHeight()) / 2, _elide(foot[1], font, w), font, _q(SOFT))
+        from sprigcast.core.people_card import fit_lines
+
+        # (user 2026-12-10) a long quote steps smaller to fit its one line before anything is cut
+        said, font, m = fit_lines(str(foot[1]), _font(15, 700), w, 22.5, 1, 11)
+        _text(p, x, y + 9 + (22.5 + m.capHeight()) / 2, said[0] if said else "", font, _q(SOFT))
     elif what == "tiles":
         items = list(foot[1])[:3]
         tw = (w - 16) / 3
@@ -635,7 +637,14 @@ def _paint(card: Card, kind: str, height: float, detail: float):
     big_line = big_px * (1.0 if card.time else 1.08)
     small_font = _font(17, 700)
     sm = QFontMetricsF(small_font)
-    small_line = (17 * 1.5 + 4) if card.small else 0.0
+    smalls: list[str] = []
+    if card.small:  # (user 2026-12-10 "all message should be shown") wrapped onto more lines, smaller, not cut
+        from sprigcast.core.people_card import fit_lines
+
+        smalls, small_font, sm = fit_lines(card.small, small_font, room,
+                                           body_bottom - body_top - big_line - 4, 3, 13)
+    small_step = max(sm.lineSpacing(), small_font.pixelSize() * 1.5) if smalls else 0.0
+    small_line = (small_step * len(smalls) + 4) if smalls else 0.0
     block = big_line + small_line
     centred = bool(pic_w) or card.extra.get("center", False)
     avail = body_bottom - body_top
@@ -663,9 +672,9 @@ def _paint(card: Card, kind: str, height: float, detail: float):
         _rich(p, tx, base, shown, big_font, acc, PIXEL_INK)
     else:
         _rich(p, tx, base, shown, big_font, acc)
-    if card.small:
-        sbase = ty + big_line + 4 + (17 * 1.5 - (sm.ascent() + sm.descent())) / 2 + sm.ascent()
-        _text(p, tx, sbase, _elide(card.small, small_font, room), small_font, _q(SOFT))
+    for n, one in enumerate(smalls):
+        sbase = ty + big_line + 4 + n * small_step + (small_step - (sm.ascent() + sm.descent())) / 2 + sm.ascent()
+        _text(p, tx, sbase, one, small_font, _q(SOFT))
     if foot_h:
         _foot(p, card, x0, card.h - PAD_BOTTOM - foot_h, w, kind)
     p.end()

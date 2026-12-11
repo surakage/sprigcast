@@ -1,17 +1,21 @@
 // Go Live On Phone screens (Petal companion-ui-4): Ready Check, the live screen (upright and sideways), Hold to End,
 // and Stream Ended.
 import 'dart:async';
-import 'dart:math' show max;
+import 'dart:math' show max, pi;
 
 import 'package:flutter/services.dart' show DeviceOrientation, HapticFeedback, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
+import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
+import 'net_check.dart';
+import 'own_chat.dart';
 import 'phone_live.dart';
 import 'setup.dart';
 
@@ -197,7 +201,9 @@ class ReadyCheckState extends State<ReadyCheck> {
       return;
     }
     if (!mounted) return;
-    final upright = MediaQuery.orientationOf(context) == Orientation.portrait;
+    // user 2026-12-10: every stream is one landscape box, whichever way the phone is held; the picture fits inside it
+    // (soft blurred sides) and Camera follows turns, so the whole picture is always on stream
+    const upright = false;
     try {
       await widget.live.start(
         widget.setup,
@@ -208,9 +214,16 @@ class ReadyCheckState extends State<ReadyCheck> {
       if (mounted) setState(() => problem = '$e');
       return;
     }
-    // hold the way the phone was held, so the stream and the screen agree
+    // a phone stream reads its own chat (user 2026-12-10); a PC stream's chat comes over the link instead
+    ownChat
+      ..clear()
+      ..start(widget.setup.chatToRead);
+    widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
+    // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
-      upright ? const [DeviceOrientation.portraitUp] : const [DeviceOrientation.landscapeLeft],
+      widget.setup.source == 'camera'
+          ? const [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+          : const [DeviceOrientation.landscapeLeft],
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -513,6 +526,11 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _endSub = live.ended.listen((_) => _showEnded());
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
+    ownChat.addListener(_own);
+  }
+
+  void _own() {
+    if (mounted) setState(() {});
   }
 
   void _counts() {
@@ -526,6 +544,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   @override
   void dispose() {
     widget.model?.removeListener(_counts);
+    ownChat.removeListener(_own);
     _endSub?.cancel();
     hold.dispose();
     super.dispose();
@@ -537,6 +556,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 
   void _showEnded() {
+    if (ownChat.on) chatLines = ownChat.lines.length;
+    ownChat.stop();
     if (!mounted) return;
     if (live.cancelled) {
       // nothing went live: back to the Ready Check, saying why
@@ -561,7 +582,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           why: live.endedWhy,
           fps: goQuality(widget.setup.quality).fps,
           mostViewers: widget.model?.viewers == null && mostViewers == 0 ? null : mostViewers,
-          chatLines: widget.model == null ? null : chatLines,
+          chatLines: widget.model == null && chatLines == 0 ? null : chatLines,
           model: widget.model,
         ),
       ),
@@ -569,6 +590,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 
   bool get _connected => widget.model?.link == Link.connected;
+
+  /// Chat to show: the phone's own (a phone stream), else the linked PC's.
+  bool get _hasChat => ownChat.on || _connected;
 
   @override
   Widget build(BuildContext context) {
@@ -584,19 +608,37 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
             fit: StackFit.expand,
             children: [
               _picture(),
+              _tapNote(),
               SafeArea(
                 child: Padding(
                   padding: EdgeInsets.all(sideways ? 8 : 10),
                   child: Stack(
                     children: [
                       Positioned(left: 0, top: 0, right: sideways ? 90 : 70, child: _top()),
+                      // the phone still shows the camera while paused; only the stream gets the Stand By card
+                      if (cameraPaused)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Center(
+                              child: _chip(
+                                Text(
+                                  live.muted
+                                      ? 'Paused · Viewers See Your Stand By Card'
+                                      : 'Paused · Stand By Card On · Mic Still On',
+                                  key: const Key('pausedNote'),
+                                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       Positioned(
                         right: 0,
                         top: sideways ? 0 : 54,
                         bottom: sideways ? 0 : 150,
                         child: _buttons(sideways),
                       ),
-                      if (chatOn && _connected)
+                      if (chatOn && _hasChat)
                         Positioned(left: 0, right: sideways ? 380 : 76, bottom: sideways ? 8 : 74, child: _chat()),
                       Positioned(
                         left: sideways ? null : 0,
@@ -619,21 +661,20 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   /// The camera (or the Both picture) as it goes out; for Screen, a note (the phone shows the shared app itself).
   Widget _picture() {
     if (widget.stand != null) return widget.stand!;
-    if (live.textureId >= 0) {
+    if (live.textureId >= 0 && !live.faceOverlay) {
+      // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
+      // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
+      // screen it's locked to.
       final child = FittedBox(
-        fit: BoxFit.cover,
+        fit: live.source == 'camera' ? BoxFit.contain : BoxFit.cover,
         clipBehavior: Clip.hardEdge,
-        child: SizedBox(width: 1080, height: 1920, child: Texture(textureId: live.textureId)),
+        child: SizedBox(width: 1920, height: 1080, child: Texture(textureId: live.textureId)),
       );
       if (live.source != 'both') return child;
       // Both: drag the face bubble; on letting go it snaps to the nearest clear corner
       return LayoutBuilder(
         builder: (context, box) {
-          final corners = bubbleCorners(
-            box.biggest,
-            sideways: box.maxWidth > box.maxHeight,
-            chat: chatOn && _connected,
-          );
+          final corners = bubbleCorners(box.biggest, sideways: box.maxWidth > box.maxHeight, chat: chatOn && _hasChat);
           if (!_placed) {
             _placed = true;
             live.bubble(x: corners.first.dx, y: corners.first.dy);
@@ -675,7 +716,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              'Use Home to Leave · Come Back to End',
+              live.faceOverlay
+                  ? 'Drag Your Face Bubble Anywhere · Use Home to Leave'
+                  : 'Use Home to Leave · Come Back to End',
               maxLines: 1,
               textAlign: TextAlign.center,
               style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
@@ -685,6 +728,33 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       ),
     );
   }
+
+  /// The answer to the last button tap, faded in over the picture's middle (never covers the buttons).
+  Widget _tapNote() => IgnorePointer(
+    child: Align(
+      alignment: const Alignment(0, -0.2),
+      child: AnimatedOpacity(
+        opacity: live.note == null ? 0 : 1,
+        duration: const Duration(milliseconds: 160),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 120),
+          child: Container(
+            key: ValueKey(live.noteId),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              live.note ?? '',
+              key: const Key('liveTapNote'),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _chip(Widget child, {Color? fill}) => Container(
     padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -790,6 +860,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
         fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
         ink: live.muted ? Colors.white : Canopy.save.edge,
         onTap: () => live.setMuted(!live.muted),
+        level: live.source == 'screen' && live.muted ? null : live.micLevel,
         small: sideways,
       ),
       if (live.source == 'both')
@@ -799,7 +870,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           icon: live.bubbleOn ? Icons.face_rounded : Icons.face_retouching_off_rounded,
           fill: live.bubbleOn ? Canopy.camera : Canopy.button,
           ink: live.bubbleOn ? Colors.white : Canopy.bright,
-          onTap: () => live.bubble(show: !live.bubbleOn),
+          onTap: () {
+            live.bubble(show: !live.bubbleOn);
+            live.tell(live.bubbleOn ? 'Bubble Shown' : 'Bubble Hidden');
+          },
           small: sideways,
         )
       else if (camera)
@@ -811,6 +885,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           ink: cameraPaused ? Canopy.bright : Colors.white,
           onTap: () {
             setState(() => cameraPaused = !cameraPaused);
+            live.tell(cameraPaused ? 'Camera Paused' : 'Camera On');
             live.pause(cameraPaused);
           },
           small: sideways,
@@ -825,14 +900,17 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           onTap: live.flip,
           small: sideways,
         ),
-      if (_connected)
+      if (_hasChat)
         _LiveButton(
           key: const Key('liveChat'),
           label: 'Chat',
           icon: Icons.chat_bubble_outline_rounded,
           fill: chatOn ? Canopy.chat.fill : Canopy.button,
           ink: chatOn ? Canopy.chat.ink : Canopy.bright,
-          onTap: () => setState(() => chatOn = !chatOn),
+          onTap: () {
+            setState(() => chatOn = !chatOn);
+            live.tell(chatOn ? 'Chat Shown' : 'Chat Hidden');
+          },
           small: sideways,
         ),
     ];
@@ -841,9 +919,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     );
   }
 
-  /// The last 3 chat lines, from the linked PC (it reads the chat; the phone only sends the picture).
+  /// The last 3 chat lines: the phone's own reading, else the linked PC's.
   Widget _chat() {
-    final lines = widget.model!.chat.where((l) => !l.isEvent).toList();
+    final lines = (ownChat.on ? ownChat.lines : widget.model!.chat).where((l) => !l.isEvent).toList();
     final last = lines.length > 3 ? lines.sublist(lines.length - 3) : lines;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -863,11 +941,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    TextSpan(text: l.text),
+                    ...chatPieces(l, size: 18),
                   ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
             ),
@@ -945,8 +1022,8 @@ List<Offset> bubbleCorners(Size box, {required bool sideways, required bool chat
   return [at(left, top), at(right, top), at(left, bottom), at(right, bottom)];
 }
 
-/// A round live button with its word under it (the right column).
-class _LiveButton extends StatelessWidget {
+/// A round live button with its word under it (the right column). It shrinks and darkens while pressed.
+class _LiveButton extends StatefulWidget {
   const _LiveButton({
     super.key,
     required this.label,
@@ -954,6 +1031,7 @@ class _LiveButton extends StatelessWidget {
     required this.fill,
     required this.ink,
     required this.onTap,
+    this.level,
     this.small = false,
   });
   final String label;
@@ -962,37 +1040,77 @@ class _LiveButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool small;
 
+  /// The Mic button: a green ring around it fills with what the mic hears (still while muted).
+  final ValueListenable<double>? level;
+
+  @override
+  State<_LiveButton> createState() => _LiveButtonState();
+}
+
+class _LiveButtonState extends State<_LiveButton> {
+  bool down = false;
+
+  /// [button] with the level ring drawn just outside it (when this button has a level).
+  Widget _ring(double size, Widget button) {
+    final level = widget.level;
+    if (level == null) return button;
+    return ValueListenableBuilder<double>(
+      valueListenable: level,
+      builder: (context, v, child) =>
+          CustomPaint(key: const Key('liveMicLevel'), foregroundPainter: _LevelRing(meterFill(v)), child: child),
+      child: button,
+    );
+  }
+
+  void _down(bool on) {
+    if (on != down) setState(() => down = on);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final size = small ? 40.0 : 46.0;
+    final size = widget.small ? 40.0 : 46.0;
+    final fill = down ? Color.lerp(widget.fill, Colors.black, 0.25)! : widget.fill;
     return Padding(
-      padding: EdgeInsets.only(bottom: small ? 6 : 10),
+      padding: EdgeInsets.only(bottom: widget.small ? 6 : 10),
       child: Semantics(
         button: true,
-        label: label,
+        label: widget.label,
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _down(true),
+          onTapUp: (_) => _down(false),
+          onTapCancel: () => _down(false),
           onTap: () {
             HapticFeedback.lightImpact();
-            onTap();
+            widget.onTap();
           },
           child: SizedBox(
             width: 64,
             child: Column(
               children: [
-                Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    color: fill,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+                _ring(
+                  size,
+                  AnimatedScale(
+                    scale: down ? 0.86 : 1,
+                    duration: const Duration(milliseconds: 90),
+                    curve: Curves.easeOut,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        color: fill,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+                      ),
+                      child: Icon(widget.icon, size: size * 0.5, color: widget.ink),
+                    ),
                   ),
-                  child: Icon(icon, size: size * 0.5, color: ink),
                 ),
-                if (!small) ...[
+                if (!widget.small) ...[
                   SizedBox(height: 3),
                   Text(
-                    label,
+                    widget.label,
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
@@ -1008,6 +1126,33 @@ class _LiveButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A green arc just outside the Mic button, clockwise from the top, as long as the mic is loud (yellow near the top of
+/// the range, like the sound meters).
+class _LevelRing extends CustomPainter {
+  _LevelRing(this.fill);
+  final double fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (fill <= 0.01) return;
+    final rect = (Offset.zero & size).inflate(4.5); // just outside the button, so the column doesn't move
+    canvas.drawArc(
+      rect,
+      -pi / 2,
+      2 * pi * fill,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round
+        ..color = fill > 0.88 ? Canopy.edit : Canopy.add,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LevelRing old) => old.fill != fill;
 }
 
 /// Stream Ended (golend): each place's result and how the stream went.

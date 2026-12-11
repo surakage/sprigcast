@@ -25,6 +25,7 @@ int main() {
                 std::printf("%.2f step %d cap %d | %s\n", t, b.step(), b.cap_fps(), b.what().c_str());
         }
     };
+    run(0.4, 3, 20);     // late now and then while drawing takes nothing (an idle Mac's timer): nothing changes
     run(5, 5);           // quick: nothing changes
     run(15, 9);          // 90% of the frame: up, up, up (one a second), never past 3
     run(15, 12);
@@ -55,6 +56,7 @@ def test_previews_are_held_back_a_step_a_second_while_frames_take_most_of_their_
     assert [line.split(" | ")[0].split(" step ")[1] for line in ups[:3]] == ["1 cap 30", "2 cap 15", "3 cap 10"]
     assert "frames take 15.0 ms of their 16.7 ms" in ups[0]
     assert not any(line.startswith(("0.", "1.", "2.", "3.", "4.")) for line in runs)  # quick frames: nothing
+    # (0-3 s: frames ran late while drawing took 0.4 ms of 16.7: late for another reason, so nothing either)
 
 
 def test_calm_gives_previews_back_and_a_bounce_makes_the_calm_longer(runs):

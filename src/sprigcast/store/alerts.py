@@ -47,11 +47,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 13, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 14, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "The alert shows the viewer's profile picture on the glass card, round or square."}
+          "new": "A long message wraps onto more lines, a little smaller, so every word of it shows."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -79,6 +79,8 @@ TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift", "cheer"),
                "kick": ("follow", "sub", "resub", "gift", "cheer")}
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+WRAP_LINES = 3  # the alert's line under the name wraps onto up to this many lines, smaller, before anything is cut
+SAY_MOST = 200  # letters of a viewer's message kept for the card (3 small lines hold about this many)
 PLACE_COLOURS = {"Twitch": "#a970ff", "YouTube": "#ff4e45", "Kick": "#53fc18"}  # (173) the chip in its place's colour
 PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
                            "resub": "{name} has been a member for {months}!",
@@ -490,7 +492,7 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     burst = {"sub": "star", "resub": "star", "gift": "star", "cheer": "fly", "redeem": "fly"}.get(kind, "leaf")
     return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"), PLACE_NAMES.get(place, ""),
                         family.PLATFORM.get(place, family.TWITCH), family.critter_for(name), name, line, num, unit,
-                        event.text.strip()[:120], left, enter, burst, flag, avatars.ready(event))
+                        event.text.strip()[:SAY_MOST], left, enter, burst, flag, avatars.ready(event))
 
 
 def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.0, left: float = 1.0,
@@ -506,7 +508,8 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
         if a.say:
             line = f"{line} · “{a.say}”" if line else f"“{a.say}”"
         shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
-        return paint_spotlight(W, shown, Person(a.name, a.photo or a.art), line, look, detail, height=H)
+        return paint_spotlight(W, shown, Person(a.name, a.photo or a.art), line, look, detail, height=H,
+                               wrap=WRAP_LINES)  # (user 2026-12-10) every detail shown, never cut
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))
 

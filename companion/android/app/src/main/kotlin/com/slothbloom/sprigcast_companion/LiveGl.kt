@@ -1,5 +1,6 @@
 package com.slothbloom.sprigcast_companion
 
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -9,9 +10,9 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -43,6 +44,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var preview: EGLSurface = EGL14.EGL_NO_SURFACE
     private var previewWidth = 0
     private var previewHeight = 0
+    private var face: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var faceWidth = 0
+    private var faceHeight = 0
     private var program = 0
     @Volatile private var released = false
     private var lastDrawNs = 0L
@@ -70,8 +74,62 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     @Volatile var bubbleSize = 0.30f
     @Volatile var bubbleOn = true
 
-    /** Privacy: the stream gets a plain Night Canopy picture. */
+    /** Whether the stream's picture gets the bubble drawn in (FaceBubble: not when its circle is captured already). */
+    @Volatile var bubbleInStream: () -> Boolean = { true }
+
+    /** Privacy: the stream gets the Stand By card ([standBy]), or a plain Night Canopy picture before one is set. */
     @Volatile var paused = false
+
+    /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
+    private var card = 0
+    private var cardWidth = 0
+    private var cardHeight = 0
+    private var cardProgram = 0
+
+    /** Set the Stand By card picture (uploaded once; pausing then costs one small draw a frame). */
+    fun standBy(bitmap: Bitmap) = sync {
+        if (released) return@sync
+        EGL14.eglMakeCurrent(display, still, still, context)
+        if (card == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            card = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+            for ((k, v) in listOf(
+                GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
+                GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
+            )) GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, k, v)
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        cardWidth = bitmap.width
+        cardHeight = bitmap.height
+    }
+
+    /** The card, as big as fits (the rest stays Night Canopy). */
+    private fun drawCard(w: Int, h: Int) {
+        if (card == 0 || cardWidth == 0) return
+        val have = cardWidth.toFloat() / max(cardHeight, 1)
+        val want = w.toFloat() / h
+        val fw = if (have > want) 1f else have / want
+        val fh = if (have > want) want / have else 1f
+        val x0 = (1 - fw) / 2
+        val y0 = (1 - fh) / 2
+        GLES20.glUseProgram(cardProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+        val quad = floats(
+            x0 * 2 - 1, 1 - (y0 + fh) * 2, (x0 + fw) * 2 - 1, 1 - (y0 + fh) * 2,
+            x0 * 2 - 1, 1 - y0 * 2, (x0 + fw) * 2 - 1, 1 - y0 * 2,
+        )
+        val pos = GLES20.glGetAttribLocation(cardProgram, "aPos")
+        val uv = GLES20.glGetAttribLocation(cardProgram, "aUv")
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glEnableVertexAttribArray(uv)
+        GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 0, UV)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
 
     /** Frames drawn into the encoder (for the live screen's numbers). */
     @Volatile var frames = 0L
@@ -89,6 +147,15 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             s = i.surface
         }
         return s!!
+    }
+
+    /** The screen's VirtualDisplay changed size (it follows the shared app's or screen's shape). */
+    fun screenSize(w: Int, h: Int) = sync {
+        screen?.let {
+            it.st.setDefaultBufferSize(w, h)
+            it.w = w
+            it.h = h
+        }
     }
 
     /** A surface the camera draws into, at the camera's size. */
@@ -119,7 +186,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         return i
     }
 
-    fun encoder(surface: Surface?) = sync {
+    fun encoder(surface: Surface?) = sync(quietWhenStopping = surface == null) {
         if (encoder != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(display, still, still, context)
             EGL14.eglDestroySurface(display, encoder)
@@ -141,12 +208,26 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
+    /** FaceBubble's floating circle: the camera alone, drawn into it each picture. */
+    fun face(surface: Surface?, w: Int, h: Int) = sync {
+        if (face != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, face)
+            face = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && surface.isValid) {
+            face = window(surface)
+            faceWidth = w
+            faceHeight = h
+        }
+    }
+
     fun release() {
         if (released) return
-        sync {
+        sync(quietWhenStopping = true) {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            for (s in listOf(encoder, preview, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
@@ -177,39 +258,95 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 frames++
             }
             if (preview != EGL14.EGL_NO_SURFACE) {
-                drawAll(preview, previewWidth, previewHeight)
+                // the phone's own view keeps the camera while paused (only the stream gets the plain picture)
+                drawAll(preview, previewWidth, previewHeight, stream = false)
                 if (!EGL14.eglSwapBuffers(display, preview)) {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     EGL14.eglDestroySurface(display, preview)
                     preview = EGL14.EGL_NO_SURFACE
                 }
             }
+            val c = camera
+            if (face != EGL14.EGL_NO_SURFACE && c != null && c.fresh) {
+                EGL14.eglMakeCurrent(display, face, face, context)
+                GLES20.glViewport(0, 0, faceWidth, faceHeight)
+                GLES20.glClearColor(0f, 0f, 0f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                draw(c, 0f, 0f, 1f, 1f, faceWidth, faceHeight, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+                if (!EGL14.eglSwapBuffers(display, face)) {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    EGL14.eglDestroySurface(display, face)
+                    face = EGL14.EGL_NO_SURFACE
+                }
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "draw failed: $e")
+            AppLog.w(TAG, "draw failed: $e")
         }
     }
 
-    private fun drawAll(surface: EGLSurface, w: Int, h: Int) {
+    private fun drawAll(surface: EGLSurface, w: Int, h: Int, stream: Boolean = true) {
         EGL14.eglMakeCurrent(display, surface, surface, context)
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // Night Canopy #0A0E0C
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (paused) return
+        if (paused && stream) {
+            drawCard(w, h)
+            return
+        }
         val s = screen
         val c = camera
         if (s != null) {
-            draw(s, 0f, 0f, 1f, 1f, w, h, turn = 0, mirror = false, circle = false, natural = false)
-            if (c != null && bubbleOn && c.fresh) {
-                val side = bubbleSize * min(w, h)
+            // the screen keeps its own shape, as big as fits (a tall app in a wide stream gets dark sides)
+            val have = s.w.toFloat() / max(s.h, 1)
+            val want = w.toFloat() / h
+            val fw = if (have > want) 1f else have / want
+            val fh = if (have > want) want / have else 1f
+            val sx0 = (1 - fw) / 2
+            val sy0 = (1 - fh) / 2
+            // user 2026-12-10 "soft blur on the empty spaces": the bars show a blurred, filled copy of the screen.
+            // Drawn only inside the bars (scissor), so it costs only those pixels.
+            blurredBars(s, fw, fh, w, h, turn = 0, mirror = false, natural = false)
+            draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
+            if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
+                // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
+                val side = bubbleSize * min(fw * w, fh * h)
                 val bw = side / w
                 val bh = side / h
-                val x0 = (bubbleX - bw / 2).coerceIn(0f, 1f - bw)
-                val y0 = (bubbleY - bh / 2).coerceIn(0f, 1f - bh)
+                val x0 = (sx0 + bubbleX * fw - bw / 2).coerceIn(sx0, sx0 + fw - bw)
+                val y0 = (sy0 + bubbleY * fh - bh / 2).coerceIn(sy0, sy0 + fh - bh)
                 draw(c, x0, y0, x0 + bw, y0 + bh, w, h, cameraTurn, cameraMirror, circle = true, natural = cameraSensorSideways)
             }
         } else if (c != null && c.fresh) {
-            draw(c, 0f, 0f, 1f, 1f, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+            // Camera (user 2026-12-10): the same landscape box as Screen; the camera's own shape fits inside it
+            // whichever way the phone is held, with soft blurred sides, so the whole picture is always on stream
+            val sideways = (cameraTurn % 180 != 0) != cameraSensorSideways
+            val have = (if (sideways) c.h else c.w).toFloat() / max(if (sideways) c.w else c.h, 1)
+            val want = w.toFloat() / h
+            val fw = if (have > want) 1f else have / want
+            val fh = if (have > want) want / have else 1f
+            blurredBars(c, fw, fh, w, h, cameraTurn, cameraMirror, cameraSensorSideways)
+            val x0 = (1 - fw) / 2
+            val y0 = (1 - fh) / 2
+            draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
         }
+    }
+
+    /** The empty sides around a fitted picture: a blurred, darker, filled copy of it (only those pixels drawn). */
+    private fun blurredBars(i: Input, fw: Float, fh: Float, w: Int, h: Int, turn: Int, mirror: Boolean, natural: Boolean) {
+        if (fw >= 0.995f && fh >= 0.995f) return
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+        val bars = if (fw < 1f) {
+            val bw = ((w - fw * w) / 2).toInt() + 1
+            listOf(intArrayOf(0, 0, bw, h), intArrayOf(w - bw, 0, bw, h))
+        } else {
+            val bh = ((h - fh * h) / 2).toInt() + 1
+            listOf(intArrayOf(0, 0, w, bh), intArrayOf(0, h - bh, w, bh))
+        }
+        for (b in bars) {
+            GLES20.glScissor(b[0], b[1], b[2], b[3])
+            draw(i, 0f, 0f, 1f, 1f, w, h, turn, mirror, circle = false, natural = natural, blur = 0.04f)
+        }
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
     }
 
     /**
@@ -219,7 +356,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
      */
     private fun draw(
         i: Input, x0: Float, y0: Float, x1: Float, y1: Float, w: Int, h: Int, turn: Int, mirror: Boolean, circle: Boolean,
-        natural: Boolean,
+        natural: Boolean, blur: Float = 0f,
     ) {
         // the input's upright shape, and how much of it to keep so it fills the rectangle (centre crop)
         val sideways = (turn % 180 != 0) != natural
@@ -243,6 +380,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glUniform2f(loc("uCrop"), cropX, cropY)
         GLES20.glUniform1f(loc("uMirror"), if (mirror) -1f else 1f)
         GLES20.glUniform1f(loc("uCircle"), if (circle) 1f else 0f)
+        GLES20.glUniform1f(loc("uBlur"), blur)
         GLES20.glUniform1f(loc("uRim"), if (circle) 3f / max(rw, 1f) else 0f) // a 3 px white rim
         // NDC: y up; our rectangle has y down
         val quad = floats(
@@ -284,6 +422,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         still = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         EGL14.eglMakeCurrent(display, still, still, context)
         program = program(VERTEX, FRAGMENT)
+        cardProgram = program(CARD_VERTEX, CARD_FRAGMENT)
     }
 
     private fun window(surface: Surface): EGLSurface =
@@ -295,7 +434,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             GLES20.glCompileShader(it)
             val ok = IntArray(1)
             GLES20.glGetShaderiv(it, GLES20.GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) Log.w(TAG, "shader: ${GLES20.glGetShaderInfoLog(it)}")
+            if (ok[0] == 0) AppLog.w(TAG, "shader: ${GLES20.glGetShaderInfoLog(it)}")
         }
         return GLES20.glCreateProgram().also {
             GLES20.glAttachShader(it, shader(GLES20.GL_VERTEX_SHADER, vertex))
@@ -304,7 +443,12 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
-    private fun sync(block: () -> Unit) {
+    /**
+     * Runs [block] on the GL thread and waits (3 s at most). [quietWhenStopping]: at stream stop a stuck GL thread
+     * (e.g. a swap into an encoder that already stopped) must not crash the app (build 230 closed after Hold to End,
+     * "drawing didn't answer"): log it, mark released and let the thread go.
+     */
+    private fun sync(quietWhenStopping: Boolean = false, block: () -> Unit) {
         if (Thread.currentThread() === thread) {
             block()
             return
@@ -320,7 +464,13 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 done.countDown()
             }
         }
-        if (!done.await(3, TimeUnit.SECONDS)) throw IllegalStateException("drawing didn't answer")
+        if (!done.await(3, TimeUnit.SECONDS)) {
+            if (!quietWhenStopping) throw IllegalStateException("drawing didn't answer")
+            AppLog.w(TAG, "drawing didn't answer within 3 s while stopping; letting it go")
+            released = true
+            thread.quitSafely()
+            return
+        }
         error?.let { throw it }
     }
 
@@ -328,6 +478,26 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         private const val TAG = "LiveGl"
         private const val EGL_RECORDABLE_ANDROID = 0x3142
         private val UV = floats(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+
+        // the Stand By card: a plain 2D picture (a bitmap's first row is the texture's top: flip v)
+        private const val CARD_VERTEX = """
+            attribute vec4 aPos;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = aPos;
+                vUv = vec2(aUv.x, 1.0 - aUv.y);
+            }
+        """
+
+        private const val CARD_FRAGMENT = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform sampler2D uSampler;
+            void main() {
+                gl_FragColor = vec4(texture2D(uSampler, vUv).rgb, 1.0);
+            }
+        """
 
         // aUv: 0..1 over the rectangle, (0,0) bottom-left. Crop around the centre, turn upright, then the
         // SurfaceTexture's own transform.
@@ -358,7 +528,19 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             uniform samplerExternalOES uSampler;
             uniform float uCircle;
             uniform float uRim;
+            uniform float uBlur;
             void main() {
+                if (uBlur > 0.0) {
+                    // the soft blurred sides: 17 taps on two rings, a little darker so the picture stands out
+                    vec3 c = texture2D(uSampler, vUv).rgb;
+                    for (int i = 0; i < 8; i++) {
+                        float a = float(i) * 0.785398;
+                        vec2 o = vec2(cos(a), sin(a)) * uBlur;
+                        c += texture2D(uSampler, vUv + o).rgb + texture2D(uSampler, vUv + o * 0.5).rgb;
+                    }
+                    gl_FragColor = vec4(c / 17.0 * 0.6, 1.0);
+                    return;
+                }
                 if (uCircle > 0.5) {
                     // the face inside r, a white rim, then a soft shadow out to the quad's edge
                     float d = distance(vLocal, vec2(0.5));

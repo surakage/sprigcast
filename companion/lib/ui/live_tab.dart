@@ -8,6 +8,7 @@ import '../golive/live_screens.dart';
 import '../golive/phone_live.dart';
 import '../golive/setup.dart';
 import 'my_buttons.dart';
+import 'details_sheet.dart';
 import 'theme.dart';
 
 class LiveTab extends StatefulWidget {
@@ -141,6 +142,9 @@ class _LiveTabState extends State<LiveTab> {
               GoLiveSetup(
                 setup: goSetup,
                 onNext: () => openReadyCheck(context, model: m),
+                askPc: connected && m.features.contains('phone.streamKeys')
+                    ? () => m.client.ask('phone.streamKeys')
+                    : null,
               )
             else
               ..._pcLive(connected, gap),
@@ -212,6 +216,16 @@ class _LiveTabState extends State<LiveTab> {
         ],
       ),
     ),
+    // Title, category and tags for Twitch, YouTube and Kick, through the PC's own sign-ins (Linden: details.*)
+    if (connected && m.features.contains('details.edit')) ...[
+      SizedBox(height: gap),
+      CanopyButton(
+        key: const Key('openDetails'),
+        icon: Icons.edit_rounded,
+        label: 'Stream Details',
+        onTap: () => showDetailsSheet(context, m.client.ask),
+      ),
+    ],
   ];
 
   Widget _health() {

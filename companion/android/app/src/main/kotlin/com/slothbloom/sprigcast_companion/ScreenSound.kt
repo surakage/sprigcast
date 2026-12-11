@@ -7,7 +7,6 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.os.Build
-import android.util.Log
 import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
@@ -47,12 +46,12 @@ object ScreenSound {
         if (!supported()) return false
         stop()
         val plugin = FlutterWebRTCPlugin.sharedSingleton ?: return false
-        val projection = projection(plugin) ?: return false.also { Log.w(TAG, "no screen projection found") }
+        val projection = projection(plugin) ?: return false.also { AppLog.w(TAG, "no screen projection found") }
         val module: JavaAudioDeviceModule = plugin.audioDeviceModule ?: return false
         val audioInput: Any = module.audioInput ?: return false
         if (!setCallback(audioInput, Callback(projection))) return false
         input = audioInput
-        Log.i(TAG, "phone sound on: swapping WebRTC's mic blocks for the phone's playback")
+        AppLog.i(TAG, "phone sound on: swapping WebRTC's mic blocks for the phone's playback")
         return true
     }
 
@@ -101,7 +100,7 @@ object ScreenSound {
             }
             // once every ~5 s (500 blocks of 10 ms): how loud the phone's sound was and how often it ran dry
             if (++blocks % 500 == 0) {
-                Log.i(TAG, "sent ${blocks} blocks, ${sampleRate} Hz x${channelCount}, peak ${peak}, empty samples ${empty}")
+                AppLog.i(TAG, "sent ${blocks} blocks, ${sampleRate} Hz x${channelCount}, peak ${peak}, empty samples ${empty}")
                 peak = 0
                 empty = 0
             }
@@ -145,11 +144,11 @@ object ScreenSound {
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
         } catch (e: Exception) {
-            Log.w(TAG, "playback capture refused: $e")
+            AppLog.w(TAG, "playback capture refused: $e")
             return
         }
         capture.startRecording()
-        Log.i(TAG, "playback capture open: ${sampleRate} Hz x${channelCount}, state ${capture.recordingState}")
+        AppLog.i(TAG, "playback capture open: ${sampleRate} Hz x${channelCount}, state ${capture.recordingState}")
         record = capture
         val thread = Thread({
             val chunk = ShortArray(sampleRate * channelCount / 100) // 10 ms
@@ -202,7 +201,7 @@ object ScreenSound {
             capturer?.let { field(it, "mediaProjection") } as? MediaProjection
         }
     } catch (e: Exception) {
-        Log.w(TAG, "projection: $e")
+        AppLog.w(TAG, "projection: $e")
         null
     }
 
@@ -212,7 +211,7 @@ object ScreenSound {
         f.set(audioInput, callback)
         true
     } catch (e: Exception) {
-        Log.w(TAG, "buffer callback: $e")
+        AppLog.w(TAG, "buffer callback: $e")
         false
     }
 }

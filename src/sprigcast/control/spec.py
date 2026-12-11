@@ -92,6 +92,13 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "entry": {"type": "string", "accepts": "request id (from vr.list)"},
     "names": {"type": "array", "items": "object", "keys": ["name", "place"]},
     "target": {"type": "integer"},
+    # Stream details (details.get / details.set / details.categories)
+    "categoryId": {"type": "string", "accepts": "id (details.categories), \"\" for none"},
+    "tags": {"type": "array", "items": "string"},
+    "description": {"type": "string"},
+    "privacy": {"type": "string", "values": ["public", "unlisted", "private"]},
+    "videoCategoryId": {"type": "string", "accepts": "id (details.get videoCategories)"},
+    "query": {"type": "string"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -112,8 +119,10 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
-        "badges", "rewards", "goals")},
+        "badges", "rewards", "goals", "parts", "badgeInfo")},
     **{name: "object" for name in ("levels",)},
+    "first": "boolean",
+    "until": ["number", "null"],
 }
 
 
@@ -131,6 +140,7 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("app.broadcast", "data"): {"type": "object"},
+    **{(name, "id"): {"type": "string", "accepts": "chat line id (chat.received)"} for name in ("chat.delete", "chat.pin")},
     ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
     ("transition.set", "kind"): {"type": "string", "values": list(TRANSITION_KINDS)},
     ("hang.start", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
@@ -244,13 +254,23 @@ EVENTS: dict[str, dict[str, Any]] = {
         ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
     # Chat lines (group "chat": high volume, only for apps that ask for it by name).
     "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it "
-                      "(text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: "
+                      "(parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). "
+                      "badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). "
+                      "first: their first line in this channel (Twitch). notice: an event the platform announced "
+                      "(sub, raid); kind and amountText say which. time: "
                       "when it came, in seconds since 1970.",
                       "fields": ["platform", "id", "user", "userId", "text", "color", "badges", "action", "notice",
-                                 "kind", "amountText", "time"]},
+                                 "kind", "amountText", "time", "first", "parts", "badgeInfo"]},
     "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
     "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
                      "when userId is empty.", "fields": ["platform", "userId"]},
+    "chat.status": {"group": "chat", "about": "How reading chat is going changed: places has {platform, state, why?} "
+                    "for twitch, youtube and kick; state is connected, connecting, failed or off.",
+                    "fields": ["places"]},
+    "chat.pinned": {"group": "chat", "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, "
+                    "in seconds since 1970, or null until unpinned.", "fields": ["platform", "id", "until"]},
+    "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
+                      "fields": ["platform", "id"]},
     # Store plugins' own events (group "plugin").
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
@@ -357,6 +377,23 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
                       ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
     "phone.log": [("saved", "integer", "how many lines were kept")],
+    "details.get": [("platform", "string", "twitch, youtube or kick"), ("title", "string", "the title"),
+                    ("category", "object", "{id, name}, or null when none (Twitch, Kick)"),
+                    ("tags", "array", "the tags (Twitch, YouTube)"),
+                    ("canCategory", "boolean", "details.categories works here (Twitch, Kick)"),
+                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube; Kick has none)"),
+                    ("limits", "object", ("{title, tags, tagLength, tagLetters}: most letters in a title, most "
+                                          "tags and letters per tag (Twitch), letters of all tags together "
+                                          "(YouTube); null where none")),
+                    ("description", "string", "YouTube"), ("privacy", "string", "YouTube: public, unlisted, private"),
+                    ("videoCategoryId", "string", "YouTube: its category id (\"\" = left as it is)"),
+                    ("videoCategories", "array", "YouTube: {id, name} for each category"),
+                    ("waiting", "boolean", "YouTube: a stream is waiting (false: Save makes one)"),
+                    ("note", "string", "what didn't go through, or where the details came from (when any)")],
+    "details.categories": [("categories", "array", "{id, name} for each match, at most 12")],
+    "phone.streamKeys": [("waiting", "boolean", "the PC is still asking the person: ask again in 2 s"),
+                         ("places", "array", ("after Send: {place, service (twitch, youtube or kick), name, "
+                                              "shape, server, key} for each place with a saved key"))],
     "phone.cameras": [("cameras", "array", "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a "
                                          "home network), code (the leaf's code: phone.keyframe and phone.health name it), "
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
@@ -375,6 +412,20 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                         ("pcId", "string", "this PC's id")],
     "chat.recent": [("lines", "array", "chat.received's fields for each line, oldest first"),
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
+    "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
+                                         "connecting, failed or off"))],
+    "chat.checkNow": [("checking", "array", "the chats being read (twitch, youtube, kick); only those waiting for "
+                                            "a stream look again")],
+    "chat.delete": [("done", "string", "delete: the place did it"),
+                  ("queued", "string", "delete: sent on (in a batch, where the answer can't wait)")],
+    "chat.timeout": [("done", "string", "timeout: the place did it"),
+                  ("queued", "string", "timeout: sent on (in a batch, where the answer can't wait)")],
+    "chat.ban": [("done", "string", "ban: the place did it"),
+                  ("queued", "string", "ban: sent on (in a batch, where the answer can't wait)")],
+    "chat.pin": [("platform", "string", "the line's platform"), ("id", "string", "the line's id"),
+                 ("until", "number", "when it comes down (seconds since 1970), or null until unpinned")],
+    "chat.unpin": [("platform", "string", "the line that was pinned (empty if none)"),
+                   ("id", "string", "its id (empty if none)")],
     "rewards.list": [("rewards", "array", "{reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, "
                       "cooldownSeconds, maxPerStream, maxPerViewer, skipQueue, color}, SprigCast's own first")],
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe}"),
@@ -422,6 +473,7 @@ ERROR_CODES: dict[str, str] = {
     "places_differ": "stream.start was given places and the places switched on aren't exactly those: nothing "
                      "started; places lists the ones switched on.",
     "plugin_missing": "The action comes with a store plugin that isn't added; the message names it.",
+    "declined": "The person at the PC said no (Don't Send), or no one answered in time: nothing was sent.",
     "failed": "Something went wrong inside SprigCast.",
 }
 
@@ -437,6 +489,7 @@ ERROR_REASONS: dict[str, str] = {
     "not_mine": "Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one.",
     "needs_affiliate": "The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions).",
     "missing_scope": "The sign-in is missing a permission; scope names it, and Settings → Stream reconnects.",
+    "not_paired": "Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in.",
 }
 
 CLOSE_CODES: dict[int, str] = {

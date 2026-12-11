@@ -15,8 +15,9 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.recent`](#chatrecent), [`chat.send`](#chatsend)
+  - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.delete`](#chatdelete), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
+  - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
@@ -25,13 +26,13 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
-  - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
+  - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
@@ -321,6 +322,74 @@ Turn SprigCast Camera on if it's off, off if it's on.
 
 ### chat
 
+#### `chat.ban`
+
+Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id (chat.received) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `done` | string | ban: the place did it |
+| `queued` | string | ban: sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.ban", "platform": "Name", "userId": "Name"}
+```
+
+#### `chat.checkNow`
+
+You went live from somewhere else (a phone): chats still waiting for a stream to start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast does after its own Go Live, since the places take a moment to notice the stream.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `checking` | array | the chats being read (twitch, youtube, kick); only those waiting for a stream look again |
+
+```json
+{"id": "1", "do": "chat.checkNow"}
+```
+
+#### `chat.delete`
+
+Delete a chat line, where the place lets SprigCast (Twitch, YouTube).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `id` | yes | string | the line's id (chat.received) (chat line id (chat.received)) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `done` | string | delete: the place did it |
+| `queued` | string | delete: sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "Name", "do": "chat.delete", "platform": "Name"}
+```
+
+#### `chat.pin`
+
+Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for some seconds or until chat.unpin.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `id` | yes | string | the line's id (chat line id (chat.received)) |
+| `seconds` | no | number, 1.0 to 3600.0 | how long, 1 to 3600 (default: until unpinned or the plugin's own Unpin after) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `platform` | string | the line's platform |
+| `id` | string | the line's id |
+| `until` | number | when it comes down (seconds since 1970), or null until unpinned |
+
+```json
+{"id": "Name", "do": "chat.pin", "platform": "Name"}
+```
+
 #### `chat.recent`
 
 The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines are kept only while an app asks for chat (events ["chat"]).
@@ -350,6 +419,50 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 
 ```json
 {"id": "1", "do": "chat.send", "text": "Name"}
+```
+
+#### `chat.status`
+
+How reading each chat is going: connected, connecting, failed (why) or off. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off |
+
+```json
+{"id": "1", "do": "chat.status"}
+```
+
+#### `chat.timeout`
+
+Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id (chat.received) |
+| `seconds` | yes | number, 1.0 to 1209600.0 | how long, 1 to 1209600 (two weeks) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `done` | string | timeout: the place did it |
+| `queued` | string | timeout: sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.timeout", "platform": "Name", "userId": "Name", "seconds": 1.0}
+```
+
+#### `chat.unpin`
+
+Take the pinned chat line down.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `platform` | string | the line that was pinned (empty if none) |
+| `id` | string | its id (empty if none) |
+
+```json
+{"id": "1", "do": "chat.unpin"}
 ```
 
 ### clip
@@ -387,6 +500,71 @@ Whether clips are ready and how long a clip is. *(looks only)*
 
 ```json
 {"id": "1", "do": "clips.status"}
+```
+
+### detail
+
+#### `details.categories`
+
+Categories on Twitch or Kick matching what was typed (2 letters or more), for details.set's categoryId.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch or kick |
+| `query` | yes | string | what was typed |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `categories` | array | {id, name} for each match, at most 12 |
+
+```json
+{"id": "1", "do": "details.categories", "platform": "Name", "query": "Name"}
+```
+
+#### `details.get`
+
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts). *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `platform` | string | twitch, youtube or kick |
+| `title` | string | the title |
+| `category` | object | {id, name}, or null when none (Twitch, Kick) |
+| `tags` | array | the tags (Twitch, YouTube) |
+| `canCategory` | boolean | details.categories works here (Twitch, Kick) |
+| `canTags` | boolean | tags can be set here (Twitch, YouTube; Kick has none) |
+| `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
+| `description` | string | YouTube |
+| `privacy` | string | YouTube: public, unlisted, private |
+| `videoCategoryId` | string | YouTube: its category id ("" = left as it is) |
+| `videoCategories` | array | YouTube: {id, name} for each category |
+| `waiting` | boolean | YouTube: a stream is waiting (false: Save makes one) |
+| `note` | string | what didn't go through, or where the details came from (when any) |
+
+```json
+{"id": "1", "do": "details.get", "platform": "Name"}
+```
+
+#### `details.set`
+
+Change your stream's details on Twitch, YouTube or Kick, as the Stream Details card's Save does. Only the fields sent change. Answers the details as saved.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `title` | no | string | the title (not empty) |
+| `categoryId` | no | string | Twitch, Kick: the category's id (details.categories), "" for none |
+| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
+| `description` | no | string | YouTube |
+| `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
+| `videoCategoryId` | no | string | YouTube: one of details.get's videoCategories (id (details.get videoCategories)) |
+
+```json
+{"id": "1", "do": "details.set", "platform": "Name"}
 ```
 
 ### edit
@@ -1083,6 +1261,19 @@ Save the companion app's log lines on this PC (one rolling file per paired devic
 {"id": "1", "do": "phone.log", "lines": []}
 ```
 
+#### `phone.streamKeys`
+
+The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `waiting` | boolean | the PC is still asking the person: ask again in 2 s |
+| `places` | array | after Send: {place, service (twitch, youtube or kick), name, shape, server, key} for each place with a saved key |
+
+```json
+{"id": "1", "do": "phone.streamKeys"}
+```
+
 #### `phone.thumb`
 
 A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.
@@ -1110,6 +1301,7 @@ The companion app says how its phone is doing, when it changes (at most every 30
 | --- | --- | --- | --- |
 | `code` | yes | string | the leaf's code (phone.cameras) |
 | `battery` | no | object | {pct: 0-100, charging: true/false} |
+| `paused` | no | boolean | true while the app's Privacy Pause is on: the leaf shows its Stand By card |
 
 ```json
 {"id": "1", "do": "phone.update", "code": "Name"}
@@ -1549,6 +1741,19 @@ Change some of a source's settings: text, a browser page's url, an image file, a
 
 ```json
 {"id": "1", "do": "source.set", "source": "Name", "settings": {}}
+```
+
+#### `source.standBy`
+
+Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down. The stream goes on; the camera stays open (its light stays on) so it comes back at once. source.changed says when it changes (settings.stand_by).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | yes | string | name or id |
+| `on` | no | boolean | true or false (default: switch it) |
+
+```json
+{"id": "1", "do": "source.standBy", "source": "Name"}
 ```
 
 #### `sources.list`
@@ -3398,7 +3603,10 @@ High volume: only when asked for by name.
 | --- | --- | --- |
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
+| `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 
 ### phone events
 
@@ -3423,6 +3631,7 @@ High volume: only when asked for by name.
 | `doctor_warnings` | Going live or recording would have asked first: nothing started; warnings lists why, force: true goes ahead. |
 | `places_differ` | stream.start was given places and the places switched on aren't exactly those: nothing started; places lists the ones switched on. |
 | `plugin_missing` | The action comes with a store plugin that isn't added; the message names it. |
+| `declined` | The person at the PC said no (Don't Send), or no one answered in time: nothing was sent. |
 | `failed` | Something went wrong inside SprigCast. |
 
 ## Error reasons
@@ -3440,6 +3649,7 @@ High volume: only when asked for by name.
 | `not_mine` | Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one. |
 | `needs_affiliate` | The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions). |
 | `missing_scope` | The sign-in is missing a permission; scope names it, and Settings → Stream reconnects. |
+| `not_paired` | Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in. |
 
 ## Close codes
 

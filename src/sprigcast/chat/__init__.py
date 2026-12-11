@@ -38,6 +38,7 @@ class ChatMessage:
     reward: str = ""  # Twitch: the channel point reward this message redeems (one that asks for text)
     event: str = ""  # Twitch: what an announced event is ("raid", "sub", "subgift"...: its msg-id)
     ignored: str = ""  # why the Ignore List leaves this account out ("bot", "your bot", "own", "listed"), "" if not
+    picture: str = ""  # the chatter's profile picture URL when the platform sends one (YouTube, Kick); Twitch's is read
 
 
 PLATFORMS = {  # key -> (label, colour of its mark in the mixed list)

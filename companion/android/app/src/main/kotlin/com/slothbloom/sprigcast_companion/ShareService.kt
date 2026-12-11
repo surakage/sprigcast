@@ -17,7 +17,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.service.quicksettings.TileService
-import android.util.Log
 
 /**
  * The screen share's foreground service (Android only lets an app share its screen from one), in place of the
@@ -67,7 +66,7 @@ class ShareService : Service() {
                 val intent = Intent(context, ShareService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
             } catch (e: Exception) {
-                Log.w(TAG, "share service refused: $e")
+                AppLog.w(TAG, "share service refused: $e")
                 waiting = null
                 done(false)
             }
@@ -175,7 +174,7 @@ class ShareService : Service() {
                 startForeground(ID, build(this))
             }
         } catch (e: Exception) {
-            Log.w(TAG, "couldn't run in the foreground: $e")
+            AppLog.w(TAG, "couldn't run in the foreground: $e")
             waiting?.let { waiting = null; it(false) }
             stopSelf()
             return START_NOT_STICKY
@@ -183,7 +182,7 @@ class ShareService : Service() {
         if (!running) {
             running = true
             locks(true)
-            Log.i(TAG, "share service on")
+            AppLog.i(TAG, "share service on")
         }
         waiting?.let { waiting = null; it(true) }
         refreshTile(this)
@@ -196,7 +195,7 @@ class ShareService : Service() {
         muted = false
         locks(false)
         refreshTile(this)
-        Log.i(TAG, "share service off")
+        AppLog.i(TAG, "share service off")
         super.onDestroy()
     }
 
@@ -208,13 +207,13 @@ class ShareService : Service() {
                 wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
                     .createWifiLock(mode, "SprigCast:share").apply { setReferenceCounted(false); acquire() }
             } catch (e: Exception) {
-                Log.w(TAG, "no Wi-Fi lock: $e")
+                AppLog.w(TAG, "no Wi-Fi lock: $e")
             }
             try {
                 wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SprigCast:share").apply { setReferenceCounted(false); acquire() }
             } catch (e: Exception) {
-                Log.w(TAG, "no wake lock: $e")
+                AppLog.w(TAG, "no wake lock: $e")
             }
         } else {
             try { wifi?.release() } catch (_: Exception) {}

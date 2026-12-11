@@ -73,4 +73,20 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
   });
+
+  test('the bubble gets where each emote sits in the words', () {
+    final l = ChatLine(
+      platform: 'twitch',
+      id: '1',
+      user: 'a',
+      userId: '1',
+      text: 'hi 😀 Kappa yo',
+      parts: const [ChatPart.words('hi 😀 '), ChatPart.emote('Kappa', 'https://e/1', 28, 28), ChatPart.words(' yo')],
+    );
+    expect(emoteSpots(l), [
+      {'from': 6, 'to': 11, 'url': 'https://e/1'},
+    ]);
+    final older = ChatLine(platform: 'twitch', id: '2', user: 'a', userId: '1', text: 'Kappa');
+    expect(emoteSpots(older), isEmpty);
+  });
 }

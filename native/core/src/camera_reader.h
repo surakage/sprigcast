@@ -26,6 +26,10 @@ struct Frame {
     int stride = 0;          // bytes from one row of the first plane to the next
     Layout layout = Layout::nv12;
     bool bottom_up = false;  // RGB stored last row first
+    // NV12 whose chroma isn't right after its luma (the Mac's camera picture itself, read where it is): the CbCr
+    // rows and the bytes from one to the next. Null: the chroma follows the luma at `stride`.
+    const uint8_t *chroma = nullptr;
+    int chroma_stride = 0;
 };
 
 // What the camera tags its colors as (DirectShow's extended format), 0 when it doesn't say.

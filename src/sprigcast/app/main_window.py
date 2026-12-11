@@ -81,6 +81,7 @@ from sprigcast.app.hotkeys import (
     SAVE_REPLAY,
     SCENE_PREFIX,
     GAME_PREFIX,
+    STAND_BY_PREFIX,
     MEDIA_PREFIX,
     SCREENSHOT,
     STATE_PREFIX,
@@ -1498,6 +1499,19 @@ class MainWindow(QMainWindow):
         if menu.actions():
             menu.addSeparator()
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        self._add_co_stream_entries(menu)
+
+    def _add_co_stream_entries(self, menu: QMenu) -> None:
+        """+ Add's Guest Link and Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens)."""
+        from sprigcast.app import co_stream_card
+
+        menu.addSeparator()
+        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link…"))
+        link.setToolTip(tr("Send a link: a guest's camera, mic and screen come into this bloom"))
+        link.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.open_guest_link(self)))
+        both = menu.addAction(icons.tile_icon("people", None, 24), tt("Co-Stream Bloom…"))
+        both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
+        both.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.ask_co_stream(self)))
 
     def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene]) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
@@ -1581,6 +1595,7 @@ class MainWindow(QMainWindow):
             else:
                 sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
                 sub.aboutToShow.connect(lambda s=sub, k=kind, n=label: (s.clear(), self._fill_add_kind_menu(s, k, n)))
+        self._add_co_stream_entries(menu)
         menu.setToolTipsVisible(True)
         # Plugins are not here (user 2026-12-06): they're added like sprigs, from + beside Sprigs (_fill_sprig_plus)
 
@@ -2070,6 +2085,14 @@ class MainWindow(QMainWindow):
                     lambda _=False, sid=item.source: self._interact(sid))
             if item is not None and self.collection.source(item.source).kind == "media":
                 self._fill_media_menu(menu, item.source)
+            if item is not None:  # (user 2026-12-11) the joke "Please Stand By" card in place of a camera
+                from sprigcast.app import stand_by_menu
+
+                config = self.collection.source(item.source)
+                if stand_by_menu.can_stand_by(config):
+                    stand_by_menu.fill(menu, config, lambda sid=item.source: self._stand_by_changed(sid),
+                                       lambda now: popups.ask_text(self, tr("Stand By Card"), tr("Your own line"),
+                                                                   now, "Save"))
             # By how often it's used (user, 2026-11-20): the item's own settings first, then Transform and
             # Order, then looks, then the rarer moves, and Remove last.
             if menu.actions():
@@ -5602,6 +5625,8 @@ class MainWindow(QMainWindow):
             tags.append(f"{hidden} hidden here")
         if any(f.enabled for f in config.filters):
             tags.append("filters")
+        if (config.settings or {}).get("stand_by"):
+            tags.append("on stand by")
         status = self.source_statuses.get(source_id, "ok")
         if short_status(status, config.kind):  # a plugin's own note ("off air: ...") is no problem badge
             tags.append(short_status(status, config.kind))
@@ -5721,6 +5746,48 @@ class MainWindow(QMainWindow):
         self._refresh_sources(keep_row=0)
         self._refresh_audio()
         return self._guest_session
+
+    def make_co_stream_bloom(self, partner: str, camera=None, mic: str | None = None, capture=None):
+        """Co-Stream (user 2026-12-11): a bloom for two people, both screens on top and both cameras below.
+        partner: "here" (on this PC: camera and capture are its camera and capture card, each a camera device
+        from camera.list_cameras or its name; mic an input device name) or "link" (a new guest link whose camera
+        and shared screen fill the partner's side; then guest_session holds it). Returns the bloom, not switched
+        to. Raises costream.CoStreamError or guest.GuestError with words to show."""
+        from sprigcast.app import costream, guest
+
+        devices = None
+
+        def device(pick):
+            nonlocal devices
+            if not pick:
+                return None
+            if hasattr(pick, "name") and hasattr(pick, "path"):
+                return pick.name, pick.path
+            if devices is None:
+                from sprigcast.sources.camera import list_cameras
+
+                devices = list_cameras()
+            found = next((d for d in devices if d.name == pick), None)
+            if found is None:
+                raise costream.CoStreamError(tr("{name} isn't plugged in right now.", name=pick))
+            return found.name, found.path
+
+        session = None
+        if partner == "link":  # the link already open (the Guest Link card) is used, else a new one is made
+            session = getattr(self, "_guest_session", None) or guest.new_link()
+        bloom = costream.make_bloom(self.collection, partner, camera=device(camera), mic=mic,
+                                    capture=device(capture), session=session)
+        if session is not None:
+            leaf = next((c.id for c in self.collection.sources
+                         if guest.is_guest(c) and c.settings.get("guest") == session.room), "")
+            self._guest_session = guest.Session(**{**session.__dict__, "source_id": leaf})
+        log.info("Co-Stream bloom made (%s)", "partner here" if partner == "here" else "partner by link")
+        self._changed()
+        self._refresh_scenes()
+        self._refresh_sources(keep_row=0)
+        self._refresh_audio()
+        self._refresh_previews()
+        return bloom
 
     def end_guest_link(self) -> None:
         """Ends the link (the guest is told) and removes its leaf."""
@@ -8301,6 +8368,14 @@ class MainWindow(QMainWindow):
         # In the log (Dew 2026-12-08: a leaf's show / hide left no trace): which kind of leaf, never its name
         log.info("leaf %s %s by hand (%s, %d twin%s)", item.source, "shown" if visible else "hidden",
                  config.kind if config is not None else "?", len(twins), "" if len(twins) == 1 else "s")
+
+    def _stand_by_changed(self, source_id: str) -> None:
+        """Stand By switched or its card changed: saved (the engine reads the leaf's settings), Inside row tag updated."""
+        config = self.collection.source(source_id)
+        log.info("leaf %s stand by %s (%s)", source_id, "on" if config.settings.get("stand_by") else "off",
+                 config.settings.get("stand_by_style", "bars"))
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
 
     def _toggle_item_visible(self) -> None:
         item = self._item()
@@ -12432,6 +12507,15 @@ class MainWindow(QMainWindow):
             plugin_hooks.run_hotkey(self.api, action, self._hotkey_note)
         elif action.startswith(GAME_PREFIX):
             self._game_grab(action[len(GAME_PREFIX):])
+        elif action.startswith(STAND_BY_PREFIX):
+            from sprigcast.app import stand_by_menu
+
+            source_id = action[len(STAND_BY_PREFIX):]
+            config = next((c for c in self.collection.sources if c.id == source_id), None)
+            if not stand_by_menu.can_stand_by(config):
+                return False
+            stand_by_menu.set_on(config, not stand_by_menu.is_on(config))
+            self._stand_by_changed(source_id)
         elif action.startswith(MEDIA_PREFIX):
             source_id, _, what = action[len(MEDIA_PREFIX):].rpartition(":")
             self.media_control(source_id, what)

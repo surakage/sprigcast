@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
+import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -24,8 +25,72 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     GoSetup.testAndroid = true;
+    netCheckForTest = NetCheck(measure: () async => null, kind: () async => '');
   });
   tearDown(() => GoSetup.testAndroid = null);
+
+  test('best settings for the network: mobile keeps room and stays at 720p', () {
+    expect(bestFor(20, 2, 'wifi').quality.id, '720p60'); // light and smooth: never past 720p60
+    expect(bestFor(8, 1, 'wifi').quality.id, '720p60');
+    expect(bestFor(6, 1, 'wifi').quality.id, '720p30');
+    expect(bestFor(8, 1, 'mobile').quality.id, '720p30'); // mobile keeps more room than Wi-Fi
+    expect(bestFor(12, 1, 'mobile').quality.id, '720p60');
+    final slow = bestFor(5, 2, 'mobile');
+    expect(slow.fits, isFalse);
+    expect(slow.quality.id, '720p30');
+    expect(gbPerHour(3000, 1), closeTo(1.35, 0.01));
+  });
+
+  testWidgets('the network card suggests and uses the best settings', (tester) async {
+    tester.view.physicalSize = const Size(412, 915) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({
+      'golive.key.twitch': 'live_1',
+      'golive.on.twitch': 'on',
+      'golive.quality': '1080p30',
+    });
+    final s = GoSetup();
+    await tester.runAsync(s.load);
+    final net = NetCheck(measure: () async => 12.0, kind: () async => 'mobile');
+    Canopy.use(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Canopy.theme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RepaintBoundary(
+              key: const Key('netShot'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: GoLiveSetup(setup: s, onNext: () {}, net: net),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Mobile Data'), findsOneWidget);
+    expect(find.text('12.0 Mbps up'), findsOneWidget);
+    expect(find.text('Best for 1 place: 720p 60 fps'), findsOneWidget);
+    expect(find.textContaining('GB an hour'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('netUseBest')));
+    await tester.pump();
+    expect(s.quality, '720p60');
+    expect(find.byKey(const Key('netUseBest')), findsNothing);
+    if (shots != null) {
+      await tester.runAsync(() async {
+        final png =
+            await (await tester
+                    .renderObject<RenderRepaintBoundary>(find.byKey(const Key('netShot')))
+                    .toImage(pixelRatio: 2))
+                .toByteData(format: ui.ImageByteFormat.png);
+        await File('$shots/golnet-mobile-dark-412.png').writeAsBytes(png!.buffer.asUint8List());
+      });
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   test('upload needed counts each place', () {
     expect(needsMbps(4500, 1), 6);
@@ -203,7 +268,7 @@ void main() {
       testWidgets('setup and the key sheet, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
-        lastUploadMbps = 12.4;
+        netCheckForTest = NetCheck()..show(network: 'wifi', mbps: 12.4);
         var next = 0;
         await show(
           tester,
@@ -243,15 +308,22 @@ void main() {
         expect(tester.takeException(), isNull);
         await shot(tester, 'golsetup');
 
+        await tester.ensureVisible(find.byKey(const Key('source-both')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('source-both')));
         await tester.pump();
         expect(s.source, 'both');
         await shot(tester, 'golboth');
         await tester.tap(find.byKey(const Key('source-camera')));
+        await tester.pump(); // Camera adds the Stand By card above Next
 
+        await tester.ensureVisible(find.byKey(const Key('goNext')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('goNext')));
         expect(next, 1);
 
+        await tester.ensureVisible(find.byKey(const Key('add-youtube')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('add-youtube')));
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('keyField')), 'abcd-efgh-ijkl-mnop');
@@ -262,6 +334,80 @@ void main() {
         await tester.pumpAndSettle();
         expect(s.picked.map((p) => p.id), ['twitch', 'youtube']);
         expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
+      });
+
+      testWidgets('keys from my PC, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        var answer = 'send';
+        var calls = 0;
+        Future<Map<String, dynamic>> ask() async {
+          if (answer == 'declined') throw ApiError('declined', 'The streamer said no.');
+          if (++calls < 3) return {'waiting': true};
+          return {
+            'places': [
+              {'service': 'twitch', 'shape': 'vertical', 'server': '', 'key': 'live_vertical'},
+              {'service': 'twitch', 'shape': 'horizontal', 'server': 'rtmp://live.twitch.tv/app', 'key': 'live_pc_key'},
+              {'service': 'youtube', 'name': 'YouTube', 'server': '', 'key': 'yt-pc-key'},
+              {'service': 'facebook', 'name': 'Facebook', 'server': '', 'key': 'fb'},
+              {'service': 'kick', 'name': 'Kick', 'server': '', 'key': ''},
+            ],
+          };
+        }
+
+        await show(
+          tester,
+          Scaffold(
+            body: SafeArea(
+              child: ListView(
+                padding: w < 340
+                    ? const EdgeInsets.fromLTRB(10, 10, 10, 16)
+                    : const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                children: [GoLiveSetup(setup: s!, onNext: () {}, askPc: ask)],
+              ),
+            ),
+          ),
+        );
+        expect(find.text('Get Keys From My PC'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golfrompc');
+
+        await tester.tap(find.byKey(const Key('keysFromPc')));
+        await tester.pump();
+        expect(find.text('Answer on Your PC'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expect(calls, 3);
+        expect(s.keys['twitch'], 'live_pc_key');
+        expect(s.keys['youtube'], 'yt-pc-key');
+        expect(s.keys.containsKey('kick'), isFalse);
+        expect(s.servers.containsKey('twitch'), isFalse, reason: 'the default server is not kept as own');
+        expect(find.text('2 Keys Saved'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, 'golfrompc-done');
+
+        answer = 'declined';
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+        await tester.tap(find.byKey(const Key('keysFromPc')));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Not Sent'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+      });
+
+      testWidgets('no PC, no button, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        await show(
+          tester,
+          Scaffold(
+            body: ListView(
+              children: [GoLiveSetup(setup: s!, onNext: () {})],
+            ),
+          ),
+        );
+        expect(find.byKey(const Key('keysFromPc')), findsNothing);
       });
 
       testWidgets('Ready Check, $name', (tester) async {
@@ -407,6 +553,48 @@ void main() {
         expect(find.text('38°C'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golend');
+      });
+
+      testWidgets('live buttons answer each tap, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        final live = PhoneLive()..live = true;
+        await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('liveMic')));
+        await tester.pump();
+        expect(live.muted, isTrue);
+        expect(find.text('Mic Off'), findsOneWidget);
+        expect(find.byIcon(Icons.mic_off_rounded), findsOneWidget);
+        await tester.tap(find.byKey(const Key('liveFlip')));
+        await tester.pump();
+        expect(live.front, isFalse);
+        expect(find.text('Back Camera'), findsOneWidget);
+        expect(find.text('Mic Off'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(live.note, isNull);
+        // the mic's level ring follows level events, and stays empty while muted
+        live.onEvent({'type': 'level', 'level': 0.5});
+        expect(live.micLevel.value, 0);
+        await tester.tap(find.byKey(const Key('liveMic')));
+        await tester.pump();
+        live.onEvent({'type': 'level', 'level': 0.15});
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(live.micLevel.value, 0.15);
+        expect(find.byKey(const Key('liveMicLevel')), findsOneWidget);
+        await shot(tester, 'gollevel');
+        await tester.pump(const Duration(milliseconds: 1300));
+        // pressed: the button shrinks while the finger is down
+        final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('liveMic'))));
+        await tester.pump(const Duration(milliseconds: 100));
+        final scale = tester.widget<AnimatedScale>(
+          find.descendant(of: find.byKey(const Key('liveMic')), matching: find.byType(AnimatedScale)),
+        );
+        expect(scale.scale, lessThan(1));
+        await g.up();
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(tester.takeException(), isNull);
+        live.dispose();
       });
 
       if (w > 400) {
