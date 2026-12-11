@@ -404,6 +404,9 @@ class Library(QFrame):
         # (Mac idle check 2026-12-06). A click or Ctrl+F still puts you in it.
         self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
+        from sprigcast.app import a11y
+
+        a11y.name_field(self.search, tr("Search Blooms and Sprigs"))
         self.search.setStyleSheet(
             f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px;"
             f" padding: 8px 10px; color: {theme.TEXT}; }}"

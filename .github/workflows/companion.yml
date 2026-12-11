@@ -49,6 +49,10 @@ jobs:
       - name: Android release build
         run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}
       - run: ls -la build/app/outputs/flutter-apk/
+      # The Google Play copy: an app bundle (Play makes each phone's APK from it). STORE=play leaves out what Play's
+      # payment rules don't allow (the Tip heart). Its version is 10000 + run, above every website APK (2000 + run).
+      - name: Play app bundle
+        run: flutter build appbundle --release --build-number=$((10000 + ${{ github.run_number }})) --dart-define=STORE=play --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}
       # Test copies for a phone (kept 7 days). Not published anywhere.
       - uses: actions/upload-artifact@v4
         with:
@@ -56,6 +60,11 @@ jobs:
           path: |
             companion/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             companion/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-play-aab
+          path: companion/build/app/outputs/bundle/release/app-release.aab
           retention-days: 7
       - if: always()
         run: rm -f android/key.properties
