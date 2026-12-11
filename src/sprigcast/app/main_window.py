@@ -1054,6 +1054,19 @@ class MainWindow(QMainWindow):
         from sprigcast.app.menu_look import V1Menu
 
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        self._add_co_stream_entries(menu)
+
+    def _add_co_stream_entries(self, menu: QMenu) -> None:
+        """+ Add's Guest Link and Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens)."""
+        from sprigcast.app import co_stream_card
+
+        menu.addSeparator()
+        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link…"))
+        link.setToolTip(tr("Send a link: a guest's camera, mic and screen come into this bloom"))
+        link.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.open_guest_link(self)))
+        both = menu.addAction(icons.tile_icon("people", None, 24), tt("Co-Stream Bloom…"))
+        both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
+        both.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.ask_co_stream(self)))
         menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         menu.addSeparator()
         plugins = V1Menu(tr("Plugins"), menu)
@@ -1498,6 +1511,19 @@ class MainWindow(QMainWindow):
         if menu.actions():
             menu.addSeparator()
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        self._add_co_stream_entries(menu)
+
+    def _add_co_stream_entries(self, menu: QMenu) -> None:
+        """+ Add's Guest Link and Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens)."""
+        from sprigcast.app import co_stream_card
+
+        menu.addSeparator()
+        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link…"))
+        link.setToolTip(tr("Send a link: a guest's camera, mic and screen come into this bloom"))
+        link.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.open_guest_link(self)))
+        both = menu.addAction(icons.tile_icon("people", None, 24), tt("Co-Stream Bloom…"))
+        both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
+        both.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.ask_co_stream(self)))
 
     def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene]) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
@@ -1581,6 +1607,7 @@ class MainWindow(QMainWindow):
             else:
                 sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
                 sub.aboutToShow.connect(lambda s=sub, k=kind, n=label: (s.clear(), self._fill_add_kind_menu(s, k, n)))
+        self._add_co_stream_entries(menu)
         menu.setToolTipsVisible(True)
         # Plugins are not here (user 2026-12-06): they're added like sprigs, from + beside Sprigs (_fill_sprig_plus)
 
