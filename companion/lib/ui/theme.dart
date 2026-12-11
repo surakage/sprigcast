@@ -348,10 +348,12 @@ class CanopyButton extends StatelessWidget {
                     children: [
                       Icon(icon, size: 18, color: ink),
                       SizedBox(width: 6),
+                      // long labels wrap to a second line instead of losing their end (320 wide phones)
                       Flexible(
                         child: Text(
                           label,
-                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink),
                         ),

@@ -40,9 +40,9 @@ void main() {
     });
   }
 
-  for (final dark in [true, false]) {
-    testWidgets('Type, Guest and Phone Only are buttons that work (${dark ? 'dark' : 'light'})', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
+  for (final (dark, width) in [(true, 390.0), (false, 390.0), (true, 320.0)]) {
+    testWidgets('Type, Guest and Phone Only are buttons that work (${dark ? 'dark' : 'light'} $width)', (tester) async {
+      await tester.binding.setSurfaceSize(Size(width, 844));
       Canopy.use(dark);
       var guest = 0, live = 0;
       await tester.pumpWidget(
@@ -70,7 +70,7 @@ void main() {
           reason: k,
         );
       }
-      await shot(tester, shots, 'pair-buttons-scan-${dark ? 'dark' : 'light'}');
+      await shot(tester, shots, 'pair-buttons-scan-${dark ? 'dark' : 'light'}-${width.round()}');
       await tester.tap(find.byKey(const Key('typeInstead')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Scan The Code Instead'), findsOneWidget);
@@ -78,7 +78,11 @@ void main() {
       await tester.tap(find.byKey(const Key('joinAsGuest')));
       await tester.tap(find.byKey(const Key('goLiveOnPhone')));
       expect((guest, live), (1, 1));
-      await shot(tester, shots, 'pair-buttons-type-${dark ? 'dark' : 'light'}');
+      for (final label in ["Join Someone's Stream As A Guest", 'Go Live From This Phone Only']) {
+        final text = find.text(label);
+        expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines, isFalse, reason: '$label fits at $width');
+      }
+      await shot(tester, shots, 'pair-buttons-type-${dark ? 'dark' : 'light'}-${width.round()}');
       await tester.binding.setSurfaceSize(null);
     });
   }
