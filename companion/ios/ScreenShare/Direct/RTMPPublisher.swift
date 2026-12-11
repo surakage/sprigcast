@@ -29,6 +29,8 @@ final class RTMPPublisher {
   private var publishing = false
   private var retries = 0
   private var everLive = false
+  private var step = "connecting"  // the last RTMP step sent, for the log when the place hangs up
+  private var publishCloses = 0  // hang-ups right after "publish" before ever going live (a wrong or busy key)
   // what the stream starts with after each (re)connect
   private var videoHeader: Data?
   private let audioHeader: Data? = Data([0xAF, 0x00, 0x11, 0x90])  // AAC-LC 48 kHz stereo AudioSpecificConfig
@@ -138,7 +140,9 @@ final class RTMPPublisher {
     }
     retries += 1
     let wait = min(30, 1 << min(retries, 5))
-    say("retrying", "Reconnecting in \(wait) s")
+    say("retrying", publishCloses >= 3
+      ? "\(name) won't take the key yet (still live elsewhere, or a new key?). Trying again in \(wait) s"
+      : "Reconnecting in \(wait) s")
     queue.asyncAfter(deadline: .now() + .seconds(wait)) { [weak self] in self?.open() }
   }
 
@@ -150,6 +154,7 @@ final class RTMPPublisher {
   // MARK: Handshake
 
   private func handshake() {
+    step = "handshake"
     var c0c1 = Data([0x03])
     c0c1.append(contentsOf: [0, 0, 0, 0, 0, 0, 0, 0])  // time, zero
     c0c1.append(Data((0..<1528).map { _ in UInt8.random(in: 0...255) }))
@@ -166,7 +171,12 @@ final class RTMPPublisher {
         self.take()
       }
       if done || error != nil {
-        return self.lost(error.map { "connection closed (\($0))" } ?? "\(self.name) closed the connection")
+        let why = error.map { "connection closed (\($0))" } ?? "\(self.name) closed the connection"
+        // Twitch hangs up without a word on a key it won't take: wrong or reset, or still held by a stream that
+        // hasn't let go (build 19 2026-12-11: 4 minutes of hang-ups that then cleared by themselves). Keep trying,
+        // but after three say what's going on instead of a bare "Reconnecting".
+        if self.step == "publish", !self.everLive { self.publishCloses += 1 }
+        return self.lost("\(why) (after \(self.step))")
       }
       self.read()
     }
@@ -179,6 +189,7 @@ final class RTMPPublisher {
       inbox.removeFirst(1 + 1536 * 2)
       write(s1)  // C2 = S1
       handshakeDone = true
+      step = "connect"
       setChunkSize(4096)
       sendCommand(
         [
@@ -267,11 +278,13 @@ final class RTMPPublisher {
       let info = values.count > 3 ? values[3] as? [String: Any] : nil
       switch command {
       case "_result" where transaction == 1:
+        step = "createStream"
         sendCommand(["releaseStream", 2.0, AMF.null, key], stream: 0)
         sendCommand(["FCPublish", 3.0, AMF.null, key], stream: 0)
         sendCommand(["createStream", 4.0, AMF.null], stream: 0)
       case "_result" where transaction == 4:
         if values.count > 3, let id = values[3] as? Double { streamID = UInt32(id) }
+        step = "publish"
         sendCommand(["publish", 5.0, AMF.null, key, "live"], stream: streamID)
       case "_error" where transaction == 1:
         lost("\(name) refused the connection: \(info?["description"] ?? "")", refused: true)
