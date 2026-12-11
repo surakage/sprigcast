@@ -29,12 +29,8 @@ stream):
     Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random clip player
     sits on that bloom, else in the middle; move and size it as you like after), with
     Twitch's own clip player. Your Random clip player stops for it and goes on after.
-    TikTok by stream key: TikTok stops when the Ending begins (TikTok off at ending, on). Off by default, as TikTok
-    may end a LIVE whose stream stops (its 5-10 minute reconnect window isn't documented), so breaks stay on BRB
-    like every other place (user, 2026-12-05): TikTok breaks stops TikTok for each break and starts it again;
-    TikTok after starting stops it as the stream starts on a Starting soon bloom (Start bloom, else one with
-    "starting" or "soon" in its name) and starts it once another bloom shows. TikTok is never stopped when it's
-    the only place: that would end the stream.
+    TikTok: the guard never stops or starts TikTok (user, 2026-12-11); TikTok stays on whatever
+    bloom shows, like every other place. Older TikTok settings are kept but do nothing.
     The note at the limit has Stop: SprigCast stays live and nothing more happens.
     A break that would run into the end warning is skipped. Going off air ends everything (a break too).
     Ads, raids and raid picks need Twitch's channel:edit:commercial, channel:manage:raids, user:read:follows and
@@ -83,10 +79,14 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 16, "adds": "Source",
+# User 2026-12-11 (decision card): "Turn all TikTok actions off". The guard never
+# stops or starts TikTok, even where an older setting asked it to.
+TIKTOK_ACTIONS = False
+
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 17, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "The TikTok tab is gone from its settings; what was saved there stays as it was."}
+          "new": "The TikTok tab is gone and the guard no longer stops or starts TikTok."}
 
 KIND = "break_guard"
 H = cards.H
@@ -903,7 +903,7 @@ def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> 
         _remember(api, _back, bloom)
         api.bloom_show({"bloom": bloom.id})
     log.info("break guard: a break started")
-    if settings.get("tiktok_breaks", False):
+    if TIKTOK_ACTIONS and settings.get("tiktok_breaks", False):
         tiktok_off(api, "break")
     _event(api, "break.started", GUARD.answer(now))
     if settings.get("break_ads", True) and _twitch_live(api):
@@ -1062,7 +1062,7 @@ def look_tiktok_and_clip(api, settings: dict[str, Any]) -> None:
         if live is None:
             _tiktok_off.clear()
             hide_raid_clip(api)
-        elif settings.get("tiktok_after_starting", False) and starting_on(api, settings):
+        elif TIKTOK_ACTIONS and settings.get("tiktok_after_starting", False) and starting_on(api, settings):
             tiktok_off(api, "start")
     elif "start" in _tiktok_off.values() and not starting_on(api, settings):
         tiktok_back(api, "start")
@@ -1149,7 +1149,7 @@ def look_now(api) -> None:
                     _end_back.clear()
                     _remember(api, _end_back, bloom)
                     api.bloom_show({"bloom": bloom.id})
-                if settings.get("tiktok_off_at_ending", True):
+                if TIKTOK_ACTIONS and settings.get("tiktok_off_at_ending", True):
                     tiktok_off(api, "end")
                 if settings.get("go_offline", True):
                     _note(api, tr("Your stream is ending"),
