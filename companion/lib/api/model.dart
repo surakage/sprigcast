@@ -178,6 +178,12 @@ class CompanionModel extends ChangeNotifier {
     _subs.add(client.links.listen(_onLink));
     _subs.add(client.stream.listen(_onEvent));
     client.onMoved = _moved;
+    client.outOfSight = () => PhoneLog.away.value;
+    client.keepTrying = () => _slots.values.any((s) {
+      final st = s.sender?.state;
+      return st != null && st != Sending.off && st != Sending.failed;
+    });
+    PhoneLog.away.addListener(_sightChanged);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
@@ -248,7 +254,9 @@ class CompanionModel extends ChangeNotifier {
   bool get recording => recordSince != null;
 
   void _onLink(Link next) {
-    if (next != link) PhoneLog.add('link: ${next.name}');
+    if (next != link) {
+      PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
+    }
     link = next;
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
@@ -638,8 +646,15 @@ class CompanionModel extends ChangeNotifier {
     return from.isEmpty ? const ['twitch', 'youtube', 'kick'] : from;
   }
 
+  void _sightChanged() {
+    if (PhoneLog.away.value) return;
+    if (client.held) PhoneLog.add('link: back in sight, trying now');
+    client.backInSight();
+  }
+
   @override
   void dispose() {
+    PhoneLog.away.removeListener(_sightChanged);
     _healthTimer?.cancel();
     _pinTimer?.cancel();
     _checkAgain?.cancel();
