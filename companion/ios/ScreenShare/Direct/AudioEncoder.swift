@@ -529,6 +529,16 @@ final class NoiseCut {
   private var waitingIn: [Float] = []
   private var waitingOut = [Float](repeating: 0, count: NoiseCut.hop)  // one hop of silence first: always enough out
   private var frames = 0
+  /// Taps on the screen and fingers moving on the phone (user 2026-12-11: the Screen mic sits under the fingers):
+  /// a click is a sudden, short, flat (noise-like) burst in the low-mid range, where a voice is harmonic (peaky).
+  /// [bodyLevel] follows the 150 Hz-4 kHz power slowly; a frame far above it that is also flat is ducked for a few
+  /// hops (about 20 ms), even while talking.
+  private var bodyLevel: Float = 0
+  private var tapLeft = 0
+  private static let tapJump: Float = 6  // about 8 dB above the recent level
+  private static let tapFlat: Float = 0.3  // spectral flatness above this = noise-like (voice is usually under 0.15)
+  private static let tapDuck: Float = 0.12  // -18 dB
+  private static let tapHops = 4
 
   deinit {
     if let setup { vDSP_destroy_fftsetup(setup) }
@@ -568,6 +578,23 @@ final class NoiseCut {
     let learning = frames <= 20  // the first ~0.1 s: take the room as it is
     let rise: Float = 1.003  // about 2.4 dB a second
     let hz = Float(AudioEncoder.sampleRate) / Float(size)
+    // tap check on the 150 Hz-4 kHz bins: total power and flatness (geometric / arithmetic mean)
+    let lo = max(1, Int(150 / hz)), hi = min(half - 1, Int(4_000 / hz))
+    var sum: Float = 0, logSum: Float = 0
+    for k in lo...hi {
+      let p = real[k] * real[k] + imag[k] * imag[k] + 1e-12
+      sum += p
+      logSum += log(p)
+    }
+    let count = Float(hi - lo + 1)
+    let flatness = exp(logSum / count) / (sum / count)
+    if !learning, bodyLevel > 0, sum > bodyLevel * Self.tapJump, flatness > Self.tapFlat {
+      tapLeft = Self.tapHops
+    }
+    // the level follows slowly, and not through a tap (so a run of taps doesn't lift it)
+    if tapLeft == 0 { bodyLevel = bodyLevel == 0 ? sum : bodyLevel * 0.95 + sum * 0.05 }
+    let duck: Float = tapLeft > 0 ? Self.tapDuck : 1
+    if tapLeft > 0 { tapLeft -= 1 }
     for k in 0...half {
       let re = k == 0 ? real[0] : (k == half ? imag[0] : real[k])
       let im = k == 0 || k == half ? 0 : imag[k]
@@ -584,7 +611,7 @@ final class NoiseCut {
       g = max(Self.floor, min(1, g))
       g = g > gain[k] ? gain[k] * 0.4 + g * 0.6 : gain[k] * 0.6 + g * 0.4  // opens a little quicker than it shuts
       gain[k] = g
-      let top: Float = Float(k) * hz > 9_000 ? 0.4 : 1
+      let top: Float = (Float(k) * hz > 9_000 ? 0.4 : 1) * duck
       if k == 0 { real[0] *= g * top } else if k == half { imag[0] *= g * top } else {
         real[k] *= g * top
         imag[k] *= g * top
