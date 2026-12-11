@@ -140,7 +140,9 @@ final class RTMPPublisher {
     }
     retries += 1
     let wait = min(30, 1 << min(retries, 5))
-    say("retrying", "Reconnecting in \(wait) s")
+    say("retrying", publishCloses >= 3
+      ? "\(name) won't take the key yet (still live elsewhere, or a new key?). Trying again in \(wait) s"
+      : "Reconnecting in \(wait) s")
     queue.asyncAfter(deadline: .now() + .seconds(wait)) { [weak self] in self?.open() }
   }
 
@@ -170,14 +172,10 @@ final class RTMPPublisher {
       }
       if done || error != nil {
         let why = error.map { "connection closed (\($0))" } ?? "\(self.name) closed the connection"
-        // Twitch hangs up without a word on a key it won't take (wrong, reset, or already live elsewhere): three
-        // of those right after "publish" and never live = stop retrying and say so (iPhone build 19 2026-12-11)
-        if self.step == "publish", !self.everLive {
-          self.publishCloses += 1
-          if self.publishCloses >= 3 {
-            return self.lost("\(why) after publish \(self.publishCloses) times: the key was refused", refused: true)
-          }
-        }
+        // Twitch hangs up without a word on a key it won't take: wrong or reset, or still held by a stream that
+        // hasn't let go (build 19 2026-12-11: 4 minutes of hang-ups that then cleared by themselves). Keep trying,
+        // but after three say what's going on instead of a bare "Reconnecting".
+        if self.step == "publish", !self.everLive { self.publishCloses += 1 }
         return self.lost("\(why) (after \(self.step))")
       }
       self.read()
