@@ -506,7 +506,10 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     case .landscapeRight: way = .landscapeLeft
     default: way = .portrait
     }
-    if connection.videoOrientation != way { connection.videoOrientation = way }
+    if connection.videoOrientation != way {
+      connection.videoOrientation = way
+      PhoneLog.write("go live: camera turned (\(held.isLandscape ? "sideways" : "upright"))")
+    }
     if connection.isVideoMirroringSupported { connection.isVideoMirrored = false }  // viewers see the real way
   }
 

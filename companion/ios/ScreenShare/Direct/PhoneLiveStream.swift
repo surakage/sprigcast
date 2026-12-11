@@ -280,7 +280,10 @@ final class PhoneLiveStream {
   private var card: CIImage?
 
   func setCard(_ image: CIImage) {
-    work.async { [weak self] in self?.card = image }
+    work.async { [weak self] in
+      self?.card = image
+      ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+    }
   }
 
   /// A Stand By card from Dart's raw RGBA (premultiplied, top row first).
@@ -300,7 +303,9 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self, self.paused != on else { return }
       self.paused = on
-      ShareLog.write(on ? "go live: picture paused" : "go live: picture back")
+      ShareLog.write(
+        on ? (self.card != nil ? "go live: picture paused, stand by card on" : "go live: picture paused (plain picture)")
+          : "go live: picture back")
       self.video.keyframeNext()
       let time = self.nextStillTime()
       if on, let card = self.card {
