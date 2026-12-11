@@ -707,6 +707,68 @@ class KeySignIn {
     return 'made';
   }
 
+  /// Stream Details, YouTube: what the stream waiting on [key] has now (title, description, who can watch, made for
+  /// kids, delay, rewind, tags, category), so the page opens filled in (user 2026-12-11 "pull the last info"). No
+  /// stream waiting: your last stream's title, description, tags and category. Empty map when YouTube has nothing.
+  Future<Map<String, dynamic>> youtubeDetails({required String refresh, required String key}) async {
+    final token = await access('youtube', refresh);
+    const api = 'https://www.googleapis.com/youtube/v3';
+    Future<List<Map>> items(String path) async {
+      final a = await send('GET', Uri.parse('$api/$path'), token: token, who: 'YouTube');
+      if ((a['_status'] as int? ?? 0) >= 300) throw SignInProblem('YouTube said: ${_said(a)}.');
+      return (a['items'] as List? ?? const []).whereType<Map>().toList();
+    }
+
+    final stream = (await items('liveStreams?part=id,cdn&mine=true&maxResults=50'))
+        .where((s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}' == key)
+        .firstOrNull;
+    Map? found;
+    var waiting = false;
+    if (stream != null) {
+      for (final q in [
+        'broadcastStatus=active&broadcastType=all',
+        'broadcastStatus=upcoming&broadcastType=all',
+        'broadcastType=persistent&mine=true',
+      ]) {
+        found = (await items('liveBroadcasts?part=id,snippet,status,contentDetails&$q&maxResults=50'))
+            .where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == '${stream['id']}')
+            .firstOrNull;
+        if (found != null) {
+          waiting = true;
+          break;
+        }
+      }
+    }
+    if (found == null) {
+      final done =
+          await items('liveBroadcasts?part=id,snippet&broadcastStatus=completed&broadcastType=all&maxResults=10')
+            ..sort((a, b) => _ended(b).compareTo(_ended(a)));
+      found = done.firstOrNull;
+    }
+    if (found == null) return {};
+    final snippet = (found['snippet'] as Map?) ?? const {};
+    final status = (found['status'] as Map?) ?? const {};
+    final cd = (found['contentDetails'] as Map?) ?? const {};
+    Map video = const {};
+    try {
+      video = ((await items('videos?part=snippet&id=${found['id']}')).firstOrNull?['snippet'] as Map?) ?? const {};
+    } on SignInProblem {
+      // tags and category are extras: the page still opens with the rest
+    }
+    final kids = status['selfDeclaredMadeForKids'] ?? status['madeForKids'];
+    return {
+      'waiting': waiting,
+      'title': '${snippet['title'] ?? ''}',
+      'description': '${snippet['description'] ?? ''}',
+      if (waiting && status['privacyStatus'] != null) 'privacy': '${status['privacyStatus']}',
+      if (waiting && kids is bool) 'madeForKids': kids,
+      if (waiting && youtubeLatencies.contains(cd['latencyPreference'])) 'latency': cd['latencyPreference'],
+      if (waiting && cd['enableDvr'] is bool) 'dvr': cd['enableDvr'],
+      if (video['categoryId'] != null) 'videoCategoryId': '${video['categoryId']}',
+      'tags': [for (final t in (video['tags'] as List? ?? const [])) '$t'],
+    };
+  }
+
   static String _ended(Map b) {
     final s = b['snippet'] as Map? ?? const {};
     return '${s['actualEndTime'] ?? s['scheduledStartTime'] ?? ''}';

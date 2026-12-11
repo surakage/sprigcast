@@ -27,8 +27,36 @@ class PhoneDetails {
   final _tokens = <String, (String, DateTime)>{};
   String? _twitchId;
 
-  /// The last YouTube Save reached a waiting stream (else it waits for Go Live).
-  bool _youtubeNow = false;
+  /// A YouTube stream waits on the key (Studio's upcoming or Stream now one), as last read or made by Save.
+  bool _youtubeWaiting = false;
+
+  /// Once per page: YouTube's own details fill the phone's (Save then re-reads them).
+  bool _youtubePulled = false;
+
+  Future<void> _pullYoutube() async {
+    if (_youtubePulled) return;
+    final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
+    if (refresh == null || key == null) return;
+    _youtubePulled = true;
+    try {
+      final d = await _signIn().youtubeDetails(refresh: refresh, key: key);
+      if (d.isEmpty) return;
+      _youtubeWaiting = d['waiting'] == true;
+      setup.setYoutubeDetails(
+        title: '${d['title'] ?? setup.title}',
+        description: d['description'] as String? ?? setup.ytDescription,
+        privacy: d['privacy'] as String?,
+        category: d['videoCategoryId'] as String?,
+        tags: d['tags'] is List && (d['tags'] as List).isNotEmpty ? [for (final t in d['tags'] as List) '$t'] : null,
+        kids: d['madeForKids'] as bool?,
+        latency: d['latency'] as String?,
+        dvr: d['dvr'] as bool?,
+      );
+      PhoneLog.add('details: youtube read (${_youtubeWaiting ? 'stream waiting' : 'last stream'})');
+    } catch (e) {
+      PhoneLog.add('details: youtube not read: $e');
+    }
+  }
 
   static const _helix = 'https://api.twitch.tv/helix';
   static const _kick = 'https://api.kick.com/public/v1';
@@ -42,7 +70,13 @@ class PhoneDetails {
       case 'details.set':
         await _set(place, data);
         PhoneLog.add('details: saved on $place from the phone (${data.keys.where((k) => k != 'platform').join(', ')})');
-        return _get(place);
+        final now = await _get(place);
+        // read back: a change the place said yes to but didn't keep shows in the log
+        for (final k in const ['title', 'tags']) {
+          if (!data.containsKey(k) || place == 'youtube') continue;
+          if ('${now[k]}' != '${data[k]}') PhoneLog.add('details: $place kept a different $k than was sent');
+        }
+        return now;
       case 'details.categories':
         return {'categories': await _search(place, '${data['query'] ?? ''}')};
     }
@@ -137,6 +171,7 @@ class PhoneDetails {
           'canTags': true,
         };
       default:
+        await _pullYoutube();
         return {
           'title': setup.title,
           'description': setup.ytDescription ?? '',
@@ -151,9 +186,7 @@ class PhoneDetails {
           'dvr': setup.ytDvr ?? true,
           'limits': {'title': 100, 'tagLetters': 500},
           'canTags': true,
-          'note': _youtubeNow
-              ? 'Saved on your waiting YouTube stream.'
-              : 'No YouTube stream is waiting yet: these go to YouTube when you go live.',
+          'waiting': _youtubeWaiting,
         };
     }
   }
@@ -196,13 +229,10 @@ class PhoneDetails {
           latency: d['latency'] as String?,
           dvr: d['dvr'] as bool?,
         );
-        // Save sends them now to a YouTube stream that already waits on the key (user 2026-12-11: Studio showed
-        // nothing); with none waiting, Go Live makes one with them
+        // Save sends them to YouTube now (user 2026-12-11 "update right away and not when live"): the stream waiting
+        // on the key takes them, or Save makes one, like the PC's Stream Details Save
         final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
-        if (refresh == null || key == null) {
-          _youtubeNow = false;
-          return;
-        }
+        if (refresh == null || key == null) return;
         final did = await _signIn().youtubeReady(
           refresh: refresh,
           key: key,
@@ -214,12 +244,9 @@ class PhoneDetails {
           madeForKids: setup.ytKids,
           latency: setup.ytLatency,
           dvr: setup.ytDvr,
-          make: false,
         );
-        _youtubeNow = did == 'waiting';
-        PhoneLog.add(
-          'details: youtube ${_youtubeNow ? 'stream waiting, changed now' : 'no stream waiting yet, kept for Go Live'}',
-        );
+        _youtubeWaiting = true;
+        PhoneLog.add('details: youtube stream $did');
     }
   }
 

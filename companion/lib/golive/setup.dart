@@ -416,10 +416,6 @@ class GoLiveSetup extends StatelessWidget {
               ],
             ],
           ),
-          if (setup.on.contains('youtube') && setup.youtubeSignIn != null) ...[
-            SizedBox(height: 10),
-            _YoutubeTitle(setup: setup),
-          ],
           SizedBox(height: 10),
           Row(
             children: [
@@ -1007,35 +1003,6 @@ InputDecoration goBox({Widget? suffix, String? hint}) => InputDecoration(
     borderSide: BorderSide(color: Canopy.accent, width: 1.5),
   ),
 );
-
-/// The title a YouTube stream made at Go Live gets. Shown only while YouTube is on with a phone sign-in.
-class _YoutubeTitle extends StatefulWidget {
-  const _YoutubeTitle({required this.setup});
-  final GoSetup setup;
-  @override
-  State<_YoutubeTitle> createState() => _YoutubeTitleState();
-}
-
-class _YoutubeTitleState extends State<_YoutubeTitle> {
-  late final text = TextEditingController(text: widget.setup.title);
-
-  @override
-  void dispose() {
-    text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => TextField(
-    key: const Key('youtubeTitle'),
-    controller: text,
-    maxLength: 100,
-    textCapitalization: TextCapitalization.sentences,
-    style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
-    decoration: goBox(hint: 'YouTube Title (Empty = Your Last One)').copyWith(counterText: ''),
-    onChanged: widget.setup.setTitle,
-  );
-}
 
 /// The Stand By card a camera pause shows on stream (stand_by.dart): the style (or Surprise Me) and the bottom
 /// line (a new joke each time, the streamer's own, or none). User 2026-12-11: "these options should be available
