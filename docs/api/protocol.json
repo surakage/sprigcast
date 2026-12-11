@@ -550,9 +550,27 @@
       }
     },
     {
+      "name": "chat.pinned",
+      "group": "chat",
+      "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned.",
+      "fields": [
+        "platform",
+        "id",
+        "until"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "id": "string",
+        "until": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
       "fields": [
         "platform",
         "id",
@@ -565,7 +583,10 @@
         "notice",
         "kind",
         "amountText",
-        "time"
+        "time",
+        "first",
+        "parts",
+        "badgeInfo"
       ],
       "fieldTypes": {
         "platform": "string",
@@ -579,7 +600,34 @@
         "notice": "boolean",
         "kind": "string",
         "amountText": "string",
-        "time": "number"
+        "time": "number",
+        "first": "boolean",
+        "parts": "array",
+        "badgeInfo": "array"
+      }
+    },
+    {
+      "name": "chat.status",
+      "group": "chat",
+      "about": "How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off.",
+      "fields": [
+        "places"
+      ],
+      "fieldTypes": {
+        "places": "array"
+      }
+    },
+    {
+      "name": "chat.unpinned",
+      "group": "chat",
+      "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
+      "fields": [
+        "platform",
+        "id"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "id": "string"
       }
     },
     {
@@ -1457,6 +1505,10 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "chat.parts",
+    "chat.moderate",
+    "chat.pin",
+    "chat.status",
     "phone.log",
     "sound.musicMode",
     "item.transition",
@@ -2043,6 +2095,121 @@
       "oneStep": false
     },
     {
+      "name": "chat.ban",
+      "group": "chat",
+      "about": "Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's id (chat.received)",
+          "type": "string",
+          "accepts": "id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "done",
+          "type": "string",
+          "about": "ban: the place did it"
+        },
+        {
+          "name": "queued",
+          "type": "string",
+          "about": "ban: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.delete",
+      "group": "chat",
+      "about": "Delete a chat line, where the place lets SprigCast (Twitch, YouTube).",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "about": "the line's id (chat.received)",
+          "type": "string",
+          "accepts": "chat line id (chat.received)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "done",
+          "type": "string",
+          "about": "delete: the place did it"
+        },
+        {
+          "name": "queued",
+          "type": "string",
+          "about": "delete: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.pin",
+      "group": "chat",
+      "about": "Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for some seconds or until chat.unpin.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "about": "the line's id",
+          "type": "string",
+          "accepts": "chat line id (chat.received)"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long, 1 to 3600 (default: until unpinned or the plugin's own Unpin after)",
+          "type": "number",
+          "min": 1.0,
+          "max": 3600.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "the line's platform"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "about": "the line's id"
+        },
+        {
+          "name": "until",
+          "type": "number",
+          "about": "when it comes down (seconds since 1970), or null until unpinned"
+        }
+      ]
+    },
+    {
       "name": "chat.recent",
       "group": "chat",
       "about": "The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines are kept only while an app asks for chat (events [\"chat\"]).",
@@ -2102,6 +2269,83 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "chat.status",
+      "group": "chat",
+      "about": "How reading each chat is going: connected, connecting, failed (why) or off.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "places",
+          "type": "array",
+          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off"
+        }
+      ]
+    },
+    {
+      "name": "chat.timeout",
+      "group": "chat",
+      "about": "Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's id (chat.received)",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long, 1 to 1209600 (two weeks)",
+          "type": "number",
+          "min": 1.0,
+          "max": 1209600.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "done",
+          "type": "string",
+          "about": "timeout: the place did it"
+        },
+        {
+          "name": "queued",
+          "type": "string",
+          "about": "timeout: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.unpin",
+      "group": "chat",
+      "about": "Take the pinned chat line down.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "the line that was pinned (empty if none)"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "about": "its id (empty if none)"
+        }
+      ]
     },
     {
       "name": "clip.save",

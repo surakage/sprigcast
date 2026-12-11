@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
+import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -24,8 +25,72 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     GoSetup.testAndroid = true;
+    netCheckForTest = NetCheck(measure: () async => null, kind: () async => '');
   });
   tearDown(() => GoSetup.testAndroid = null);
+
+  test('best settings for the network: mobile keeps room and stays at 720p', () {
+    expect(bestFor(20, 2, 'wifi').quality.id, '720p60'); // light and smooth: never past 720p60
+    expect(bestFor(8, 1, 'wifi').quality.id, '720p60');
+    expect(bestFor(6, 1, 'wifi').quality.id, '720p30');
+    expect(bestFor(8, 1, 'mobile').quality.id, '720p30'); // mobile keeps more room than Wi-Fi
+    expect(bestFor(12, 1, 'mobile').quality.id, '720p60');
+    final slow = bestFor(5, 2, 'mobile');
+    expect(slow.fits, isFalse);
+    expect(slow.quality.id, '720p30');
+    expect(gbPerHour(3000, 1), closeTo(1.35, 0.01));
+  });
+
+  testWidgets('the network card suggests and uses the best settings', (tester) async {
+    tester.view.physicalSize = const Size(412, 915) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({
+      'golive.key.twitch': 'live_1',
+      'golive.on.twitch': 'on',
+      'golive.quality': '1080p30',
+    });
+    final s = GoSetup();
+    await tester.runAsync(s.load);
+    final net = NetCheck(measure: () async => 12.0, kind: () async => 'mobile');
+    Canopy.use(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Canopy.theme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RepaintBoundary(
+              key: const Key('netShot'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: GoLiveSetup(setup: s, onNext: () {}, net: net),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Mobile Data'), findsOneWidget);
+    expect(find.text('12.0 Mbps up'), findsOneWidget);
+    expect(find.text('Best for 1 place: 720p 60 fps'), findsOneWidget);
+    expect(find.textContaining('GB an hour'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('netUseBest')));
+    await tester.pump();
+    expect(s.quality, '720p60');
+    expect(find.byKey(const Key('netUseBest')), findsNothing);
+    if (shots != null) {
+      await tester.runAsync(() async {
+        final png =
+            await (await tester
+                    .renderObject<RenderRepaintBoundary>(find.byKey(const Key('netShot')))
+                    .toImage(pixelRatio: 2))
+                .toByteData(format: ui.ImageByteFormat.png);
+        await File('$shots/golnet-mobile-dark-412.png').writeAsBytes(png!.buffer.asUint8List());
+      });
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   test('upload needed counts each place', () {
     expect(needsMbps(4500, 1), 6);
@@ -203,7 +268,7 @@ void main() {
       testWidgets('setup and the key sheet, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
-        lastUploadMbps = 12.4;
+        netCheckForTest = NetCheck()..show(network: 'wifi', mbps: 12.4);
         var next = 0;
         await show(
           tester,
@@ -243,15 +308,21 @@ void main() {
         expect(tester.takeException(), isNull);
         await shot(tester, 'golsetup');
 
+        await tester.ensureVisible(find.byKey(const Key('source-both')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('source-both')));
         await tester.pump();
         expect(s.source, 'both');
         await shot(tester, 'golboth');
         await tester.tap(find.byKey(const Key('source-camera')));
 
+        await tester.ensureVisible(find.byKey(const Key('goNext')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('goNext')));
         expect(next, 1);
 
+        await tester.ensureVisible(find.byKey(const Key('add-youtube')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('add-youtube')));
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('keyField')), 'abcd-efgh-ijkl-mnop');

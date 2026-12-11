@@ -295,6 +295,20 @@ class MainActivity : FlutterActivity() {
                     PhoneLive.pause(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
+                "network" -> {
+                    // Go Live setup's network test: Wi-Fi, mobile data or cable (mobile gets gentler settings)
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                    val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    result.success(
+                        when {
+                            caps == null -> "none"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+                            else -> ""
+                        }
+                    )
+                }
                 "status" -> {
                     // the Ready Check: battery, charging, battery heat and Battery Saver
                     val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
