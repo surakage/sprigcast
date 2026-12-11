@@ -579,3 +579,19 @@ def test_thumb_is_a_small_jpeg():
     shot = screenshot.thumb(Engine(), "phone-1", 160)
     assert (shot["width"], shot["height"]) == (90, 160)
     assert base64.b64decode(shot["jpeg"])[:2] == b"\xff\xd8"  # JPEG
+
+
+def test_off_says_when_no_channel_is_named_and_check_now_looks_again(wired):
+    """User 2026-12-10: the phone showed only Twitch. A chat that's read but has no channel named says so, and
+    a phone that went live itself can make waiting chats look again (chat.checkNow)."""
+    hub, apps, sent = wired
+    apps.wanted(True)
+    hub.names = lambda: {"twitch": "me"}
+    looked = []
+    hub.check_now = lambda: looked.append(True)
+    api = NativeApi(FakeHost(_collection()))
+    places = api.run("chat.status", {})["places"]
+    assert places[1] == {"platform": "youtube", "state": "off", "why": to_apps.NOT_NAMED}
+    assert api.run("chat.checkNow", {}) == {"checking": ["twitch"]} and looked == [True]
+    to_apps.HUB = None
+    assert api.run("chat.checkNow", {}) == {"checking": []}
