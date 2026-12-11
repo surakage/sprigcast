@@ -156,6 +156,19 @@ void main() {
     live.dispose();
   });
 
+  test('a place that never went live ends as failed, not "cleanly"', () {
+    final live = PhoneLive();
+    live.live = true;
+    live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'retrying', 'words': 'Reconnecting in 4 s'});
+    live.onEvent({'type': 'place', 'name': 'YouTube', 'state': 'live', 'words': 'Live'});
+    live.onEvent({'type': 'place', 'name': 'YouTube', 'state': 'retrying', 'words': 'Reconnecting in 2 s'});
+    live.onEvent({'type': 'ended', 'seconds': 16});
+    expect(live.places['Twitch']!.state, 'failed');
+    expect(live.places['Twitch']!.words, 'Never Went Live: Reconnecting in 4 s');
+    expect(live.places['YouTube']!.state, 'stopped');
+    live.dispose();
+  });
+
   // A stand-in camera picture: a warm room and a head and shoulders, like Petal's mockups.
   Widget person() => Container(
     decoration: const BoxDecoration(
