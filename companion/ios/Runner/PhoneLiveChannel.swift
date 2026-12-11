@@ -7,6 +7,7 @@
 //                   -> {textureId}              the camera preview, or -1 for Screen
 //   stop            -> {seconds, dropped, averageKbps, hottest, places}
 //   mute {on}, pause {on} (viewers see a dark picture, the sound goes on), flip (Camera), bubble (Android only)
+//   network         -> "wifi" | "mobile" | "ethernet" | "none"   (for the network test before Go Live)
 // Events to Dart: "event" {type: place|stats|stepdown|ended, ...}.
 //
 // Camera runs here in the app. Screen runs in the ScreenShare extension (only it can see the whole screen): the
@@ -15,6 +16,7 @@
 // iOS can't film the camera from the extension, so there's no Both (screen + face bubble) on iPhone.
 import AVFoundation
 import Flutter
+import Network
 import UIKit
 
 final class PhoneLiveChannel {
@@ -80,6 +82,8 @@ final class PhoneLiveChannel {
         }
       case "bubble":
         result(nil)  // Android only (no Both on iPhone)
+      case "network":
+        network(result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -88,6 +92,33 @@ final class PhoneLiveChannel {
 
   static func event(_ e: [String: Any]) {
     DispatchQueue.main.async { channel?.invokeMethod("event", arguments: e) }
+  }
+
+  /// The way the phone is online now: one look at the network path, then the watcher stops (nothing keeps running).
+  private static func network(_ result: @escaping FlutterResult) {
+    let monitor = NWPathMonitor()
+    var answered = false
+    monitor.pathUpdateHandler = { path in
+      monitor.cancel()
+      let kind: String
+      if path.status != .satisfied {
+        kind = "none"
+      } else if path.usesInterfaceType(.wifi) {
+        kind = "wifi"
+      } else if path.usesInterfaceType(.cellular) {
+        kind = "mobile"
+      } else if path.usesInterfaceType(.wiredEthernet) {
+        kind = "ethernet"
+      } else {
+        kind = path.isExpensive ? "mobile" : "wifi"  // a hotspot or other link: judge by cost
+      }
+      DispatchQueue.main.async {
+        guard !answered else { return }
+        answered = true
+        result(kind)
+      }
+    }
+    monitor.start(queue: DispatchQueue(label: "sprigcast.golive.network"))
   }
 
   // MARK: allow / start / stop
