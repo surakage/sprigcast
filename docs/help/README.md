@@ -21,7 +21,7 @@ opens: settings:Audio             # optional: where the app's Go There button ju
 ```
 
 `opens` is one of `settings:<Settings tab>` (General, Appearance, Stream, Audio, Video, Recording,
-Connections), `tool:rewards`, `tool:chat-bot`, `tool:audio-split`, `tool:optimize`, `tool:garden-check`,
+Connections), `tool:rewards`, `tool:chat-bot`, `tool:audio-split`, `tool:optimize`, `tool:garden-check`, `tool:loudness`,
 `screen:live` or `screen:build`.
 
 Links to other help pages and the website use full `https://sprigcast.slothbloom.com/...` addresses.
