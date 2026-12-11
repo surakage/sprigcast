@@ -39,9 +39,9 @@ CAMERA_1: Box = (0.05, 0.53, 0.33, 0.33)
 CAMERA_2: Box = (0.62, 0.53, 0.33, 0.33)
 PLATE_1: Box = (0.05, 0.87, 0.33, 0.07)
 PLATE_2: Box = (0.62, 0.87, 0.33, 0.07)
-CHAT: Box = (0.395, 0.53, 0.21, 0.36)
+CHAT: Box = (0.395, 0.645, 0.21, 0.245)
 SOCIALS: Box = (0.395, 0.905, 0.21, 0.05)
-ALERTS: Box = (0.3, 0.03, 0.4, 0.13)
+ALERTS: Box = (0.395, 0.53, 0.21, 0.105)  # between the cameras: never over gameplay (layout rule)
 
 
 class CoStreamError(Exception):

@@ -110,3 +110,14 @@ def test_guest_state_says_what_the_guest_shares():
     body = {"state": "connected", "guest": "Jamie", "here": True, "camera": True, "mic": True, "screen": True}
     out = guest.state(session, opener=opener_for({("GET", f"/v1/rooms/{ROOM['room']}"): (body, 200)}))
     assert (out["camera"], out["mic"], out["screen"]) == (True, True, True)
+
+
+def test_nothing_covers_the_screens():
+    """Layout rule (user 2026-12-08): overlay cards never cover gameplay."""
+    collection = _garden()
+    canvas = collection.canvas("horizontal")
+    sprig = _sprig(collection, costream.make_bloom(collection, "here", capture=("Elgato HD60 X", "p3")))
+    screens_bottom = (costream.SCREEN_1[1] + costream.SCREEN_1[3]) * canvas.height
+    for item in sprig.items:
+        if collection.source(item.source).kind == PART_KIND:
+            assert item.y >= screens_bottom, collection.source(item.source).name
