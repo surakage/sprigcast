@@ -57,7 +57,7 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 6, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 7, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
           "new": "Back to the line-and-bar card in every look, seasonal and holiday ones included, with Round, Leaf or Square corners."}
@@ -462,8 +462,11 @@ class GoalTrackerSource(Source):
         if simulation:  # Simulate (sweep #31): the sample's counts, then that event counted on its goal
             base = cls._sample_settings(s)
             return paint(s, simulated_rows(base, simulation), detail)
+        ask_real(s)  # (user, build 9: Follows showed "1 / 1") a real count is read for the Preview too
         rows = goals(s)
         for n, goal in enumerate(rows):
+            if goal["real"] and (goal["tracks"], goal["from"]) in READINGS:
+                continue  # the real count as read, not a made-up one
             goal["count"] = max(goal["count"], round(goal["target"] * (0.64 - 0.2 * n)))
             goal["share"] = min(1.0, goal["count"] / max(1, goal["target"]))
             places = [place for place, _shown in split_places(goal)]
