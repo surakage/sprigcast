@@ -1,10 +1,11 @@
 // Go Live On Phone screens (Petal companion-ui-4): Ready Check, the live screen (upright and sideways), Hold to End,
 // and Stream Ended.
 import 'dart:async';
-import 'dart:math' show max;
+import 'dart:math' show max, pi;
 
 import 'package:flutter/services.dart' show DeviceOrientation, HapticFeedback, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
@@ -563,6 +564,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
             fit: StackFit.expand,
             children: [
               _picture(),
+              _tapNote(),
               SafeArea(
                 child: Padding(
                   padding: EdgeInsets.all(sideways ? 8 : 10),
@@ -664,6 +666,33 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       ),
     );
   }
+
+  /// The answer to the last button tap, faded in over the picture's middle (never covers the buttons).
+  Widget _tapNote() => IgnorePointer(
+    child: Align(
+      alignment: const Alignment(0, -0.2),
+      child: AnimatedOpacity(
+        opacity: live.note == null ? 0 : 1,
+        duration: const Duration(milliseconds: 160),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 120),
+          child: Container(
+            key: ValueKey(live.noteId),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              live.note ?? '',
+              key: const Key('liveTapNote'),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _chip(Widget child, {Color? fill}) => Container(
     padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -769,6 +798,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
         fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
         ink: live.muted ? Colors.white : Canopy.save.edge,
         onTap: () => live.setMuted(!live.muted),
+        level: live.source == 'screen' && live.muted ? null : live.micLevel,
         small: sideways,
       ),
       if (live.source == 'both')
@@ -778,7 +808,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           icon: live.bubbleOn ? Icons.face_rounded : Icons.face_retouching_off_rounded,
           fill: live.bubbleOn ? Canopy.camera : Canopy.button,
           ink: live.bubbleOn ? Colors.white : Canopy.bright,
-          onTap: () => live.bubble(show: !live.bubbleOn),
+          onTap: () {
+            live.bubble(show: !live.bubbleOn);
+            live.tell(live.bubbleOn ? 'Bubble Shown' : 'Bubble Hidden');
+          },
           small: sideways,
         )
       else if (camera)
@@ -790,6 +823,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           ink: cameraPaused ? Canopy.bright : Colors.white,
           onTap: () {
             setState(() => cameraPaused = !cameraPaused);
+            live.tell(cameraPaused ? 'Camera Paused' : 'Camera On');
             live.pause(cameraPaused);
           },
           small: sideways,
@@ -811,7 +845,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           icon: Icons.chat_bubble_outline_rounded,
           fill: chatOn ? Canopy.chat.fill : Canopy.button,
           ink: chatOn ? Canopy.chat.ink : Canopy.bright,
-          onTap: () => setState(() => chatOn = !chatOn),
+          onTap: () {
+            setState(() => chatOn = !chatOn);
+            live.tell(chatOn ? 'Chat Shown' : 'Chat Hidden');
+          },
           small: sideways,
         ),
     ];
@@ -924,8 +961,8 @@ List<Offset> bubbleCorners(Size box, {required bool sideways, required bool chat
   return [at(left, top), at(right, top), at(left, bottom), at(right, bottom)];
 }
 
-/// A round live button with its word under it (the right column).
-class _LiveButton extends StatelessWidget {
+/// A round live button with its word under it (the right column). It shrinks and darkens while pressed.
+class _LiveButton extends StatefulWidget {
   const _LiveButton({
     super.key,
     required this.label,
@@ -933,6 +970,7 @@ class _LiveButton extends StatelessWidget {
     required this.fill,
     required this.ink,
     required this.onTap,
+    this.level,
     this.small = false,
   });
   final String label;
@@ -941,37 +979,77 @@ class _LiveButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool small;
 
+  /// The Mic button: a green ring around it fills with what the mic hears (still while muted).
+  final ValueListenable<double>? level;
+
+  @override
+  State<_LiveButton> createState() => _LiveButtonState();
+}
+
+class _LiveButtonState extends State<_LiveButton> {
+  bool down = false;
+
+  /// [button] with the level ring drawn just outside it (when this button has a level).
+  Widget _ring(double size, Widget button) {
+    final level = widget.level;
+    if (level == null) return button;
+    return ValueListenableBuilder<double>(
+      valueListenable: level,
+      builder: (context, v, child) =>
+          CustomPaint(key: const Key('liveMicLevel'), foregroundPainter: _LevelRing(meterFill(v)), child: child),
+      child: button,
+    );
+  }
+
+  void _down(bool on) {
+    if (on != down) setState(() => down = on);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final size = small ? 40.0 : 46.0;
+    final size = widget.small ? 40.0 : 46.0;
+    final fill = down ? Color.lerp(widget.fill, Colors.black, 0.25)! : widget.fill;
     return Padding(
-      padding: EdgeInsets.only(bottom: small ? 6 : 10),
+      padding: EdgeInsets.only(bottom: widget.small ? 6 : 10),
       child: Semantics(
         button: true,
-        label: label,
+        label: widget.label,
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _down(true),
+          onTapUp: (_) => _down(false),
+          onTapCancel: () => _down(false),
           onTap: () {
             HapticFeedback.lightImpact();
-            onTap();
+            widget.onTap();
           },
           child: SizedBox(
             width: 64,
             child: Column(
               children: [
-                Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    color: fill,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+                _ring(
+                  size,
+                  AnimatedScale(
+                    scale: down ? 0.86 : 1,
+                    duration: const Duration(milliseconds: 90),
+                    curve: Curves.easeOut,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        color: fill,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+                      ),
+                      child: Icon(widget.icon, size: size * 0.5, color: widget.ink),
+                    ),
                   ),
-                  child: Icon(icon, size: size * 0.5, color: ink),
                 ),
-                if (!small) ...[
+                if (!widget.small) ...[
                   SizedBox(height: 3),
                   Text(
-                    label,
+                    widget.label,
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
@@ -987,6 +1065,33 @@ class _LiveButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A green arc just outside the Mic button, clockwise from the top, as long as the mic is loud (yellow near the top of
+/// the range, like the sound meters).
+class _LevelRing extends CustomPainter {
+  _LevelRing(this.fill);
+  final double fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (fill <= 0.01) return;
+    final rect = (Offset.zero & size).inflate(4.5); // just outside the button, so the column doesn't move
+    canvas.drawArc(
+      rect,
+      -pi / 2,
+      2 * pi * fill,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round
+        ..color = fill > 0.88 ? Canopy.edit : Canopy.add,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LevelRing old) => old.fill != fill;
 }
 
 /// Stream Ended (golend): each place's result and how the stream went.

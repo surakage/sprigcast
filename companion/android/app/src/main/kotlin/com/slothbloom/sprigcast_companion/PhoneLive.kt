@@ -50,7 +50,7 @@ object PhoneLive {
     private const val TAG = "PhoneLive"
     private val main = Handler(Looper.getMainLooper())
 
-    /** Events for Dart: ("stats", map), ("place", map), ("stepdown", map), ("ended", map). */
+    /** Events for Dart: ("stats", map), ("place", map), ("stepdown", map), ("level", {level 0-1}), ("ended", map). */
     var onEvent: ((String, Map<String, Any?>) -> Unit)? = null
 
     @Volatile var running = false; private set
@@ -491,6 +491,8 @@ object PhoneLive {
         var samples = 0L
         var firstNs = 0L
         var headerSent = false
+        var peak = 0
+        var lastLevelNs = 0L
         while (running) {
             val m = mic
             val ph = phoneSound
@@ -510,12 +512,21 @@ object PhoneLive {
             if (firstNs == 0L) firstNs = System.nanoTime() - BLOCK * 1_000_000_000L / RATE
             for (i in 0 until BLOCK) {
                 val v = if (micOn && i < gotMic) micBuf[i].toInt() else 0
+                if (v > peak) peak = v else if (-v > peak) peak = -v
                 val l = v + (if (i * 2 < gotPhone) phoneBuf[i * 2].toInt() else 0)
                 val r = v + (if (i * 2 + 1 < gotPhone) phoneBuf[i * 2 + 1].toInt() else 0)
                 val cl = l.coerceIn(-32768, 32767)
                 val cr = r.coerceIn(-32768, 32767)
                 out[i * 4] = cl.toByte(); out[i * 4 + 1] = (cl shr 8).toByte()
                 out[i * 4 + 2] = cr.toByte(); out[i * 4 + 3] = (cr shr 8).toByte()
+            }
+            // the Mic button's level ring: loudest mic sample since the last report, 10 times a second (0 muted)
+            val nowNs = System.nanoTime()
+            if (nowNs - lastLevelNs >= 100_000_000L) {
+                val level = (peak / 32768.0).coerceIn(0.0, 1.0)
+                lastLevelNs = nowNs
+                peak = 0
+                main.post { onEvent?.invoke("level", mapOf("level" to level)) }
             }
             val ptsUs = (firstNs + samples * 1_000_000_000L / RATE) / 1000
             samples += BLOCK

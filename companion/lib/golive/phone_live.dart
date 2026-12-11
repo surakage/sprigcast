@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:io' show HttpClient, Platform;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -208,6 +208,18 @@ class PhoneLive extends ChangeNotifier {
   int textureId = -1;
   String source = 'camera';
   bool muted = false, bubbleOn = true, popupsHidden = false;
+
+  /// The mic's loudest sample over the last 0.1 s (0-1), for the Mic button's ring; 0 while muted. Its own
+  /// notifier so 10 updates a second don't rebuild the whole live screen.
+  final micLevel = ValueNotifier<double>(0);
+
+  /// Which camera is on (Flip has no picture of its own, so the live screen names it after each tap).
+  bool front = true;
+
+  /// A short answer to a button tap ("Mic Off", "Back Camera"), shown for a moment in the middle of the screen.
+  String? note;
+  int noteId = 0;
+  Timer? _noteTimer;
   int seconds = 0, kbps = 0, targetKbps = 0, dropped = 0, battery = -1, startKbps = 0;
   double heatC = 0;
   String health = 'good';
@@ -232,6 +244,10 @@ class PhoneLive extends ChangeNotifier {
 
   @visibleForTesting
   void onEvent(Map<String, dynamic> e) {
+    if (e['type'] == 'level') {
+      micLevel.value = muted ? 0 : ((e['level'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0);
+      return;
+    }
     switch (e['type']) {
       case 'place':
         final name = '${e['name']}';
@@ -258,6 +274,18 @@ class PhoneLive extends ChangeNotifier {
         endedWhy = e['why'] as String?;
         _finish(Map<String, dynamic>.from(e)..remove('type'));
     }
+    notifyListeners();
+  }
+
+  /// Shows [words] as the tap answer for 1.2 s; a new tap replaces it at once.
+  void tell(String words) {
+    note = words;
+    noteId++;
+    _noteTimer?.cancel();
+    _noteTimer = Timer(const Duration(milliseconds: 1200), () {
+      note = null;
+      notifyListeners();
+    });
     notifyListeners();
   }
 
@@ -318,7 +346,7 @@ class PhoneLive extends ChangeNotifier {
         'height': upright ? q.long : q.short,
         'fps': q.fps,
         'kbps': q.kbps,
-        'front': true,
+        'front': front = true,
         'mic': !muted,
         'line': 'Live on ${setup.picked.map((p) => p.name).join(', ')}',
         'places': [
@@ -370,14 +398,19 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> setMuted(bool on) async {
     muted = on;
-    notifyListeners();
+    if (on) micLevel.value = 0;
+    tell(on ? 'Mic Off' : 'Mic On');
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
   }
 
   /// Camera off for a moment (the picture holds dark), sound keeps going.
   Future<void> pause(bool on) => _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
 
-  Future<void> flip() => _ch.invokeMethod('flip').catchError((_) => null);
+  Future<void> flip() async {
+    front = !front;
+    tell(front ? 'Front Camera' : 'Back Camera');
+    await _ch.invokeMethod('flip').catchError((_) => null);
+  }
 
   /// Both: move the face bubble (x, y = its centre, 0-1 of the picture) or show/hide it.
   Future<void> bubble({double? x, double? y, bool? show}) async {
@@ -391,6 +424,8 @@ class PhoneLive extends ChangeNotifier {
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _noteTimer?.cancel();
+    micLevel.dispose();
     _ended.close();
     super.dispose();
   }

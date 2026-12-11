@@ -483,6 +483,48 @@ void main() {
         await shot(tester, 'golend');
       });
 
+      testWidgets('live buttons answer each tap, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        final live = PhoneLive()..live = true;
+        await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('liveMic')));
+        await tester.pump();
+        expect(live.muted, isTrue);
+        expect(find.text('Mic Off'), findsOneWidget);
+        expect(find.byIcon(Icons.mic_off_rounded), findsOneWidget);
+        await tester.tap(find.byKey(const Key('liveFlip')));
+        await tester.pump();
+        expect(live.front, isFalse);
+        expect(find.text('Back Camera'), findsOneWidget);
+        expect(find.text('Mic Off'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(live.note, isNull);
+        // the mic's level ring follows level events, and stays empty while muted
+        live.onEvent({'type': 'level', 'level': 0.5});
+        expect(live.micLevel.value, 0);
+        await tester.tap(find.byKey(const Key('liveMic')));
+        await tester.pump();
+        live.onEvent({'type': 'level', 'level': 0.15});
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(live.micLevel.value, 0.15);
+        expect(find.byKey(const Key('liveMicLevel')), findsOneWidget);
+        await shot(tester, 'gollevel');
+        await tester.pump(const Duration(milliseconds: 1300));
+        // pressed: the button shrinks while the finger is down
+        final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('liveMic'))));
+        await tester.pump(const Duration(milliseconds: 100));
+        final scale = tester.widget<AnimatedScale>(
+          find.descendant(of: find.byKey(const Key('liveMic')), matching: find.byType(AnimatedScale)),
+        );
+        expect(scale.scale, lessThan(1));
+        await g.up();
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(tester.takeException(), isNull);
+        live.dispose();
+      });
+
       if (w > 400) {
         testWidgets('sideways live, $name', (tester) async {
           await size(tester, sideways: true);
