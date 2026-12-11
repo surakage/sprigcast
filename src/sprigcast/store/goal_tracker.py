@@ -9,7 +9,8 @@ Each goal (Goal 1, 2 and 3; leave one at Off and its line goes) tracks:
     Bits        Twitch bits cheered
     My own      what you count yourself: hotkeys, a right-click, or an app (below)
 from All your places together, or from one of Twitch, YouTube or Kick. Count is where it is now (set it to start
-from where you are), Target where it's going, Name the words on its line (empty: the kind, "Follows").
+from where you are), Target where it's going, Name the words on its line (20 letters at
+most, so it fits beside the count; empty: the kind, "Follows").
 
 Start From My Real Count (Follows and Subs, user 2026-12-08: "I have 11 subs and I want 20 ... shows 11 of 20"):
 the count is your channel's own total, read when you switch it on, when SprigCast opens and every 10 minutes
@@ -57,10 +58,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 8, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 9, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Back to the line-and-bar card in every look, seasonal and holiday ones included, with Round, Leaf or Square corners."}
+          "new": "From lists only places that can give that number. Names stop at 20 letters and shrink to fit, never cut. Count is grayed out while Start From My Real Count reads it."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -74,6 +75,8 @@ SPLIT = 30  # room under a goal's bar for each place's own count (Start From My 
 SPLIT_PX = 20
 START_H = 2 * PAD + ROW + LINE + 2 * cards.EDGE  # a new card: two goals (the defaults)
 NAME_PX, COUNT_PX = 30, 34
+NAME_MOST = 20  # (user 2026-12-11 "limit title characters so that it does not get clipped") letters in a goal's Name
+LEAST_PX = 15  # a long goal name (or place counts line) gets this small before it is ever cut
 
 TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
 NAMES = {key: label for key, label in TRACKS if key}
@@ -124,7 +127,7 @@ def goals(settings: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         count = _int(settings.get(_key(n, "count")))
         target = max(1, _int(settings.get(_key(n, "target")), 1))
-        name = str(settings.get(_key(n, "name"), "") or "").strip()[:40] or NAMES[tracks]
+        name = str(settings.get(_key(n, "name"), "") or "").strip()[:NAME_MOST].strip() or NAMES[tracks]
         where = str(settings.get(_key(n, "from"), "all") or "all")
         real = bool(settings.get(_key(n, "real"), False)) and tracks in REAL_TRACKS
         parts, unread = {}, []
@@ -137,6 +140,14 @@ def goals(settings: dict[str, Any]) -> list[dict[str, Any]]:
                     "share": min(1.0, count / target), "done": count >= target, "real": real, "parts": parts,
                     "unread": unread})
     return out
+
+
+def unread_words(settings: dict[str, Any], n: int) -> str:
+    """The pop-up's line under Start From My Real Count: why the last reading left a place out ("" when none)."""
+    goal = next((g for g in goals(settings) if g["n"] == n), None)
+    if goal is None or not goal["real"]:
+        return ""
+    return " · ".join(dict.fromkeys(goal["unread"]))
 
 
 def heard(settings: dict[str, Any], kind: str, platform: str, amount: int) -> dict[str, Any] | None:
@@ -388,7 +399,7 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
                       "empty": True}]
     place_font = QFont(name_font)
     place_font.setPixelSize(look.px(SPLIT_PX))
-    name_m, count_m = QFontMetricsF(name_font), QFontMetricsF(count_font)
+    count_m = QFontMetricsF(count_font)
     line = count_m.capHeight() + 18 + BAR  # one goal: its words, then its bar
     extra = SPLIT * sum(splits)
     top = y + (h - (len(shown) - 1) * ROW - line - extra) / 2
@@ -396,11 +407,12 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
         base = top + count_m.capHeight()
         number = "" if goal.get("empty") else cards.cased(line_text(goal), look.big_case)
         number_w = count_m.horizontalAdvance(number)
-        p.setFont(name_font)
         p.setPen(soft)
         room = max(10.0, right - left - number_w - 16)
-        p.drawText(QPointF(left, base), name_m.elidedText(cards.cased(goal["name"], look.small_case),
-                                                          Qt.TextElideMode.ElideRight, room))
+        # a long name gets smaller to fit before it's ever cut (user 2026-12-11: all words shown)
+        name, fitted, _ = cards.fit_small(cards.cased(goal["name"], look.small_case), name_font, room, LEAST_PX)
+        p.setFont(fitted)
+        p.drawText(QPointF(left, base), name)
         if number:
             p.setFont(count_font)
             p.setPen(style.qcolor(look.accent) if goal["done"] else ink)
@@ -409,11 +421,11 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
             cards._vine(p, QRectF(left, base + 18, right - left - 16, BAR), goal["share"], ink, look.accent, look)
         places = [] if goal.get("empty") else split_places(goal)
         if places:  # each place's own count under the bar (user 2026-12-08, "Please do")
-            p.setFont(place_font)
             p.setPen(soft)
             words = "   ".join(f"{NAMES_OF.get(place, place)} {count}" for place, count in places)
-            p.drawText(QPointF(left, base + 18 + BAR + SPLIT - 4),
-                       QFontMetricsF(place_font).elidedText(words, Qt.TextElideMode.ElideRight, right - left))
+            words, fitted, _ = cards.fit_small(words, place_font, right - left, LEAST_PX)
+            p.setFont(fitted)
+            p.drawText(QPointF(left, base + 18 + BAR + SPLIT - 4), words)
             top += SPLIT
         top += ROW
     p.end()
@@ -433,6 +445,14 @@ class GoalTrackerSource(Source):
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
     placeholders = {_key(n, "name"): "Follows, Subs… (empty: the kind)" for n in GOALS}
+    longest = {_key(n, "name"): NAME_MOST for n in GOALS}  # fits the card beside its count, never cut
+    # (Root, user's build 9 report) Count is read from the places while Start From My Real Count is on: greyed
+    greys_when = {_key(n, "count"): ((_key(n, ""), _key(n, "real")),
+                                     lambda v, n=n: v.get(_key(n, "")) in REAL_TRACKS and bool(v.get(_key(n, "real"))))
+                  for n in GOALS}
+    # (Root) why a real count is short: "Kick doesn't share a follower count", "Sign in to YouTube…", a Twitch error
+    notes = {_key(n, "real"): ((_key(n, ""), _key(n, "from"), _key(n, "real")), lambda v, n=n: unread_words(v, n))
+             for n in GOALS}
     labels = {_key(n, "real"): "Start From My Real Count" for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (

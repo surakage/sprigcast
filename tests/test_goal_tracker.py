@@ -244,6 +244,81 @@ def test_simulate_counts_a_made_up_event_on_its_goal_only(gt):
     assert pic is not None and sim is not None and pic != sim
 
 
+def test_a_long_goal_name_gets_smaller_instead_of_cut(gt, monkeypatch):
+    """User 2026-12-11 ("check the other plugins"): words on cards are shown whole; a long name shrinks to fit."""
+    from sprigcast.core import cards
+
+    calls = []
+    real = cards.fit_small
+    monkeypatch.setattr(cards, "fit_small", lambda text, font, room, least=None: calls.append(text) or real(text, font, room, least))
+    name = "New Webcam And A Mic"  # 20 letters, the most a Name takes
+    settings = {**gt.GoalTrackerSource.defaults, "goal_1_name": name, "goal_1_count": 1600, "goal_1_target": 2000}
+    image = gt.paint(settings, gt.goals(settings))
+    assert image.width() == gt.W and any(name.lower() in c.lower() for c in calls)
+
+
+def test_the_name_box_takes_twenty_letters_and_count_greys_with_real_count(gt):
+    """User 2026-12-11 "limit title characters so that it does not get clipped"; Count is read, not typed, while
+    Start From My Real Count is on."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    app = QApplication.instance()
+    cls = gt.GoalTrackerSource
+    dialog = SettingsDialog("Goal tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    dialog.build_all_cards()
+    dialog.show()
+    app.processEvents()
+    assert dialog.fields["goal_1_name"].maxLength() == gt.NAME_MOST == 20
+    assert dialog.fields["goal_1_count"].isEnabled()
+    dialog.fields["goal_1_real"].setChecked(True)
+    app.processEvents()
+    assert not dialog.fields["goal_1_count"].isEnabled() and dialog.fields["goal_1_target"].isEnabled()
+    assert dialog.fields["goal_2_count"].isEnabled()
+    dialog.fields["goal_1_real"].setChecked(False)
+    app.processEvents()
+    assert dialog.fields["goal_1_count"].isEnabled()
+    dialog.close()
+    long = {**cls.defaults, "goal_1_name": "A Name Typed Before The Limit Came In"}
+    assert gt.goals(long)[0]["name"] == "A Name Typed Before"
+
+
+def test_twenty_letters_fit_beside_a_big_count_uncut(gt, monkeypatch):
+    from sprigcast.core import cards
+
+    shown = []
+    real = cards.fit_small
+    monkeypatch.setattr(cards, "fit_small", lambda text, font, room, least=None:
+                        shown.append(real(text, font, room, least)[0]) or real(text, font, room, least))
+    for name in ("New Webcam And A Mic", "Road To Partner Goal", "Sub Goal Cozy Pajama"):
+        settings = {**gt.GoalTrackerSource.defaults, "goal_1_name": name, "goal_1_count": 9_000,
+                    "goal_1_target": 10_000}
+        gt.paint(settings, gt.goals(settings))
+    assert shown and not any("…" in line for line in shown)
+
+
+def test_a_line_under_the_switch_says_why_a_count_is_short(gt, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    monkeypatch.setitem(gt.READINGS, ("follows", "all"), {"total": 5, "parts": {"twitch": 5}, "heard": 0,
+                                                          "unread": ["Kick doesn't share a follower count"]})
+    app = QApplication.instance()
+    cls = gt.GoalTrackerSource
+    dialog = SettingsDialog("Goal tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    dialog.build_all_cards()
+    dialog.show()
+    app.processEvents()
+    note = dialog.note_labels["goal_1_real"]
+    assert note.isHidden()  # switch off: nothing to say
+    dialog.fields["goal_1_real"].setChecked(True)
+    app.processEvents()
+    assert note.text() == "Kick doesn't share a follower count" and not note.isHidden()
+    dialog.close()
+
+
 def test_goal_from_lists_only_places_that_can_give_the_number(gt):
     """(user 2026-12-10 "let goals from only show what can actually be pulled")"""
     ids = lambda tracks: [p for p, _label in gt.from_choices(tracks)]  # noqa: E731
