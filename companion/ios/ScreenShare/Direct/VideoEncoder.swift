@@ -21,6 +21,11 @@ final class VideoEncoder {
   private var size: CGSize = .zero
   private var forceKey = false
   private(set) var last: CVPixelBuffer?  // the newest upright picture, re-sent while the screen is still
+  /// The newest encoded keyframe. While the encoder can't run (iOS stops the hardware encoder when the app leaves
+  /// the screen) it goes out again with new times, so the places keep getting pictures and don't drop the stream.
+  private var lastKey: CMSampleBuffer?
+  private var failing = false
+  private var lastReopen: TimeInterval = 0
 
   /// HEVC in use. Starts as asked; drops to H.264 for good if this phone's HEVC encoder won't open.
   private(set) var hevc: Bool
@@ -270,9 +275,62 @@ final class VideoEncoder {
       frameProperties: props, infoFlagsOut: nil
     ) { [weak self] status, _, sample in
       guard status == noErr, let sample, let self else { return }
+      if Self.isKey(sample) { self.lastKey = sample }
       self.deliver(sample)
     }
-    return status == noErr
+    if status == noErr {
+      if failing {
+        failing = false
+        ShareLog.write("video encoder: working again")
+      }
+      return true
+    }
+    if !failing {
+      failing = true
+      ShareLog.write("video encoder: can't encode (\(status)); sending the last keyframe again until it can")
+    }
+    // the session iOS shut down (kVTInvalidSessionErr -12903, or any other failure): open a new one now and then;
+    // in the background that fails too, back on screen it works and the next picture goes out
+    let now = ProcessInfo.processInfo.systemUptime
+    if now - lastReopen >= 2, size != .zero {
+      lastReopen = now
+      if open(size) {
+        let again = VTCompressionSessionEncodeFrame(
+          session!, imageBuffer: buffer, presentationTimeStamp: pts, duration: .invalid,
+          frameProperties: nil, infoFlagsOut: nil
+        ) { [weak self] status, _, sample in
+          guard status == noErr, let sample, let self else { return }
+          if Self.isKey(sample) { self.lastKey = sample }
+          self.deliver(sample)
+        }
+        if again == noErr {
+          failing = false
+          ShareLog.write("video encoder: started again")
+          return true
+        }
+      }
+    }
+    resendKey(time: time)
+    return false
+  }
+
+  private static func isKey(_ sample: CMSampleBuffer) -> Bool {
+    let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+    return !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
+  }
+
+  /// The last keyframe again at [time] (keyframes stand alone, so a player shows it as a still picture).
+  private func resendKey(time: Double) {
+    guard let lastKey else { return }
+    var timing = CMSampleTimingInfo(
+      duration: .invalid, presentationTimeStamp: CMTime(seconds: time, preferredTimescale: 90_000),
+      decodeTimeStamp: .invalid)
+    var copy: CMSampleBuffer?
+    guard CMSampleBufferCreateCopyWithNewTiming(
+      allocator: nil, sampleBuffer: lastKey, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+      sampleBufferOut: &copy) == noErr, let copy
+    else { return }
+    deliver(copy)
   }
 
   private func open(_ want: CGSize) -> Bool {
