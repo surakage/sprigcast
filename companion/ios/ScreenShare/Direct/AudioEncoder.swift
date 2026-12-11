@@ -50,6 +50,8 @@ final class AudioEncoder {
   var peak: Float = 0
   /// Loudest sample since the meter last read it (0...1), for the app's sound meter (about 10 a second).
   var meter: Float = 0
+  /// The same for the mic mixed in (Screen's mic), so the live screen's mic meter shows the voice, not the game.
+  var micMeter: Float = 0
 
   func encode(_ sample: CMSampleBuffer) {
     guard !failed, let format = CMSampleBufferGetFormatDescription(sample),
@@ -320,6 +322,7 @@ final class AudioEncoder {
     micWaiting.removeFirst(n)
     peak = max(peak, loudest)
     meter = max(meter, loudest)
+    micMeter = max(micMeter, loudest)
   }
 
   private func mixVoiceFirst(into buffer: AVAudioPCMBuffer) {
@@ -347,6 +350,7 @@ final class AudioEncoder {
     if n > 0 { micWaiting.removeFirst(n) }
     peak = max(peak, loudest)
     meter = max(meter, loudest)
+    micMeter = max(micMeter, loudest)
   }
 
   /// Straight up to 0.7, then bends smoothly toward 1 (no hard clipping).

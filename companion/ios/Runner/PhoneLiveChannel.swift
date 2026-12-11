@@ -45,6 +45,16 @@ final class PhoneLiveChannel {
       CFNotificationCenterGetDarwinNotifyCenter(), nil,
       { _, _, _, _, _ in DispatchQueue.main.async { PhoneLiveChannel.pump() } },
       PhoneLiveBridge.eventNote as CFString, nil, .deliverImmediately)
+    // Screen: the mic level from the extension (about 10 a second) for the live screen's meter
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), nil,
+      { _, _, _, _, _ in
+        let level = UserDefaults(suiteName: PhoneLiveBridge.group)?.float(forKey: "goLiveMicLevel") ?? 0
+        DispatchQueue.main.async {
+          guard PhoneLiveChannel.screenOn else { return }
+          PhoneLiveChannel.channel?.invokeMethod("event", arguments: ["type": "level", "level": Double(level)])
+        }
+      }, "com.slothbloom.sprigcast.golive.level" as CFString, nil, .deliverImmediately)
     // Darwin notes can be missed while the app sleeps in the background: catch up when it comes back
     NotificationCenter.default.addObserver(
       forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in pump() }
