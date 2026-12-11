@@ -123,6 +123,7 @@ final class PhoneLiveStream {
     if kind == "screen" { video.neverCrop = true }
     audio.gateOn = true
     audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
+    audio.cleanMic = kind == "screen"  // the extension's mic has no iOS voice clean-up
     // Camera: iOS voice processing already takes out the noise, so no gate on top (it ate soft words); +6 dB
     audio.gateMain = false
     audio.boostMain = kind == "camera"

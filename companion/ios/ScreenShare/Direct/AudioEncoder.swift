@@ -3,6 +3,7 @@
 // ReplayKit hands the broadcast the sound of the apps on screen (and the mic, if the user turned it on in the
 // Start Broadcast sheet). Each kind comes in its own format, sometimes big-endian; AVAudioConverter turns it
 // into 48 kHz float, and a second converter packs 1024-sample AAC frames. Only the apps' sound is sent for now.
+import Accelerate
 import AVFoundation
 
 final class AudioEncoder {
@@ -41,6 +42,10 @@ final class AudioEncoder {
   var gateOn = false  // Go Live On Phone turns it on; SprigCast on the PC has its own filters
   private var mainGate = MicGate()
   private var micGate = MicGate()
+  /// Go Live On Phone, Screen: ReplayKit's mic gets none of iOS's voice clean-up (Camera does), so it hears the
+  /// whole room. [NoiseCut] takes the steady noise out before the gate (user 2026-12-11).
+  var cleanMic = false
+  private lazy var noiseCut = NoiseCut()
   /// Loudest sample since the last read (0...1), for the log's level line.
   var peak: Float = 0
   /// Loudest sample since the meter last read it (0...1), for the app's sound meter (about 10 a second).
@@ -285,6 +290,7 @@ final class AudioEncoder {
       return input
     }
     guard error == nil, out.frameLength > 0, let p = out.floatChannelData?[0] else { return }
+    if cleanMic { noiseCut.run(p, count: Int(out.frameLength)) }
     if gateOn { micGate.run(out) }
     micWaiting.append(contentsOf: UnsafeBufferPointer(start: p, count: Int(out.frameLength)))
     if micWaiting.count > Self.micMost { micWaiting.removeFirst(micWaiting.count - Self.micMost) }
@@ -410,13 +416,14 @@ final class AudioEncoder {
 
 
 /// Mic clean-up for Go Live On Phone: first a low cut (below about 100 Hz: the thumps and rubbing of a phone held in
-/// the hand, desk knocks, hum; a voice keeps its body), then a light noise gate that opens when the sound stays past about -34 dBFS for a moment (a key click is too short), holds 0.25 s after it
-/// falls, then closes over 0.15 s down to -30 dB . It follows the
+/// the hand, desk knocks, hum; a voice keeps its body), then a noise gate that opens when the sound stays past about
+/// -38 dBFS for a moment (a key click is too short), holds 0.25 s after it falls, then closes over 0.15 s down to
+/// -26 dB. Screen's mic goes through [NoiseCut] first, so the room is already quiet when the gate hears it. It follows the
 /// loudest channel and changes every channel the same. A few multiplies per sample.
 struct MicGate {
   private static let open: Float = 0.012  // about -38 dBFS (a soft voice still opens it; room hum stays under)
   private static let close: Float = 0.006  // about -44 dBFS
-  private static let floor: Float = 0.1  // -20 dB when shut (gentle: the starts and ends of words never vanish)
+  private static let floor: Float = 0.05  // -26 dB when shut (the starts and ends of words still come through)
   private var level: Float = 0  // follows the sound: quick up, slow down
   private var gain: Float = 1
   private var holdLeft = 0
@@ -483,5 +490,108 @@ struct MicGate {
       gain += (target - gain) * (target > gain ? opening : closing)
       for ch in 0..<channels { data[ch][i] *= gain }
     }
+  }
+}
+
+
+/// Steady-noise remover for a 48 kHz mono mic (Go Live On Phone, Screen). Spectral subtraction: 512-sample frames
+/// with half overlap (about 11 ms late in all), each bin's noise level follows the quietest the bin has been (it
+/// drops at once, creeps up about 2 dB a second, so a long talk doesn't teach it the voice), and each bin is turned
+/// down by how much of it is noise, never below -20 dB (fans, hum, room hiss, traffic go; the voice stays). Gains
+/// are smoothed over time so what's left doesn't warble. Above 9 kHz everything is turned down a further 8 dB (key
+/// clicks and rubbing live up there; a voice barely does). Two FFTs per 256 samples: well under 1% of a core.
+final class NoiseCut {
+  private static let size = 512
+  private static let hop = 256
+  private static let log2n = vDSP_Length(9)
+  private static let floor: Float = 0.1  // -20 dB at most
+  private static let over: Float = 2.5  // take out a bit more than the noise guess (it reads low on purpose)
+  private let setup = vDSP_create_fftsetup(NoiseCut.log2n, FFTRadix(kFFTRadix2))
+  private let window: [Float] = (0..<NoiseCut.size).map {
+    sqrt(0.5 - 0.5 * cos(2 * Float.pi * Float($0) / Float(NoiseCut.size)))  // root Hann both ways = Hann, sums to 1
+  }
+  private let real = UnsafeMutablePointer<Float>.allocate(capacity: NoiseCut.size / 2)
+  private let imag = UnsafeMutablePointer<Float>.allocate(capacity: NoiseCut.size / 2)
+  private var frame = [Float](repeating: 0, count: NoiseCut.size)
+  private var work = [Float](repeating: 0, count: NoiseCut.size)
+  private var overlap = [Float](repeating: 0, count: NoiseCut.size)
+  private var noise = [Float](repeating: 0, count: NoiseCut.size / 2 + 1)
+  private var smooth = [Float](repeating: 0, count: NoiseCut.size / 2 + 1)
+  private var gain = [Float](repeating: 1, count: NoiseCut.size / 2 + 1)
+  private var waitingIn: [Float] = []
+  private var waitingOut = [Float](repeating: 0, count: NoiseCut.hop)  // one hop of silence first: always enough out
+  private var frames = 0
+
+  deinit {
+    if let setup { vDSP_destroy_fftsetup(setup) }
+    real.deallocate()
+    imag.deallocate()
+  }
+
+  /// Cleans [count] samples in place (they come out about 11 ms later than they went in).
+  func run(_ samples: UnsafeMutablePointer<Float>, count: Int) {
+    guard setup != nil, count > 0 else { return }
+    waitingIn.append(contentsOf: UnsafeBufferPointer(start: samples, count: count))
+    var used = 0
+    while waitingIn.count - used >= Self.hop {
+      step(Array(waitingIn[used..<(used + Self.hop)]))
+      used += Self.hop
+    }
+    waitingIn.removeFirst(used)
+    let n = min(count, waitingOut.count)
+    for i in 0..<n { samples[i] = waitingOut[i] }
+    for i in n..<count { samples[i] = 0 }
+    waitingOut.removeFirst(n)
+  }
+
+  private func step(_ hop: [Float]) {
+    let size = Self.size, half = size / 2, h = Self.hop
+    frame.removeFirst(h)
+    frame.append(contentsOf: hop)
+    for i in 0..<size { work[i] = frame[i] * window[i] }
+    var split = DSPSplitComplex(realp: real, imagp: imag)
+    work.withUnsafeBufferPointer { w in
+      w.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) {
+        vDSP_ctoz($0, 2, &split, 1, vDSP_Length(half))
+      }
+    }
+    vDSP_fft_zrip(setup!, &split, 1, Self.log2n, FFTDirection(FFT_FORWARD))
+    frames += 1
+    let learning = frames <= 20  // the first ~0.1 s: take the room as it is
+    let rise: Float = 1.003  // about 2.4 dB a second
+    let hz = Float(AudioEncoder.sampleRate) / Float(size)
+    for k in 0...half {
+      let re = k == 0 ? real[0] : (k == half ? imag[0] : real[k])
+      let im = k == 0 || k == half ? 0 : imag[k]
+      let power = re * re + im * im
+      smooth[k] = learning && frames == 1 ? power : smooth[k] * 0.7 + power * 0.3
+      if learning {
+        noise[k] = frames == 1 ? smooth[k] : max(noise[k], smooth[k])
+      } else if smooth[k] < noise[k] {
+        noise[k] = smooth[k]
+      } else {
+        noise[k] = noise[k] * rise + 1e-12
+      }
+      var g = 1 - Self.over * noise[k] / max(power, 1e-12)
+      g = max(Self.floor, min(1, g))
+      g = g > gain[k] ? gain[k] * 0.4 + g * 0.6 : gain[k] * 0.6 + g * 0.4  // opens a little quicker than it shuts
+      gain[k] = g
+      let top: Float = Float(k) * hz > 9_000 ? 0.4 : 1
+      if k == 0 { real[0] *= g * top } else if k == half { imag[0] *= g * top } else {
+        real[k] *= g * top
+        imag[k] *= g * top
+      }
+    }
+    vDSP_fft_zrip(setup!, &split, 1, Self.log2n, FFTDirection(FFT_INVERSE))
+    work.withUnsafeMutableBufferPointer { w in
+      w.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) {
+        vDSP_ztoc(&split, 1, $0, 2, vDSP_Length(half))
+      }
+    }
+    let scale = 1 / Float(2 * size)
+    for i in 0..<size { overlap[i] += work[i] * scale * window[i] }
+    waitingOut.append(contentsOf: overlap[0..<h])
+    overlap.removeFirst(h)
+    overlap.append(contentsOf: [Float](repeating: 0, count: h))
   }
 }
