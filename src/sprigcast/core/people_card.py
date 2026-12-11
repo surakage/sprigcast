@@ -224,17 +224,13 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
         dark = QColor(style.qcolor(accent)).lightness() > 150 and first
         p.setPen(QColor("#141414") if dark else QColor("#ffffff"))
         p.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), person.place)
+        p.setFont(name_font)
         soft = QColor(ink)
         soft.setAlphaF(ink.alphaF() * (0.45 if person.open else 1.0))
         p.setPen(soft)
         lane = side + gap * k - 4
-        # (user 2026-12-11 "find a way for the names not to cut ... if the name cant be fixed without clipping
-        # remove it and show only the profile picture"): smaller, then without its count, else the picture alone
-        name, font, m = fit_name("Open" if person.open else person.name, name_font, lane)
-        if name:
-            p.setFont(font)
-            p.drawText(QPointF(rect.center().x() - m.horizontalAdvance(name) / 2, tag.bottom() + 6 + nm.ascent()),
-                       name)
+        name = nm.elidedText("Open" if person.open else person.name, Qt.TextElideMode.ElideRight, lane)
+        p.drawText(QPointF(rect.center().x() - nm.horizontalAdvance(name) / 2, tag.bottom() + 6 + nm.ascent()), name)
         cx += side + gap * k
     p.end()
     return image
@@ -279,27 +275,6 @@ def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, l
 
 
 LEAST_PX = 16  # the smallest a wrapped line gets before its last line is cut
-NAME_LEAST_PX = 14  # a name under a picture gets this small before it gives way
-
-
-def fit_name(text: str, font, lane: float):
-    """(words, font, metrics) for a name under a picture: whole at its size or smaller (to NAME_LEAST_PX); then
-    without its " · count"; else "" (the picture alone). Never cut."""
-    from PySide6.QtGui import QFontMetricsF
-
-    least = min(font.pixelSize(), NAME_LEAST_PX) if font.pixelSize() > 0 else 0
-    tries = [text]
-    if " · " in text:
-        tries.append(text.rsplit(" · ", 1)[0])
-    for words in tries:
-        f = type(font)(font)
-        m = QFontMetricsF(f)
-        while m.horizontalAdvance(words) > lane and f.pixelSize() > least:
-            f.setPixelSize(f.pixelSize() - 1)
-            m = QFontMetricsF(f)
-        if m.horizontalAdvance(words) <= lane:
-            return words, f, m
-    return "", font, QFontMetricsF(font)
 
 
 def wrap_words(text: str, metrics, room: float, most: int) -> list[str]:

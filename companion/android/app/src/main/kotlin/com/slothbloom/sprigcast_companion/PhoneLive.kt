@@ -114,10 +114,9 @@ object PhoneLive {
         this.kbps = kbps
         micOn = mic
         bubbleWanted = true
-        // Camera: the stream keeps the shape the phone is held in when it starts (upright = tall, sideways = wide).
         // Screen: always wide like the places' players; the shared app or screen sits in it as big as it fits
         // (user 2026-12-10: a game shared upright-started came out tiny inside a tall stream).
-        val sideways = source != "camera" || rotation(app) % 2 == 1
+        val sideways = true // user 2026-12-10: every Go Live stream is one landscape box; the picture fits inside
         val long = max(width, height)
         val short = min(width, height)
         this.width = if (sideways) long else short
@@ -161,6 +160,7 @@ object PhoneLive {
                 drawing.preview(p.surface, pw, ph)
                 textureId = p.id()
             }
+            if (source == "camera") followTurns(app)
             openSound(app)
             for (o in outs) {
                 o.header(18, Flv.metadata(this.width, this.height, fps, kbps, 128))
@@ -414,6 +414,21 @@ object PhoneLive {
     }
 
     private var displayListener: DisplayManager.DisplayListener? = null
+
+    /** Camera: the picture stays upright as the phone turns (the stream box doesn't change, the fit does). */
+    private fun followTurns(context: Context) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val l = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) {}
+            override fun onDisplayRemoved(id: Int) {}
+            override fun onDisplayChanged(id: Int) {
+                if (!running || id != android.view.Display.DEFAULT_DISPLAY) return
+                gl?.cameraTurn = rotation(context) * 90
+            }
+        }
+        displayListener = l
+        dm.registerDisplayListener(l, main)
+    }
     private var contentSize: Pair<Int, Int>? = null
     private var screenDpi = 320
     private var fitted: Pair<Int, Int>? = null
