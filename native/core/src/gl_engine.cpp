@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -870,6 +871,21 @@ void warm(sc_device &dev) {
     }
 }
 
+// warm(), timed in the log. On every device the frame thread makes: its first one too (until build 9 only a
+// device made again after a fault was warmed, so a Mac's first bloom took 633 ms "drawing a bloom" and the log
+// had no "shaders made ready" line). Off switch: SPRIGCAST_NO_FIRST_WARM=1 (the first device only).
+void warm_and_say(sc_device &dev) {
+    const int64_t warm_from = qpc();
+    warm(dev);
+    log_line(SC_LOG_INFO, "engine: the graphics card's shaders made ready in " +
+                              std::to_string(static_cast<int>((qpc() - warm_from) * 1000 / qpf())) + " ms");
+}
+
+bool first_warm_on() {
+    const char *off = std::getenv("SPRIGCAST_NO_FIRST_WARM");
+    return !(off && *off && *off != '0');
+}
+
 // Makes the device (again). After a fault, gives it back everything the engine kept.
 bool build(sc_engine &e) {
     const int64_t now = qpc();
@@ -887,10 +903,7 @@ bool build(sc_engine &e) {
     }
     e.dev = made;
     e.build_failures = 0;
-    const int64_t warm_from = qpc();
-    warm(*made);
-    log_line(SC_LOG_INFO, "engine: the graphics card's shaders made ready in " +
-                              std::to_string(static_cast<int>((qpc() - warm_from) * 1000 / qpf())) + " ms");
+    warm_and_say(*made);
     e.holds_made.clear();
     if (e.lost) {
         e.lost = false;
@@ -1757,6 +1770,10 @@ void frame_main(sc_engine *engine) {
         int code = SC_ERR_INTERNAL;
         try {
             code = sc_device_create(e.adapter, e.flags, &e.dev);
+            // Before sc_engine_create has its answer, so a picture asked for at once isn't waiting behind it (a
+            // read waits 2 s for a frame; llvmpipe on CI takes about that to build every shader): the first frames
+            // find the driver's shaders made.
+            if (code == SC_OK && first_warm_on()) warm_and_say(*e.dev);
         } catch (...) {
         }
         {
