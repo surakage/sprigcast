@@ -13,6 +13,7 @@ import '../api/model.dart';
 import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
+import 'net_check.dart';
 import 'phone_live.dart';
 import 'setup.dart';
 
