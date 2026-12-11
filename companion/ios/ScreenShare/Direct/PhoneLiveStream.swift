@@ -76,6 +76,11 @@ final class PhoneLiveStream {
   let plan: PhoneLivePlan
   private let kind: String  // "camera" or "screen"
   private let video: VideoEncoder
+  /// Camera: the picture as it goes out, for the phone's preview (see [VideoEncoder.onPreview]).
+  var onPreview: ((CVPixelBuffer) -> Void)? {
+    get { video.onPreview }
+    set { video.onPreview = newValue }
+  }
   private let audio = AudioEncoder()
   private var outs: [RTMPPublisher] = []
   private let net = DispatchQueue(label: "sprigcast.golive.net", qos: .userInitiated)

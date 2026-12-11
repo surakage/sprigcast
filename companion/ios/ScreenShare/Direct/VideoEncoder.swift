@@ -31,6 +31,30 @@ final class VideoEncoder {
   private(set) var canvas: CGSize?
   /// Screen: never fill (that would cut off the top and bottom of the phone's screen), always fit.
   var neverCrop = false
+  /// Go Live On Phone, Camera: a small BGRA copy of each picture exactly as it goes out (blurred sides and all), for
+  /// the phone's own preview, so the phone shows what viewers see. Called on the encoder's queue.
+  var onPreview: ((CVPixelBuffer) -> Void)?
+  private var previewPool: CVPixelBufferPool?
+  private var previewPoolSize: CGSize = .zero
+
+  private func previewBuffer(_ want: CGSize) -> CVPixelBuffer? {
+    if previewPool == nil || previewPoolSize != want {
+      previewPool = nil
+      let attrs: [String: Any] = [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: Int(want.width), kCVPixelBufferHeightKey as String: Int(want.height),
+        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        kCVPixelBufferMetalCompatibilityKey as String: true,
+      ]
+      CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &previewPool)
+      previewPoolSize = want
+    }
+    guard let previewPool else { return nil }
+    var out: CVPixelBuffer?
+    CVPixelBufferPoolCreatePixelBuffer(nil, previewPool, &out)
+    return out
+  }
+
   /// Go Live On Phone, Screen: the empty sides around a fitted picture show a soft, dimmed, blurred copy of it
   /// instead of black bars (user 2026-12-11, same as Android).
   var blurBars = false
@@ -147,6 +171,15 @@ final class VideoEncoder {
     Self.tag709(out)  // before rendering: CoreImage converts to YCbCr with the buffer's own matrix
     context.render(image, to: out)
     last = out
+    if let onPreview, canvas != nil {
+      // the preview: at most 960 wide (the phone shows it small), same picture as the stream
+      let scale = min(1, 960 / want.width)
+      let small = CGSize(width: CGFloat(Int(want.width * scale) & ~1), height: CGFloat(Int(want.height * scale) & ~1))
+      if let p = previewBuffer(small) {
+        context.render(image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)), to: p)
+        onPreview(p)
+      }
+    }
     return submit(out, time: time)
   }
 
