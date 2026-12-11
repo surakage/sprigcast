@@ -132,7 +132,10 @@ enum _Mark { good, warn, bad, wait }
 
 /// Ready Check (golcheck): what's about to go live, and the checks before it does. A warning still lets you go.
 class ReadyCheck extends StatefulWidget {
-  const ReadyCheck({super.key, required this.setup, required this.live, this.model, this.check = true});
+  const ReadyCheck({super.key, required this.setup, required this.live, this.model, this.check = true, this.problem});
+
+  /// Why the last try didn't go live (the iPhone's sheet closed without starting).
+  final String? problem;
   final GoSetup setup;
   final PhoneLive live;
   final CompanionModel? model;
@@ -154,6 +157,7 @@ class ReadyCheckState extends State<ReadyCheck> {
   @override
   void initState() {
     super.initState();
+    problem = widget.problem;
     SystemChrome.setPreferredOrientations(_anyWay);
     const FlutterSecureStorage().read(key: 'screen.hidePopups').then((v) {
       if (mounted) setState(() => hidePopups = v == 'on');
@@ -277,7 +281,10 @@ class ReadyCheckState extends State<ReadyCheck> {
               : '${st.battery}% · ${st.charging ? 'Charging' : 'Not Charging'}',
         ),
       ],
-      if (s.source != 'camera') (hidePopups ? _Mark.good : _Mark.warn, 'Pop-ups', hidePopups ? 'Hidden' : 'Shown'),
+      if (s.source != 'camera' && !GoSetup.iPhone)
+        (hidePopups ? _Mark.good : _Mark.warn, 'Pop-ups', hidePopups ? 'Hidden' : 'Shown'),
+      // the iPhone's broadcast sheet starts with its Microphone off
+      if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, 'Microphone', 'Turn On in the Sheet'),
     ];
     return Scaffold(
       body: SafeArea(
@@ -552,6 +559,20 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     if (ownChat.on) chatLines = ownChat.lines.length;
     ownChat.stop();
     if (!mounted) return;
+    if (live.cancelled) {
+      // nothing went live: back to the Ready Check, saying why
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => ReadyCheck(
+            setup: widget.setup,
+            live: live,
+            model: widget.model,
+            problem: live.endedWhy ?? 'Screen sharing didn\'t start.',
+          ),
+        ),
+      );
+      return;
+    }
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
