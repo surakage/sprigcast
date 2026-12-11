@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
+import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
@@ -886,7 +887,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    TextSpan(text: l.text),
+                    ...chatPieces(l, size: 18),
                   ],
                 ),
                 maxLines: 2,
