@@ -18,6 +18,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../api/model.dart' show ChatLine, ChatPart;
 import '../log.dart';
+import 'extra_emotes.dart';
 
 const twitchEmote = 'https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0';
 const kickEmote = 'https://files.kick.com/emotes/{id}/fullsize';
@@ -33,9 +34,13 @@ final ownChat = OwnChat();
 
 /// The chat of a phone-only stream: Twitch, Kick and YouTube lines in one list, newest last.
 class OwnChat extends ChangeNotifier {
-  OwnChat({OpenSocket? socket, HttpClient Function()? http})
+  OwnChat({OpenSocket? socket, HttpClient Function()? http, ExtraEmotes? extras})
     : _socket = socket ?? ((u) => IOWebSocketChannel.connect(u, pingInterval: const Duration(minutes: 4))),
-      _http = http ?? HttpClient.new;
+      _http = http ?? HttpClient.new,
+      extras = extras ?? ExtraEmotes();
+
+  /// 7TV, BetterTTV and FrankerFaceZ emotes for each chat (user 2026-12-11: they showed as plain words).
+  final ExtraEmotes extras;
 
   final OpenSocket _socket;
   final HttpClient Function() _http;
@@ -66,6 +71,7 @@ class OwnChat extends ChangeNotifier {
       _readers.add(r);
       reading[e.key] = 'connecting';
       r.go();
+      extras.want(e.key); // the global lists now; a channel's own once its id shows up
     }
     if (_readers.isNotEmpty) {
       PhoneLog.add('own chat: reading ${_readers.map((r) => r.place).join(', ')}');
@@ -97,6 +103,10 @@ class OwnChat extends ChangeNotifier {
 
   void _add(ChatLine l) {
     if (l.id.isNotEmpty && lines.any((o) => o.platform == l.platform && o.id == l.id)) return;
+    // cheers: an event card for the pop-up, and the chat line with the cheer pictures (user 2026-12-11)
+    final bits = l.platform == 'twitch' && l.alert == 'cheer';
+    final parts = withExtras(l.text, l.parts, extras.of(l.platform), bits: bits);
+    if (!identical(parts, l.parts)) l = l.withParts(parts);
     lines.add(l);
     _count[l.platform] = (_count[l.platform] ?? 0) + 1;
     if (lines.length > keep) lines.removeRange(0, lines.length - keep);
@@ -161,8 +171,11 @@ abstract class _Reader {
     _tries++;
     chat._state(place, 'offline: $why');
     PhoneLog.add('own chat: $place $why, again in $wait s');
+    _timer?.cancel(); // a socket's error and done both land here: one try, not two
     _timer = Timer(Duration(seconds: wait), () {
-      if (_wanted) go();
+      if (!_wanted) return;
+      PhoneLog.add('own chat: $place trying again (try $_tries)');
+      go();
     });
   }
 }
@@ -215,22 +228,50 @@ class _Twitch extends _SocketReader {
   @override
   Uri get url => Uri.parse('wss://irc-ws.chat.twitch.tv:443');
 
+  Timer? _quiet;
+  DateTime _heard = DateTime.now();
+
   @override
   void opened(WebSocketChannel ws) {
+    // Twitch says PING about every 5 minutes: nothing at all for 7 means the socket died without telling us (the
+    // phone slept, Wi-Fi changed), so start again instead of waiting forever
+    _heard = DateTime.now();
+    _quiet?.cancel();
+    _quiet = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (DateTime.now().difference(_heard) > const Duration(minutes: 7)) _retry('went quiet');
+    });
     ws.sink.add('CAP REQ :twitch.tv/tags twitch.tv/commands');
     ws.sink.add('NICK justinfan${10000 + Random().nextInt(80000)}');
     ws.sink.add('JOIN #$name');
   }
 
   @override
+  void stop() {
+    _quiet?.cancel();
+    super.stop();
+  }
+
+  @override
+  void _retry(String why) {
+    _quiet?.cancel();
+    _close();
+    super._retry(why);
+  }
+
+  @override
   void frame(String text) {
+    _heard = DateTime.now();
     for (final raw in text.split('\r\n')) {
       if (raw.isEmpty) continue;
+      if (raw.contains(' ROOMSTATE ')) {
+        final room = _tags(raw)['room-id'] ?? '';
+        if (room.isNotEmpty) chat.extras.want('twitch', room);
+      }
       if (raw.startsWith('PING')) {
         _ws?.sink.add(raw.replaceFirst('PING', 'PONG'));
         continue;
       }
-      final l = twitchLine(raw);
+      final l = twitchLine(raw) ?? twitchEvent(raw);
       if (l != null) {
         _tries = 0;
         chat._add(l);
@@ -283,7 +324,10 @@ ChatLine? twitchLine(String raw) {
     }
   }
   final colour = tags['color'] ?? '';
+  final bits = int.tryParse(tags['bits'] ?? '') ?? 0;
   return ChatLine(
+    alert: bits > 0 ? 'cheer' : null,
+    amount: bits.toDouble(),
     platform: 'twitch',
     id: tags['id'] ?? '',
     user: (tags['display-name'] ?? '').isNotEmpty ? tags['display-name']! : m.group(1)!,
@@ -293,6 +337,44 @@ ChatLine? twitchLine(String raw) {
     action: action,
     first: tags['first-msg'] == '1',
     parts: partsAt(text, emotes),
+  );
+}
+
+/// A Twitch USERNOTICE (sub, resub, gifted subs, raid) -> an event line. Follows aren't in Twitch chat at all.
+@visibleForTesting
+ChatLine? twitchEvent(String raw) {
+  final m = RegExp(r'^@\S+ :\S+ USERNOTICE #\S+(?: :(.*))?$').firstMatch(raw);
+  if (m == null) return null;
+  final tags = _tags(raw);
+  final plan = tags['msg-param-sub-plan'] ?? '';
+  final tier = switch (plan) {
+    'Prime' => 'Prime',
+    '2000' => '2',
+    '3000' => '3',
+    _ => plan.isEmpty ? '' : '1',
+  };
+  int number(String key) => int.tryParse(tags[key] ?? '') ?? 0;
+  final (String alert, int amount) = switch (tags['msg-id']) {
+    'sub' => ('sub', 0),
+    'resub' => ('resub', number('msg-param-cumulative-months')),
+    'submysterygift' => ('gift', number('msg-param-mass-gift-count')),
+    // the single gifts that follow a mystery gift carry its id: the one "gifted 5" line is enough
+    'subgift' when (tags['msg-param-community-gift-id'] ?? '').isNotEmpty => ('', 0),
+    'subgift' => ('gift', 1),
+    'raid' => ('raid', number('msg-param-viewerCount')),
+    _ => ('', 0),
+  };
+  if (alert.isEmpty) return null;
+  final name = (tags['display-name'] ?? '').isNotEmpty ? tags['display-name']! : (tags['login'] ?? '');
+  return ChatLine(
+    platform: 'twitch',
+    id: tags['id'] ?? '',
+    user: name,
+    userId: tags['user-id'] ?? '',
+    text: m.group(1) ?? '',
+    alert: alert,
+    amount: amount.toDouble(),
+    tier: tier,
   );
 }
 
@@ -321,7 +403,9 @@ class _Kick extends _SocketReader {
       case 'error':
         chat._state('kick', 'offline: ${d['why'] ?? 'Kick said no'}');
       case 'event':
-        final l = kickLine('${d['event']}', d['data']);
+        final room = ((d['data'] as Map?)?['broadcaster'] as Map?)?['user_id'];
+        if (room != null) chat.extras.want('kick', '$room');
+        final l = kickLine('${d['event']}', d['data'], '${d['id'] ?? ''}');
         if (l != null) chat._add(l);
     }
   }
@@ -329,8 +413,9 @@ class _Kick extends _SocketReader {
 
 /// A Kick chat webhook (via the relay) -> a chat line; "[emote:123:name]" becomes the picture.
 @visibleForTesting
-ChatLine? kickLine(String event, Object? data) {
-  if (event != 'chat.message.sent' || data is! Map) return null;
+ChatLine? kickLine(String event, Object? data, [String relayId = '']) {
+  if (data is! Map) return null;
+  if (event != 'chat.message.sent') return kickEvent(event, data, relayId);
   final sender = data['sender'] as Map? ?? const {};
   final identity = sender['identity'] as Map? ?? const {};
   var out = '';
@@ -356,6 +441,51 @@ ChatLine? kickLine(String event, Object? data) {
     color: RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(colour) ? colourOf(colour) : null,
     parts: partsAt(out, emotes),
   );
+}
+
+/// A Kick event webhook (follow, sub, renewal, gifted subs, Kicks) -> an event line; null for anything else.
+@visibleForTesting
+ChatLine? kickEvent(String event, Map data, [String relayId = '']) {
+  (String, String) who(Object? person) {
+    if (person is! Map || person['is_anonymous'] == true) return ('', '');
+    return ('${person['username'] ?? ''}', '${person['user_id'] ?? ''}');
+  }
+
+  ChatLine line(String alert, (String, String) person, {num amount = 0, String text = '', String reward = ''}) =>
+      ChatLine(
+        platform: 'kick',
+        id: relayId.isNotEmpty ? relayId : '${data['id'] ?? data['message_id'] ?? ''}',
+        user: person.$1,
+        userId: person.$2,
+        text: text,
+        alert: alert,
+        amount: amount.toDouble(),
+        tier: alert == 'cheer' ? '' : '1',
+        reward: reward,
+      );
+  switch (event) {
+    case 'channel.followed':
+      final p = who(data['follower']);
+      return p.$1.isEmpty ? null : line('follow', p);
+    case 'channel.subscription.new':
+      return line('sub', who(data['subscriber']));
+    case 'channel.subscription.renewal':
+      return line('resub', who(data['subscriber']), amount: max(1, (data['duration'] as num?) ?? 0));
+    case 'channel.subscription.gifts':
+      return line('gift', who(data['gifter']), amount: max(1, (data['giftees'] as List?)?.length ?? 0));
+    case 'kicks.gifted':
+      final gift = data['gift'] is Map ? data['gift'] as Map : const {};
+      final n = (gift['amount'] as num?) ?? 0;
+      if (n <= 0) return null;
+      return line(
+        'cheer',
+        who(data['sender']),
+        amount: n,
+        text: '${gift['message'] ?? ''}',
+        reward: '${gift['name'] ?? ''}',
+      );
+  }
+  return null;
 }
 
 /// '#RRGGBB' -> the colour ChatLine keeps.
@@ -519,46 +649,103 @@ String? youtubeFirstContinuation(String page) {
   final lines = <ChatLine>[];
   for (final a in (chat['actions'] as List? ?? const []).whereType<Map>()) {
     final item = (a['addChatItemAction'] as Map?)?['item'] as Map?;
-    final body = item?['liveChatTextMessageRenderer'] ?? item?['liveChatPaidMessageRenderer'];
-    if (body is! Map) continue;
-    var text = '';
-    final emotes = <(int, int, String)>[];
-    for (final run in ((body['message'] as Map?)?['runs'] as List? ?? const []).whereType<Map>()) {
-      if (run['text'] is String) {
-        text += run['text'] as String;
-        continue;
-      }
-      final emoji = run['emoji'];
-      if (emoji is! Map) continue;
-      if (emoji['isCustomEmoji'] == true) {
-        final word = ((emoji['shortcuts'] as List?)?.firstOrNull ?? ':emoji:').toString();
-        final thumbs = (emoji['image'] as Map?)?['thumbnails'] as List? ?? const [];
-        final url = thumbs.isEmpty ? '' : '${(thumbs.first as Map?)?['url'] ?? ''}';
-        if (url.isNotEmpty) {
-          final s = text.runes.length;
-          emotes.add((s, s + word.runes.length - 1, url));
-        }
-        text += word;
-      } else {
-        text += '${emoji['emojiId'] ?? ''}'; // a normal emoji is just the character
-      }
+    if (item == null) continue;
+    final event = youtubeEvent(item);
+    if (event != null) {
+      lines.add(event);
+      continue;
     }
-    final paid = body['purchaseAmountText'];
-    final money = paid is Map ? '${paid['simpleText'] ?? ''}' : '';
-    final author = body['authorName'];
-    final user = (author is Map ? '${author['simpleText'] ?? ''}' : '').replaceFirst('@', '');
-    if (text.isEmpty && money.isEmpty) continue;
+    final body = item['liveChatTextMessageRenderer'];
+    if (body is! Map) continue;
+    final (text, emotes) = _youtubeRuns(body['message']);
+    final user = _simple(body['authorName']).replaceFirst('@', '');
+    if (text.isEmpty) continue;
     lines.add(
       ChatLine(
         platform: 'youtube',
         id: '${body['id'] ?? ''}',
         user: user.isEmpty ? 'someone' : user,
         userId: '${body['authorExternalChannelId'] ?? ''}',
-        text: money.isEmpty ? text : '$user sent $money${text.isEmpty ? '' : ': $text'}',
-        notice: money.isNotEmpty,
-        parts: money.isEmpty ? partsAt(text, emotes) : const [],
+        text: text,
+        parts: partsAt(text, emotes),
       ),
     );
   }
   return (lines, next, min(10, max(2, wait.round())));
+}
+
+/// A message's runs -> its words, and where custom emotes sit (start, end, url) in code points.
+(String, List<(int, int, String)>) _youtubeRuns(Object? message) {
+  var text = '';
+  final emotes = <(int, int, String)>[];
+  final runs = message is Map ? message['runs'] as List? ?? const [] : const [];
+  for (final run in runs.whereType<Map>()) {
+    if (run['text'] is String) {
+      text += run['text'] as String;
+      continue;
+    }
+    final emoji = run['emoji'];
+    if (emoji is! Map) continue;
+    if (emoji['isCustomEmoji'] == true) {
+      final word = ((emoji['shortcuts'] as List?)?.firstOrNull ?? ':emoji:').toString();
+      final thumbs = (emoji['image'] as Map?)?['thumbnails'] as List? ?? const [];
+      final url = thumbs.isEmpty ? '' : '${(thumbs.first as Map?)?['url'] ?? ''}';
+      if (url.isNotEmpty) {
+        final s = text.runes.length;
+        emotes.add((s, s + word.runes.length - 1, url));
+      }
+      text += word;
+    } else {
+      text += '${emoji['emojiId'] ?? ''}'; // a normal emoji is just the character
+    }
+  }
+  return (text, emotes);
+}
+
+/// {"simpleText": ...} or {"runs": [...]} -> plain words.
+String _simple(Object? v) {
+  if (v is! Map) return '';
+  if (v['simpleText'] is String) return v['simpleText'] as String;
+  return [for (final r in (v['runs'] as List? ?? const []).whereType<Map>()) '${r['text'] ?? ''}'].join();
+}
+
+/// A chat item that is a stream event (new member, member milestone, gifted memberships, Super Chat, Super Sticker)
+/// -> an event line; null for plain chat. Same reading as the PC's chat/youtube.py event_from_item.
+@visibleForTesting
+ChatLine? youtubeEvent(Map item) {
+  for (final MapEntry(:key, :value) in item.entries) {
+    if (value is! Map || value['id'] == null) continue;
+    final body = value;
+    final user = _simple(body['authorName']).replaceFirst('@', '');
+    ChatLine line(String alert, {String who = '', num amount = 0, String text = '', String money = ''}) => ChatLine(
+      platform: 'youtube',
+      id: '${body['id']}',
+      user: who.isNotEmpty ? who : user,
+      userId: '${body['authorExternalChannelId'] ?? ''}',
+      text: text,
+      alert: alert,
+      amount: amount.toDouble(),
+      tier: alert == 'cheer' ? '' : '1',
+      money: money,
+    );
+    num numberIn(String words) =>
+        num.tryParse(RegExp(r'[\d,]+(?:\.\d+)?').firstMatch(words)?.group(0)?.replaceAll(',', '') ?? '') ?? 0;
+    switch (key) {
+      case 'liveChatMembershipItemRenderer':
+        final milestone = _simple(body['headerPrimaryText']); // "Member for 6 months"
+        final (message, _) = _youtubeRuns(body['message']);
+        if (milestone.isEmpty) return line('sub', text: message);
+        final months = numberIn(milestone).round() * (milestone.toLowerCase().contains('year') ? 12 : 1);
+        return line('resub', amount: max(1, months), text: message);
+      case 'liveChatSponsorshipsGiftPurchaseAnnouncementRenderer':
+        final header = ((body['header'] as Map?)?['liveChatSponsorshipsHeaderRenderer'] as Map?) ?? const {};
+        final gifter = _simple(header['authorName']).replaceFirst('@', '');
+        return line('gift', who: gifter, amount: max(1, numberIn(_simple(header['primaryText'])).round()));
+      case 'liveChatPaidMessageRenderer' || 'liveChatPaidStickerRenderer':
+        final money = _simple(body['purchaseAmountText']);
+        final (message, _) = _youtubeRuns(body['message']);
+        return line('cheer', amount: max(1, numberIn(money).floor()), text: message, money: money);
+    }
+  }
+  return null;
 }

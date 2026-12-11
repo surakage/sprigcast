@@ -33,6 +33,7 @@ import io.flutter.view.TextureRegistry
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Go Live On Phone (user 2026-12-09/10): the phone streams by itself to up to 3 places (Twitch, YouTube, Kick, or a
@@ -126,6 +127,10 @@ object PhoneLive {
         calmSinceNs = baseNs
         lastDropped = 0
         weak = false
+        rung = 0
+        lighterOn = false
+        slowTicks = 0
+        wasLive = false
         mostKbps = 0
         sumKbps = 0
         kbpsSamples = 0
@@ -278,6 +283,40 @@ object PhoneLive {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (_: Exception) {}
         AppLog.i(TAG, "live: camera ${if (on) "paused" else "back"}")
+        if (on) {
+            pausedAt = System.currentTimeMillis()
+        } else if (source != "screen") {
+            // user 2026-12-11: after a long pause with the app in the background the camera came back frozen until
+            // a flip. Android takes the camera away from background apps (often with no callback we can trust), so
+            // a pause that lasted a while, or a camera we know is gone, opens it again (the same as a flip, same side).
+            val away = System.currentTimeMillis() - pausedAt
+            if (camera == null || session == null || away > 5_000) {
+                AppLog.i(TAG, "live: camera opened again after ${away / 1000} s paused (had camera ${camera != null}, session ${session != null})")
+                reopenCamera()
+            }
+        }
+    }
+
+    private var pausedAt = 0L
+
+    /** The app came back to the front: a camera that Android closed while we were away opens again. */
+    fun resumed() {
+        if (!running || source == "screen" || gl?.paused == true) return
+        if (camera == null || session == null) {
+            AppLog.i(TAG, "live: camera was closed while the app was away, opening it again")
+            reopenCamera()
+        }
+    }
+
+    @Synchronized
+    private fun reopenCamera() {
+        val app = appContext ?: return
+        if (!running) return
+        try { session?.close() } catch (_: Exception) {}
+        session = null
+        try { camera?.close() } catch (_: Exception) {}
+        camera = null
+        try { openCamera(app) } catch (e: Exception) { AppLog.w(TAG, "live: camera not opened again: $e") }
     }
 
     @Synchronized
@@ -295,7 +334,8 @@ object PhoneLive {
     /** Battery Saver or heat (PhoneWatch): a lighter stream while it lasts. */
     fun lighter(on: Boolean) {
         if (!running) return
-        setKbps(if (on) max(targetKbps * 6 / 10, 1200) else targetKbps)
+        lighterOn = on
+        applyRung()
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
@@ -370,6 +410,49 @@ object PhoneLive {
     }
 
     private fun ms(us: Long): Int = max(0L, (us * 1000 - baseNs) / 1_000_000).toInt()
+
+    // Network rungs --------------------------------------------------------------------------------------------
+
+    private const val RUNGS = 4
+    private var rung = 0
+    private var lighterOn = false
+    private var slowTicks = 0
+    private var wasLive = false
+
+    /** A rung's (picture scale, kbps): the chosen quality, 70% of it, 480p at 1.5 Mbps, 360p at 0.8 Mbps (each
+     *  never above the rung before it). The picture scale draws the stream smaller and fills the encoder from that,
+     *  so the places keep one size (no new stream header, nothing for a player to trip on) while the encoder spends
+     *  its bits on a softer picture, which looks far better than blocky 720p at the same rate. */
+    private fun rungOf(r: Int): Pair<Float, Int> {
+        val short = min(width, height).toFloat()
+        return when (r) {
+            0 -> 1f to targetKbps
+            1 -> 1f to targetKbps * 7 / 10
+            2 -> min(1f, 480f / short) to min(targetKbps * 7 / 10, 1500)
+            else -> min(1f, 360f / short) to min(targetKbps * 7 / 10, 800)
+        }
+    }
+
+    private fun applyRung() {
+        val (scale, rate) = rungOf(rung)
+        // Battery Saver or heat caps the rate too (the lighter of the two wins)
+        setKbps(if (lighterOn) min(rate, max(targetKbps * 6 / 10, 1200)) else rate)
+        gl?.streamScale = scale
+    }
+
+    private fun rungLabel(r: Int): String {
+        val (scale, rate) = rungOf(r)
+        return "${(min(width, height) * scale).roundToInt()}p ${"%.1f".format(rate / 1000.0)} Mbps"
+    }
+
+    private fun stepTo(next: Int, now: Long, why: String, behind: Long) {
+        val up = next < rung
+        rung = next
+        lastStepNs = now
+        applyRung()
+        AppLog.i(TAG, "live: network rung $next of ${RUNGS - 1}: ${rungLabel(next)} ($why, behind $behind ms, sending $kbps kbps)")
+        onEvent?.invoke("stepdown", mapOf("kbps" to kbps, "up" to up, "label" to rungLabel(next), "why" to why))
+    }
 
     private fun setKbps(next: Int) {
         kbps = next
@@ -550,6 +633,7 @@ object PhoneLive {
             }
 
             override fun onDisconnected(device: CameraDevice) {
+                AppLog.i(TAG, "live: camera taken away (app in the background or another app wants it)")
                 device.close()
                 if (camera === device) camera = null
             }
@@ -823,20 +907,22 @@ object PhoneLive {
                 lastFrames = frames
                 val dropped = outs.sumOf { it.dropped }
                 val behind = outs.maxOfOrNull { it.behindMs() } ?: 0
-                if (dropped > lastDropped) {
-                    calmSinceNs = now
-                    if (now - lastStepNs > 4_000_000_000L && kbps > targetKbps * 4 / 10) {
-                        val next = max(kbps * 3 / 4, targetKbps * 4 / 10)
-                        setKbps(next)
-                        lastStepNs = now
-                        onEvent?.invoke("stepdown", mapOf(
-                            "kbps" to next,
-                            "words" to "Upload is slow: quality lowered to ${"%.1f".format(next / 1000.0)} Mbps.",
-                        ))
-                    }
-                } else if (kbps < targetKbps && now - calmSinceNs > 30_000_000_000L && now - lastStepNs > 30_000_000_000L) {
-                    setKbps(min(targetKbps, kbps * 11 / 10))
-                    lastStepNs = now
+                // user 2026-12-11 (mobile data, dead zones): step down a rung as soon as the upload backs up (not
+                // only once frames are lost), in rungs that also lower the picture (720p -> 480p -> 360p), and climb
+                // back one rung at a time once the network has been calm for 15 s
+                val placesDown = outs.any { it.state == "retrying" || it.state == "connecting" }
+                if (outs.any { it.state == "live" }) wasLive = true
+                slowTicks = if (behind > 700) slowTicks + 1 else 0
+                val struggling = dropped > lastDropped || slowTicks >= 2
+                if (struggling || (placesDown && wasLive)) calmSinceNs = now
+                if (placesDown && wasLive && rung < RUNGS - 1) {
+                    // the signal dropped out: come back on the lightest rung, then climb
+                    stepTo(RUNGS - 1, now, "lost the connection", behind)
+                } else if (struggling && rung < RUNGS - 1 && now - lastStepNs > 3_000_000_000L) {
+                    stepTo(rung + 1, now, if (dropped > lastDropped) "frames dropped" else "upload ${behind} ms behind", behind)
+                } else if (!struggling && !placesDown && rung > 0 && behind < 300 &&
+                    now - calmSinceNs > 15_000_000_000L && now - lastStepNs > 15_000_000_000L) {
+                    stepTo(rung - 1, now, "network calm", behind)
                 }
                 weak = now - calmSinceNs < 10_000_000_000L || behind > 1000
                 lastDropped = dropped

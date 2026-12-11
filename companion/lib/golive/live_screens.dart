@@ -1,7 +1,7 @@
 // Go Live On Phone screens (Petal companion-ui-4): Ready Check, the live screen (upright and sideways), Hold to End,
 // and Stream Ended.
 import 'dart:async';
-import 'dart:math' show max, pi;
+import 'dart:math' show max, min, pi;
 
 import 'package:flutter/services.dart' show DeviceOrientation, HapticFeedback, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -15,6 +15,7 @@ import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'net_check.dart';
+import '../ui/event_look.dart';
 import 'own_chat.dart';
 import 'phone_live.dart';
 import 'setup.dart';
@@ -527,10 +528,52 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
     ownChat.addListener(_own);
+    for (final l in _feed) {
+      if (l.isEvent) _seenEvents.add(_eventKey(l)); // only new events pop up
+    }
   }
 
   void _own() {
+    _lookForEvents();
     if (mounted) setState(() {});
+  }
+
+  /// The chat on screen: the phone's own reading, else the linked PC's.
+  List<ChatLine> get _feed => ownChat.on ? ownChat.lines : (widget.model?.chat ?? const []);
+
+  // Event pop-up (user 2026-12-11: "a basic popup on screen showing that an event was triggered") -------------
+
+  final _seenEvents = <String>{};
+  final _waiting = <ChatLine>[];
+  ChatLine? popup;
+  Timer? _popTimer;
+
+  String _eventKey(ChatLine l) => '${l.platform}|${l.id}|${l.alert}|${l.user}|${l.amount}';
+
+  void _lookForEvents() {
+    final fresh = <ChatLine>[];
+    final feed = _feed;
+    for (var i = feed.length - 1; i >= max(0, feed.length - 20); i--) {
+      final l = feed[i];
+      if (l.isEvent && _seenEvents.add(_eventKey(l))) fresh.insert(0, l);
+    }
+    if (fresh.isEmpty) return;
+    _waiting.addAll(fresh);
+    if (_waiting.length > 5) _waiting.removeRange(0, _waiting.length - 5); // a flood shows its last few
+    if (popup == null) _nextPopup();
+  }
+
+  void _nextPopup() {
+    _popTimer?.cancel();
+    if (_waiting.isEmpty) {
+      popup = null;
+      return;
+    }
+    popup = _waiting.removeAt(0);
+    HapticFeedback.lightImpact();
+    _popTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(_nextPopup);
+    });
   }
 
   void _counts() {
@@ -539,12 +582,18 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     mostViewers = max(mostViewers, m.viewers ?? 0);
     if (m.chat.length > _chatSeen) chatLines += m.chat.length - _chatSeen;
     _chatSeen = m.chat.length;
+    if (!ownChat.on) {
+      final had = popup;
+      _lookForEvents();
+      if (mounted && popup != had) setState(() {});
+    }
   }
 
   @override
   void dispose() {
     widget.model?.removeListener(_counts);
     ownChat.removeListener(_own);
+    _popTimer?.cancel();
     _endSub?.cancel();
     hold.dispose();
     super.dispose();
@@ -639,7 +688,31 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                         child: _buttons(sideways),
                       ),
                       if (chatOn && _hasChat)
-                        Positioned(left: 0, right: sideways ? 380 : 76, bottom: sideways ? 8 : 74, child: _chat()),
+                        Positioned(
+                          left: 0,
+                          right: sideways ? 380 : 76,
+                          bottom: sideways ? 8 : 74,
+                          child: _chat(sideways),
+                        ),
+                      Positioned(
+                        left: 0,
+                        right: sideways ? 90 : 70,
+                        top: sideways ? 48 : 96,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              transitionBuilder: (child, a) => FadeTransition(
+                                opacity: a,
+                                child: ScaleTransition(scale: Tween(begin: 0.9, end: 1.0).animate(a), child: child),
+                              ),
+                              child: popup == null
+                                  ? const SizedBox.shrink()
+                                  : KeyedSubtree(key: ValueKey(_eventKey(popup!)), child: _eventPopup(popup!)),
+                            ),
+                          ),
+                        ),
+                      ),
                       Positioned(
                         left: sideways ? null : 0,
                         right: sideways ? 90 : 0,
@@ -919,37 +992,120 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     );
   }
 
-  /// The last 3 chat lines: the phone's own reading, else the linked PC's.
-  Widget _chat() {
-    final lines = (ownChat.on ? ownChat.lines : widget.model!.chat).where((l) => !l.isEvent).toList();
-    final last = lines.length > 3 ? lines.sublist(lines.length - 3) : lines;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final l in last)
-          Padding(
-            padding: EdgeInsets.only(top: 5),
-            child: _chip(
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '${l.user} ',
-                      style: TextStyle(
-                        color: readable(l.color ?? Canopy.chat.fill, Colors.black),
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    ...chatPieces(l, size: 18),
-                  ],
-                ),
-                // the whole message (user 2026-12-10: long ones were cut with "…")
-                style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
-              ),
+  /// Chat over the picture, newest at the bottom; drag it to read back (user 2026-12-11: it couldn't scroll).
+  /// Stream events show as small coloured cards in it.
+  Widget _chat(bool sideways) {
+    final lines = _feed;
+    final count = min(lines.length, OwnChat.keep);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: sideways ? 150 : 220),
+      child: ShaderMask(
+        // the oldest lines fade out at the top instead of being cut
+        shaderCallback: (r) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.white],
+          stops: [0, 0.12],
+        ).createShader(r),
+        blendMode: BlendMode.dstIn,
+        child: ListView.builder(
+          key: const Key('liveChatList'),
+          reverse: true,
+          shrinkWrap: true,
+          padding: EdgeInsets.only(top: 18),
+          itemCount: count,
+          itemBuilder: (context, i) {
+            final l = lines[lines.length - 1 - i];
+            return Padding(
+              padding: EdgeInsets.only(top: 5),
+              child: Align(alignment: Alignment.centerLeft, child: l.isEvent ? _eventChip(l) : _chatChip(l)),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _chatChip(ChatLine l) => _chip(
+    Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '${l.user} ',
+            style: TextStyle(color: readable(l.color ?? Canopy.chat.fill, Colors.black), fontWeight: FontWeight.w800),
+          ),
+          ...chatPieces(l, size: 18),
+        ],
+      ),
+      // the whole message (user 2026-12-10: long ones were cut with "…")
+      style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+    ),
+  );
+
+  /// An event in the chat: its job colour, icon and one line.
+  Widget _eventChip(ChatLine l) {
+    final (:colours, :icon, :title, :more) = eventLook(l);
+    return _chip(
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: Colors.white),
+          SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              more.isEmpty ? title : '$title · $more',
+              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w800),
             ),
           ),
-      ],
+        ],
+      ),
+      fill: colours.$1.withValues(alpha: 0.85),
+    );
+  }
+
+  /// The pop-up for a new event: big enough to notice, gone after 4 s.
+  Widget _eventPopup(ChatLine l) {
+    final (:colours, :icon, :title, :more) = eventLook(l);
+    final (fill, edge) = colours;
+    return Container(
+      key: const Key('eventPopup'),
+      constraints: BoxConstraints(maxWidth: 340),
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: edge, width: 2),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 30, color: Colors.white),
+          SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
+                ),
+                Text(
+                  [if (more.isNotEmpty) more, 'on ${Canopy.platformName(l.platform)}'].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

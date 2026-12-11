@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_look.dart';
+import 'event_look.dart';
 import 'theme.dart';
 
 class ChatTab extends StatefulWidget {
@@ -997,35 +998,7 @@ class _EventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final who = line.user.isEmpty ? 'Someone' : _short(line.user);
-    final n = line.amount;
-    final whole = n == n.roundToDouble() ? '${n.round()}' : '$n';
-    final tier = line.tier.isEmpty ? '' : ' · ${line.tier.startsWith('Tier') ? line.tier : 'Tier ${line.tier}'}';
-    final (colours, icon, title, more) = switch (line.alert) {
-      'follow' => (Canopy.follow, Icons.favorite_rounded, '$who followed', ''),
-      'sub' => (Canopy.sub, Icons.star_rounded, '$who subscribed$tier', line.text),
-      'resub' => (
-        Canopy.sub,
-        Icons.star_rounded,
-        '$who subscribed$tier',
-        [if (n > 0) '$whole months', if (line.text.isNotEmpty) '"${line.text}"'].join(' · '),
-      ),
-      'gift' => (Canopy.sub, Icons.redeem_rounded, '$who gifted ${n > 0 ? whole : 'a'} sub${n == 1 ? '' : 's'}', ''),
-      'raid' => (Canopy.raid, Icons.groups_rounded, '$who raided with $whole', ''),
-      'redeem' => (
-        Canopy.cheer,
-        Icons.auto_awesome_rounded,
-        '$who redeemed ${line.reward.isEmpty ? 'a reward' : line.reward}',
-        line.text,
-      ),
-      _ when line.money.isNotEmpty => (Canopy.tip, Icons.card_giftcard_rounded, '$who tipped ${line.money}', line.text),
-      _ => (
-        Canopy.cheer,
-        Icons.diamond_outlined,
-        '$who cheered $whole ${line.platform == 'kick' ? 'Kicks' : 'bits'}',
-        line.text,
-      ),
-    };
+    final (:colours, :icon, :title, :more) = eventLook(line);
     final (fill, edge) = colours;
     return Semantics(
       label: [title, if (more.isNotEmpty) more, 'on ${Canopy.platformName(line.platform)}'].join(', '),

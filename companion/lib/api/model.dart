@@ -110,6 +110,26 @@ class ChatLine {
 
   bool get isEvent => alert != null;
 
+  /// The same line with other pieces (extra emotes and cheer pictures marked).
+  ChatLine withParts(List<ChatPart> next) => ChatLine(
+    platform: platform,
+    id: id,
+    user: user,
+    userId: userId,
+    text: text,
+    color: color,
+    action: action,
+    notice: notice,
+    first: first,
+    parts: next,
+    badges: badges,
+    alert: alert,
+    amount: amount,
+    tier: tier,
+    money: money,
+    reward: reward,
+  );
+
   static Color? _color(Object? hex) {
     if (hex is! String) return null;
     final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(hex.trim());
