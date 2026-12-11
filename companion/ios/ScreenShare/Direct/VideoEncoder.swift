@@ -27,7 +27,10 @@ final class VideoEncoder {
   private let fps: Int
   /// Go Live On Phone: every picture is this size whatever way the phone is held; the picture fills it when the
   /// shapes nearly match, else fits inside with dark bars (a turn never changes the stream's size).
-  private let canvas: CGSize?
+  /// Screen sets it from its first picture (see [shapeCanvas]) so the stream has the phone's own shape.
+  private(set) var canvas: CGSize?
+  /// Screen: never fill (that would cut off the top and bottom of the phone's screen), always fit.
+  var neverCrop = false
 
   init(longSide: CGFloat = 1920, bitrate: Int = 6_000_000, hevc: Bool = false, fps: Int = 30, canvas: CGSize? = nil) {
     self.longSide = longSide
@@ -35,6 +38,18 @@ final class VideoEncoder {
     self.fps = max(15, min(60, fps))
     self.canvas = canvas.map { CGSize(width: CGFloat(Int($0.width) & ~1), height: CGFloat(Int($0.height) & ~1)) }
     self.bitrate = hevc ? bitrate * 6 / 10 : bitrate
+  }
+
+  /// Screen, before the first picture: the canvas takes the shape of the screen as it is held (same long side as
+  /// asked), so the whole screen shows with no bars. Later turns fit inside it.
+  func shapeCanvas(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+    guard let asked = canvas, size == .zero else { return }
+    var w = CGFloat(CVPixelBufferGetWidth(pixels)), h = CGFloat(CVPixelBufferGetHeight(pixels))
+    if Self.upright(orientation).rawValue >= 5 { swap(&w, &h) }  // .left/.right kinds: the picture turns a quarter
+    guard w > 0, h > 0 else { return }
+    let long = max(asked.width, asked.height)
+    let shaped = w >= h ? CGSize(width: long, height: long * h / w) : CGSize(width: long * w / h, height: long)
+    canvas = CGSize(width: CGFloat(Int(shaped.width) & ~1), height: CGFloat(Int(shaped.height) & ~1))
   }
 
   deinit { close() }
@@ -73,7 +88,7 @@ final class VideoEncoder {
     let want: CGSize
     if let canvas {
       want = canvas
-      let fill = abs(full.width / full.height - canvas.width / canvas.height) < 0.1
+      let fill = abs(full.width / full.height - canvas.width / canvas.height) < (neverCrop ? 0.01 : 0.1)
       let fit = fill
         ? max(canvas.width / full.width, canvas.height / full.height)
         : min(canvas.width / full.width, canvas.height / full.height)
