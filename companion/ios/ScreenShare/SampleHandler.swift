@@ -21,6 +21,7 @@ private let longSide: CGFloat = 1280
 private let minGap: TimeInterval = 1.0 / 30.0
 private let idleGap: TimeInterval = 0.5 // resend the last frame this often while the screen stays still
 private let turnSettle: TimeInterval = 0.5 // after the phone turns, wait this long for iOS's rotation to finish
+private let directTurnSettle: TimeInterval = 0.3 // the same for the direct stream
 
 /// A small rolling log in the App Group folder ("screen-share.log"), so the app can read it and send it to
 /// SprigCast or a report (channel sprigcast/logs). Kept under 256 KB: the older half goes when it's full.
@@ -66,15 +67,86 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private var last: TimeInterval = 0
   private var orientation: UInt32?
   private var turnedAt: TimeInterval = -1
+  private var memoryWatch: DispatchSourceMemoryPressure?
   private var lastFrame: Data? // only touched on [queue]
   private var lastSent: TimeInterval = 0 // only touched on [queue]
   private var idle: DispatchSourceTimer?
   // counts for the log, summed every 10 s (sent/resent only on [queue]; seen/skipped on ReplayKit's thread)
   private var seen = 0, skipped = 0, sent = 0, resent = 0, size = ""
   private var summaryAt: TimeInterval = 0
+  private var direct: DirectStream?  // straight to SprigCast's engine (Direct/), when the app saved a direct link
+  private var live: PhoneLiveStream?  // Go Live On Phone (Direct/PhoneLiveStream.swift), when the app saved a plan
+
+  /// The app's Stop button posts this Darwin notification; the extension then ends the broadcast.
+  static let stopName = "com.slothbloom.sprigcast.stopScreenShare" as CFString
+
+  /// What the app's Screen tab shows (channel sprigcast/share "status"): "live" or "ended", and why.
+  /// forget = SprigCast no longer knows the saved link: the app drops it and asks to link again.
+  private func report(_ state: String, _ note: String = "", forget: Bool = false) {
+    UserDefaults(suiteName: appGroup)?.set(
+      ["state": state, "note": note, "forget": forget, "at": Date().timeIntervalSince1970],
+      forKey: "screenShareState")
+  }
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+    if let plan = PhoneLivePlan.take(group: appGroup) {
+      return startLive(plan)
+    }
     ShareLog.write("started")
+    report("live")
+    let center = CFNotificationCenterGetDarwinNotifyCenter()
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let me = Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue()
+        ShareLog.write("stopped from the app")
+        me.direct?.stop()
+        me.report("ended", "Stopped from the SprigCast app.")
+        me.finish("Stopped from the SprigCast app.")
+      }, Self.stopName, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.keyframeNow()
+      }, "com.slothbloom.sprigcast.keyframe" as CFString, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let on = UserDefaults(suiteName: appGroup)?.bool(forKey: "screenPaused") ?? false
+        Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.setPaused(on)
+      }, "com.slothbloom.sprigcast.pause" as CFString, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let ms = UserDefaults(suiteName: appGroup)?.integer(forKey: "directBehindMs") ?? 0
+        Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue().direct?.health(behindMs: ms)
+      }, "com.slothbloom.sprigcast.health" as CFString, nil, .deliverImmediately)
+    // iOS ends a broadcast that grows past its memory limit without calling broadcastFinished: log the warnings
+    let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    pressure.setEventHandler { [weak pressure] in
+      let level = pressure?.data.contains(.critical) == true ? "critical" : "warning"
+      ShareLog.write(String(format: "memory %@: %.0f MB in use", level, DirectStream.footprintMB()))
+    }
+    pressure.resume()
+    memoryWatch = pressure
+    if let link = DirectLink.load(group: appGroup) {
+      let stream = DirectStream(link: link)
+      stream.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
+      // the phone's sound level for the app's meter: App Group value + a Darwin note (the app passes it to Dart)
+      stream.onLevel = { level in
+        UserDefaults(suiteName: appGroup)?.set(level, forKey: "screenLevel")
+        CFNotificationCenterPostNotification(
+          CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("com.slothbloom.sprigcast.level" as CFString),
+          nil, nil, true)
+      }
+      direct = stream
+      stream.start()
+      return
+    }
     guard connect() else {
       ShareLog.write("couldn't reach the app's socket (Screen tab not sharing?)")
       finish("Open SprigCast's Screen tab and tap Share My Screen first.")
@@ -88,7 +160,18 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func broadcastFinished() {
+    if let live {
+      ShareLog.write("go live: finished by the user")
+      self.live = nil
+      endLive(live, why: "Screen sharing stopped, so the stream ended.")
+      return
+    }
     ShareLog.write("finished by the user")
+    report("ended", "Stopped.")
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
+    direct?.stop()
+    direct = nil
     idle?.cancel()
     idle = nil
     queue.sync { closeSocket() }
@@ -132,7 +215,32 @@ final class SampleHandler: RPBroadcastSampleHandler {
   }
 
   override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
-    guard sampleBufferType == .video, socket >= 0 else { return }
+    if let live {
+      switch sampleBufferType {
+      case .audioApp: live.sound(sampleBuffer)
+      case .audioMic: live.mic(sampleBuffer)
+      case .video:
+        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let orientation = Self.orientation(of: sampleBuffer)
+        if let before = self.orientation, before != orientation {
+          turnedAt = now
+          ShareLog.write("go live: the phone turned (orientation \(before) -> \(orientation))")
+        }
+        self.orientation = orientation
+        if now - turnedAt < directTurnSettle { return }  // half-turned frames: the last picture is held
+        live.picture(
+          pixels, orientation: CGImagePropertyOrientation(rawValue: orientation) ?? .up,
+          time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds)
+      @unknown default: break
+      }
+      return
+    }
+    if let direct, sampleBufferType == .audioApp {
+      direct.sound(sampleBuffer)
+      return
+    }
+    guard sampleBufferType == .video, socket >= 0 || direct != nil else { return }
     let now = ProcessInfo.processInfo.systemUptime
     seen += 1
     guard now - last >= minGap, !busy, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
@@ -147,11 +255,18 @@ final class SampleHandler: RPBroadcastSampleHandler {
       ShareLog.write("the phone turned (orientation \(before) -> \(orientation))")
     }
     self.orientation = orientation
-    if now - turnedAt < turnSettle {
+    // the direct stream turns each frame upright itself and SprigCast refits on the first new-size frame, so a
+    // shorter hold is enough there (iOS's rotation animation is about 0.3 s)
+    if now - turnedAt < (direct != nil ? directTurnSettle : turnSettle) {
       skipped += 1
       return
     }
     last = now
+    if let direct {
+      let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+      direct.screen(pixels, orientation: CGImagePropertyOrientation(rawValue: orientation) ?? .up, time: time)
+      return
+    }
     busy = true
     queue.async { [weak self] in
       guard let self else { return }
@@ -162,6 +277,82 @@ final class SampleHandler: RPBroadcastSampleHandler {
       self.deliver(frame)
       self.summarize()
     }
+  }
+
+  // MARK: Go Live On Phone
+
+  private func startLive(_ plan: PhoneLivePlan) {
+    ShareLog.write("go live: started (screen)")
+    PhoneLiveBridge.running = true
+    let stream = PhoneLiveStream(plan: plan, kind: "screen")
+    stream.onEvent = { [weak self] event in
+      PhoneLiveBridge.post(event)
+      if event["type"] as? String == "ended" {
+        // every place turned the stream away: end the broadcast too
+        DispatchQueue.main.async {
+          guard let self, self.live === stream else { return }
+          self.live = nil
+          PhoneLiveBridge.running = false
+          self.stopObserving()
+          self.finishBroadcastWithError(
+            NSError(domain: "SprigCast", code: 2, userInfo: [NSLocalizedFailureReasonErrorKey: event["why"] as? String ?? "Stopped."]))
+        }
+      }
+    }
+    live = stream
+    let control = PhoneLiveBridge.control()
+    if control["mute"] as? Bool == true { stream.setMuted(true) }
+    if control["pause"] as? Bool == true { stream.setPaused(true) }
+    let center = CFNotificationCenterGetDarwinNotifyCenter()
+    let me = Unmanaged.passUnretained(self).toOpaque()
+    CFNotificationCenterAddObserver(
+      center, me,
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let handler = Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue()
+        DispatchQueue.main.async {
+          guard let live = handler.live else { return }
+          ShareLog.write("go live: stopped from the app")
+          handler.live = nil
+          handler.endLive(live, why: "Stopped.")
+          handler.finishBroadcastWithError(
+            NSError(domain: "SprigCast", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: "Your stream ended."]))
+        }
+      }, PhoneLiveBridge.stopNote as CFString, nil, .deliverImmediately)
+    CFNotificationCenterAddObserver(
+      center, me,
+      { _, observer, _, _, _ in
+        guard let observer else { return }
+        let handler = Unmanaged<SampleHandler>.fromOpaque(observer).takeUnretainedValue()
+        let control = PhoneLiveBridge.control()
+        handler.live?.setMuted(control["mute"] as? Bool ?? false)
+        handler.live?.setPaused(control["pause"] as? Bool ?? false)
+      }, PhoneLiveBridge.controlNote as CFString, nil, .deliverImmediately)
+    guard stream.start() else {
+      live = nil
+      PhoneLiveBridge.running = false
+      PhoneLiveBridge.post(["type": "ended", "why": "None of the places has a usable server address."])
+      stopObserving()
+      finishBroadcastWithError(
+        NSError(domain: "SprigCast", code: 2, userInfo: [NSLocalizedFailureReasonErrorKey: "No place to stream to."]))
+      return
+    }
+  }
+
+  /// The stream ends (user stopped the broadcast, or the app's Stop): Dart gets "ended" with the summary.
+  private func endLive(_ stream: PhoneLiveStream, why: String) {
+    var summary = stream.stop()
+    summary["type"] = "ended"
+    summary["why"] = why
+    PhoneLiveBridge.post(summary)
+    PhoneLiveBridge.running = false
+    PhoneLiveBridge.clearControl()
+    stopObserving()
+  }
+
+  private func stopObserving() {
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
   }
 
   // MARK: Frames
@@ -255,7 +446,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
     socket = -1
   }
 
-  private func finish(_ why: String) {
+  private func finish(_ why: String, forget: Bool = false) {
+    if forget {
+      // the next Start must not try the dead link again: the app links afresh (or falls back to WebRTC)
+      ShareLog.write("SprigCast doesn't know this link any more; forgetting it")
+      DirectLink.forget(group: appGroup)
+    }
+    report("ended", why, forget: forget)
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
     finishBroadcastWithError(
       NSError(domain: "SprigCast", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: why]))
   }

@@ -1,0 +1,615 @@
+// SprigCast Companion: Go Live On Phone on iPhone. The phone streams by itself to up to 3 places (Twitch,
+// YouTube, Kick or a custom server) with the streamer's own keys: no SprigCast PC, no relay server.
+//
+// One H.264 encode and one AAC encode, shared by every place (one RTMPPublisher each). The picture is always the
+// size picked (e.g. 1280x720), whatever way the phone is held: it fills when the shapes match, else fits with
+// dark bars, so a turn never changes the stream. Used by the app for Camera (PhoneLiveChannel.swift) and by the
+// ScreenShare extension for Screen (SampleHandler.swift); iOS can't film the camera from the extension, so there
+// is no Both on iPhone.
+//
+// Accurate words (project rule): "weak" and a lower quality only when a place really drops pictures; quality
+// steps back up after 30 calm seconds. A hot phone steps down too, and says so.
+import CoreImage
+import CoreMedia
+import Foundation
+import Network
+import UIKit
+
+/// What Dart's "start" asked for. The Screen mode hands it to the extension through the App Group.
+struct PhoneLivePlan {
+  static let fileName = "phone-live.json"
+  let width: Int
+  let height: Int
+  let fps: Int
+  let kbps: Int
+  let mic: Bool
+  let places: [(name: String, server: String, key: String)]
+  let raw: [String: Any]
+
+  init?(_ args: [String: Any]) {
+    let list = (args["places"] as? [[String: Any]] ?? []).compactMap { p -> (String, String, String)? in
+      guard let server = p["server"] as? String, let key = p["key"] as? String, !server.isEmpty, !key.isEmpty
+      else { return nil }
+      return ((p["name"] as? String) ?? "Place", server, key)
+    }
+    guard !list.isEmpty else { return nil }
+    width = max(320, min(1920, (args["width"] as? Int) ?? 1280))
+    height = max(320, min(1920, (args["height"] as? Int) ?? 720))
+    fps = max(15, min(60, (args["fps"] as? Int) ?? 30))
+    kbps = max(500, min(9000, (args["kbps"] as? Int) ?? 4500))
+    mic = (args["mic"] as? Bool) ?? true
+    places = Array(list.prefix(3))
+    raw = args
+  }
+
+  static func file(group: String) -> URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent(fileName)
+  }
+
+  /// The app saves the plan for the extension (stream keys in it: only in the App Group, read once, then gone).
+  func save(group: String) -> Bool {
+    var out = raw
+    out["at"] = Date().timeIntervalSince1970
+    guard let url = Self.file(group: group), let data = try? JSONSerialization.data(withJSONObject: out) else {
+      return false
+    }
+    return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+  }
+
+  /// The extension takes the plan (and deletes the file). Older than 2 minutes = a leftover: ignored.
+  static func take(group: String) -> PhoneLivePlan? {
+    guard let url = file(group: group), let data = try? Data(contentsOf: url) else { return nil }
+    try? FileManager.default.removeItem(at: url)
+    guard let args = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let at = args["at"] as? Double, Date().timeIntervalSince1970 - at < 120
+    else { return nil }
+    return PhoneLivePlan(args)
+  }
+
+  static func clear(group: String) {
+    if let url = file(group: group) { try? FileManager.default.removeItem(at: url) }
+  }
+}
+
+final class PhoneLiveStream {
+  /// Events for Dart: {type: "place"|"stats"|"stepdown"|"ended"|"level", ...} (shapes in companion/lib/golive/phone_live.dart).
+  var onEvent: (([String: Any]) -> Void)?
+
+  let plan: PhoneLivePlan
+  private let kind: String  // "camera" or "screen"
+  private let video: VideoEncoder
+  /// Camera: the picture as it goes out, for the phone's preview (see [VideoEncoder.onPreview]).
+  var onPreview: ((CVPixelBuffer) -> Void)? {
+    get { video.onPreview }
+    set { video.onPreview = newValue }
+  }
+  private let audio = AudioEncoder()
+  private var outs: [RTMPPublisher] = []
+  private let net = DispatchQueue(label: "sprigcast.golive.net", qos: .userInitiated)
+  private let work = DispatchQueue(label: "sprigcast.golive.work", qos: .userInitiated)
+  private var timer: DispatchSourceTimer?
+  private let lock = NSLock()  // zero, config, numbers read by stop()
+  private var zero: Double?
+  private var config: Data?
+  private var muted = false
+  private var paused = false
+  private var ended = false
+  // pictures (on [work] unless said)
+  private var busyEncoding = false  // set on the caller's thread
+  private var lastFrameTime: Double = 0  // caller's thread
+  private var lastVideo: Double = 0  // uptime of the last picture handed to the encoder
+  private var lastTime: Double = 0  // its time
+  // numbers (on [work]; summary under [lock])
+  private let startedAt = Date()
+  private var tick = 0
+  private var kbps: Int
+  private var lastSent = 0
+  private var lastDropped = 0
+  private var lastStep = ProcessInfo.processInfo.systemUptime
+  private var calmSince = ProcessInfo.processInfo.systemUptime
+  private var hotStepped = false
+  private var sumKbps = 0
+  private var kbpsSamples = 0
+  private var hottest = 0.0
+  private var battery = -1  // read on main, used on [work]
+  private var frames = 0
+  /// Off: Twitch's player keeps the first size, so a mid-stream size change showed the wide picture squeezed into
+  /// the tall box (user test 2026-12-10). The stream keeps the shape the phone had at the start; turns fit inside.
+  static let followTurns = false
+  private var metaShaped = true  // Screen used to take the phone's shape at the first picture; now a set shape
+  /// The stream's shape (user 2026-12-11): always a wide box, for Camera and Screen. Whatever way the phone is held,
+  /// the whole picture fits inside it (soft blurred sides around a tall one), never squeezed or cut. Told to the places before publishing, so every player sizes it right from the start.
+  let size: CGSize
+
+  init(plan: PhoneLivePlan, kind: String) {
+    self.plan = plan
+    self.kind = kind
+    kbps = plan.kbps
+    let long = max(plan.width, plan.height) & ~1, short = min(plan.width, plan.height) & ~1
+    size = CGSize(width: long, height: short)  // always wide (user 2026-12-11 "yes do that too": Camera as well)
+    video = VideoEncoder(
+      longSide: CGFloat(long), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps, canvas: size)
+    muted = !plan.mic
+    audio.micOn = plan.mic
+    video.neverCrop = true  // the whole picture always shows
+    video.blurBars = true  // soft blurred sides around a tall picture, not black bars
+    audio.gateOn = true
+    audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
+    audio.cleanMic = kind == "screen"  // the extension's mic has no iOS voice clean-up
+    // Camera: iOS voice processing already takes out the noise, so no gate on top (it ate soft words); +6 dB
+    audio.gateMain = false
+    audio.boostMain = kind == "camera"
+  }
+
+  /// Starts every place. False when none could be set up (bad server address).
+  func start() -> Bool {
+    for p in plan.places {
+      guard let out = RTMPPublisher(name: p.name, server: p.server, key: p.key, bytesPerSecond: plan.kbps * 125, queue: net)
+      else {
+        ShareLog.write("go live: \(p.name)'s server address isn't rtmp:// or rtmps://")
+        continue
+      }
+      out.setMeta(width: Int(size.width), height: Int(size.height), fps: plan.fps, kbps: plan.kbps, audio: true)
+      out.onState = { [weak self, weak out] state, words in
+        guard let self, let out else { return }
+        self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words])
+        if state == "live" { self.work.async { self.video.keyframeNext() } }  // the place starts at a keyframe
+        if state == "failed" { self.checkAllFailed() }
+      }
+      outs.append(out)
+    }
+    guard !outs.isEmpty else { return false }
+    ShareLog.write(
+      "go live (\(kind)): \(Int(size.width))x\(Int(size.height)) \(plan.fps) fps, \(plan.kbps) kbps H.264 + AAC to "
+        + outs.map(\.name).joined(separator: ", "))
+    video.onSample = { [weak self] sample in self?.packVideo(sample) }
+    audio.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
+    outs.forEach { $0.start() }
+    watchNetwork()
+    ShareLog.write("go live: heat \(Self.heatWord()), Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
+    readBattery()
+    let t = DispatchSource.makeTimerSource(queue: work)
+    t.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
+    t.setEventHandler { [weak self] in self?.everyTick() }
+    t.resume()
+    timer = t
+    return true
+  }
+
+  /// Ends the stream. Returns the summary for Dart's end card.
+  @discardableResult
+  func stop() -> [String: Any] {
+    lock.lock()
+    ended = true
+    lock.unlock()
+    timer?.cancel()
+    timer = nil
+    outs.forEach { $0.stop() }
+    work.async { self.video.close() }
+    path?.cancel()
+    path = nil
+    ShareLog.write("go live: stopped")
+    return summary()
+  }
+
+  func summary() -> [String: Any] {
+    let places = net.sync { outs.map { ["name": $0.name, "state": $0.state, "dropped": $0.dropped] as [String: Any] } }
+    lock.lock()
+    defer { lock.unlock() }
+    return [
+      "seconds": Int(Date().timeIntervalSince(startedAt)),
+      "dropped": places.reduce(0) { $0 + (($1["dropped"] as? Int) ?? 0) },
+      "averageKbps": kbpsSamples > 0 ? sumKbps / kbpsSamples : 0,
+      "hottest": hottest,
+      "places": places,
+    ]
+  }
+
+  // MARK: In
+
+  /// A picture (camera upright already, or a screen frame with ReplayKit's orientation tag).
+  func picture(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
+    if time - lastFrameTime < 1.0 / Double(plan.fps) - 0.002 || busyEncoding { return }
+    busyEncoding = true
+    lastFrameTime = time
+    work.async { [weak self] in
+      guard let self else { return }
+      defer { self.busyEncoding = false }
+      if self.paused, let card = self.card {
+        // Stand By: the card at the camera's own pace (players stay smooth), the phone's preview keeps the camera
+        self.lastVideo = ProcessInfo.processInfo.systemUptime
+        self.lastTime = time
+        self.video.previewOnly(pixels, orientation: orientation)
+        _ = self.video.encodeCard(card, time: time)
+        return
+      }
+      if self.paused {
+        // the plain picture goes out from everyTick (it only runs when no real picture came for 0.5 s, so
+        // lastVideo must not move here: it did, and the stream got one plain frame then nothing, which froze and
+        // stuttered players, user 2026-12-11). The phone's own preview keeps the camera.
+        self.video.previewOnly(pixels, orientation: orientation)
+        return
+      }
+      self.lastVideo = ProcessInfo.processInfo.systemUptime
+      self.lastTime = time
+      if self.kind == "screen", !self.metaShaped {
+        self.video.shapeCanvas(pixels, orientation: orientation)
+        if let shape = self.video.canvas {
+          // the places were told the asked size; players size the picture by it, so the phone's shape looked squeezed
+          self.metaShaped = true
+          for out in self.outs {
+            out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
+          }
+          ShareLog.write("go live: screen stream is \(Int(shape.width))x\(Int(shape.height))")
+        }
+      } else if self.kind == "screen", Self.followTurns, self.video.followTurn(pixels, orientation: orientation),
+        let shape = self.video.canvas
+      {
+        // turned: the stream turns too (a sideways game fills the stream, not a small box in a tall one)
+        for out in self.outs {
+          out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
+        }
+        ShareLog.write("go live: turned, screen stream is now \(Int(shape.width))x\(Int(shape.height))")
+      }
+      _ = self.video.encode(pixels, orientation: orientation, time: time)
+      self.frames += 1
+    }
+  }
+
+  /// The main sound: the phone's own (screen) or the mic (camera).
+  func sound(_ sample: CMSampleBuffer) {
+    work.async { [weak self] in
+      guard let self else { return }
+      if self.kind == "camera", self.muted { return }  // nothing goes in: the filler sends silence
+      self.audio.encode(sample)
+    }
+  }
+
+  /// Screen only: the mic (ReplayKit's .audioMic, when the streamer turned it on in the Start Broadcast sheet).
+  func mic(_ sample: CMSampleBuffer) {
+    work.async { [weak self] in self?.audio.mixIn(sample) }
+  }
+
+  func setMuted(_ on: Bool) {
+    work.async { [weak self] in
+      guard let self else { return }
+      self.muted = on
+      self.audio.micOn = !on
+      ShareLog.write(on ? "go live: mic muted" : "go live: mic on")
+    }
+  }
+
+  /// Pause: viewers see a dark picture, the sound keeps going.
+  /// Stand By card (camera pause): goes out in place of the camera at the normal frame rate, fitted into the stream
+  /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
+  private var card: CIImage?
+
+  func setCard(_ image: CIImage) {
+    work.async { [weak self] in
+      self?.card = image
+      ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+    }
+  }
+
+  /// A Stand By card from Dart's raw RGBA (premultiplied, top row first).
+  static func card(rgba: Data, width: Int, height: Int) -> CIImage? {
+    guard width > 0, height > 0, rgba.count >= width * height * 4,
+      let provider = CGDataProvider(data: rgba as CFData),
+      let image = CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
+        decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    else { return nil }
+    return CIImage(cgImage: image)
+  }
+
+  func setPaused(_ on: Bool) {
+    work.async { [weak self] in
+      guard let self, self.paused != on else { return }
+      self.paused = on
+      ShareLog.write(
+        on ? (self.card != nil ? "go live: picture paused, stand by card on" : "go live: picture paused (plain picture)")
+          : "go live: picture back")
+      self.video.keyframeNext()
+      let time = self.nextStillTime()
+      if on, let card = self.card {
+        _ = self.video.encodeCard(card, time: time)
+      } else {
+        _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      }
+    }
+  }
+
+  // MARK: Out
+
+  private func ms(_ time: Double, video: Bool) -> UInt32? {
+    lock.lock()
+    defer { lock.unlock() }
+    if zero == nil {
+      guard video else { return nil }  // sound before the first picture waits out
+      zero = time
+    }
+    guard let zero, time >= zero else { return nil }
+    return UInt32(min(Double(UInt32.max), (time - zero) * 1000))
+  }
+
+  private func packVideo(_ sample: CMSampleBuffer) {
+    guard let block = CMSampleBufferGetDataBuffer(sample), let format = CMSampleBufferGetFormatDescription(sample)
+    else { return }
+    let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+    let keyframe = !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
+    var newConfig: Data?
+    if keyframe,
+      let atoms = CMFormatDescriptionGetExtension(
+        format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any],
+      let avcC = atoms["avcC"] as? Data
+    {
+      lock.lock()
+      if avcC != config {
+        config = avcC
+        newConfig = avcC
+      }
+      lock.unlock()
+    }
+    let total = CMBlockBufferGetDataLength(block)
+    var data = Data(count: total)
+    let copied = data.withUnsafeMutableBytes { raw in
+      CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: total, destination: raw.baseAddress!)
+    }
+    guard copied == kCMBlockBufferNoErr,
+      let at = ms(CMSampleBufferGetPresentationTimeStamp(sample).seconds, video: true)
+    else { return }
+    for o in outs { o.video(avcc: data, config: newConfig, keyframe: keyframe, ms: at) }
+  }
+
+  private func packAudio(_ data: Data, time: Double) {
+    guard let at = ms(time, video: false) else { return }
+    for o in outs { o.audio(aac: data, ms: at) }
+  }
+
+  // MARK: Every 50 ms (on [work])
+
+  private func nextStillTime() -> Double {
+    let uptime = ProcessInfo.processInfo.systemUptime
+    let time = lastVideo > 0 ? lastTime + max(0.001, uptime - lastVideo) : lastTime
+    if lastVideo > 0 {
+      lastVideo = uptime
+      lastTime = time
+    }
+    return time
+  }
+
+  private func everyTick() {
+    audio.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+    // a still screen (or the app in the background): the same picture again keeps the places' clocks moving
+    let now = ProcessInfo.processInfo.systemUptime
+    if lastVideo > 0, now - lastVideo >= 0.5 {
+      let time = nextStillTime()
+      _ = paused ? video.cover(text: " ", turns: 0, time: time) : video.repeatLast(time: time)
+    }
+    tick += 1
+    if tick % 20 == 0 { stats() }
+    // Camera: the mic meter, 10 times a second (loudest sample since the last report, 0-1; 0 while muted).
+    // Screen leaves it out: its events cross to the app through files, too slow and busy for a meter.
+    if kind == "camera", tick % 2 == 0 {
+      let level = muted ? 0 : audio.meter
+      audio.meter = 0
+      onEvent?(["type": "level", "level": Double(level)])
+    }
+  }
+
+  private func checkAllFailed() {
+    net.async {
+      guard !self.outs.isEmpty, self.outs.allSatisfy({ $0.state == "failed" }) else { return }
+      self.lock.lock()
+      let already = self.ended
+      self.ended = true
+      self.lock.unlock()
+      guard !already else { return }
+      DispatchQueue.main.async {
+        var s = self.stop()
+        s["type"] = "ended"
+        s["why"] = self.outs.count == 1
+          ? "\(self.outs[0].name) turned the stream away. Check the stream key."
+          : "No place took the stream. Check the stream keys."
+        self.onEvent?(s)
+      }
+    }
+  }
+
+  /// Once a second: numbers for the live screen; quality down only when a place really drops pictures.
+  private func stats() {
+    let (sent, dropped, waiting, places) = net.sync {
+      (
+        outs.reduce(0) { $0 + $1.sentBytes }, outs.reduce(0) { $0 + $1.dropped }, outs.map(\.waiting).max() ?? 0,
+        outs.map { ["name": $0.name, "state": $0.state, "dropped": $0.dropped] as [String: Any] }
+      )
+    }
+    let now = ProcessInfo.processInfo.systemUptime
+    let placeKbps = outs.isEmpty ? 0 : (sent - lastSent) * 8 / 1000 / outs.count
+    lastSent = sent
+    let behindMs = kbps > 0 ? waiting * 8 / kbps : 0
+    let heat = Self.heatC()
+    let hot = heat >= 41
+    if dropped > lastDropped {
+      calmSince = now
+      if now - lastStep > 4, kbps > plan.kbps * 4 / 10 {
+        setKbps(max(kbps * 3 / 4, plan.kbps * 4 / 10), now: now, words: "Upload is slow")
+      }
+    } else if hot, !hotStepped {
+      hotStepped = true
+      if kbps > plan.kbps * 6 / 10 { setKbps(plan.kbps * 6 / 10, now: now, words: "Your phone is hot") }
+    } else if !hot, kbps < plan.kbps, now - calmSince > 30, now - lastStep > 30 {
+      hotStepped = false
+      kbps = min(plan.kbps, kbps * 11 / 10)
+      lastStep = now
+      video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: kbps * 1000)
+      ShareLog.write("go live: calm 30 s, quality back up to \(kbps) kbps")
+    }
+    let weak = now - calmSince < 10 || behindMs > 1000
+    lastDropped = dropped
+    readBattery()
+    lock.lock()
+    if placeKbps > 0 {
+      sumKbps += placeKbps
+      kbpsSamples += 1
+    }
+    hottest = max(hottest, heat)
+    lock.unlock()
+    let shown = frames
+    frames = 0
+    onEvent?([
+      "type": "stats", "seconds": Int(Date().timeIntervalSince(startedAt)), "fps": shown, "kbps": placeKbps,
+      "targetKbps": kbps, "dropped": dropped, "behindMs": behindMs, "health": weak ? "weak" : "good",
+      "heat": heat, "battery": battery, "places": places,
+    ])
+    if tick % 200 == 0 {
+      // mic: loudest sample in these 10 s (dBFS; "muted" / "no sound" so a silent stream shows up in the log)
+      let peak = audio.peak
+      audio.peak = 0
+      let mic = muted ? "muted" : peak > 0.0001 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "no sound"
+      ShareLog.write(
+        "go live: \(placeKbps) kbps each (aim \(kbps)), \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
+          + String(format: "memory %.0f MB", DirectStream.footprintMB())
+          + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
+          + (paused ? ", paused" : ""))
+    }
+  }
+
+  private func setKbps(_ next: Int, now: TimeInterval, words: String) {
+    kbps = next
+    lastStep = now
+    video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: next * 1000)
+    let text = "\(words): quality lowered to \(String(format: "%.1f", Double(next) / 1000)) Mbps."
+    ShareLog.write("go live: \(text)")
+    onEvent?(["type": "stepdown", "kbps": next, "words": text])
+  }
+
+  private func readBattery() {
+    DispatchQueue.main.async {
+      UIDevice.current.isBatteryMonitoringEnabled = true
+      let level = UIDevice.current.batteryLevel
+      let pct = level < 0 ? -1 : Int((level * 100).rounded())
+      self.work.async { self.battery = pct }
+    }
+  }
+
+  /// iOS doesn't tell apps the phone's temperature, only how hot it is in four steps: these are rough degrees
+  /// for the live screen's heat line (41 and up = iOS says "serious": time to step down).
+  static func heatWord() -> String {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return "normal"
+    case .fair: return "warm"
+    case .serious: return "hot"
+    case .critical: return "very hot"
+    @unknown default: return "?"
+    }
+  }
+
+  // The network under the stream: a switch (Wi-Fi <-> mobile, or lost) is logged as it happens.
+  private var path: NWPathMonitor?
+  private var lastNet = ""
+
+  private func watchNetwork() {
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { [weak self] p in
+      let kind =
+        p.status != .satisfied ? "none"
+        : p.usesInterfaceType(.wifi) ? "Wi-Fi"
+        : p.usesInterfaceType(.cellular) ? "mobile data"
+        : p.usesInterfaceType(.wiredEthernet) ? "cable" : "other"
+      let words = kind + (p.isConstrained ? " (Low Data Mode)" : "") + (p.isExpensive && kind != "mobile data" ? " (hotspot)" : "")
+      guard let self, words != self.lastNet else { return }
+      ShareLog.write(self.lastNet.isEmpty ? "go live: network \(words)" : "go live: network changed to \(words)")
+      self.lastNet = words
+    }
+    monitor.start(queue: net)
+    path = monitor
+  }
+
+  static func heatC() -> Double {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return 30
+    case .fair: return 37
+    case .serious: return 41
+    case .critical: return 44
+    @unknown default: return 30
+    }
+  }
+}
+
+/// Go Live On Phone, Screen: how the app and the ScreenShare extension talk. Files in the App Group (they reach
+/// the other process at once, where shared defaults came late at times) plus Darwin notes to say "look now".
+enum PhoneLiveBridge {
+  static let group = "group.com.slothbloom.sprigcastCompanion"
+  static let eventNote = "com.slothbloom.sprigcast.golive.event"  // extension -> app: new events
+  static let controlNote = "com.slothbloom.sprigcast.golive.control"  // app -> extension: mute/pause changed
+  static let stopNote = "com.slothbloom.sprigcast.golive.stop"  // app -> extension: end the stream
+  private static let lock = NSLock()
+
+  private static func url(_ name: String) -> URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent(name)
+  }
+
+  static func notify(_ name: String) {
+    CFNotificationCenterPostNotification(
+      CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(name as CFString), nil, nil, true)
+  }
+
+  // MARK: Events (extension writes, app reads): the newest 30, each with a growing "seq"
+
+  static func post(_ event: [String: Any]) {
+    lock.lock()
+    var list = events()
+    var e = event
+    e["seq"] = ((list.last?["seq"] as? Int) ?? 0) + 1
+    list.append(e)
+    if list.count > 30 { list.removeFirst(list.count - 30) }
+    if let file = url("phone-live-events.json"), let data = try? JSONSerialization.data(withJSONObject: list) {
+      try? data.write(to: file, options: .atomic)
+    }
+    lock.unlock()
+    notify(eventNote)
+  }
+
+  static func events() -> [[String: Any]] {
+    guard let file = url("phone-live-events.json"), let data = try? Data(contentsOf: file) else { return [] }
+    return ((try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]]) ?? []
+  }
+
+  static func clearEvents() {
+    if let file = url("phone-live-events.json") { try? FileManager.default.removeItem(at: file) }
+  }
+
+  // MARK: Control (app writes, extension reads)
+
+  static func setControl(mute: Bool? = nil, pause: Bool? = nil) {
+    var now = control()
+    if let mute { now["mute"] = mute }
+    if let pause { now["pause"] = pause }
+    if let file = url("phone-live-control.json"), let data = try? JSONSerialization.data(withJSONObject: now) {
+      try? data.write(to: file, options: .atomic)
+    }
+    notify(controlNote)
+  }
+
+  static func control() -> [String: Any] {
+    guard let file = url("phone-live-control.json"), let data = try? Data(contentsOf: file) else { return [:] }
+    return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+  }
+
+  static func clearControl() {
+    if let file = url("phone-live-control.json") { try? FileManager.default.removeItem(at: file) }
+  }
+
+  // MARK: Running (the extension is streaming: the app needn't keep itself awake)
+
+  static var running: Bool {
+    get { url("phone-live-running").map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+    set {
+      guard let file = url("phone-live-running") else { return }
+      if newValue { try? Data().write(to: file) } else { try? FileManager.default.removeItem(at: file) }
+    }
+  }
+}
