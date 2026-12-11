@@ -15,6 +15,7 @@
 // and its events come back through PhoneLiveBridge. If the sheet is closed without starting, Dart gets "ended".
 // iOS can't film the camera from the extension, so there's no Both (screen + face bubble) on iPhone.
 import AVFoundation
+import CoreImage
 import Flutter
 import Network
 import UIKit
@@ -23,6 +24,8 @@ final class PhoneLiveChannel {
   private static var channel: FlutterMethodChannel?
   private static var textures: FlutterTextureRegistry?
   private static var camera: PhoneLiveCamera?
+  /// The newest Stand By card, kept across streams (Dart sends one after each start and each pause end).
+  private static var standBy: CIImage?
   // Screen mode (the extension streams)
   private static var screenOn = false
   private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
@@ -72,6 +75,15 @@ final class PhoneLiveChannel {
         let on = (args["on"] as? Bool) ?? false
         camera?.stream.setPaused(on)
         if screenOn { PhoneLiveBridge.setControl(pause: on) }
+        result(nil)
+      case "standBy":
+        // the Stand By card (Dart draws it): raw RGBA, top row first; the stream shows it while the camera is paused
+        if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
+          let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)
+        {
+          Self.standBy = card
+          camera?.stream.setCard(card)
+        }
         result(nil)
       case "flip":
         if let camera {
@@ -168,6 +180,7 @@ final class PhoneLiveChannel {
     guard let textures else { return result(FlutterError(code: "camera", message: "No preview.", details: nil)) }
     let cam = PhoneLiveCamera(plan: plan, front: (args["front"] as? Bool) ?? true, textures: textures)
     camera = cam
+    if let standBy = Self.standBy { cam.stream.setCard(standBy) }
     cam.begin { id, error in
       if let error {
         camera = nil
