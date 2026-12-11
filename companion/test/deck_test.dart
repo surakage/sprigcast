@@ -21,6 +21,13 @@ import 'fake_sprigcast.dart';
 import 'fit_test.dart' show loadFonts;
 
 void main() {
+  test('portrait deck is 3 across, landscape 5 across', () {
+    expect(deckAcross(320, 500), 3);
+    expect(deckAcross(440, 700), 3);
+    expect(deckAcross(800, 360), 5);
+    expect(deckAcross(400, 400), 5);
+  });
+
   final shots = Platform.environment['SHOTS'];
   setUpAll(loadFonts);
 
