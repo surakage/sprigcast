@@ -1770,6 +1770,10 @@ void frame_main(sc_engine *engine) {
         int code = SC_ERR_INTERNAL;
         try {
             code = sc_device_create(e.adapter, e.flags, &e.dev);
+            // Before sc_engine_create has its answer, so a picture asked for at once isn't waiting behind it (a
+            // read waits 2 s for a frame; llvmpipe on CI takes about that to build every shader): the first frames
+            // find the driver's shaders made.
+            if (code == SC_OK && first_warm_on()) warm_and_say(*e.dev);
         } catch (...) {
         }
         {
@@ -1782,9 +1786,6 @@ void frame_main(sc_engine *engine) {
     }
     try {
         name_this_thread("sc engine frame");
-        // After sc_engine_create has its answer (it waits for the device, not for this): the first frames find the
-        // driver's shaders made.
-        if (first_warm_on()) warm_and_say(*e.dev);
         int num = 60, den = 1;
         int64_t start = qpc(), n = 0;
         bool restart = true;
