@@ -486,7 +486,8 @@ final class PhoneLiveStream {
         "go live: \(placeKbps) kbps each (aim \(kbps)), \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
           + String(format: "memory %.0f MB", DirectStream.footprintMB())
           + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
-          + (paused ? ", paused" : ""))
+          + (paused ? ", paused" : "")
+          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time, \(m.taps) taps cut" }() : ""))
     }
   }
 
