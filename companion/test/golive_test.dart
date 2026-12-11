@@ -315,6 +315,7 @@ void main() {
         expect(s.source, 'both');
         await shot(tester, 'golboth');
         await tester.tap(find.byKey(const Key('source-camera')));
+        await tester.pump(); // Camera adds the Stand By card above Next
 
         await tester.ensureVisible(find.byKey(const Key('goNext')));
         await tester.pump();

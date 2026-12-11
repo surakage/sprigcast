@@ -137,6 +137,7 @@ object PhoneLive {
         try {
             val drawing = LiveGl(this.width, this.height, fps)
             gl = drawing
+            standByCard?.let { try { drawing.standBy(it) } catch (_: Exception) {} }
             outs = places.map { p ->
                 RtmpOut(p["name"] ?: "Place", p["server"] ?: "", p["key"] ?: "") { o, state, words ->
                     main.post { onEvent?.invoke("place", mapOf("name" to o.name, "state" to state, "words" to words)) }
@@ -255,8 +256,28 @@ object PhoneLive {
         show?.let { bubbleWanted = it; g.bubbleOn = it; if (faceOverlay) FaceBubble.visible(it) }
     }
 
+    /** The Stand By card shown while the camera is paused (raw RGBA from Dart's stand_by.dart). Kept for the next
+     *  start too, so the first pause never waits. */
+    private var standByCard: android.graphics.Bitmap? = null
+
+    fun standBy(rgba: ByteArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || rgba.size < w * h * 4) return
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba)) // ARGB_8888 is RGBA byte order in memory
+        standByCard?.recycle()
+        standByCard = bitmap
+        try { gl?.standBy(bitmap) } catch (e: Exception) { Log.w(TAG, "live: stand by card not set: $e") }
+    }
+
     fun pause(on: Boolean) {
+        if (gl?.paused == on) return
         gl?.paused = on
+        // a fresh keyframe each way (user 2026-12-10: pausing froze and stuttered on stream): after seconds of a
+        // flat picture the encoder's next change would otherwise ride on tiny P-frames until the next keyframe
+        try {
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {}
+        Log.i(TAG, "live: camera ${if (on) "paused" else "back"}")
     }
 
     @Synchronized

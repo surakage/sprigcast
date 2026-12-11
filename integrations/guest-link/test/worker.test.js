@@ -297,3 +297,30 @@ test("sameKey", () => {
   assert.equal(sameKey("", ""), false);
   assert.equal(sameKey("abc", undefined), false);
 });
+
+test("co-stream: the guest says what it shares, the state carries it, and leaving clears it", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeRoom(env);
+  const host = await join(env, room, "host");
+  await say(host.object, host.server, { type: "key", key });
+  const guest = await join(env, room, "guest");
+  await say(host.object, guest.server, { type: "shares", camera: true, mic: true, screen: true });
+  await say(host.object, host.server, { type: "shares", camera: false, mic: false, screen: false }); // host can't
+  const ask = () => worker.fetch(new Request(`${BASE}/v1/rooms/${room}`, { headers: { "x-host-key": key } }), env);
+  let state = await (await ask()).json();
+  assert.deepEqual([state.camera, state.mic, state.screen], [true, true, true]);
+  await say(host.object, guest.server, { type: "offer", sdp: { type: "offer", sdp: "v=0" }, camera: "c1", screen: "s1" });
+  assert.equal(host.server.last().screen, "s1"); // the host page learns which stream is the screen
+  guest.server.close(1001, "gone");
+  await host.object.webSocketClose(guest.server);
+  state = await (await ask()).json();
+  assert.deepEqual([state.camera, state.mic, state.screen], [false, false, false]);
+});
+
+test("co-stream pages: screen share offered on computers only, capped at 720p30; host splits on .2", () => {
+  assert.ok(GUEST_PAGE.includes("getDisplayMedia") && GUEST_PAGE.includes("Also share my screen"));
+  assert.match(GUEST_PAGE, /Android\|iPhone/);
+  assert.match(GUEST_PAGE, /frameRate: \{ max: 30 \}/);
+  assert.ok(HOST_PAGE.includes('parts === "2"') && HOST_PAGE.includes('id="screen"'));
+  assert.ok(!/turn:/i.test(GUEST_PAGE + HOST_PAGE));
+});

@@ -48,7 +48,7 @@ from sprigcast.core.scene import (
     item_key,
 )
 from sprigcast.core.source import Source, create_source, source_class
-from sprigcast.render import move
+from sprigcast.render import move, stand_by_frames
 from sprigcast.render.stinger import StingerPlayer, open_stinger
 
 log = logging.getLogger(__name__)
@@ -367,6 +367,7 @@ class Engine:
         self._slow_why: str | None = None
         self._refresh_outputs = False  # refresh_outputs() asked: outputs are made again next tick
         self._refresh_waiting = False  # ...and is waiting for the native engine's stuck frame
+        self._stand_by = stand_by_frames.Cards()  # leaves showing the Stand By card instead of their picture
         self._held_back: dict = {}  # source id -> (frame, channel order, layout): pictures Python's compositor skipped
 
     # Called from the UI thread ----------------------------------------------
@@ -2459,6 +2460,36 @@ class Engine:
             except Exception:
                 log.exception("frame tap for %s failed", target.id)
 
+    def _stand_by_tick(self, source_id: str, source, native, compositor) -> None:
+        """Stand By: the card shows in this leaf's box (sent once per size), and its own pictures are dropped. The
+        camera stays open: the engine's player is let go of (it plays on, unseen) and comes back at once after."""
+        if native is not None:
+            native.attach_media(source_id, None)
+        try:
+            if getattr(source, "engine_player", None) is not None:
+                source.engine_tick()  # its own housekeeping (a phone's turn hold, a lost camera said)
+            else:
+                source.video_frame()  # Python reads it: taken and dropped, so none wait
+        except Exception as exc:  # noqa: BLE001 - this source's problem only
+            self._source_failed(source_id, source, "video_frame", exc)
+        box = size_of(source)
+        try:
+            frame = self._stand_by.frame(source_id, source.settings, box)
+        except Exception:  # noqa: BLE001 - the card couldn't be painted: its own picture shows as before
+            log.exception("the Stand By card for %s couldn't be painted", source_id)
+            self._stand_by.drop(source_id)
+            return
+        if frame is None:
+            return
+        log.info("%s: Stand By card shown (%d x %d)", source_id, frame.shape[1], frame.shape[0])
+        if native is not None and not self._python_drew:
+            self._held_back[source_id] = (frame, "BGRA", box)
+        else:
+            self._held_back.pop(source_id, None)
+            self._upload(compositor, source_id, frame, "BGRA", box)
+        if native is not None:
+            native.upload(source_id, frame, "BGRA", box)
+
     def _upload_held(self, compositor, held_back: dict) -> None:
         """Pictures held back for Python's compositor, now that it draws again. One that fails to copy is let go
         (said once for all of them), never tried again: the native simple run (2026-11-18) had a held-back
@@ -3220,8 +3251,15 @@ class Engine:
         awaited = set().union(*(ids for _o, _t, ids in self._waking.values())) if self._waking else ()
         first_bytes, waking = 0, []
         native = self._native if self._native is not None and not self._native.failed else None
+        cards = self._stand_by
         for source_id, source in self._sources.items():
             freeze = frozen.get(source_id) if frozen else None
+            if cards is not None and stand_by_frames.wanted(getattr(source, "settings", None)):
+                self._stand_by_tick(source_id, source, native, compositor)
+                continue
+            if cards is not None and cards.drop(source_id):
+                self._missed.pop(source_id, None)  # (a card held for Python's compositor isn't its picture)
+                self._held_back.pop(source_id, None)
             # A video the engine's own player decodes: the native engine takes its pictures itself, frame by frame
             # (not while it is frozen or asleep: then it keeps the picture it has).
             player = None if source.asleep else getattr(source, "engine_player", None)

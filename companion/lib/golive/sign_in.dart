@@ -32,7 +32,8 @@ class SignInProblem implements Exception {
 
 /// What a sign-in found: the key, and Kick's server when it has its own.
 /// refresh: YouTube's sign-in, kept for [KeySignIn.youtubeReady] (null for the others).
-typedef Fetched = ({String key, String? server, String account, String? refresh});
+/// chat: the channel the phone reads chat from in a phone stream (Twitch login, Kick slug, 'channel/UC…').
+typedef Fetched = ({String key, String? server, String account, String? refresh, String? chat});
 
 /// Opens a page inside the app (Custom Tab / Safari view). Tests swap it.
 typedef OpenPage = Future<void> Function(Uri page);
@@ -208,7 +209,13 @@ class KeySignIn {
     );
     final key = (keys['data'] as List?)?.cast<Map>().firstOrNull?['stream_key'] as String?;
     if (key == null || key.isEmpty) throw SignInProblem("Twitch didn't return a stream key.");
-    return (key: key, server: null, account: '${me['display_name'] ?? me['login'] ?? 'Twitch'}', refresh: null);
+    return (
+      key: key,
+      server: null,
+      account: '${me['display_name'] ?? me['login'] ?? 'Twitch'}',
+      refresh: null,
+      chat: me['login'] is String ? me['login'] as String : null,
+    );
   }
 
   // YouTube and Kick: browser sign-in back to this phone ---------------------------------------------------------
@@ -367,11 +374,14 @@ class KeySignIn {
     }
     // which channel this is (Google's account picker can hand over a brand channel instead of the personal one)
     final ch = await send('GET', Uri.parse('$api/channels?part=snippet&mine=true'), token: token, who: 'YouTube');
-    final channel =
-        '${(((ch['items'] as List?)?.whereType<Map>().firstOrNull)?['snippet'] as Map?)?['title'] ?? 'YouTube'}';
+    final mine = (ch['items'] as List?)?.whereType<Map>().firstOrNull;
+    final channel = '${(mine?['snippet'] as Map?)?['title'] ?? 'YouTube'}';
+    final chatName = mine?['id'] is String ? 'channel/${mine!['id']}' : null;
     final all = (list['items'] as List? ?? const []).whereType<Map>().toList();
     final picked = pickYoutubeKey(items.isEmpty ? all : items, saved: saved, waiting: waiting);
-    if (picked.isNotEmpty) return (key: picked, server: null, account: channel, refresh: signIn.refresh);
+    if (picked.isNotEmpty) {
+      return (key: picked, server: null, account: channel, refresh: signIn.refresh, chat: chatName);
+    }
     // never a new key behind the streamer's back (user 2026-12-10: the key it pulled was in none of their lists)
     throw SignInProblem(
       'The YouTube channel "$channel" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, '
@@ -402,7 +412,14 @@ class KeySignIn {
     final key = '${stream['key'] ?? ''}';
     if (key.isEmpty) throw SignInProblem("Kick didn't share the stream key. Sign in again and allow it.");
     final url = '${stream['url'] ?? ''}';
-    return (key: key, server: url.isEmpty ? null : url, account: '${channel['slug'] ?? 'Kick'}', refresh: null);
+    final slug = '${channel['slug'] ?? ''}';
+    return (
+      key: key,
+      server: url.isEmpty ? null : url,
+      account: slug.isEmpty ? 'Kick' : slug,
+      refresh: null,
+      chat: slug.isEmpty ? null : slug,
+    );
   }
 
   /// Go Live, YouTube: makes sure a YouTube stream waits on [key], so YouTube goes live without Studio open. A live,

@@ -441,6 +441,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
 | `source.rename` | Give a source a new name. | `source`: name or id, `name`: new name |
 | `source.refresh` | Load a web page source again, now. `not_allowed` while the page isn't open (off screen): it loads fresh when it's shown. | `source`: name or id |
+| `source.standBy` | Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down (`on`, default: switch it). The stream goes on; the camera stays open, so it comes back at once. `source.changed` says when it changes (`settings.stand_by`). Hotkey `stand-by:<source id>` does the same. | `source`, `on?` |
 | `source.remove` | Remove a source, taking it out of every bloom and sprig it's in. Answers `removed`, `places`. | `source`: name or id |
 | `source.rotate` | Turn a source to an angle wherever it's shown (0: upright again). | `source`: name or id, `degrees`: clockwise, -3600 to 3600 |
 | `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... | `source`: name or id, `settings`: {key: value} |
@@ -495,7 +496,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery, onAir, bloom}], plus `pcId`, `usb` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `bloom` is the bloom it shows in: the one on air, else the first holding it (left out when none). `url` is the phone's page (https on the home network, empty without one). | |
 | `phone.thumb` | A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards: `jpeg` (base64), `width`, `height`. Ask while the card is on screen, at most every 10 s. | `code` (the leaf's pairing code), `maxSide` (optional, 32-480, default 160) |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
-| `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}) |
+| `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. `paused` true (the app's Privacy Pause) shows the leaf's Stand By card until `paused` false; send it with each update. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}), `paused?` |
 
 ### chat
 
@@ -503,7 +504,8 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | --- | --- | --- |
 | `chat.recent` | The last chat lines (up to 50, oldest first) as `lines`, and `reading`: how each chat's reading is going. Lines are kept only while an app asks for chat (`events: ["chat"]`). | `count` (optional: 1 to 50, the default 50) |
 | `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in) |
-| `chat.status` | How reading each chat is going: `places` has `{platform, state, why}` for Twitch, YouTube and Kick, state `connected`, `connecting`, `failed` (why says what) or `off`. The `chat.status` event says when it changes. | none |
+| `chat.status` | How reading each chat is going: `places` has `{platform, state, why}` for Twitch, YouTube and Kick, state `connected`, `connecting`, `failed` (why says what) or `off` (why `no channel named (Chat panel, Names)` when chat is read but that place has no channel). The `chat.status` event says when it changes. | none |
+| `chat.checkNow` | You went live from somewhere else (a phone): chats still waiting for a stream to start look again now. Ask again 15 to 45 s later too. Answers `checking`: the chats being read. | none |
 | `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
 | `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
 | `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |

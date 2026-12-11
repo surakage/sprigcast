@@ -100,7 +100,7 @@ function page(html) {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
-      "permissions-policy": "camera=(self), microphone=(self)",
+      "permissions-policy": "camera=(self), microphone=(self), display-capture=(self)",
       "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
         + "img-src 'self' data:; media-src 'self' blob:; connect-src 'self'",
     },
@@ -215,6 +215,11 @@ export class Room {
       for (const host of this.hosts()) send(host, { type: "name", name });
       return;
     }
+    if (me.role === "guest" && data.type === "shares") {
+      // What the guest is sending (camera, mic, screen), for the streamer's status line. Co-Stream 2026-12-11.
+      await this.ctx.storage.put({ camera: !!data.camera, mic: !!data.mic, screen: !!data.screen });
+      return;
+    }
     if (me.role === "host" && data.type === "state" && STATES.has(data.state)) {
       await this.ctx.storage.put("state", data.state);
       return;
@@ -233,7 +238,9 @@ export class Room {
     const me = socket.deserializeAttachment() || {};
     const others = me.role === "guest" ? this.hosts() : this.sockets("guest");
     for (const other of others) if (other !== socket) send(other, { type: "left", who: me.role });
-    if (me.role === "guest" && (await this.ctx.storage.get("key"))) await this.ctx.storage.put("state", "left");
+    if (me.role === "guest" && (await this.ctx.storage.get("key"))) {
+      await this.ctx.storage.put({ state: "left", camera: false, mic: false, screen: false });
+    }
   }
 
   async webSocketError(socket) {
@@ -241,8 +248,10 @@ export class Room {
   }
 
   async state() {
-    const [made, state, guest] = await Promise.all(["made", "state", "guest"].map((k) => this.ctx.storage.get(k)));
+    const [made, state, guest, camera, mic, screen] = await Promise.all(
+      ["made", "state", "guest", "camera", "mic", "screen"].map((k) => this.ctx.storage.get(k)));
     return json({ state: state || "waiting", guest: guest || "", here: this.sockets("guest").length > 0,
+                  camera: !!camera, mic: !!mic, screen: !!screen,
                   ends_in_s: Math.max(0, Math.round(((made || 0) + ROOM_LIFE_MS - Date.now()) / 1000)) });
   }
 
@@ -343,13 +352,16 @@ button:disabled { opacity: .55; cursor: default; }
 #status { font-weight: 600; color: var(--fg); }
 .bad #status { color: var(--bad); }
 ul { margin: 6px 0; padding-left: 20px; color: var(--soft); }
-#tips[hidden], #join[hidden] { display: none; }
+#tips[hidden], #join[hidden], #screenRow[hidden] { display: none; }
+#screenRow { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--fg); }
+#screenRow input { width: auto; }
 </style></head>
 <body><main>
 <h1>Join the stream</h1>
 <p>The streamer will see and hear you once you join. Your picture and sound go straight to them.</p>
 <video id="me" autoplay muted playsinline></video>
 <div id="join"><input id="name" maxlength="40" placeholder="Your name" autocomplete="nickname">
+<label id="screenRow" hidden><input type="checkbox" id="share"> Also share my screen (your game or a window)</label>
 <button id="go">Join with camera and mic</button></div>
 <p id="status">Not joined yet.</p>
 <div id="tips" hidden><ul>${TIPS_HTML}</ul></div>
@@ -359,7 +371,16 @@ ul { margin: 6px 0; padding-left: 20px; color: var(--soft); }
 ${CALL}
 const room = location.pathname.split("/").pop();
 const $ = (id) => document.getElementById(id);
-let ws = null, peer = null, media = null, done = false;
+let ws = null, peer = null, media = null, screen = null, done = false;
+// Screen sharing: computer browsers only (phones share their camera). Capped at 720p30 to keep the call light.
+const CAN_SHARE = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)
+  && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+$("screenRow").hidden = !CAN_SHARE;
+function shares() {
+  const live = (s, kind) => !!s && s.getTracks().some((t) => t.kind === kind && t.readyState === "live");
+  return { type: "shares", camera: live(media, "video"), mic: live(media, "audio"), screen: live(screen, "video") };
+}
+function tellShares() { if (ws && ws.readyState === 1) ws.send(JSON.stringify(shares())); }
 function say(text, bad) { $("status").textContent = text; document.body.classList.toggle("bad", !!bad); $("tips").hidden = !bad; }
 function onState(s) {
   if (s === "connected") say("You're on. The streamer can see and hear you.");
@@ -368,6 +389,8 @@ function onState(s) {
 }
 function again(label) {
   if (media) media.getTracks().forEach((t) => t.stop());
+  if (screen) screen.getTracks().forEach((t) => t.stop());
+  screen = null;
   $("me").srcObject = null;
   $("leave").hidden = true;
   $("join").hidden = false;
@@ -384,6 +407,16 @@ $("go").onclick = async () => {
     $("go").disabled = false;
     return;
   }
+  screen = null;
+  if (CAN_SHARE && $("share").checked) {
+    try {
+      screen = await navigator.mediaDevices.getDisplayMedia({
+        video: { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } }, audio: true });
+      screen.getVideoTracks().forEach((t) => { t.contentHint = "detail"; t.onended = tellShares; });
+    } catch (e) {
+      screen = null; // not shared (cancelled): the camera and mic still go
+    }
+  }
   $("me").srcObject = media;
   $("join").hidden = true;
   $("leave").hidden = false;
@@ -391,7 +424,7 @@ $("go").onclick = async () => {
   done = false;
   ws = new WebSocket(socketUrl(room, "guest"));
   const ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 30000);
-  ws.onopen = () => ws.send(JSON.stringify({ type: "name", name: $("name").value }));
+  ws.onopen = () => { ws.send(JSON.stringify({ type: "name", name: $("name").value })); tellShares(); };
   ws.onmessage = async (m) => {
     if (m.data === "pong") return;
     const data = JSON.parse(m.data);
@@ -402,8 +435,10 @@ $("go").onclick = async () => {
       say("Connecting…");
       peer = call(ws, "guest", onState, null);
       media.getTracks().forEach((t) => peer.pc.addTrack(t, media));
+      if (screen) screen.getTracks().forEach((t) => peer.pc.addTrack(t, screen));
       await peer.pc.setLocalDescription(await peer.pc.createOffer());
-      ws.send(JSON.stringify({ type: "offer", sdp: peer.pc.localDescription }));
+      ws.send(JSON.stringify({ type: "offer", sdp: peer.pc.localDescription, camera: media.id,
+                               screen: screen ? screen.id : "" }));
       return;
     }
     if (peer) await handle(peer, ws, data);
@@ -419,13 +454,37 @@ const HOST_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Guest</title>
 <style>html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 video { width: 100%; height: 100%; object-fit: cover; display: block; }
-video[hidden] { display: none; }</style></head>
-<body><video id="guest" autoplay playsinline hidden></video>
+body.two video { height: 50%; position: absolute; left: 0; }
+body.two #guest { top: 0; }
+body.two #screen { top: 50%; object-fit: contain; }
+video[hidden] { visibility: hidden; display: block; }
+body:not(.two) #screen { display: none; }</style></head>
+<body><video id="guest" autoplay playsinline hidden></video><video id="screen" autoplay playsinline hidden></video>
 <script>
 ${CALL}
-const [room, key] = location.hash.slice(1).split(".");
+const [room, key, parts] = location.hash.slice(1).split(".");
+// ".2": Co-Stream's page, the guest's camera on the top half and their shared screen on the bottom half; SprigCast
+// cuts two leaves from it. Otherwise the camera only (a shared screen is left out).
+const two = parts === "2";
+document.body.classList.toggle("two", two);
 const video = document.getElementById("guest");
-let peer = null, wait = 1000;
+const screenVideo = document.getElementById("screen");
+let peer = null, wait = 1000, screenId = "";
+function hideAll() { video.hidden = true; screenVideo.hidden = true; }
+function shown(stream) {
+  const isScreen = !!screenId && stream.id === screenId;
+  if (isScreen && !two) return;
+  const where = isScreen ? screenVideo : video;
+  if (where.srcObject !== stream) where.srcObject = stream;
+  where.hidden = false;
+  if (isScreen) {
+    stream.getVideoTracks().forEach((t) => {
+      t.onmute = () => { screenVideo.hidden = true; };
+      t.onunmute = () => { screenVideo.hidden = false; };
+      t.onended = () => { screenVideo.hidden = true; };
+    });
+  }
+}
 function tell(ws, state) { try { ws.send(JSON.stringify({ type: "state", state })); } catch (e) {} }
 function open() {
   const ws = new WebSocket(socketUrl(room, "host"));
@@ -435,13 +494,13 @@ function open() {
   ws.onmessage = async (m) => {
     if (m.data === "pong") return;
     const data = JSON.parse(m.data);
-    if (data.type === "error" || data.type === "ended") { over = true; video.hidden = true; return; }
-    if (data.type === "left") { if (peer) peer.stop(); peer = null; video.hidden = true; tell(ws, "left"); return; }
+    if (data.type === "error" || data.type === "ended") { over = true; hideAll(); return; }
+    if (data.type === "left") { if (peer) peer.stop(); peer = null; hideAll(); tell(ws, "left"); return; }
+    if (data.type === "offer") screenId = String(data.screen || "");
     if (data.type === "ready") {
       if (peer) peer.stop();
       tell(ws, "connecting");
-      peer = call(ws, "host", (s) => { tell(ws, s); if (s === "failed") { video.hidden = true; } },
-                  (stream) => { video.srcObject = stream; video.hidden = false; });
+      peer = call(ws, "host", (s) => { tell(ws, s); if (s === "failed") { hideAll(); } }, shown);
       return;
     }
     if (peer) await handle(peer, ws, data);

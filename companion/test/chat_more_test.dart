@@ -60,6 +60,13 @@ void main() {
       ]),
       {'twitch': 'live', 'youtube': 'offline: lost the connection'},
     );
+    // Root 1729: read, but no channel named on the PC
+    final unset = CompanionModel.readingFrom([
+      {'platform': 'kick', 'state': 'off', 'why': 'no channel named (Chat panel, Names)'},
+    ]);
+    expect(unset, {'kick': 'unset: no channel named (Chat panel, Names)'});
+    expect(chatHealth(unset).words, 'Kick: Add Your Channel On The PC (Chat, Names)');
+    expect(chatHealth(unset).other.single.$3, isFalse);
     const look = ChatLook(words: ['giveaway']);
     expect(look.marks('when is the Giveaway?'), [(12, 20)]);
     expect(look.marks('giveaways'), isEmpty);
