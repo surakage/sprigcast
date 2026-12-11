@@ -104,6 +104,7 @@ class GoSetup extends ChangeNotifier {
       signIns[place] = refresh;
     }
     _keep('golive.signin.$place', refresh);
+    notifyListeners();
   }
 
   void setYoutubeDetails({
@@ -263,6 +264,7 @@ class GoSetup extends ChangeNotifier {
   void keepYoutubeSignIn(String? refresh) {
     youtubeSignIn = refresh;
     _keep('golive.youtube.signin', refresh);
+    notifyListeners();
   }
 
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
