@@ -116,6 +116,7 @@ final class PhoneLiveStream {
       canvas: CGSize(width: plan.width, height: plan.height))
     muted = !plan.mic
     audio.micOn = plan.mic
+    if kind == "screen" { video.neverCrop = true }
   }
 
   /// Starts every place. False when none could be set up (bad server address).
@@ -191,6 +192,7 @@ final class PhoneLiveStream {
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
       if self.paused { return }  // the dark picture is sent instead (everyTick)
+      if self.kind == "screen" { self.video.shapeCanvas(pixels, orientation: orientation) }
       _ = self.video.encode(pixels, orientation: orientation, time: time)
       self.frames += 1
     }
