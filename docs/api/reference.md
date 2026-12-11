@@ -17,6 +17,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.delete`](#chatdelete), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
+  - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
@@ -487,6 +488,71 @@ Whether clips are ready and how long a clip is. *(looks only)*
 
 ```json
 {"id": "1", "do": "clips.status"}
+```
+
+### detail
+
+#### `details.categories`
+
+Categories on Twitch or Kick matching what was typed (2 letters or more), for details.set's categoryId.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch or kick |
+| `query` | yes | string | what was typed |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `categories` | array | {id, name} for each match, at most 12 |
+
+```json
+{"id": "1", "do": "details.categories", "platform": "Name", "query": "Name"}
+```
+
+#### `details.get`
+
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts). *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `platform` | string | twitch, youtube or kick |
+| `title` | string | the title |
+| `category` | object | {id, name}, or null when none (Twitch, Kick) |
+| `tags` | array | the tags (Twitch, YouTube) |
+| `canCategory` | boolean | details.categories works here (Twitch, Kick) |
+| `canTags` | boolean | tags can be set here (Twitch, YouTube; Kick has none) |
+| `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
+| `description` | string | YouTube |
+| `privacy` | string | YouTube: public, unlisted, private |
+| `videoCategoryId` | string | YouTube: its category id ("" = left as it is) |
+| `videoCategories` | array | YouTube: {id, name} for each category |
+| `waiting` | boolean | YouTube: a stream is waiting (false: Save makes one) |
+| `note` | string | what didn't go through, or where the details came from (when any) |
+
+```json
+{"id": "1", "do": "details.get", "platform": "Name"}
+```
+
+#### `details.set`
+
+Change your stream's details on Twitch, YouTube or Kick, as the Stream Details card's Save does. Only the fields sent change. Answers the details as saved.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `title` | no | string | the title (not empty) |
+| `categoryId` | no | string | Twitch, Kick: the category's id (details.categories), "" for none |
+| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
+| `description` | no | string | YouTube |
+| `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
+| `videoCategoryId` | no | string | YouTube: one of details.get's videoCategories (id (details.get videoCategories)) |
+
+```json
+{"id": "1", "do": "details.set", "platform": "Name"}
 ```
 
 ### edit

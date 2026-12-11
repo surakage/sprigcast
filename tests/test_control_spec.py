@@ -189,8 +189,8 @@ def test_looking_actions_answer_what_they_say():
     looking = [a["name"] for a in spec.protocol(include_plugins=False)["actions"] if a["looksOnly"]]
     assert set(looking) <= set(spec.ANSWERS) | {"media.status"}, "add the new looking action to spec.ANSWERS"
     for name in looking:
-        if name in ("media.status", "app.protocol"):
-            continue
+        if name in ("media.status", "app.protocol", "details.get", "details.categories"):
+            continue  # (details.*: the platform answers, tests/test_stream_details_api.py)
         out = api.run(name, asks.get(name, {}))
         said = {f for f, _, _ in spec.ANSWERS[name]}
         assert set(out) <= said, f"{name} answers {sorted(set(out) - said)} too: add them to spec.ANSWERS"
