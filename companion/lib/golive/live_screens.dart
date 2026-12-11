@@ -208,6 +208,7 @@ class ReadyCheckState extends State<ReadyCheck> {
       if (mounted) setState(() => problem = '$e');
       return;
     }
+    widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
     // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
       widget.setup.source == 'camera'

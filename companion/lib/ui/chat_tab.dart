@@ -1190,6 +1190,8 @@ ChatHealth chatHealth(Map<String, dynamic> reading) {
       other.add((p, '$name Connecting…', false));
     } else if (state.startsWith('waiting:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', false));
+    } else if (state.startsWith('unset:')) {
+      other.add((p, '$name: Add Your Channel On The PC (Chat, Names)', false));
     } else if (state.startsWith('offline:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', true));
     } else {
