@@ -1516,6 +1516,7 @@
     "chat.parts",
     "chat.moderate",
     "chat.pin",
+    "source.standBy",
     "chat.status",
     "details.edit",
     "phone.streamKeys",
@@ -5515,6 +5516,12 @@
           "required": false,
           "about": "{pct: 0-100, charging: true/false}",
           "type": "object"
+        },
+        {
+          "name": "paused",
+          "required": false,
+          "about": "true while the app's Privacy Pause is on: the leaf shows its Stand By card",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,
@@ -6725,6 +6732,28 @@
       ],
       "looksOnly": false,
       "oneStep": true
+    },
+    {
+      "name": "source.standBy",
+      "group": "source",
+      "about": "Show the joke \"Please Stand By\" card in place of a camera, capture card or phone leaf, or take it down. The stream goes on; the camera stays open (its light stays on) so it comes back at once. source.changed says when it changes (settings.stand_by).",
+      "fields": [
+        {
+          "name": "source",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false (default: switch it)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "sources.list",

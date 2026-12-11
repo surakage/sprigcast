@@ -1258,7 +1258,8 @@ _closing: dict[tuple, _Feed] = {}  # feeds told to stop without waiting (a sourc
 _feeds_lock = threading.Lock()
 
 
-_PER_SOURCE = ("pause_off_screen", "width", "height", "fps", "delay_ms")  # a shared feed takes the biggest mode
+_PER_SOURCE = ("pause_off_screen", "width", "height", "fps", "delay_ms",
+               "stand_by", "stand_by_style", "stand_by_line", "stand_by_own")  # Stand By keeps the camera open  # a shared feed takes the biggest mode
 # (_Feed.widen) and the longest delay (_Feed.delay)
 
 MAX_DELAY_MS = 1000
