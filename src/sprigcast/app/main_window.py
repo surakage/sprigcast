@@ -2070,6 +2070,14 @@ class MainWindow(QMainWindow):
                     lambda _=False, sid=item.source: self._interact(sid))
             if item is not None and self.collection.source(item.source).kind == "media":
                 self._fill_media_menu(menu, item.source)
+            if item is not None:  # (user 2026-12-11) the joke "Please Stand By" card in place of a camera
+                from sprigcast.app import stand_by_menu
+
+                config = self.collection.source(item.source)
+                if stand_by_menu.can_stand_by(config):
+                    stand_by_menu.fill(menu, config, lambda sid=item.source: self._stand_by_changed(sid),
+                                       lambda now: popups.ask_text(self, tr("Stand By Card"), tr("Your own line"),
+                                                                   now, "Save"))
             # By how often it's used (user, 2026-11-20): the item's own settings first, then Transform and
             # Order, then looks, then the rarer moves, and Remove last.
             if menu.actions():
@@ -5602,6 +5610,8 @@ class MainWindow(QMainWindow):
             tags.append(f"{hidden} hidden here")
         if any(f.enabled for f in config.filters):
             tags.append("filters")
+        if (config.settings or {}).get("stand_by"):
+            tags.append("on stand by")
         status = self.source_statuses.get(source_id, "ok")
         if short_status(status, config.kind):  # a plugin's own note ("off air: ...") is no problem badge
             tags.append(short_status(status, config.kind))
@@ -8301,6 +8311,14 @@ class MainWindow(QMainWindow):
         # In the log (Dew 2026-12-08: a leaf's show / hide left no trace): which kind of leaf, never its name
         log.info("leaf %s %s by hand (%s, %d twin%s)", item.source, "shown" if visible else "hidden",
                  config.kind if config is not None else "?", len(twins), "" if len(twins) == 1 else "s")
+
+    def _stand_by_changed(self, source_id: str) -> None:
+        """Stand By switched or its card changed: saved (the engine reads the leaf's settings), Inside row tag updated."""
+        config = self.collection.source(source_id)
+        log.info("leaf %s stand by %s (%s)", source_id, "on" if config.settings.get("stand_by") else "off",
+                 config.settings.get("stand_by_style", "bars"))
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
 
     def _toggle_item_visible(self) -> None:
         item = self._item()
