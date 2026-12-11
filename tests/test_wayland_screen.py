@@ -571,3 +571,57 @@ def test_cancel_on_a_kept_pick_waits_for_the_leaf(wayland, monkeypatch):
     said = source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
     assert said == wayland_screen.CANCELLED
     assert wayland_screen.restore_token("display-1", 0) == ""
+
+
+def test_a_canceled_share_is_not_asked_again_after_a_bloom_switch(wayland, monkeypatch):
+    """Canceled, then its bloom hidden and shown again: the question came back by itself 4 minutes later (Ubuntu
+    test PC, 0.6 test build 9). It waits for the leaf to ask (double-click bumps "pick")."""
+    asked = []
+
+    class Cancel(_Refuse):
+        def open(self, stop=None):
+            asked.append(self)
+            raise wayland_screen.Cancelled("canceled")
+
+    monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": Cancel(token))
+    source = _source("display")
+
+    def settles():
+        deadline = time.monotonic() + 5
+        while source.status != wayland_screen.CANCELLED and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return source.status == wayland_screen.CANCELLED
+
+    source.start()
+    try:
+        assert settles() and len(asked) == 1
+        source.sleep()
+        time.sleep(0.05)
+        source.wake()
+        assert settles()
+        time.sleep(0.1)
+        assert len(asked) == 1  # shown again: no new question
+        source.update({**source.settings, "pick": int(source.settings.get("pick", 0) or 0) + 1})
+        deadline = time.monotonic() + 5
+        while len(asked) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(asked) == 2  # the leaf asked: asked again
+    finally:
+        source.stop()
+
+
+def test_the_second_try_after_a_refusal_claims_no_open_question(wayland, monkeypatch):
+    """After GNOME's share helper crashed, the note "your desktop is asking which screen" showed while no question
+    was open (0.6 test build 9): the retry's status doesn't say a question is waiting."""
+    monkeypatch.setattr(wayland_screen, "REFUSED_AGAIN_SECONDS", 0.01)
+    seen = []
+    source = _source("display")
+
+    class Watch(_Refuse):
+        def open(self, stop=None):
+            seen.append(source.status)
+            raise wayland_screen.Cancelled("refused")
+
+    monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": Watch(token))
+    source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
+    assert "screen-share question" in seen[0] and "screen-share question" not in seen[1]
