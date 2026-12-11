@@ -15,6 +15,7 @@ import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
+import 'update_check.dart';
 import 'whats_new.dart' show buildLabel;
 
 void main() {
@@ -148,6 +149,10 @@ class _RootState extends State<Root> {
   @override
   void initState() {
     super.initState();
+    // once each time the app opens (at most once a day): a newer copy in Google Play / the App Store gets a pop-up
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) checkForUpdate(context);
+    });
     widget.store.load().then((saved) {
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
