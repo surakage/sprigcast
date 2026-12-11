@@ -238,7 +238,7 @@ class _ChatTabState extends State<ChatTab> {
             children: [
               Padding(
                 padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: _Line(line: line, look: look, maxLines: 3),
+                child: _Line(line: line, look: look),
               ),
               act(Icons.reply_rounded, 'Reply', 'reply'),
               act(Icons.content_copy_rounded, 'Copy', 'copy'),
@@ -1062,8 +1062,6 @@ class _EventCard extends StatelessWidget {
                   if (more.isNotEmpty)
                     Text(
                       more,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: size * 0.8, fontWeight: FontWeight.w700, color: Canopy.muted),
                     ),
                 ],
@@ -1190,6 +1188,8 @@ ChatHealth chatHealth(Map<String, dynamic> reading) {
       other.add((p, '$name Connecting…', false));
     } else if (state.startsWith('waiting:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', false));
+    } else if (state.startsWith('unset:')) {
+      other.add((p, '$name: Add Your Channel On The PC (Chat, Names)', false));
     } else if (state.startsWith('offline:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', true));
     } else {

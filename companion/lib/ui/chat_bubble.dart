@@ -9,6 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/model.dart';
+import '../golive/own_chat.dart' show ownChat;
+import 'chat_tab.dart' show ChatTab;
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
 
@@ -46,7 +48,7 @@ class ChatBubbleFeed extends ChangeNotifier {
 
   bool wanted = false;
   BubbleState state = const BubbleState();
-  int _seen = 0;
+  int _seen = 0, _ownSeen = 0;
   Timer? _soon;
 
   bool get android => defaultTargetPlatform == TargetPlatform.android;
@@ -88,9 +90,12 @@ class ChatBubbleFeed extends ChangeNotifier {
 
   void _wire(bool on) {
     model.removeListener(_changed);
+    ownChat.removeListener(_changed);
     if (on) {
       _seen = model.chat.length;
+      _ownSeen = ownChat.lines.length;
       model.addListener(_changed);
+      ownChat.addListener(_changed); // a phone stream's own chat (own_chat.dart)
       _send(0);
     }
     _ch.invokeMethod('want', {'on': on}).catchError((_) {});
@@ -101,15 +106,16 @@ class ChatBubbleFeed extends ChangeNotifier {
     // a burst of lines is sent once
     _soon = Timer(const Duration(milliseconds: 300), () {
       _soon = null;
-      final now = model.chat.length;
-      final added = now > _seen ? now - _seen : 0;
+      final now = model.chat.length, own = ownChat.lines.length;
+      final added = ownChat.on ? (own > _ownSeen ? own - _ownSeen : 0) : (now > _seen ? now - _seen : 0);
       _seen = now;
+      _ownSeen = own;
       if (added > 0) _send(added);
     });
   }
 
   void _send(int added) {
-    final last = model.chat.where((l) => !l.isEvent && l.text.isNotEmpty).toList();
+    final last = (ownChat.on ? ownChat.lines : model.chat).where((l) => !l.isEvent && l.text.isNotEmpty).toList();
     _ch
         .invokeMethod('lines', {
           'added': added,
@@ -118,6 +124,7 @@ class ChatBubbleFeed extends ChangeNotifier {
               {
                 'user': l.user,
                 'text': l.text,
+                'emotes': emoteSpots(l),
                 'color': readable(l.color ?? Canopy.platform(l.platform), const Color(0xFF0A0E0C)).toARGB32(),
               },
           ],
@@ -129,6 +136,7 @@ class ChatBubbleFeed extends ChangeNotifier {
   void dispose() {
     _soon?.cancel();
     model.removeListener(_changed);
+    ownChat.removeListener(_changed);
     super.dispose();
   }
 }
@@ -227,4 +235,39 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
       },
     );
   }
+}
+
+/// Where each emote picture sits in a line's text, for the bubble: {from, to, url} (UTF-16 offsets, as Android's).
+/// Empty when the parts don't spell the text (an older PC).
+List<Map<String, Object>> emoteSpots(ChatLine l) {
+  if (l.parts.isEmpty || l.parts.map((p) => p.text).join() != l.text) return const [];
+  final out = <Map<String, Object>>[];
+  var at = 0;
+  for (final p in l.parts) {
+    if (p.isEmote) out.add({'from': at, 'to': at + p.text.length, 'url': p.url!});
+    at += p.text.length;
+  }
+  return out;
+}
+
+/// A line's words with its emote pictures in place ([size] tall), for small chat glances.
+List<InlineSpan> chatPieces(ChatLine l, {double size = 20, TextStyle? style}) {
+  if (l.parts.isEmpty) return [TextSpan(text: l.text, style: style)];
+  return [
+    for (final p in l.parts)
+      if (p.isEmote)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Image(
+            image: ChatTab.emotePicture(p.url!),
+            height: size,
+            width: p.h > 0 ? size * p.w / p.h : size,
+            fit: BoxFit.contain,
+            semanticLabel: p.text,
+            errorBuilder: (_, _, _) => Text(p.text, style: style),
+          ),
+        )
+      else
+        TextSpan(text: p.text, style: style),
+  ];
 }

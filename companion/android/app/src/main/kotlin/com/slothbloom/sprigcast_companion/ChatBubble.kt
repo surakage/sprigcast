@@ -3,9 +3,12 @@ package com.slothbloom.sprigcast_companion
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -14,10 +17,11 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
 import android.text.style.StyleSpan
 import android.util.Log
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -27,6 +31,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /**
@@ -55,7 +62,37 @@ object ChatBubble {
     private var front = true // this app's window is in front (MainActivity)
     private var visible = true // MediaProjection's last word on the captured region
     private var shareId = 0
-    private var lines: List<Triple<String, String, Int?>> = emptyList()
+    /** A chat line: name, words, name colour, and emote pictures over the words (from, to, url). */
+    data class Line(val user: String, val text: String, val color: Int?, val emotes: List<Triple<Int, Int, String>>)
+
+    private var lines: List<Line> = emptyList()
+
+    // emote pictures (Twitch, 7TV, BetterTTV, FrankerFaceZ, Kick, YouTube), loaded once off the main thread
+    private val pictures = LruCache<String, Bitmap>(80)
+    private val loading = HashSet<String>()
+    private val loader = Executors.newSingleThreadExecutor()
+
+    private fun picture(url: String): Bitmap? {
+        pictures.get(url)?.let { return it }
+        if (loading.add(url)) {
+            loader.execute {
+                val got = try {
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 5000
+                    conn.readTimeout = 5000
+                    try { conn.inputStream.use { BitmapFactory.decodeStream(it) } } finally { conn.disconnect() }
+                } catch (e: Exception) {
+                    null
+                }
+                main.post {
+                    if (got != null) pictures.put(url, got)
+                    // a picture that won't load stays its word (and isn't asked for again this run)
+                    if (got != null) draw()
+                }
+            }
+        }
+        return null
+    }
     private var unread = 0
 
     private var disc: View? = null
@@ -146,7 +183,7 @@ object ChatBubble {
     }
 
     /** The last lines (name, words, name colour) and how many came since the last call. */
-    fun lines(next: List<Triple<String, String, Int?>>, added: Int) = main.post {
+    fun lines(next: List<Line>, added: Int) = main.post {
         lines = next.takeLast(6)
         if (card == null) unread += added
         draw()
@@ -300,7 +337,8 @@ object ChatBubble {
                 textSize = 13f
             })
         }
-        for ((name, words, colour) in lines) {
+        val tall = dp(c, 20f)
+        for ((name, words, colour, emotes) in lines) {
             val s = SpannableStringBuilder()
             if (name.isNotEmpty()) {
                 s.append(name)
@@ -308,13 +346,21 @@ object ChatBubble {
                 s.setSpan(ForegroundColorSpan(colour ?: Color.parseColor("#C79BFF")), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 s.append("  ")
             }
+            val at = s.length
             s.append(words)
+            for ((from, to, url) in emotes) {
+                if (from < 0 || to > words.length || from >= to) continue
+                val bmp = picture(url) ?: continue
+                val d = BitmapDrawable(c.resources, bmp)
+                val w = if (bmp.height > 0) tall * bmp.width / bmp.height else tall
+                d.setBounds(0, 0, w, tall)
+                s.setSpan(ImageSpan(d, ImageSpan.ALIGN_BOTTOM), at + from, at + to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             list.addView(TextView(c).apply {
                 text = s
                 setTextColor(Color.parseColor("#E3EBE6"))
                 textSize = 13.5f
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 setPadding(0, dp(c, 2f), 0, dp(c, 2f))
             })
         }

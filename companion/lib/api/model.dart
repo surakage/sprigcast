@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../camera/camera_slot.dart';
+import '../camera/camera_sender.dart' show Sending;
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
@@ -163,7 +164,25 @@ class CompanionModel extends ChangeNotifier {
 
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
-      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb);
+      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
+        ..addListener(() => _sendPaused());
+
+  /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
+  /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
+  final Map<String, bool> _pausedSent = {};
+  void _sendPaused({bool all = false}) {
+    if (link != Link.connected || !features.contains('source.standBy')) return; // PCs that know `paused` (1736)
+    for (final slot in _slots.values) {
+      final code = slot.link?.url.pathSegments.lastOrNull;
+      if (code == null || code.isEmpty) continue;
+      final s = slot.sender;
+      final paused = s != null && s.paused && s.state != Sending.off && s.state != Sending.failed;
+      if (!all && _pausedSent[code] == paused) continue;
+      _pausedSent[code] = paused;
+      client.ask('phone.update', {'code': code, 'paused': paused}).catchError((_) => <String, dynamic>{});
+    }
+  }
+
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
@@ -226,6 +245,7 @@ class CompanionModel extends ChangeNotifier {
     );
     await _refreshPins().catchError((_) {});
     _watchBattery(link == Link.connected);
+    _sendPaused(all: true);
   }
 
   static const _device = MethodChannel('sprigcast/device');
@@ -238,7 +258,8 @@ class CompanionModel extends ChangeNotifier {
   /// Battery news for SprigCast (phone.update, Root PR 1605: shown on the phone leaves; feature "phone.status"), while connected to a PC that takes
   /// it. Android tells the app when it changes (no polling); sent at most every 30 s, at once when charging changes.
   void _watchBattery(bool on) {
-    final want = on && features.contains('phone.status');
+    // the PC lists the action itself ("phone.update"); "phone.status" kept for older test builds
+    final want = on && (features.contains('phone.update') || features.contains('phone.status'));
     if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
     _batteryOn = want;
     if (!want) _batteryLater?.cancel();
@@ -424,13 +445,27 @@ class CompanionModel extends ChangeNotifier {
   /// reads both.
   static Map<String, dynamic> readingFrom(List places) => {
     for (final p in places.whereType<Map>())
-      if (p['state'] != 'off' && p['platform'] is String)
+      if ((p['state'] != 'off' || p['why'] is String) && p['platform'] is String)
         p['platform'] as String: switch (p['state']) {
+          // read, but the PC has no channel name for this place (Root 1729): say where to set it
+          'off' => 'unset: ${p['why']}',
           'connected' => 'live',
           'connecting' => p['why'] is String ? 'waiting: ${p['why']}' : 'connecting',
           _ => 'offline: ${p['why'] ?? 'lost the connection'}',
         },
   };
+
+  /// Go Live On Phone started: the PC's chat readers look for the new stream at once (chat.checkNow, Root 1729), and
+  /// again 30 s later as the place's page catches up, like the PC's own Go Live. The PC never goes live itself here.
+  void checkChatNow() {
+    if (!features.contains('chat.checkNow')) return;
+    Future<void> ask() => client.ask('chat.checkNow').then((_) {}, onError: (_) {});
+    ask();
+    _checkAgain?.cancel();
+    _checkAgain = Timer(const Duration(seconds: 30), ask);
+  }
+
+  Timer? _checkAgain;
 
   /// Everyone watching now, added up across the places that say (viewers.counts, about once a minute while live).
   Future<void> refreshViewers() async {
@@ -580,6 +615,7 @@ class CompanionModel extends ChangeNotifier {
   void dispose() {
     _healthTimer?.cancel();
     _pinTimer?.cancel();
+    _checkAgain?.cancel();
     logs.dispose();
     for (final slot in _slots.values) {
       slot.dispose();

@@ -10,10 +10,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
+import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'net_check.dart';
+import 'own_chat.dart';
 import 'phone_live.dart';
 import 'setup.dart';
 
@@ -208,6 +210,11 @@ class ReadyCheckState extends State<ReadyCheck> {
       if (mounted) setState(() => problem = '$e');
       return;
     }
+    // a phone stream reads its own chat (user 2026-12-10); a PC stream's chat comes over the link instead
+    ownChat
+      ..clear()
+      ..start(widget.setup.chatToRead);
+    widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
     // the live screen takes the stream's shape, so the stream and the screen agree
     SystemChrome.setPreferredOrientations(
       widget.setup.source == 'camera'
@@ -512,6 +519,11 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _endSub = live.ended.listen((_) => _showEnded());
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
+    ownChat.addListener(_own);
+  }
+
+  void _own() {
+    if (mounted) setState(() {});
   }
 
   void _counts() {
@@ -525,6 +537,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   @override
   void dispose() {
     widget.model?.removeListener(_counts);
+    ownChat.removeListener(_own);
     _endSub?.cancel();
     hold.dispose();
     super.dispose();
@@ -536,6 +549,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 
   void _showEnded() {
+    if (ownChat.on) chatLines = ownChat.lines.length;
+    ownChat.stop();
     if (!mounted) return;
     SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     Navigator.of(context).pushReplacement(
@@ -546,7 +561,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           why: live.endedWhy,
           fps: goQuality(widget.setup.quality).fps,
           mostViewers: widget.model?.viewers == null && mostViewers == 0 ? null : mostViewers,
-          chatLines: widget.model == null ? null : chatLines,
+          chatLines: widget.model == null && chatLines == 0 ? null : chatLines,
           model: widget.model,
         ),
       ),
@@ -554,6 +569,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   }
 
   bool get _connected => widget.model?.link == Link.connected;
+
+  /// Chat to show: the phone's own (a phone stream), else the linked PC's.
+  bool get _hasChat => ownChat.on || _connected;
 
   @override
   Widget build(BuildContext context) {
@@ -576,13 +594,28 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                   child: Stack(
                     children: [
                       Positioned(left: 0, top: 0, right: sideways ? 90 : 70, child: _top()),
+                      // the phone still shows the camera while paused; only the stream gets the plain picture
+                      if (cameraPaused)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Center(
+                              child: _chip(
+                                Text(
+                                  'Paused · Viewers See A Plain Picture',
+                                  key: const Key('pausedNote'),
+                                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       Positioned(
                         right: 0,
                         top: sideways ? 0 : 54,
                         bottom: sideways ? 0 : 150,
                         child: _buttons(sideways),
                       ),
-                      if (chatOn && _connected)
+                      if (chatOn && _hasChat)
                         Positioned(left: 0, right: sideways ? 380 : 76, bottom: sideways ? 8 : 74, child: _chat()),
                       Positioned(
                         left: sideways ? null : 0,
@@ -606,20 +639,19 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   Widget _picture() {
     if (widget.stand != null) return widget.stand!;
     if (live.textureId >= 0 && !live.faceOverlay) {
+      // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
+      // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
+      // screen it's locked to.
       final child = FittedBox(
-        fit: BoxFit.cover,
+        fit: live.source == 'camera' ? BoxFit.contain : BoxFit.cover,
         clipBehavior: Clip.hardEdge,
-        child: SizedBox(width: 1080, height: 1920, child: Texture(textureId: live.textureId)),
+        child: SizedBox(width: 1920, height: 1080, child: Texture(textureId: live.textureId)),
       );
       if (live.source != 'both') return child;
       // Both: drag the face bubble; on letting go it snaps to the nearest clear corner
       return LayoutBuilder(
         builder: (context, box) {
-          final corners = bubbleCorners(
-            box.biggest,
-            sideways: box.maxWidth > box.maxHeight,
-            chat: chatOn && _connected,
-          );
+          final corners = bubbleCorners(box.biggest, sideways: box.maxWidth > box.maxHeight, chat: chatOn && _hasChat);
           if (!_placed) {
             _placed = true;
             live.bubble(x: corners.first.dx, y: corners.first.dy);
@@ -845,7 +877,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           onTap: live.flip,
           small: sideways,
         ),
-      if (_connected)
+      if (_hasChat)
         _LiveButton(
           key: const Key('liveChat'),
           label: 'Chat',
@@ -864,9 +896,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     );
   }
 
-  /// The last 3 chat lines, from the linked PC (it reads the chat; the phone only sends the picture).
+  /// The last 3 chat lines: the phone's own reading, else the linked PC's.
   Widget _chat() {
-    final lines = widget.model!.chat.where((l) => !l.isEvent).toList();
+    final lines = (ownChat.on ? ownChat.lines : widget.model!.chat).where((l) => !l.isEvent).toList();
     final last = lines.length > 3 ? lines.sublist(lines.length - 3) : lines;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -886,11 +918,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    TextSpan(text: l.text),
+                    ...chatPieces(l, size: 18),
                   ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                // the whole message (user 2026-12-10: long ones were cut with "…")
                 style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
             ),
