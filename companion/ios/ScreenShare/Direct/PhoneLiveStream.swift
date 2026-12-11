@@ -70,7 +70,7 @@ struct PhoneLivePlan {
 }
 
 final class PhoneLiveStream {
-  /// Events for Dart: {type: "place"|"stats"|"stepdown"|"ended", ...} (shapes in companion/lib/golive/phone_live.dart).
+  /// Events for Dart: {type: "place"|"stats"|"stepdown"|"ended"|"level", ...} (shapes in companion/lib/golive/phone_live.dart).
   var onEvent: (([String: Any]) -> Void)?
 
   let plan: PhoneLivePlan
@@ -300,6 +300,13 @@ final class PhoneLiveStream {
     }
     tick += 1
     if tick % 20 == 0 { stats() }
+    // Camera: the mic meter, 10 times a second (loudest sample since the last report, 0-1; 0 while muted).
+    // Screen leaves it out: its events cross to the app through files, too slow and busy for a meter.
+    if kind == "camera", tick % 2 == 0 {
+      let level = muted ? 0 : audio.meter
+      audio.meter = 0
+      onEvent?(["type": "level", "level": Double(level)])
+    }
   }
 
   private func checkAllFailed() {
