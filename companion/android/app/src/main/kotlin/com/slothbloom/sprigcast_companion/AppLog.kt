@@ -9,7 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Android's own lines (encoders, links, Go Live, sharing) also go into the phone's log, so Send Logs carries them,
  * not only logcat (user 2026-12-11: "let the log track everything it can"). Dart writes them with
- * PhoneLog.add, which cuts addresses. At most 20 lines a second: a line repeated every frame can't flood the log.
+ * PhoneLog.add, which cuts addresses; key-shaped words are hidden here. At most 20 lines a second: a line repeated every frame can't flood the log.
  */
 object AppLog {
     private val main = Handler(Looper.getMainLooper())
@@ -47,8 +47,13 @@ object AppLog {
             skipped++
             return
         }
-        post("$tag: $msg")
+        post("$tag: ${hide(msg)}")
     }
+
+    /** Anything shaped like a stream key or token (24+ letters/digits/_- in a row, not all digits) never leaves. */
+    private val secret = Regex("[A-Za-z0-9_\\-]{24,}")
+
+    fun hide(msg: String) = secret.replace(msg) { if (it.value.all(Char::isDigit)) it.value else "[hidden]" }
 
     private fun post(line: String) = main.post {
         if (channel == null) {
