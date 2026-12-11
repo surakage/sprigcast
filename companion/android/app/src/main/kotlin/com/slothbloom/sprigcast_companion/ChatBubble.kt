@@ -50,7 +50,7 @@ object ChatBubble {
     private var app: Context? = null
     private var wanted = false
     private var sharing = false
-    private var oneApp = false
+    @Volatile private var oneApp = false
     private var entire = false // proven entire screen for this share: never show
     private var front = true // this app's window is in front (MainActivity)
     private var visible = true // MediaProjection's last word on the captured region

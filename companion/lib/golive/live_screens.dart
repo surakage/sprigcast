@@ -601,7 +601,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   /// The camera (or the Both picture) as it goes out; for Screen, a note (the phone shows the shared app itself).
   Widget _picture() {
     if (widget.stand != null) return widget.stand!;
-    if (live.textureId >= 0) {
+    if (live.textureId >= 0 && !live.faceOverlay) {
       final child = FittedBox(
         fit: BoxFit.cover,
         clipBehavior: Clip.hardEdge,
@@ -657,7 +657,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              'Use Home to Leave · Come Back to End',
+              live.faceOverlay
+                  ? 'Drag Your Face Bubble Anywhere · Use Home to Leave'
+                  : 'Use Home to Leave · Come Back to End',
               maxLines: 1,
               textAlign: TextAlign.center,
               style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
