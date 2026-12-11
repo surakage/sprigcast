@@ -1,5 +1,6 @@
 package com.slothbloom.sprigcast_companion
 
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -9,6 +10,7 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -76,8 +78,59 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     /** Whether the stream's picture gets the bubble drawn in (FaceBubble: not when its circle is captured already). */
     @Volatile var bubbleInStream: () -> Boolean = { true }
 
-    /** Privacy: the stream gets a plain Night Canopy picture. */
+    /** Privacy: the stream gets the Stand By card ([standBy]), or a plain Night Canopy picture before one is set. */
     @Volatile var paused = false
+
+    /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
+    private var card = 0
+    private var cardWidth = 0
+    private var cardHeight = 0
+    private var cardProgram = 0
+
+    /** Set the Stand By card picture (uploaded once; pausing then costs one small draw a frame). */
+    fun standBy(bitmap: Bitmap) = sync {
+        if (released) return@sync
+        EGL14.eglMakeCurrent(display, still, still, context)
+        if (card == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            card = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+            for ((k, v) in listOf(
+                GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
+                GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
+            )) GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, k, v)
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        cardWidth = bitmap.width
+        cardHeight = bitmap.height
+    }
+
+    /** The card, as big as fits (the rest stays Night Canopy). */
+    private fun drawCard(w: Int, h: Int) {
+        if (card == 0 || cardWidth == 0) return
+        val have = cardWidth.toFloat() / max(cardHeight, 1)
+        val want = w.toFloat() / h
+        val fw = if (have > want) 1f else have / want
+        val fh = if (have > want) want / have else 1f
+        val x0 = (1 - fw) / 2
+        val y0 = (1 - fh) / 2
+        GLES20.glUseProgram(cardProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+        val quad = floats(
+            x0 * 2 - 1, 1 - (y0 + fh) * 2, (x0 + fw) * 2 - 1, 1 - (y0 + fh) * 2,
+            x0 * 2 - 1, 1 - y0 * 2, (x0 + fw) * 2 - 1, 1 - y0 * 2,
+        )
+        val pos = GLES20.glGetAttribLocation(cardProgram, "aPos")
+        val uv = GLES20.glGetAttribLocation(cardProgram, "aUv")
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glEnableVertexAttribArray(uv)
+        GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 0, UV)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
 
     /** Frames drawn into the encoder (for the live screen's numbers). */
     @Volatile var frames = 0L
@@ -237,7 +290,10 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // Night Canopy #0A0E0C
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (paused && stream) return
+        if (paused && stream) {
+            drawCard(w, h)
+            return
+        }
         val s = screen
         val c = camera
         if (s != null) {
@@ -367,6 +423,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         still = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         EGL14.eglMakeCurrent(display, still, still, context)
         program = program(VERTEX, FRAGMENT)
+        cardProgram = program(CARD_VERTEX, CARD_FRAGMENT)
     }
 
     private fun window(surface: Surface): EGLSurface =
@@ -411,6 +468,26 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         private const val TAG = "LiveGl"
         private const val EGL_RECORDABLE_ANDROID = 0x3142
         private val UV = floats(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+
+        // the Stand By card: a plain 2D picture (a bitmap's first row is the texture's top: flip v)
+        private const val CARD_VERTEX = """
+            attribute vec4 aPos;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = aPos;
+                vUv = vec2(aUv.x, 1.0 - aUv.y);
+            }
+        """
+
+        private const val CARD_FRAGMENT = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform sampler2D uSampler;
+            void main() {
+                gl_FragColor = vec4(texture2D(uSampler, vUv).rgb, 1.0);
+            }
+        """
 
         // aUv: 0..1 over the rectangle, (0,0) bottom-left. Crop around the centre, turn upright, then the
         // SurfaceTexture's own transform.
