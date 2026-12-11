@@ -43,6 +43,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var preview: EGLSurface = EGL14.EGL_NO_SURFACE
     private var previewWidth = 0
     private var previewHeight = 0
+    private var face: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var faceWidth = 0
+    private var faceHeight = 0
     private var program = 0
     @Volatile private var released = false
     private var lastDrawNs = 0L
@@ -69,6 +72,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     @Volatile var bubbleY = 0.17f
     @Volatile var bubbleSize = 0.30f
     @Volatile var bubbleOn = true
+
+    /** Whether the stream's picture gets the bubble drawn in (FaceBubble: not when its circle is captured already). */
+    @Volatile var bubbleInStream: () -> Boolean = { true }
 
     /** Privacy: the stream gets a plain Night Canopy picture. */
     @Volatile var paused = false
@@ -150,12 +156,26 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
+    /** FaceBubble's floating circle: the camera alone, drawn into it each picture. */
+    fun face(surface: Surface?, w: Int, h: Int) = sync {
+        if (face != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, face)
+            face = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && surface.isValid) {
+            face = window(surface)
+            faceWidth = w
+            faceHeight = h
+        }
+    }
+
     fun release() {
         if (released) return
         sync {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            for (s in listOf(encoder, preview, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
@@ -193,6 +213,19 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                     preview = EGL14.EGL_NO_SURFACE
                 }
             }
+            val c = camera
+            if (face != EGL14.EGL_NO_SURFACE && c != null && c.fresh) {
+                EGL14.eglMakeCurrent(display, face, face, context)
+                GLES20.glViewport(0, 0, faceWidth, faceHeight)
+                GLES20.glClearColor(0f, 0f, 0f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                draw(c, 0f, 0f, 1f, 1f, faceWidth, faceHeight, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+                if (!EGL14.eglSwapBuffers(display, face)) {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    EGL14.eglDestroySurface(display, face)
+                    face = EGL14.EGL_NO_SURFACE
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "draw failed: $e")
         }
@@ -212,13 +245,16 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val want = w.toFloat() / h
             val fw = if (have > want) 1f else have / want
             val fh = if (have > want) want / have else 1f
-            draw(s, (1 - fw) / 2, (1 - fh) / 2, (1 + fw) / 2, (1 + fh) / 2, w, h, turn = 0, mirror = false, circle = false, natural = false)
-            if (c != null && bubbleOn && c.fresh) {
-                val side = bubbleSize * min(w, h)
+            val sx0 = (1 - fw) / 2
+            val sy0 = (1 - fh) / 2
+            draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
+            if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
+                // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
+                val side = bubbleSize * min(fw * w, fh * h)
                 val bw = side / w
                 val bh = side / h
-                val x0 = (bubbleX - bw / 2).coerceIn(0f, 1f - bw)
-                val y0 = (bubbleY - bh / 2).coerceIn(0f, 1f - bh)
+                val x0 = (sx0 + bubbleX * fw - bw / 2).coerceIn(sx0, sx0 + fw - bw)
+                val y0 = (sy0 + bubbleY * fh - bh / 2).coerceIn(sy0, sy0 + fh - bh)
                 draw(c, x0, y0, x0 + bw, y0 + bh, w, h, cameraTurn, cameraMirror, circle = true, natural = cameraSensorSideways)
             }
         } else if (c != null && c.fresh) {

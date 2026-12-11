@@ -145,6 +145,9 @@ object PhoneLive {
             }
             openVideo()
             if (source != "camera") openScreen(app)
+            // Both: the face bubble floats over every app where the streamer can see and drag it
+            faceOverlay = source == "both" && FaceBubble.show(app, drawing, drawing.bubbleX, drawing.bubbleY)
+            if (faceOverlay) drawing.bubbleInStream = { ChatBubble.singleApp }
             var textureId = -1L
             if (source != "screen") {
                 openCamera(app)
@@ -195,6 +198,8 @@ object PhoneLive {
         displayListener = null
         contentSize = null
         if (source != "camera") ChatBubble.ended()
+        if (faceOverlay) FaceBubble.hide()
+        faceOverlay = false
         try { virtualDisplay?.release() } catch (_: Exception) {}
         virtualDisplay = null
         try { projection?.stop() } catch (_: Exception) {}
@@ -241,9 +246,11 @@ object PhoneLive {
 
     fun bubble(x: Double?, y: Double?, show: Boolean?) {
         val g = gl ?: return
-        x?.let { g.bubbleX = it.toFloat() }
-        y?.let { g.bubbleY = it.toFloat() }
-        show?.let { bubbleWanted = it; g.bubbleOn = it }
+        if (!faceOverlay) { // the floating circle sets its own spot
+            x?.let { g.bubbleX = it.toFloat() }
+            y?.let { g.bubbleY = it.toFloat() }
+        }
+        show?.let { bubbleWanted = it; g.bubbleOn = it; if (faceOverlay) FaceBubble.visible(it) }
     }
 
     fun pause(on: Boolean) {
@@ -270,6 +277,10 @@ object PhoneLive {
     }
 
     private var bubbleWanted = true
+
+    /** Both: the face bubble is FaceBubble's floating circle (the app shows no drag picture). */
+    var faceOverlay = false
+        private set
 
     /** The battery's temperature (°C), the closest thing to "how hot is the phone" every Android has. */
     private fun batteryTemp(): Double {

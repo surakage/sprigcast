@@ -267,7 +267,7 @@ class MainActivity : FlutterActivity() {
                                 front = call.argument<Boolean>("front") != false,
                                 mic = mic && call.argument<Boolean>("mic") != false,
                             )
-                            result.success(mapOf("textureId" to id))
+                            result.success(mapOf("textureId" to id, "faceOverlay" to PhoneLive.faceOverlay))
                         } catch (e: Exception) {
                             ShareService.stop(applicationContext)
                             result.error("start", e.message ?: "The stream didn't start.", null)
