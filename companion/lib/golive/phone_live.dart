@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../log.dart';
 import 'sign_in.dart';
@@ -478,6 +479,8 @@ class PhoneLive extends ChangeNotifier {
       unawaited(readyStandBy());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
+      // the phone never sleeps while live (user 2026-12-11: "The phone sleeps when live")
+      WakelockPlus.enable().catchError((_) {});
       seconds = 0;
       dropped = 0;
       startKbps = q.kbps;
@@ -531,6 +534,7 @@ class PhoneLive extends ChangeNotifier {
     if (!live) return;
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
+    WakelockPlus.disable().catchError((_) {});
     paused = false;
     textureId = -1;
     summary = {'seconds': seconds, ...s};

@@ -17,6 +17,13 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppLog.attach(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/appLog"))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/signIn").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> { SignInService.start(applicationContext, call.argument<String>("place") ?: "Your Account"); result.success(true) }
+                "stop" -> { SignInService.stop(applicationContext); result.success(true) }
+                else -> result.notImplemented()
+            }
+        }
         PopupQuiet.restore(applicationContext) // closed mid-share last time: the streamer's pop-ups come back
         // The phone's own sound with a shared screen (ScreenSound.kt): start after the screen share is running.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/screen_sound").setMethodCallHandler { call, result ->

@@ -14,6 +14,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../log.dart';
@@ -24,6 +26,15 @@ const youtubeClientId = '497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.goog
 const kickClientId = '01M7JQPKVG11WQPN9YZDNZV8KW';
 const signInHelper = 'https://signin.slothbloom.com/v1/token';
 const kickPort = 51587; // Kick matches the redirect exactly: http://localhost:51587/callback
+
+/// Calls [onResume] each time the app comes back to the front (null where there is no app, as in plain tests).
+AppLifecycleListener? _lifecycle(void Function() onResume) {
+  try {
+    return AppLifecycleListener(onResume: onResume);
+  } catch (_) {
+    return null;
+  }
+}
 
 class SignInProblem implements Exception {
   SignInProblem(this.message);
@@ -80,12 +91,39 @@ class KeySignIn {
     if (_got?.isCompleted == false) _got!.completeError(SignInProblem('Sign-in stopped.'));
   }
 
-  Future<Fetched> fetch(String place, {String? saved}) => switch (place) {
-    'twitch' => twitch(),
-    'youtube' => youtube(saved: saved),
-    'kick' => kick(),
-    _ => Future.error(SignInProblem('No sign-in for this place. Paste the key instead.')),
-  };
+  /// Signs in to [place] and fetches its key. While the browser is open the app is out of sight: on Android a short
+  /// "Signing In" service keeps it awake, or the phone freezes it and the sign-in never finishes (S25, 2026-12-11).
+  Future<Fetched> fetch(String place, {String? saved}) async {
+    final name = switch (place) {
+      'twitch' => 'Twitch',
+      'youtube' => 'YouTube',
+      'kick' => 'Kick',
+      _ => throw SignInProblem('No sign-in for this place. Paste the key instead.'),
+    };
+    PhoneLog.add('sign-in: $place started');
+    await _keepAwake(true, name);
+    try {
+      final got = await switch (place) {
+        'twitch' => twitch(),
+        'youtube' => youtube(saved: saved),
+        _ => kick(),
+      };
+      PhoneLog.add('sign-in: $place done');
+      return got;
+    } catch (e) {
+      PhoneLog.add('sign-in: $place ended: $e');
+      rethrow;
+    } finally {
+      await _keepAwake(false, name);
+    }
+  }
+
+  static const _signInChannel = MethodChannel('sprigcast/signIn');
+
+  Future<void> _keepAwake(bool on, String name) async {
+    if (!Platform.isAndroid) return;
+    await _signInChannel.invokeMethod(on ? 'start' : 'stop', {'place': name}).catchError((_) => null);
+  }
 
   // HTTP ---------------------------------------------------------------------------------------------------------
 
@@ -166,30 +204,53 @@ class KeySignIn {
     final until = DateTime.now().add(Duration(seconds: (start['expires_in'] as num?)?.toInt() ?? 1800));
     await _open(Uri.parse(page));
     String? token;
-    while (token == null) {
-      if (_cancelled) throw SignInProblem('Sign-in stopped.');
-      if (DateTime.now().isAfter(until)) throw SignInProblem('The Twitch code ran out. Try again.');
-      await Future<void>.delayed(wait < every ? wait : every);
-      if (_cancelled) throw SignInProblem('Sign-in stopped.');
-      final r = await send(
-        'POST',
-        Uri.parse('https://id.twitch.tv/oauth2/token'),
-        form: {
-          'client_id': twitchClientId,
-          'scopes': scopes,
-          'device_code': device,
-          'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
-        },
-        who: 'Twitch',
-      );
-      if (r['access_token'] is String) {
-        token = r['access_token'] as String;
-        break;
+    var misses = 0;
+    PhoneLog.add('twitch sign-in: code made, waiting for the streamer (every ${wait.inSeconds} s)');
+    // Back from the browser: ask Twitch at once instead of waiting out the pause (Android may have cut the last ask)
+    Completer<void>? back;
+    final lifecycle = _lifecycle(() {
+      PhoneLog.add('twitch sign-in: back in the app, asking Twitch now');
+      if (back?.isCompleted == false) back!.complete();
+    });
+    try {
+      while (token == null) {
+        if (_cancelled) throw SignInProblem('Sign-in stopped.');
+        if (DateTime.now().isAfter(until)) throw SignInProblem('The Twitch code ran out. Try again.');
+        back = Completer<void>();
+        await Future.any([Future<void>.delayed(wait < every ? wait : every), back.future]);
+        if (_cancelled) throw SignInProblem('Sign-in stopped.');
+        // One slow or missed answer while the streamer is busy in the browser (the app is in the background, the
+        // phone may switch Wi-Fi/mobile) doesn't end the sign-in: keep asking until the code runs out.
+        final Map<String, dynamic> r;
+        try {
+          r = await send(
+            'POST',
+            Uri.parse('https://id.twitch.tv/oauth2/token'),
+            form: {
+              'client_id': twitchClientId,
+              'scopes': scopes,
+              'device_code': device,
+              'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
+            },
+            who: 'Twitch',
+          );
+        } on SignInProblem catch (e) {
+          misses++;
+          PhoneLog.add('twitch sign-in: no answer while waiting (${e.message}), asking again ($misses)');
+          continue;
+        }
+        if (r['access_token'] is String) {
+          token = r['access_token'] as String;
+          break;
+        }
+        final said = _said(r);
+        if (said == 'authorization_pending' || said == 'slow_down') continue;
+        PhoneLog.add('twitch sign-in: Twitch said $said');
+        if (said == 'access_denied') throw SignInProblem('Sign-in was declined on Twitch.');
+        throw SignInProblem('Twitch sign-in failed: $said.');
       }
-      final said = _said(r);
-      if (said == 'authorization_pending' || said == 'slow_down') continue;
-      if (said == 'access_denied') throw SignInProblem('Sign-in was declined on Twitch.');
-      throw SignInProblem('Twitch sign-in failed: $said.');
+    } finally {
+      lifecycle?.dispose();
     }
     await closeInApp();
     final h = {'Client-Id': twitchClientId};
