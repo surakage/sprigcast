@@ -236,7 +236,14 @@ def test_live_shows_how_the_last_stream_went(qapp):
     assert side.last_stream.text().strip() == "Last stream: smooth" and not side.last_stream.isHidden()
     place = PlaceHealth(name="Twitch", frames=200_000, dropped=12)
     side.set_last_stream(HealthRecord(started="2026-11-15 21:10", seconds=3600, places=[place]))
-    assert side.last_stream.text().strip() == "Last stream: bumpy  ·  12 drops"
+    assert side.last_stream.text().strip() == "Last stream: 12 drops"
+    lossy = PlaceHealth(name="Twitch", frames=1000, dropped=50)
+    side.set_last_stream(HealthRecord(started="2026-11-15 21:10", seconds=3600, places=[lossy]))
+    assert side.last_stream.text().strip() == "Last stream: bumpy  ·  50 drops"
+    # Maple, build 9 Mac, 2026-12-11: 0 drops, a few late frames at Go Live, and it read "bumpy"
+    clean = PlaceHealth(name="Twitch", frames=12_409)
+    side.set_last_stream(HealthRecord(started="2026-12-11 09:50", seconds=210, places=[clean], hitches=5))
+    assert side.last_stream.text().strip() == "Last stream: 5 PC hitches"
     side.last_stream.click()
     assert opened == [1]
 

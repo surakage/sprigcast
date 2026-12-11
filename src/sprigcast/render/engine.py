@@ -1782,7 +1782,7 @@ class Engine:
                         source.canvas_fps = drawing_fps(self._collection.canvases)
                     if getattr(source, "wants_engine", False):  # plugins that tap frames or sound (Instant replay)
                         source.engine = self
-                    if self._may_sleep(source) and source_id not in self._shown_sources():
+                    if self._may_sleep(source, fresh=True) and source_id not in self._shown_sources():
                         source.asleep = True  # not on screen: don't even start it until it is
                         source.sleep()
                     else:
@@ -2015,13 +2015,15 @@ class Engine:
             if key[5:] not in alive:
                 compositor.forget_part(key[5:])
 
-    def _may_sleep(self, source) -> bool:
+    def _may_sleep(self, source, fresh: bool = False) -> bool:
         if not source.sleeps or self.sleep_policy == "off":
             return False
         if source.kind == "camera" and self.live:
             # Live, a camera stays open once opened: reopened at each switch it held the switch up to 2 s, came up
-            # in another format and lined up with the stinger (PC, 2026-11-21).
-            return False
+            # in another format and lined up with the stinger (PC, 2026-11-21). One that is paused (or not opened
+            # yet) stays so until its bloom shows: Go Live woke every camera, and the FaceTime light came on with
+            # no camera on air (Maple, build 9 Mac, 2026-12-11).
+            return fresh or source.asleep
         if self.sleep_policy == "all" or source.kind != "camera":
             return True
         # A camera pauses when its own "Pause when not on screen" is on (the default; it waits CAMERA_SLEEP_AFTER).
