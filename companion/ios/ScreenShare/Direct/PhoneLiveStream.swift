@@ -106,6 +106,9 @@ final class PhoneLiveStream {
   private var hottest = 0.0
   private var battery = -1  // read on main, used on [work]
   private var frames = 0
+  /// Off: Twitch's player keeps the first size, so a mid-stream size change showed the wide picture squeezed into
+  /// the tall box (user test 2026-12-10). The stream keeps the shape the phone had at the start; turns fit inside.
+  static let followTurns = false
   private var metaShaped = false  // Screen: places told the stream's real shape
 
   init(plan: PhoneLivePlan, kind: String) {
@@ -208,7 +211,9 @@ final class PhoneLiveStream {
           }
           ShareLog.write("go live: screen stream is \(Int(shape.width))x\(Int(shape.height))")
         }
-      } else if self.kind == "screen", self.video.followTurn(pixels, orientation: orientation), let shape = self.video.canvas {
+      } else if self.kind == "screen", Self.followTurns, self.video.followTurn(pixels, orientation: orientation),
+        let shape = self.video.canvas
+      {
         // turned: the stream turns too (a sideways game fills the stream, not a small box in a tall one)
         for out in self.outs {
           out.setMeta(width: Int(shape.width), height: Int(shape.height), fps: self.plan.fps, kbps: self.plan.kbps, audio: true)
