@@ -10,6 +10,9 @@
 // Linux (tests/test_native_media.py).
 #include "base.h"
 #include "media.h"
+#include "phone_turn.h"
+#include "simd_rows.h"
+#include "memory_cap.h"
 
 #include "camera_reader.h"
 #include "ffmpeg.h"
@@ -184,6 +187,7 @@ AVPixelFormat pick_format(AVCodecContext *ctx, const AVPixelFormat *offered) {
 // ---- the player -----------------------------------------------------------------------------------------------
 
 constexpr size_t MAX_HELD_FRAMES = 128;   // a held-back camera keeps at most this many (1 s at 120 fps)
+constexpr size_t SMALL_HELD_BYTES = size_t(64) << 20;  // and on a small PC (memory_cap.h) at most this much
 constexpr double MAX_DELAY_S = 1.0;
 constexpr size_t AHEAD_FRAMES = 3;       // pictures decoded ahead of the one on screen (a 1080p picture is 3-5 MB)
 constexpr double AHEAD_AUDIO_S = 1.0;    // sound decoded ahead of what's playing
@@ -202,13 +206,56 @@ constexpr size_t LIVE_SOUND_FADE = 240;
 constexpr double LIVE_SOUND_UNHEARD_S = 0.5;     // its sound not asked for this long: not played, not kept
 constexpr int PHONE_INVALID_MAX = 500;         // reads in a row that aren't MPEG-TS before a phone's stream reopens
 constexpr double PHONE_NO_PICTURES_S = 6.0;    // a phone repeats a still screen every 0.25-0.5 s: this long is lost
+// A phone's stream that sends nothing gives up instead of waiting for ever (build 8, S25 HEVC screen share: after a
+// turn the reopened stream sat in "reading what the camera gives" for minutes with no picture, while each new
+// open would have asked the phone for a keyframe). Opening it and looking at what it carries get PHONE_OPEN_S in
+// all; after that a read waits PHONE_READ_LIMIT_US at most (a Wi-Fi stall shorter than that plays on as before).
+// Then it opens again in 2 s. Off switch: SPRIGCAST_NO_PHONE_READ_LIMIT=1.
+constexpr double PHONE_OPEN_S = 6.0;
+constexpr const char *PHONE_SENT_NOTHING = "nothing came from the phone while opening its stream; opening it again";
+constexpr const char *PHONE_READ_LIMIT_US = "15000000";
+
+// An off switch (NAME=1) set: asked at each open, so it can be flipped without a restart.
+bool switched_off(const char *name) {
+#ifdef _WIN32
+    char buffer[8] = {};
+    const DWORD n = GetEnvironmentVariableA(name, buffer, sizeof buffer);
+    return !(n == 0 || n >= sizeof buffer || buffer[0] == '0');
+#else
+    const char *value = std::getenv(name);
+    return !(!value || !*value || *value == '0');
+#endif
+}
+
 // A phone's sound comes in bursts over Wi-Fi: playing starts (and starts again after running dry) only once this much
 // waits, so a late burst doesn't cut the sound into clicks (Hawthorn 2026-12-09: static on the iPhone's sound).
 constexpr double LIVE_SOUND_START_S = 0.06;
+
+// The CPU time the calling thread has used, in nanoseconds (sc_media_cpu_seconds).
+int64_t thread_cpu_ns() {
+#ifdef _WIN32
+    FILETIME made, gone, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &made, &gone, &kernel, &user)) return 0;
+    const auto ticks = [](const FILETIME &f) {
+        return (static_cast<int64_t>(f.dwHighDateTime) << 32) | static_cast<int64_t>(f.dwLowDateTime);
+    };
+    return (ticks(kernel) + ticks(user)) * 100;
+#else
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+#endif
+}  // sc_media_live_get: nothing for this long is not live
+constexpr double LIVE_HEALTH_QUIET_S = 2.0;  // sc_media_live_get: nothing for this long is not live
 // Each time it runs dry anyway (a busy Mac's 80 ms stall, user 2026-12-09 "if the mac gets busy it blips") that wait
 // grows by this, up to LIVE_SOUND_START_MAX_S; what waits may then be LIVE_SOUND_MAX_S more before the oldest goes.
 constexpr double LIVE_SOUND_GROW_S = 0.04;
 constexpr double LIVE_SOUND_START_MAX_S = 0.2;
+// ...and once it has played this long without running dry, the wait gives back LIVE_SOUND_SHRINK_S (never below
+// LIVE_SOUND_START_S): one bad minute on the Wi-Fi no longer keeps the sound 200 ms behind its picture for the rest of
+// the stream (next-level phone item 2). The 1% fast play catches up what is given back, so nothing is heard.
+constexpr double LIVE_SOUND_CALM_S = 30.0;
+constexpr double LIVE_SOUND_SHRINK_S = 0.02;
 constexpr double LIVE_SOUND_GAP_S = 0.03;      // a phone's sound whose times jump more than this has a hole
 constexpr double LIVE_SOUND_REPORT_S = 10.0;   // how often the phone's sound counts are logged (only when not all 0)
 constexpr size_t LOOP_KEEP_BYTES = 48u * 1024 * 1024;  // a silent loop (a GIF) this small is decoded once
@@ -241,6 +288,7 @@ struct Picture {
     // Left on the graphics card (the engine's own device): the decoder's picture, `width` x `height` NV12 in one
     // slice of its texture, with nothing in `data`. Only the engine can take it (media_due).
     std::shared_ptr<AVFrame> card;
+    int turn = 0;  // quarter turns clockwise that stand it upright (a phone's note, phone_turn.h)
 };
 using PicturePtr = std::shared_ptr<const Picture>;
 
@@ -250,6 +298,23 @@ using PicturePtr = std::shared_ptr<const Picture>;
 constexpr size_t SPARE_PICTURES = 16;
 constexpr size_t SPARE_BYTES = size_t(96) << 20;
 constexpr size_t SPARE_AT_LEAST = size_t(256) << 10;  // smaller ones the heap reuses well by itself
+// A small PC (memory_cap.h) keeps half as many spares, and a third of the bytes; the log says so once.
+size_t spare_pictures() { return sc::small_memory() ? SPARE_PICTURES / 2 : SPARE_PICTURES; }
+size_t spare_bytes_cap() {
+    static const bool held = [] {  // not "small": Windows headers #define small as char
+        const bool on = sc::small_memory();
+        if (on) {
+            char text[200];
+            std::snprintf(text, sizeof text,
+                          "media: this PC has %.1f GB of memory, so the engine keeps less in hand (spare pictures, "
+                          "pictures decoded ahead, a held-back camera at most 64 MB)",
+                          static_cast<double>(sc::memory_total()) / (1024.0 * 1024.0 * 1024.0));
+            sc::log_line(SC_LOG_INFO, text);
+        }
+        return on;
+    }();
+    return held ? SPARE_BYTES / 3 : SPARE_BYTES;
+}
 
 struct Spares {
     std::mutex lock;
@@ -279,11 +344,12 @@ std::vector<uint8_t> spare_bytes(size_t n) {
 }
 
 void keep_bytes(std::vector<uint8_t> &&bytes) {
-    if (bytes.capacity() < SPARE_AT_LEAST || bytes.capacity() > SPARE_BYTES) return;
+    const size_t cap = spare_bytes_cap();  // (first: its log line says a small PC's cap once, whatever this is)
+    if (bytes.capacity() < SPARE_AT_LEAST || bytes.capacity() > cap) return;
     std::vector<std::vector<uint8_t>> dropped;  // freed after the lock
     Spares &s = spares();
     std::lock_guard<std::mutex> hold(s.lock);
-    while (!s.kept.empty() && (s.kept.size() >= SPARE_PICTURES || s.bytes + bytes.capacity() > SPARE_BYTES)) {
+    while (!s.kept.empty() && (s.kept.size() >= spare_pictures() || s.bytes + bytes.capacity() > cap)) {
         s.bytes -= s.kept.front().capacity();
         dropped.push_back(std::move(s.kept.front()));
         s.kept.pop_front();
@@ -323,6 +389,7 @@ struct Held {
     AVFormatContext *fmt = nullptr;
     AVCodecContext *vdec = nullptr, *adec = nullptr;
     int vi = -1, ai = -1;
+    int di = -1;  // a phone's turn notes (phone_turn.h)
     AVPacket *pkt = nullptr;
     AVFrame *frame = nullptr;
     AVFrame *cpu = nullptr;  // a picture decoded on the graphics card, copied here to be packed
@@ -378,11 +445,19 @@ struct Core : std::enable_shared_from_this<Core> {
     bool live = false;
     std::string device_format;
     std::atomic<bool> phone_stream{false};  // a phone's own stream (live MPEG-TS): rejoins on its own when it goes wrong
+    std::atomic<double> open_until{0.0};     // a phone's stream opening: given up at this time (0: no limit)
+    static int open_too_long(void *core) {   // FFmpeg asks while it waits (AVIOInterruptCB)
+        const double until = static_cast<Core *>(core)->open_until.load();
+        return until > 0.0 && now_s() > until ? 1 : 0;
+    }
     std::vector<std::pair<std::string, std::string>> device_choices;  // (input name, "key=value:..." options)
     double live_gap = 0;           // packets closer than this are skipped (a camera faster than wanted)
     std::string refusal_said;      // the modes a camera refused, as last logged (said again only when it changes)
     bool opening_said = false;     // "opening a camera" is in the log for this run of tries (until it opens)
     std::atomic<bool> mirror{false};
+    // A phone that sends turn notes (phone_turn.h): the turn of the newest picture decoded, and what the log said.
+    std::atomic<int> turn_latest{0};
+    int turn_said = -1;
     // A camera's pictures held back this long before they show (sc_media_set_delay): lines a camera up with a mic
     // whose sound arrives late through other apps (a voice 0.4 s behind the mouth on the PC, 2026-11-25).
     double live_delay = 0;
@@ -412,6 +487,23 @@ struct Core : std::enable_shared_from_this<Core> {
     // The longest time between two pieces arriving, and the least sound waiting when a read began, in each report:
     // whether running dry was the network (a long wait between pieces) or the cushion.
     double live_pushed_at = 0, live_push_gap_max = 0, live_wait_min = -1;
+    double live_calm_since = 0;  // when it last ran dry (or first played): the wait shrinks after a calm while
+    // Picture and sound on the stream's one clock: the time of the picture shown last and when it went up, so each read
+    // of the sound can say how far behind its picture the sound plays (said in the report: lip sync, in ms).
+    double live_pic_pts = -1, live_pic_at = 0;
+    double live_sync_sum = 0, live_sync_max = 0;
+    uint64_t live_sync_n = 0;
+    // For sc_media_live_get (a phone's health line): kept from the start, never reset by the 10 s report.
+    uint64_t health_came = 0, health_shown = 0, health_dry = 0;
+    // Next-level item 15 (sc_media_cpu_seconds): CPU time of its reading thread, the threads that ended added up
+    // and the running one's as last noted (on each picture or sound it gives).
+    std::atomic<int64_t> cpu_done_ns{0}, cpu_now_ns{0};
+    std::atomic<std::thread::id> runner{};
+    double health_pic_at = 0, health_sound_at = 0;  // when a picture / sound last came (now_s())
+    double health_window_at = 0, health_fps = 0;    // pictures counted over about a second
+    uint64_t health_window_n = 0;
+    double health_behind = 0;                       // the sound behind its picture, smoothed
+    bool health_behind_said = false;
 
     // the clock and the state (sources/media.py MediaSource, field for field)
     int state = SC_MEDIA_PLAYING;
@@ -531,6 +623,7 @@ struct Core : std::enable_shared_from_this<Core> {
                 on_screen = frames[found].second;
                 on_screen_blank = false;
                 ++screen_serial;
+                ++health_shown;
                 has_shown = true;
                 frames.erase(frames.begin(), frames.begin() + static_cast<std::ptrdiff_t>(found) + 1);
                 wake.notify_all();
@@ -539,9 +632,12 @@ struct Core : std::enable_shared_from_this<Core> {
         }
         if (live) {  // a camera: the newest picture, as soon as it's decoded
             if (!frames.empty()) {
+                live_pic_pts = frames.back().first;
+                live_pic_at = now_s();
                 on_screen = frames.back().second;
                 on_screen_blank = false;
                 ++screen_serial;
+                ++health_shown;
                 has_shown = true;
                 frames.clear();
                 wake.notify_all();
@@ -591,6 +687,9 @@ struct Core : std::enable_shared_from_this<Core> {
     bool rewind(Held &held);
     void probe(const std::string &file);
     void wait_for_change(uint64_t gen, uint64_t serial, double timeout);
+    void note_cpu() {  // on the reading thread only: a camera reader's own thread isn't this one's to count
+        if (runner.load() == std::this_thread::get_id()) cpu_now_ns.store(thread_cpu_ns());
+    }
     bool push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t serial);
     bool push_audio(double t, std::shared_ptr<std::vector<float>> samples, uint64_t gen, uint64_t serial);
     void check_fault();
@@ -755,6 +854,8 @@ void Core::check_fault() {
 }
 
 void Core::run(uint64_t serial) {
+    runner.store(std::this_thread::get_id());
+    cpu_now_ns.store(0);
     Held held;
     try {
         for (;;) {
@@ -790,6 +891,8 @@ void Core::run(uint64_t serial) {
         finished_at = position();
         clear_queues();
     }
+    cpu_done_ns.fetch_add(thread_cpu_ns());
+    cpu_now_ns.store(0);
     std::lock_guard<std::mutex> hold(lock);
     if (thread == serial) thread = 0;
     replaying = false;
@@ -951,6 +1054,15 @@ void Core::open(Held &held, const std::string &file) {
             AVDictionary *opts = nullptr;
             if (!options.empty()) ff.av_dict_parse_string(&opts, options.c_str(), "=", ":", 0);
             ff.av_dict_set(&opts, "rtbufsize", rtbuf_size(options).c_str(), 0);
+            if (phone_stream.load() && !switched_off("SPRIGCAST_NO_PHONE_READ_LIMIT")) {
+                ff.av_dict_set(&opts, "rw_timeout", PHONE_READ_LIMIT_US, AV_DICT_DONT_OVERWRITE);
+                held.fmt = ff.avformat_alloc_context();
+                if (held.fmt) {
+                    held.fmt->interrupt_callback.callback = &Core::open_too_long;
+                    held.fmt->interrupt_callback.opaque = this;
+                    open_until.store(now_s() + PHONE_OPEN_S);
+                }
+            }
             r = ff.avformat_open_input(&held.fmt, name.c_str(), input, &opts);
             ff.av_dict_free(&opts);
             if (guarded) {
@@ -978,6 +1090,10 @@ void Core::open(Held &held, const std::string &file) {
     } else {
         r = ff.avformat_open_input(&held.fmt, file.c_str(), nullptr, nullptr);
     }
+    if (r < 0 && open_until.exchange(0.0) > 0.0 && r == AVERROR_EXIT) {
+        held.fmt = nullptr;
+        throw Error(PHONE_SENT_NOTHING);
+    }
     if (r < 0) {
         held.fmt = nullptr;
         if (camera) {  // none opened: say which modes it refused and why, once (it is tried again every 2 s)
@@ -998,8 +1114,9 @@ void Core::open(Held &held, const std::string &file) {
     }
     if (camera) sc::log_line(SC_LOG_INFO, "media: reading what the camera gives");
     r = ff.avformat_find_stream_info(held.fmt, nullptr);
+    if (open_until.exchange(0.0) > 0.0 && r == AVERROR_EXIT) throw Error(PHONE_SENT_NOTHING);
     if (r < 0) throw Error(av_text(r));
-    held.vi = held.ai = -1;
+    held.vi = held.ai = held.di = -1;
     for (unsigned i = 0; i < held.fmt->nb_streams; ++i) {
         AVStream *s = held.fmt->streams[i];
         const AVMediaType type = s->codecpar->codec_type;
@@ -1008,6 +1125,9 @@ void Core::open(Held &held, const std::string &file) {
             held.vi = static_cast<int>(i);
         } else if (type == AVMEDIA_TYPE_AUDIO && held.ai < 0 && (!camera || live_sound(format))) {
             held.ai = static_cast<int>(i);
+        } else if (type == AVMEDIA_TYPE_DATA && held.di < 0 && phone_stream.load() &&
+                   s->codecpar->codec_tag == sc::TURN_NOTE_TAG) {
+            held.di = static_cast<int>(i);  // the phone says which way it is turned (phone_turn.h)
         } else {
             s->discard = AVDISCARD_ALL;
         }
@@ -1121,6 +1241,14 @@ void Core::open(Held &held, const std::string &file) {
     if (!held.frame) held.frame = ff.av_frame_alloc();
     if (!held.pkt || !held.frame) throw std::bad_alloc();
 }
+
+// A phone's own stream whose pictures don't say their colours (Android's encoder often leaves them out): read as an
+// HD picture's (BT.709), as players read an untagged HD video, not as BT.601, which turned the phone's reds and
+// greens a little off on the PC. SPRIGCAST_NO_PHONE_HD_COLOURS=1 reads them as BT.601 again. Asked at each open.
+bool phone_hd_colours_wanted() { return !switched_off("SPRIGCAST_NO_PHONE_HD_COLOURS"); }
+
+// An untagged picture this big is HD (either way round: a phone's tall screen too).
+bool hd_size(int w, int h) { return std::max(w, h) >= 1280 || std::min(w, h) >= 720; }
 
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 // SPRIGCAST_CAMERA_READER=ffmpeg reads every camera through FFmpeg's input, as before SprigCast had its own (to
@@ -1257,6 +1385,7 @@ bool Core::rewind(Held &held) {
 PicturePtr card_to_memory(const Picture &on_card);
 
 bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t serial) {
+    note_cpu();
     std::unique_lock<std::mutex> hold(lock);
     if (live && live_hold.load()) return current(gen, serial);  // held: the picture on screen stays
     if (live && live_delay > 0) {  // held back: kept, by when it came, until it is due (advance)
@@ -1269,24 +1398,50 @@ bool Core::push_frame(double t, PicturePtr picture, uint64_t gen, uint64_t seria
         }
         t = now_s();
         while (frames.size() >= MAX_HELD_FRAMES) frames.pop_front();
+        if (sc::small_memory()) {  // a small PC: at most SMALL_HELD_BYTES held back (the oldest go first)
+            size_t held = picture->data.size();
+            for (const auto &f : frames) held += f.second->data.size();
+            while (!frames.empty() && held > SMALL_HELD_BYTES) {
+                held -= frames.front().second->data.size();
+                frames.pop_front();
+            }
+        }
     } else if (live) {  // a camera never waits for the screen: an older picture nobody took is dropped
         while (frames.size() >= 2) frames.pop_front();
     } else {
-        wake.wait(hold, [&] { return !current(gen, serial) || frames.size() < AHEAD_FRAMES; });
+        const size_t ahead = sc::small_memory() ? AHEAD_FRAMES - 1 : AHEAD_FRAMES;  // a small PC: one less
+        wake.wait(hold, [&] { return !current(gen, serial) || frames.size() < ahead; });
     }
     if (!current(gen, serial)) return false;
     picture_bytes = std::max<uint64_t>(picture_bytes, picture->data.size());
     frames.emplace_back(t, std::move(picture));
+    if (live) {
+        const double at = now_s();
+        ++health_came;
+        health_pic_at = at;
+        if (health_window_at <= 0 || at - health_window_at > 3.0) {  // first, or after a pause: start counting again
+            health_window_at = at;
+            health_window_n = 0;
+        }
+        ++health_window_n;
+        if (at - health_window_at >= 1.0) {
+            health_fps = static_cast<double>(health_window_n - 1) / (at - health_window_at);
+            health_window_at = at;
+            health_window_n = 1;
+        }
+    }
     return true;
 }
 
 bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uint64_t gen, uint64_t serial) {
+    note_cpu();
     std::unique_lock<std::mutex> hold(lock);
     if (live) {  // a phone's stream: never waits (its pictures would stop); the oldest sound goes instead
         if (!current(gen, serial)) return false;
         const double span = static_cast<double>(samples->size() / 2) / RATE;
         if (live_next >= 0 && std::abs(t - live_next) > LIVE_SOUND_GAP_S) ++live_holes;
         live_next = t + span;
+        health_sound_at = now_s();
         if (now_s() - live_last_read > LIVE_SOUND_UNHEARD_S) {
             // nobody plays it (its leaf isn't shown): nothing kept, nothing counted as late; it starts fresh when
             // shown (Dew 2026-12-09: "470 pieces, 470 dropped for being late" every 10 s while hidden)
@@ -1324,24 +1479,30 @@ bool Core::push_audio(double t, std::shared_ptr<std::vector<float>> samples, uin
         live_report_at = now + LIVE_SOUND_REPORT_S;
         const uint64_t bad_pieces = live_bad.exchange(0);
         const bool any = live_trimmed || live_dry || live_holes || bad_pieces;
+        char sync[96] = "";
+        if (live_sync_n)
+            std::snprintf(sync, sizeof sync, "; the sound plays about %.0f ms behind its picture (at most %.0f ms)",
+                          1000.0 * live_sync_sum / static_cast<double>(live_sync_n), 1000.0 * live_sync_max);
+        live_sync_sum = live_sync_max = 0;
+        live_sync_n = 0;
         if (!any && live_reported) {
             live_chunks = live_backlog = 0;
             live_backlog_s = live_push_gap_max = 0;
             live_wait_min = -1;
             return true;
         }
-        char text[600];
+        char text[700];
         std::snprintf(text, sizeof text,
                       "media: a phone's sound over %.0f s: %llu pieces, %llu dropped for being late (%.2f s), "
                       "%llu sent before it was played dropped (%.2f s), "
                       "ran dry %llu times, %llu holes in its times, %llu that wouldn't decode, %.0f ms caught up by playing 1%% fast; %.0f ms waiting "
-                      "(plays once %.0f ms waits; least waiting %.0f ms; longest between pieces %.0f ms)",
+                      "(plays once %.0f ms waits; least waiting %.0f ms; longest between pieces %.0f ms)%s",
                       LIVE_SOUND_REPORT_S, static_cast<unsigned long long>(live_chunks),
                       static_cast<unsigned long long>(live_trimmed), live_trimmed_s,
                       static_cast<unsigned long long>(live_backlog), live_backlog_s,
                       static_cast<unsigned long long>(live_dry), static_cast<unsigned long long>(live_holes),
                       static_cast<unsigned long long>(bad_pieces), live_fast_s * 1000.0, audio_s * 1000.0, live_start_s * 1000.0,
-                      std::max(0.0, live_wait_min) * 1000.0, live_push_gap_max * 1000.0);
+                      std::max(0.0, live_wait_min) * 1000.0, live_push_gap_max * 1000.0, sync);
         live_reported = true;
         live_chunks = live_trimmed = live_dry = live_holes = live_backlog = 0;
         live_trimmed_s = live_fast_s = live_backlog_s = live_push_gap_max = 0;
@@ -1474,17 +1635,14 @@ PicturePtr card_to_memory(const Picture &on_card) {
     pic->height = h + ch;
     pic->matrix = on_card.matrix;
     pic->full = on_card.full;
+    pic->turn = on_card.turn;
     size_data(*pic, static_cast<size_t>(w) * pic->height);
     uint8_t *y = pic->data.data();
     uint8_t *uv = y + static_cast<size_t>(w) * h;
     copy_rows(y, w, cpu->data[0], cpu->linesize[0], w, h);
     for (int row = 0; row < ch; ++row) {
-        const uint8_t *from = cpu->data[1] + row * cpu->linesize[1];
         uint8_t *to_row = uv + static_cast<size_t>(row) * w;
-        for (int x = 0; x < cw; ++x) {
-            to_row[x] = from[2 * x];
-            to_row[cw + x] = from[2 * x + 1];
-        }
+        sc::split_uv(cpu->data[1] + row * cpu->linesize[1], to_row, to_row + cw, cw);
     }
     return pic;
 }
@@ -1562,12 +1720,8 @@ PicturePtr make_picture(Held &held, const AVFrame *f, int ow, int oh, bool small
         copy_rows(y, ow, f->data[0], f->linesize[0], ow, oh);
         if (f->format == AV_PIX_FMT_NV12) {  // U and V share one plane, UVUV...
             for (int row = 0; row < ch; ++row) {
-                const uint8_t *from = f->data[1] + row * f->linesize[1];
                 uint8_t *to_row = uv + static_cast<size_t>(row) * ow;
-                for (int x = 0; x < cw; ++x) {
-                    to_row[x] = from[2 * x];
-                    to_row[cw + x] = from[2 * x + 1];
-                }
+                sc::split_uv(f->data[1] + row * f->linesize[1], to_row, to_row + cw, cw);
             }
         } else {
             copy_rows(uv, ow, f->data[1], f->linesize[1], cw, ch);
@@ -1760,8 +1914,9 @@ void own_view(const sc::cam::Frame &got, const sc::cam::Colors &colors, AVFrame 
     case Layout::nv12:
         f->format = AV_PIX_FMT_NV12;
         f->data[0] = base;
-        f->data[1] = base + plane;
-        f->linesize[0] = f->linesize[1] = stride;
+        f->data[1] = got.chroma ? const_cast<uint8_t *>(got.chroma) : base + plane;
+        f->linesize[0] = stride;
+        f->linesize[1] = got.chroma ? got.chroma_stride : stride;
         break;
     case Layout::i420:
     case Layout::yv12: {
@@ -1927,6 +2082,37 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             if (held.adec) ff.avcodec_flush_buffers(held.adec);
         }
         int bad = 0;
+        // A phone's turn notes (phone_turn.h) its pictures haven't reached yet, by time, and the turn now: each
+        // picture takes the newest note at or before its own time.
+        std::deque<std::pair<double, sc::TurnNote>> notes;
+        int turn_now = turn_latest.load();
+        auto turn_for = [&](double at) -> int {
+            while (!notes.empty() && (notes.front().first <= at + 0.001 || notes.size() > 8)) {
+                turn_now = notes.front().second.turns;
+                notes.pop_front();
+            }
+            if (turn_now != turn_said) {
+                if (turn_said >= 0 || turn_now)
+                    sc::log_line(SC_LOG_INFO, "media: the phone's pictures stand upright after " +
+                                                  std::to_string(turn_now) +
+                                                  " quarter turn(s) clockwise; the engine turns them (no new size "
+                                                  "on the phone)");
+                turn_said = turn_now;
+            }
+            turn_latest.store(turn_now);
+            return turn_now;
+        };
+        // A phone's untagged pictures: BT.709 when HD (phone_hd_colours_wanted); said once an open.
+        const bool phone_hd = phone_stream.load() && phone_hd_colours_wanted();
+        bool phone_colours_said = false;
+        auto phone_colours = [&](const PicturePtr &picture, AVColorSpace tagged, int w, int h) {
+            if (!phone_hd || tagged != AVCOL_SPC_UNSPECIFIED || !hd_size(w, h) || picture->matrix == 709) return;
+            const_cast<Picture &>(*picture).matrix = 709;  // made just now: nobody else holds it yet
+            if (phone_colours_said) return;
+            phone_colours_said = true;
+            sc::log_line(SC_LOG_INFO, "media: the phone's pictures don't say their colours; read as HD (BT.709, " +
+                                          std::string(picture->full ? "full" : "TV") + " range)");
+        };
         bool have_sound_time = false;
         double sound_time = 0;
 
@@ -1960,8 +2146,12 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             const float shrink_now = shrink.load();  // a new size shows from the next picture on
             int ow, oh;
             shrunk(size_w, size_h, shrink_now, ow, oh);
+            const AVColorSpace tagged = f->colorspace;
+            const int made_w = f->width, made_h = f->height;
             PicturePtr picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera,
                                               camera && mirror.load());
+            const_cast<Picture &>(*picture).turn = turn_for(at);  // made just now: nobody else holds it yet
+            phone_colours(picture, tagged, made_w, made_h);
             ff.av_frame_unref(f);
             {
                 std::lock_guard<std::mutex> hold(lock);
@@ -2003,10 +2193,25 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 int64_t pts = f->pts != AV_NOPTS_VALUE ? f->pts : f->best_effort_timestamp;
                 if (pts == AV_NOPTS_VALUE && pkt) pts = pkt->pts;
                 if (PicturePtr on_card_picture = card_picture(f)) {  // left on the engine's card, as it is
+                    phone_colours(on_card_picture, f->colorspace, f->width, f->height);
+                    // A camera's or phone's new size (a phone's screen share going sideways sends a new SPS:
+                    // 590x1280 -> 1280x590) is followed here too, not only on the copied path (show): the leaf
+                    // kept its first shape and drew the new pictures squeezed into it (build 8, S25 screen share).
+                    if (camera && (f->width != fitted_from_w || f->height != fitted_from_h)) {
+                        fitted_from_w = f->width;
+                        fitted_from_h = f->height;
+                        fit_size(f->width, f->height, max_w.load(), max_h.load(), grow.load(), size_w, size_h);
+                        std::lock_guard<std::mutex> hold(lock);
+                        width = size_w;
+                        height = size_h;
+                        given_width = f->width;
+                        given_height = f->height;
+                    }
                     const double at_card =
                         (pts != AV_NOPTS_VALUE ? static_cast<double>(pts) * av_q2d(video->time_base) : 0.0) - origin;
                     ff.av_frame_unref(f);
                     if (at_card < skip_to - 0.001) continue;
+                    const_cast<Picture &>(*on_card_picture).turn = turn_for(at_card);  // made just now
                     {
                         std::lock_guard<std::mutex> hold(lock);
                         on_card = true;
@@ -2176,6 +2381,15 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 go = pictures(held.pkt);
             } else if (held.pkt->stream_index == held.ai) {
                 go = sounds(held.pkt);
+            } else if (held.pkt->stream_index == held.di) {
+                sc::TurnNote note;
+                if (read_turn_note(held.pkt->data, held.pkt->size, note)) {
+                    const AVStream *d = held.fmt->streams[held.di];
+                    const double at = held.pkt->pts != AV_NOPTS_VALUE
+                                          ? static_cast<double>(held.pkt->pts) * av_q2d(d->time_base) - origin
+                                          : -1e9;  // no time: from the next picture
+                    notes.emplace_back(at, note);
+                }
             }
             ff.av_packet_unref(held.pkt);
             if (!go) return false;
@@ -2274,6 +2488,9 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
     out->how.stride = pic.stride;
     out->how.layout_width = c.width;
     out->how.layout_height = c.height;
+    out->turn = pic.turn;
+    out->pic_w = c.width;
+    out->pic_h = c.height;
     if (pic.card) {  // NV12 in one slice of the decoder's texture: rows of Y, then half as many of UV
         out->texture = pic.card->data[0];
         out->slice = static_cast<unsigned>(reinterpret_cast<intptr_t>(pic.card->data[1]));
@@ -2537,6 +2754,7 @@ SC_API int sc_media_info_get(sc_media *media, sc_media_info *out) {
         out->has_video = c.has_video;
         out->width = c.width;
         out->height = c.height;
+        if (c.turn_latest.load() & 1) std::swap(out->width, out->height);  // a phone on its side: shown turned
         out->hidden = c.hidden;
         out->thread = c.thread != 0;
         out->faulted = c.faulted;
@@ -2554,6 +2772,39 @@ SC_API int sc_media_info_get(sc_media *media, sc_media_info *out) {
         out->hdr = c.hdr;
         out->reader = c.reader;
         std::snprintf(out->status, sizeof out->status, "%s", c.status.c_str());
+        return SC_OK;
+    });
+}
+
+SC_API int sc_media_live_get(sc_media *media, sc_media_live *out) {
+    return sc::guarded("sc_media_live_get", [&]() -> int {
+        if (!media || !out) return sc::fail(SC_ERR_ARGUMENT, "sc_media_live_get: nothing given");
+        Core &c = *media->core;
+        std::lock_guard<std::mutex> hold(c.lock);
+        std::memset(out, 0, sizeof *out);
+        if (!c.live) return SC_OK;
+        const double now = now_s();
+        const bool pictures = c.health_pic_at > 0 && now - c.health_pic_at < LIVE_HEALTH_QUIET_S;
+        out->live = pictures;
+        out->sound = c.health_sound_at > 0 && now - c.health_sound_at < LIVE_HEALTH_QUIET_S;
+        out->fps = pictures ? c.health_fps : 0.0;
+        out->pictures = c.health_came;
+        out->shown = c.health_shown;
+        out->since_picture_ms = c.health_pic_at > 0 ? (now - c.health_pic_at) * 1000.0 : -1.0;
+        out->sound_waiting_ms = c.live_primed ? c.audio_s * 1000.0 : 0.0;
+        out->cushion_ms = c.live_start_s * 1000.0;
+        out->sound_ran_dry = c.health_dry;
+        out->sync_measured = c.health_behind_said;
+        out->sound_behind_ms = c.health_behind_said ? c.health_behind * 1000.0 : 0.0;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_media_cpu_seconds(sc_media *media, double *seconds) {
+    return sc::guarded("sc_media_cpu_seconds", [&]() -> int {
+        if (!media || !seconds) return sc::fail(SC_ERR_ARGUMENT, "sc_media_cpu_seconds: nothing given");
+        const Core &c = *media->core;
+        *seconds = static_cast<double>(c.cpu_done_ns.load() + c.cpu_now_ns.load()) / 1e9;
         return SC_OK;
     });
 }
@@ -2599,11 +2850,15 @@ SC_API int sc_media_video_frame(sc_media *media, uint64_t *seen, sc_media_pictur
             at = c.shown;
         }
         // Copied with the lock let go: the decoder and the mixer never wait on a picture being copied.
-        std::memcpy(out, found->data.data(), found->data.size());
+        int turned_w = 0, turned_rows = 0, turned_stride = 0;
+        const bool turned = found->turn && sc::turn_picture(found->data.data(), found->format, found->width,
+                                                            found->height, found->stride, found->turn, out,
+                                                            turned_w, turned_rows, turned_stride);
+        if (!turned) std::memcpy(out, found->data.data(), found->data.size());
         picture->format = found->format;
-        picture->width = found->width;
-        picture->height = found->height;
-        picture->stride = found->stride;
+        picture->width = turned ? turned_w : found->width;
+        picture->height = turned ? turned_rows : found->height;
+        picture->stride = turned ? turned_stride : found->stride;
         picture->matrix = found->matrix;
         picture->full_range = found->full;
         picture->bytes = found->data.size();
@@ -2628,6 +2883,22 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                 c.live_fade_in = LIVE_SOUND_FADE;
             }
             if (c.live_wait_min < 0 || c.audio_s < c.live_wait_min) c.live_wait_min = c.audio_s;
+            const double read_at = c.live_last_read;
+            if (!c.audio.empty() && c.live_pic_pts >= 0 && read_at - c.live_pic_at < 1.0) {
+                // where the picture's clock is now (the one shown, moved on by the time since) against the sound
+                // about to play: how far behind its picture the sound is heard (before the mixer's own block)
+                const Chunk &next = c.audio.front();
+                const double sound_pts = next.start + static_cast<double>(next.at) / RATE;  // live: start stays put
+                const double behind = c.live_pic_pts + (read_at - c.live_pic_at) - sound_pts;
+                if (std::abs(behind) < 5.0) {  // a stream restarted or a clock jumped: not a sync reading
+                    c.live_sync_sum += behind;
+                    c.live_sync_max = c.live_sync_n ? std::max(c.live_sync_max, behind) : behind;
+                    ++c.live_sync_n;
+                    // asked for every mixer block (about 100 a second): this settles within about half a second
+                    c.health_behind = c.health_behind_said ? c.health_behind + 0.05 * (behind - c.health_behind) : behind;
+                    c.health_behind_said = true;
+                }
+            }
             // One frame (stereo) k past what plays next, across pieces; false when it hasn't come.
             auto frame = [&c](size_t k, const float *&p) -> bool {
                 for (const Chunk &ch : c.audio) {
@@ -2693,9 +2964,16 @@ SC_API int sc_media_read_audio(sc_media *media, float *out, int count, int aslee
                     out[(filled - 1 - i) * 2 + 1] *= g;
                 }
                 ++c.live_dry;
+                ++c.health_dry;
                 c.live_primed = false;
                 c.live_frac = 0;
                 c.live_start_s = std::min(LIVE_SOUND_START_MAX_S, c.live_start_s + LIVE_SOUND_GROW_S);
+                c.live_calm_since = read_at;
+            } else if (c.live_calm_since <= 0) {
+                c.live_calm_since = read_at;
+            } else if (read_at - c.live_calm_since >= LIVE_SOUND_CALM_S && c.live_start_s > LIVE_SOUND_START_S) {
+                c.live_start_s = std::max(LIVE_SOUND_START_S, c.live_start_s - LIVE_SOUND_SHRINK_S);
+                c.live_calm_since = read_at;  // another calm while before the next step back
             }
             return SC_OK;
         }

@@ -75,6 +75,10 @@
     {
       "group": "chat",
       "highVolume": true
+    },
+    {
+      "group": "phone",
+      "highVolume": true
     }
   ],
   "events": [
@@ -546,9 +550,27 @@
       }
     },
     {
+      "name": "chat.pinned",
+      "group": "chat",
+      "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned.",
+      "fields": [
+        "platform",
+        "id",
+        "until"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "id": "string",
+        "until": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (text only). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
       "fields": [
         "platform",
         "id",
@@ -561,7 +583,10 @@
         "notice",
         "kind",
         "amountText",
-        "time"
+        "time",
+        "first",
+        "parts",
+        "badgeInfo"
       ],
       "fieldTypes": {
         "platform": "string",
@@ -575,7 +600,34 @@
         "notice": "boolean",
         "kind": "string",
         "amountText": "string",
-        "time": "number"
+        "time": "number",
+        "first": "boolean",
+        "parts": "array",
+        "badgeInfo": "array"
+      }
+    },
+    {
+      "name": "chat.status",
+      "group": "chat",
+      "about": "How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off.",
+      "fields": [
+        "places"
+      ],
+      "fieldTypes": {
+        "places": "array"
+      }
+    },
+    {
+      "name": "chat.unpinned",
+      "group": "chat",
+      "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
+      "fields": [
+        "platform",
+        "id"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "id": "string"
       }
     },
     {
@@ -956,6 +1008,58 @@
       }
     },
     {
+      "name": "phone.health",
+      "group": "phone",
+      "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way.",
+      "fields": [
+        "code",
+        "behindMs",
+        "soundBehindMs"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "behindMs": "integer",
+        "soundBehindMs": "integer"
+      }
+    },
+    {
+      "name": "phone.keyframe",
+      "group": "phone",
+      "about": "The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf).",
+      "fields": [
+        "code"
+      ],
+      "fieldTypes": {
+        "code": "string"
+      }
+    },
+    {
+      "name": "phone.tally",
+      "group": "phone",
+      "about": "A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot.",
+      "fields": [
+        "code",
+        "onAir"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "onAir": "boolean"
+      }
+    },
+    {
+      "name": "phone.usb",
+      "group": "phone",
+      "about": "A phone plugged in by cable now reaches this PC at 127.0.0.1 (adb reverse of the page's and the API's ports), or no longer does (unplugged, adb stopped): the app can move over to the cable without waiting for its next look.",
+      "fields": [
+        "usb",
+        "model"
+      ],
+      "fieldTypes": {
+        "usb": "boolean",
+        "model": "string"
+      }
+    },
+    {
       "name": "place.changed",
       "group": "output",
       "about": "One place started, dropped, is trying again, came back or stopped.",
@@ -1275,6 +1379,10 @@
       "about": "The action comes with a store plugin that isn't added; the message names it."
     },
     {
+      "code": "declined",
+      "about": "The person at the PC said no (Don't Send), or no one answered in time: nothing was sent."
+    },
+    {
       "code": "failed",
       "about": "Something went wrong inside SprigCast."
     }
@@ -1323,6 +1431,10 @@
     {
       "reason": "missing_scope",
       "about": "The sign-in is missing a permission; scope names it, and Settings \u2192 Stream reconnects."
+    },
+    {
+      "reason": "not_paired",
+      "about": "Only a paired device (Settings \u2192 Connections) may ask this, not a web link or password sign-in."
     }
   ],
   "closeCodes": [
@@ -1401,8 +1513,24 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "chat.parts",
+    "chat.moderate",
+    "chat.pin",
+    "source.standBy",
+    "chat.status",
+    "chat.checkNow",
+    "details.edit",
+    "phone.streamKeys",
     "phone.log",
+    "sound.musicMode",
+    "item.transition",
     "phone.cameras",
+    "phone.link",
+    "phone.usb",
+    "phone.update",
+    "phone.tally",
+    "phone.thumb",
+    "stream.marker",
     "events.chat",
     "actions.chat",
     "actions.rewards",
@@ -1979,6 +2107,136 @@
       "oneStep": false
     },
     {
+      "name": "chat.ban",
+      "group": "chat",
+      "about": "Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's id (chat.received)",
+          "type": "string",
+          "accepts": "id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "done",
+          "type": "string",
+          "about": "ban: the place did it"
+        },
+        {
+          "name": "queued",
+          "type": "string",
+          "about": "ban: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.checkNow",
+      "group": "chat",
+      "about": "You went live from somewhere else (a phone): chats still waiting for a stream to start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast does after its own Go Live, since the places take a moment to notice the stream.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "checking",
+          "type": "array",
+          "about": "the chats being read (twitch, youtube, kick); only those waiting for a stream look again"
+        }
+      ]
+    },
+    {
+      "name": "chat.delete",
+      "group": "chat",
+      "about": "Delete a chat line, where the place lets SprigCast (Twitch, YouTube).",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "about": "the line's id (chat.received)",
+          "type": "string",
+          "accepts": "chat line id (chat.received)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "done",
+          "type": "string",
+          "about": "delete: the place did it"
+        },
+        {
+          "name": "queued",
+          "type": "string",
+          "about": "delete: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.pin",
+      "group": "chat",
+      "about": "Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for some seconds or until chat.unpin.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "about": "the line's id",
+          "type": "string",
+          "accepts": "chat line id (chat.received)"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long, 1 to 3600 (default: until unpinned or the plugin's own Unpin after)",
+          "type": "number",
+          "min": 1.0,
+          "max": 3600.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "the line's platform"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "about": "the line's id"
+        },
+        {
+          "name": "until",
+          "type": "number",
+          "about": "when it comes down (seconds since 1970), or null until unpinned"
+        }
+      ]
+    },
+    {
       "name": "chat.recent",
       "group": "chat",
       "about": "The last chat lines (up to 50, oldest first) and how each chat's reading is going. Lines are kept only while an app asks for chat (events [\"chat\"]).",
@@ -2038,6 +2296,83 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "chat.status",
+      "group": "chat",
+      "about": "How reading each chat is going: connected, connecting, failed (why) or off.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "places",
+          "type": "array",
+          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off"
+        }
+      ]
+    },
+    {
+      "name": "chat.timeout",
+      "group": "chat",
+      "about": "Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's id (chat.received)",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how long, 1 to 1209600 (two weeks)",
+          "type": "number",
+          "min": 1.0,
+          "max": 1209600.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "done",
+          "type": "string",
+          "about": "timeout: the place did it"
+        },
+        {
+          "name": "queued",
+          "type": "string",
+          "about": "timeout: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.unpin",
+      "group": "chat",
+      "about": "Take the pinned chat line down.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "the line that was pinned (empty if none)"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "about": "its id (empty if none)"
+        }
+      ]
     },
     {
       "name": "clip.save",
@@ -2411,6 +2746,175 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Death count"
+    },
+    {
+      "name": "details.categories",
+      "group": "detail",
+      "about": "Categories on Twitch or Kick matching what was typed (2 letters or more), for details.set's categoryId.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch or kick",
+          "type": "string"
+        },
+        {
+          "name": "query",
+          "required": true,
+          "about": "what was typed",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "categories",
+          "type": "array",
+          "about": "{id, name} for each match, at most 12"
+        }
+      ]
+    },
+    {
+      "name": "details.get",
+      "group": "detail",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Accounts).",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "platform",
+          "type": "string",
+          "about": "twitch, youtube or kick"
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "about": "the title"
+        },
+        {
+          "name": "category",
+          "type": "object",
+          "about": "{id, name}, or null when none (Twitch, Kick)"
+        },
+        {
+          "name": "tags",
+          "type": "array",
+          "about": "the tags (Twitch, YouTube)"
+        },
+        {
+          "name": "canCategory",
+          "type": "boolean",
+          "about": "details.categories works here (Twitch, Kick)"
+        },
+        {
+          "name": "canTags",
+          "type": "boolean",
+          "about": "tags can be set here (Twitch, YouTube; Kick has none)"
+        },
+        {
+          "name": "limits",
+          "type": "object",
+          "about": "{title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none"
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "about": "YouTube"
+        },
+        {
+          "name": "privacy",
+          "type": "string",
+          "about": "YouTube: public, unlisted, private"
+        },
+        {
+          "name": "videoCategoryId",
+          "type": "string",
+          "about": "YouTube: its category id (\"\" = left as it is)"
+        },
+        {
+          "name": "videoCategories",
+          "type": "array",
+          "about": "YouTube: {id, name} for each category"
+        },
+        {
+          "name": "waiting",
+          "type": "boolean",
+          "about": "YouTube: a stream is waiting (false: Save makes one)"
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "about": "what didn't go through, or where the details came from (when any)"
+        }
+      ]
+    },
+    {
+      "name": "details.set",
+      "group": "detail",
+      "about": "Change your stream's details on Twitch, YouTube or Kick, as the Stream Details card's Save does. Only the fields sent change. Answers the details as saved.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "required": false,
+          "about": "the title (not empty)",
+          "type": "string"
+        },
+        {
+          "name": "categoryId",
+          "required": false,
+          "about": "Twitch, Kick: the category's id (details.categories), \"\" for none",
+          "type": "string",
+          "accepts": "id (details.categories), \"\" for none"
+        },
+        {
+          "name": "tags",
+          "required": false,
+          "about": "Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "description",
+          "required": false,
+          "about": "YouTube",
+          "type": "string"
+        },
+        {
+          "name": "privacy",
+          "required": false,
+          "about": "YouTube: public, unlisted or private",
+          "type": "string",
+          "values": [
+            "public",
+            "unlisted",
+            "private"
+          ]
+        },
+        {
+          "name": "videoCategoryId",
+          "required": false,
+          "about": "YouTube: one of details.get's videoCategories",
+          "type": "string",
+          "accepts": "id (details.get videoCategories)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "edit.redo",
@@ -4247,6 +4751,60 @@
       "oneStep": true
     },
     {
+      "name": "item.transition",
+      "group": "item",
+      "about": "How something inside a bloom or sprig shows or hides: none (it pops), fade, slide or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        },
+        {
+          "name": "onShow",
+          "required": false,
+          "about": "{kind: none/fade/slide/swipe, direction: left/right/up/down, ms}",
+          "type": "object"
+        },
+        {
+          "name": "onHide",
+          "required": false,
+          "about": "the same, for hiding",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "items.list",
       "group": "item",
       "about": "What's inside a bloom or sprig, per shape.",
@@ -4833,13 +5391,23 @@
           "name": "key",
           "type": "string",
           "about": "send it as X-Key, as a phone that typed the pairing code would"
+        },
+        {
+          "name": "fingerprint",
+          "type": "string",
+          "about": "SHA-256 of the page's certificate (DER, hex): trust only that one"
+        },
+        {
+          "name": "pcId",
+          "type": "string",
+          "about": "this PC's id"
         }
       ]
     },
     {
       "name": "phone.cameras",
       "group": "phone",
-      "about": "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired).",
+      "about": "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
@@ -4847,7 +5415,17 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), live (a phone is sending now), state, paired}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
+        },
+        {
+          "name": "pcId",
+          "type": "string",
+          "about": "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"
+        },
+        {
+          "name": "usb",
+          "type": "boolean",
+          "about": "an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first"
         }
       ]
     },
@@ -4879,6 +5457,91 @@
           "about": "how many lines were kept"
         }
       ]
+    },
+    {
+      "name": "phone.streamKeys",
+      "group": "phone",
+      "about": "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "waiting",
+          "type": "boolean",
+          "about": "the PC is still asking the person: ask again in 2 s"
+        },
+        {
+          "name": "places",
+          "type": "array",
+          "about": "after Send: {place, service (twitch, youtube or kick), name, shape, server, key} for each place with a saved key"
+        }
+      ]
+    },
+    {
+      "name": "phone.thumb",
+      "group": "phone",
+      "about": "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "maxSide",
+          "required": false,
+          "about": "its longer side at most this many pixels (default 160, 32-480)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "jpeg",
+          "type": "string",
+          "about": "the picture, JPEG as base64"
+        },
+        {
+          "name": "width",
+          "type": "integer",
+          "about": "its width"
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "about": "its height"
+        }
+      ]
+    },
+    {
+      "name": "phone.update",
+      "group": "phone",
+      "about": "The companion app says how its phone is doing, when it changes (at most every 30 s): its battery, shown on the Phone leaf's pop-up.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "battery",
+          "required": false,
+          "about": "{pct: 0-100, charging: true/false}",
+          "type": "object"
+        },
+        {
+          "name": "paused",
+          "required": false,
+          "about": "true while the app's Privacy Pause is on: the leaf shows its Stand By card",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "pin.clear",
@@ -5765,6 +6428,28 @@
       "oneStep": false
     },
     {
+      "name": "sound.musicMode",
+      "group": "sound",
+      "about": "Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": true,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sound.mute",
       "group": "sound",
       "about": "Mute or unmute a sound (no muted: toggle).",
@@ -6065,6 +6750,28 @@
       "oneStep": true
     },
     {
+      "name": "source.standBy",
+      "group": "source",
+      "about": "Show the joke \"Please Stand By\" card in place of a camera, capture card or phone leaf, or take it down. The stream goes on; the camera stays open (its light stays on) so it comes back at once. source.changed says when it changes (settings.stand_by).",
+      "fields": [
+        {
+          "name": "source",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false (default: switch it)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sources.list",
       "group": "source",
       "about": "Every source (cameras, text, browser pages, images, sounds...).",
@@ -6132,6 +6839,33 @@
           "name": "sprigs",
           "type": "array",
           "about": "{id, name, state, states, shapes}"
+        }
+      ]
+    },
+    {
+      "name": "stream.marker",
+      "group": "stream",
+      "about": "Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. where says which got it.",
+      "fields": [
+        {
+          "name": "label",
+          "required": false,
+          "about": "the mark's name (default: Chapter 1, 2...)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "ok",
+          "type": "boolean",
+          "about": "marked"
+        },
+        {
+          "name": "where",
+          "type": "array",
+          "about": "what got it: recording, twitch"
         }
       ]
     },

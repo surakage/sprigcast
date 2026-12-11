@@ -101,8 +101,25 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "chat.parts",          # chat.received parts (words and emote pictures), badgeInfo, first
+    "chat.moderate",       # chat.delete, chat.timeout, chat.ban
+    "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
+    "source.standBy",      # source.standBy: the Stand By card on / off; phone.update paused shows it too
+    "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
+    "chat.checkNow",       # chat.checkNow: chats waiting for a stream to start look again now (phone Go Live)
+    "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
+    "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
+    "sound.musicMode",     # sound.musicMode {sound, on}; sounds.list musicMode
+    "item.transition",     # item.transition {item, onShow, onHide}: a leaf's Show / Hide transitions
     "phone.cameras",       # phone.cameras, phone.cameraKey: the companion app sends its camera without a 2nd pairing
+    "phone.link",          # phone.cameras: code, fingerprint, pcId, streamCaps; event group "phone" by name:
+                           # phone.keyframe, phone.health; mDNS _sprigcast._tcp (phone-link-protocol.md)
+    "phone.usb",           # phone.cameras usb: a phone plugged in by cable reaches the page and API on 127.0.0.1
+    "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
+    "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
+    "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
+    "stream.marker",       # stream.marker {label}: Twitch stream marker and/or recording chapter; answers where
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
@@ -166,7 +183,8 @@ def flat(message: Any) -> Any:
     return out
 EVENT_GROUPS = ("bloom", "item", "sprig", "sound", "filter", "source", "output", "transition", "media", "custom",
                 "plugin", "garden", "path", "alert")
-HIGH_VOLUME = ("meters", "chat")  # only when asked for by name: meters about 15 a second, chat a line each
+HIGH_VOLUME = ("meters", "chat", "phone")  # only when asked for by name: meters about 15 a second, chat a line each,
+# phone (phone.keyframe, phone.health) only for the companion app
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio", "media")
 MAX_STEPS = 100  # in one {"steps": [...]} list
 MAX_WAIT_MS = 10 * 60 * 1000  # all its waits together
@@ -245,6 +263,22 @@ def _vod_safe(source: Any) -> bool:
     from sprigcast.audio.mixer import is_music
 
     return bool(source.settings.get("vod", not is_music(source)))
+
+
+def _monotonic() -> float:
+    import time
+
+    return time.monotonic()
+
+
+def _close_card(card: Any) -> None:
+    """Close a pop-up an answer no longer needs (it may be gone already)."""
+    if card is None:
+        return
+    try:
+        card.reject()
+    except RuntimeError:  # its window went first
+        pass
 
 
 def _missing(message: str, what: str = "", name: Any = None) -> ApiError:
@@ -457,6 +491,12 @@ def unregister_actions(module: str) -> list[str]:
     for name in gone:
         del _PLUGIN_ACTIONS[name]
     return gone
+
+
+def _battery(session) -> dict | None:
+    """phone.cameras' battery: what the app last said (phone.update), or None."""
+    battery = getattr(session, "battery", None) if session is not None else None
+    return {"pct": battery[0], "charging": battery[1]} if battery else None
 
 
 class NativeApi:
@@ -739,7 +779,8 @@ class NativeApi:
         st = source.settings
         return {"id": source.id, "name": source.name, "kind": source.kind, "muted": bool(st.get("muted", False)),
                 "volumeDb": float(st.get("volume_db", 0.0)), "balance": float(st.get("balance", 0.0) or 0.0),
-                "monitor": monitor_word(st.get("monitor")), "vodSafe": _vod_safe(source)}
+                "monitor": monitor_word(st.get("monitor")), "vodSafe": _vod_safe(source),
+                "musicMode": bool(st.get("music_mode", False))}
 
     def _filter_info(self, f: Filter) -> dict[str, Any]:
         from sprigcast.core.filters import settings_for
@@ -1152,6 +1193,42 @@ class NativeApi:
         self.host.commit("items")
         return {"locked": locked}
 
+    @action("item.transition", "How something inside a bloom or sprig shows or hides: none (it pops), fade, slide "
+            "or swipe, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state "
+            "shows or hides it. Only the fields you give change.", item="name or id", bloom="?bloom it's in",
+            sprig="?sprig it's in", shape="?both (default), horizontal or vertical",
+            onShow="?{kind: none/fade/slide/swipe, direction: left/right/up/down, ms}", onHide="?the same, for hiding")
+    def item_transition(self, data):
+        from pydantic import ValidationError
+
+        from sprigcast.core.scene import LeafTransition
+
+        _, items = self._items(data)
+        changes = {}
+        for key, field in (("onShow", "show_transition"), ("onHide", "hide_transition")):
+            given = _get(data, key, dict, optional=True)
+            if given is None:
+                continue
+            was = getattr(items[0], field) or LeafTransition()
+            spec = {"kind": given.get("kind", was.kind), "direction": given.get("direction", was.direction),
+                    "duration_ms": given.get("ms", was.duration_ms)}
+            try:
+                changes[field] = LeafTransition(**spec)
+            except ValidationError:
+                raise _bad(f"{key}: kind must be none, fade, slide or swipe, direction left, right, up or down, "
+                           "and ms a number.", field=key) from None
+        if not changes:
+            raise _bad("Give onShow, onHide or both.")
+        for item in items:
+            for field, value in changes.items():
+                setattr(item, field, value.model_copy())
+        self.host.commit("items")
+        out = {}
+        for key, field in (("onShow", "show_transition"), ("onHide", "hide_transition")):
+            value = getattr(items[0], field) or LeafTransition()
+            out[key] = {"kind": value.kind, "direction": value.direction, "ms": value.duration_ms}
+        return out
+
     @action("item.toggleLock", "Lock it if unlocked, unlock it if locked.", item="name or id",
             bloom="?bloom it's in", sprig="?sprig it's in", shape="?both (default), horizontal or vertical")
     def item_toggle_lock(self, data):
@@ -1308,6 +1385,15 @@ class NativeApi:
         if mode != "off" and source.kind == "audio_output":
             raise ApiError("not_allowed", f"{source.name!r} already plays on your speakers: it can only be off.")
         return self._set_sound(source, {"monitor": MONITOR_WORDS[mode]})
+
+    @action("sound.musicMode", "Music Mode for one sound (music, instruments): it stays stereo, skips the filters "
+            "made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps.",
+            sound="name or id", on="true or false")
+    def sound_music_mode(self, data):
+        source = self._sound(data)
+        on = _get(data, "on", bool)
+        self._set_sound(source, {"music_mode": on})
+        return {"on": on}
 
     @action("sound.micFirst", "Lower everything else while your mic talks (ducking).", on="true or false")
     def sound_mic_first(self, data):
@@ -1599,6 +1685,25 @@ class NativeApi:
         running.reload()
         return {"refreshed": source.name}
 
+    @action("source.standBy", "Show the joke \"Please Stand By\" card in place of a camera, capture card or phone "
+            "leaf, or take it down. The stream goes on; the camera stays open (its light stays on) so it comes back "
+            "at once. source.changed says when it changes (settings.stand_by).",
+            source="name or id", on="?true or false (default: switch it)")
+    def source_stand_by(self, data):
+        from sprigcast.app import stand_by_menu
+
+        source = self._source(data, "source")
+        if not stand_by_menu.can_stand_by(source):
+            raise ApiError("not_allowed", f"{source.name} isn't a camera, capture card or phone: it has no Stand By.",
+                           reason="kind")
+        on = _get(data, "on", bool, optional=True, default=None)
+        on = not stand_by_menu.is_on(source) if on is None else on
+        if on != stand_by_menu.is_on(source):
+            stand_by_menu.set_on(source, on)
+            log.info("leaf %s stand by %s (an app)", source.id, "on" if on else "off")
+            self.host.commit("sources")
+        return {"source": source.name, "on": on}
+
     # Undo, and several changes as one --------------------------------------------------------------
 
     @action("edit.undo", "Undo the last change to the garden (as Ctrl+Z in SprigCast).")
@@ -1742,22 +1847,57 @@ class NativeApi:
 
     @action("phone.cameras", "The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where a phone "
             "sends its picture (url, empty without a home network), whether a phone is sending now (live) and whether "
-            "one has paired (paired).")
+            "one has paired (paired), and the bloom it shows in (bloom: the one on air, else the first holding it).")
     def phone_cameras(self, data):
         from sprigcast.app import phone_camera
+        from sprigcast.app.phone_server import stream_caps
 
         phones = self._phone_cameras()
+        caps = stream_caps()
         srv = phone_camera.server() if phones else None
+        sending = phones and (self.host.stream_status() is not None or self.host.record_status() is not None)
+        on_air = phone_camera.on_air_codes(self.col, bool(sending))
+        blooms = phone_camera.blooms_of(self.col, [s.id for s in phones])
         out = []
         for source in phones:
             code = source.settings["phone"]
             session = srv.sessions.get(code)
             kind = "screen" if source.settings.get("phone_kind") == "screen" else "camera"  # a Phone Screen leaf
             out.append({"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
-                        "url": srv.phone_url(code),
-                        "live": srv.connected(code), "state": session.state if session is not None else "",
-                        "paired": srv.paired(code)})
-        return {"cameras": out}
+                        "url": srv.phone_url(code), "code": code, "fingerprint": srv.fingerprint(),
+                        "live": srv.connected(code),
+                        "state": "paused" if srv.paused(code) else session.state if session is not None else "",
+                        "paired": srv.paired(code), "streamCaps": caps,
+                        "battery": _battery(session), "onAir": code in on_air})
+            if source.id in blooms:  # the bloom on air showing it, else the first holding it (none: left out)
+                out[-1]["bloom"] = blooms[source.id]
+        from sprigcast.app import phone_usb
+
+        return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
+                "usb": phone_usb.usb()}  # a phone reaches this PC by cable (adb reverse): try 127.0.0.1 first
+
+    @action("phone.thumb", "A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf "
+            "cards (JPEG, base64). Ask while the card is on screen, at most every 10 s.",
+            code="the leaf's code (phone.cameras)", maxSide="?its longer side at most this many pixels (default "
+            "160, 32-480)")
+    def phone_thumb(self, data):
+        code = _get(data, "code", str)
+        source = next((s for s in self._phone_cameras() if s.settings.get("phone") == code), None)
+        if source is None:
+            raise _bad("No Phone leaf has that code.", field="code")
+        max_side = _get(data, "maxSide", int, optional=True, default=160)
+        if not 32 <= max_side <= 480:
+            raise _bad("maxSide must be between 32 and 480.", field="maxSide")
+        later = self._later("phone_thumb_later")
+        if later is None:
+            raise ApiError("not_allowed", "Pictures of a Phone leaf aren't possible here.")
+
+        def checked(shot):
+            if shot is None:
+                raise ApiError("not_allowed", f"{source.name!r} isn't drawing right now, so there's nothing to picture.")
+            return shot
+
+        return later(source.id, max_side).map(checked)
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "
@@ -1773,7 +1913,110 @@ class NativeApi:
         with srv.lock:
             key = srv.new_key(code)
         log.info("control: an app took a phone camera key")
-        return {"url": srv.phone_url(code), "key": key}
+        return {"url": srv.phone_url(code), "key": key, "fingerprint": srv.fingerprint(), "pcId": srv.pc_id()}
+
+    @action("phone.update", "The companion app says how its phone is doing, when it changes (at most every 30 s): "
+            "its battery, shown on the Phone leaf's pop-up.", code="the leaf's code (phone.cameras)",
+            battery="?{pct: 0-100, charging: true/false}",
+            paused="?true while the app's Privacy Pause is on: the leaf shows its Stand By card")
+    def phone_update(self, data):
+        from sprigcast.app import phone_camera
+
+        code = _get(data, "code", str)
+        if not any(s.settings.get("phone") == code for s in self._phone_cameras()):
+            raise _bad("No Phone leaf has that code.", field="code")
+        battery = _get(data, "battery", dict, optional=True, default=None)
+        kept = None
+        if battery is not None:
+            pct, charging = battery.get("pct"), battery.get("charging", False)
+            if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
+                raise _bad("battery.pct is a number from 0 to 100.", field="battery")
+            kept = (int(round(pct)), bool(charging))
+        paused = _get(data, "paused", bool, optional=True, default=None)
+        if paused is not None:
+            from sprigcast.render import stand_by_frames
+
+            if stand_by_frames.set_paused(code, paused):
+                log.info("phone leaf %s: the app %s (Stand By card %s)", code[:4] + "…",
+                         "paused" if paused else "goes on", "up" if paused else "down")
+        if battery is not None or paused is None:  # (a pause alone says nothing of the battery)
+            phone_camera.server().note_status(code, kept)
+        return {}
+
+    # phone.streamKeys asks waiting for the person at the PC: paired device key -> {"state", "at", "places", "card"}
+    _key_asks: dict[str, dict[str, Any]] = {}  # noqa: RUF012 (shared by every app's session)
+    KEY_ASK_S = 60
+
+    def _paired_device(self) -> Any:
+        """The paired device (Settings → Connections) this message came from, or None (a web link, an app that
+        signed in with the API password)."""
+        caller = getattr(self, "caller", None)
+        pairing, key = getattr(caller, "pairing", None), getattr(caller, "key", "")
+        return next((d for d in (pairing.devices if pairing is not None else ()) if key and d.key == key), None)
+
+    def _stream_keys(self) -> list[dict[str, Any]]:
+        """Twitch, YouTube and Kick places with a saved stream key: what Send hands the phone (never logged)."""
+        from sprigcast.output.keys import get_key
+        from sprigcast.output.stream import SERVICES
+
+        names = place_names(self.col)
+        out = []
+        for o in self.col.outputs:
+            if o.type != "stream" or o.service not in ("twitch", "youtube", "kick"):
+                continue
+            key = get_key(o.key_ref)
+            if not key:
+                continue  # a sign-in-only place (its key comes at Go Live) or no key saved
+            service = SERVICES[o.service]
+            out.append({"place": o.id, "service": o.service, "name": names[o.id], "shape": o.canvas,
+                        "server": service.server or o.server or service.default_server, "key": key})
+        return out
+
+    @action("phone.streamKeys", "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, "
+            "Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: "
+            "the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers "
+            "places, or declined (Don't Send, or no answer in 60 s).")
+    def phone_stream_keys(self, data):
+        device = self._paired_device()
+        if device is None:
+            raise ApiError("not_allowed", "Only a paired device (Settings → Connections) can ask for stream keys.",
+                           reason="not_paired")
+        asks = NativeApi._key_asks
+        ask = asks.get(device.key)
+        now = _monotonic()
+        if ask is not None and ask["state"] == "waiting" and now - ask["at"] > self.KEY_ASK_S:
+            ask["state"] = "declined"
+            _close_card(ask.get("card"))
+        if ask is None:
+            show = getattr(self.host, "ask_send_keys", None)
+            if show is None:
+                raise ApiError("not_allowed", "SprigCast can't ask about stream keys right now.")
+            ask = asks[device.key] = {"state": "waiting", "at": now, "places": None, "card": None}
+
+            def answered(send: bool, ask=ask) -> None:
+                if ask["state"] != "waiting":
+                    return  # too late: it already said declined
+                if not send:
+                    ask["state"] = "declined"
+                    log.info("control: stream keys not sent (Don't Send)")
+                    return
+                try:
+                    ask["places"] = self._stream_keys()
+                except Exception:  # the store couldn't be read: say so as a refusal
+                    log.exception("control: stream keys couldn't be read")
+                    ask["state"] = "declined"
+                    return
+                ask["state"] = "sent"
+                log.info("control: %d stream keys sent to a paired device", len(ask["places"]))
+
+            ask["card"] = show(device.name or "Your phone", answered)
+            return {"waiting": True}
+        if ask["state"] == "waiting":
+            return {"waiting": True}
+        del asks[device.key]
+        if ask["state"] == "sent":
+            return {"places": ask["places"]}
+        raise ApiError("declined", "The stream keys weren't sent (Don't Send was picked, or no one answered).")
 
     def _caller_name(self) -> str:
         """The asking app's paired name (Settings → Connections), else what it called itself; "" for a web link."""
@@ -1808,6 +2051,302 @@ class NativeApi:
         if not 1 <= count <= to_apps.KEEP:
             raise _bad(f"count must be 1 to {to_apps.KEEP}.")
         return {"lines": to_apps.recent(count), "reading": dict(to_apps.STATES)}
+
+    @action("chat.status", "How reading each chat is going: connected, connecting, failed (why) or off.")
+    def chat_status(self, data):
+        from sprigcast.chat import to_apps
+
+        return {"places": to_apps.status()}
+
+    @action("chat.checkNow", "You went live from somewhere else (a phone): chats still waiting for a stream to "
+            "start look again now instead of at their next check. Ask again 15 to 45 s later too, as SprigCast "
+            "does after its own Go Live, since the places take a moment to notice the stream.")
+    def chat_check_now(self, data):
+        from sprigcast.chat import to_apps
+
+        hub = to_apps.HUB
+        if hub is None or not getattr(hub, "readers", None):
+            return {"checking": []}
+        hub.check_now()
+        return {"checking": sorted(hub.readers)}
+
+    def _moderate(self, platform: str, action: str, message: Any, user_id: str, seconds: int = 0) -> Any:
+        """Delete, time out or ban as the Chat panel does (chat/moderation.py, on a worker), where the place lets
+        you: never on the channel's owner or an announced event."""
+        from sprigcast.chat import moderation, to_apps
+
+        if platform not in to_apps.PLACES:
+            raise _bad("platform must be one of twitch, youtube, kick.")
+        if action not in moderation.POWERS.get(platform, ()):
+            raise ApiError("not_allowed", f"{platform.title()} doesn't let SprigCast {action} there yet.",
+                           reason="platform")
+        if message is not None and ("broadcaster" in message.badges or message.notice):
+            raise ApiError("not_allowed", "That's the channel's owner (or an announcement): nothing to do.",
+                           reason="owner")
+        hub = to_apps.HUB
+        channel = hub.names().get(platform) if hub is not None else ""
+        if platform == "youtube":  # YouTube works on the live video's chat, not the channel name
+            channel = getattr(getattr(hub, "readers", {}).get("youtube"), "video", "") or ""
+        if not channel:
+            raise ApiError("not_allowed", f"SprigCast isn't reading {platform.title()} chat right now.",
+                           reason="not_reading")
+        message_id = message.id if message is not None else ""
+        text = message.text if message is not None else ""
+
+        def job():
+            moderation.act(platform, channel, action, user_id=user_id, message_id=message_id, seconds=seconds,
+                           text=text)
+
+        def done(future):
+            try:
+                future.result()
+            except moderation.NeedsAllow as exc:
+                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
+            except moderation.ModerationError as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            if hub is not None:  # at once here, as the Chat panel does (the platform says so too)
+                (hub._deleted(platform, message_id) if action == "delete" else hub._cleared(platform, user_id))
+            return {"done": action}
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="chat-moderate")
+        return {"queued": action}
+
+    def _chat_line(self, data: dict[str, Any]) -> Any:
+        from sprigcast.chat import to_apps
+
+        platform, message_id = _get(data, "platform", str), _get(data, "id", str)
+        message = to_apps.find(platform, message_id)
+        if message is None:
+            raise _missing("That chat line is gone or too old (the last 200 are kept).", "id", message_id)
+        return message
+
+    @action("chat.delete", "Delete a chat line, where the place lets SprigCast (Twitch, YouTube).",
+            platform="twitch, youtube or kick", id="the line's id (chat.received)")
+    def chat_delete(self, data):
+        message = self._chat_line(data)
+        return self._moderate(message.platform, "delete", message, message.user_id)
+
+    @action("chat.timeout", "Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.",
+            platform="twitch, youtube or kick", userId="the chatter's id (chat.received)",
+            seconds="how long, 1 to 1209600 (two weeks)")
+    def chat_timeout(self, data):
+        from sprigcast.chat import to_apps
+
+        platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
+        seconds = _get(data, "seconds", int)
+        if not 1 <= seconds <= 1209600:
+            raise _bad("seconds must be 1 to 1209600.")
+        return self._moderate(platform, "timeout", to_apps.by_user(platform, user_id), user_id, seconds)
+
+    @action("chat.ban", "Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.",
+            platform="twitch, youtube or kick", userId="the chatter's id (chat.received)")
+    def chat_ban(self, data):
+        from sprigcast.chat import to_apps
+
+        platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
+        return self._moderate(platform, "ban", to_apps.by_user(platform, user_id), user_id)
+
+    _pin_until: dict[str, Any] = {}  # noqa: RUF012 (one pin at a time, shared by every app)
+
+    @action("chat.pin", "Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for "
+            "some seconds or until chat.unpin.", platform="twitch, youtube or kick", id="the line's id",
+            seconds="?how long, 1 to 3600 (default: until unpinned or the plugin's own Unpin after)")
+    def chat_pin(self, data):
+        message = self._chat_line(data)
+        seconds = _get(data, "seconds", int, optional=True, default=0)
+        if seconds and not 1 <= seconds <= 3600:
+            raise _bad("seconds must be 1 to 3600.")
+        pin = _PLUGIN_ACTIONS.get("pin.set")
+        if pin is None:
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+        if message.notice or not message.text:
+            raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
+        pin.run(self, {"text": message.text, "user": message.user})
+        import time as _time
+
+        token = object()
+        until = _time.time() + seconds if seconds else None
+        NativeApi._pin_until.update(token=token, platform=message.platform, id=message.id)
+        out = {"platform": message.platform, "id": message.id, "until": until}
+        send_event(self, "chat.pinned", out, group="chat")
+        if seconds:
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(seconds * 1000, lambda: self._unpin_if(token))
+        return out
+
+    def _unpin_if(self, token: object) -> None:
+        if NativeApi._pin_until.get("token") is token:
+            self._unpin()
+
+    def _unpin(self) -> dict[str, Any]:
+        was = dict(NativeApi._pin_until)
+        NativeApi._pin_until.clear()
+        clear = _PLUGIN_ACTIONS.get("pin.clear")
+        if clear is not None:
+            clear.run(self, {})
+        out = {"platform": was.get("platform", ""), "id": was.get("id", "")}
+        send_event(self, "chat.unpinned", out, group="chat")
+        return out
+
+    @action("chat.unpin", "Take the pinned chat line down.")
+    def chat_unpin(self, data):
+        if "pin.clear" not in _PLUGIN_ACTIONS:
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+        return self._unpin()
+
+    # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Accounts' sign-ins
+    def _details_platform(self, data: dict[str, Any]) -> str:
+        from sprigcast.output import stream_details as sd
+
+        platform = _get(data, "platform", str)
+        if platform not in sd.SERVICES:
+            raise _bad("platform must be one of twitch, youtube, kick.")
+        if not sd.account(platform):
+            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Accounts) to "
+                           "change its stream details.", reason="not_signed_in")
+        return platform
+
+    def _details_later(self, job: Callable[[], Any], then: Callable[[Any], Any]) -> Later:
+        """A web call to the platform: only for a connected app's own message (it answers when the platform does)."""
+        from sprigcast.output import stream_details as sd
+
+        if not self.later_ok:
+            raise ApiError("not_allowed", "Stream details need a connected app (they wait for the platform's answer).")
+
+        def done(future):
+            try:
+                value = future.result()
+            except sd.NeedsSignIn as exc:
+                raise ApiError("not_allowed", str(exc), reason="not_signed_in") from None
+            except sd.DetailsError as exc:
+                raise ApiError("failed", str(exc)) from None
+            return then(value)
+
+        return Later(job, done)
+
+    def _details_keys(self, platform: str) -> tuple[str | None, str | None]:
+        """YouTube: the horizontal and vertical places' key names, as the Stream Details card picks them (the
+        stream those keys go to is the one edited)."""
+        if platform != "youtube":
+            return None, None
+        from sprigcast.app.stream_details_dialog import places_for
+
+        place = next((p for p in places_for(self.col.outputs) if p.service == "youtube"), None)
+        return (place.key_ref, place.vertical_key_ref) if place is not None else (None, None)
+
+    @staticmethod
+    def _details_out(platform: str, d: Any) -> dict[str, Any]:
+        from sprigcast.output import stream_details as sd
+
+        out: dict[str, Any] = {
+            "platform": platform, "title": d.title, "tags": list(d.tags),
+            "category": {"id": d.category_id, "name": d.category} if d.category_id or d.category else None,
+            "canCategory": platform in ("twitch", "kick"), "canTags": platform in ("twitch", "youtube"),
+            "limits": {"title": sd.TITLE_MAX[platform],
+                       "tags": sd.TWITCH_TAGS_MAX if platform == "twitch" else None,
+                       "tagLength": sd.TWITCH_TAG_LEN if platform == "twitch" else None,
+                       "tagLetters": sd.YOUTUBE_TAGS_MAX if platform == "youtube" else None}}
+        if platform == "youtube":
+            out.update(description=d.description, privacy=d.privacy, videoCategoryId=d.video_category,
+                       videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
+                       waiting=bool(d.broadcast_id))
+        if d.note:
+            out["note"] = d.note
+        return out
+
+    @action("details.get", "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details "
+            "card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts).",
+            platform="twitch, youtube or kick")
+    def details_get(self, data):
+        from sprigcast.output import stream_details as sd
+
+        platform = self._details_platform(data)
+        keys = self._details_keys(platform)
+        return self._details_later(lambda: sd.load(platform, *keys), lambda d: self._details_out(platform, d))
+
+    @action("details.set", "Change your stream's details on Twitch, YouTube or Kick, as the Stream Details card's "
+            "Save does. Only the fields sent change. Answers the details as saved.",
+            platform="twitch, youtube or kick", title="?the title (not empty)",
+            categoryId="?Twitch, Kick: the category's id (details.categories), \"\" for none",
+            tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+            description="?YouTube", privacy="?YouTube: public, unlisted or private",
+            videoCategoryId="?YouTube: one of details.get's videoCategories")
+    def details_set(self, data):
+        from sprigcast.output import stream_details as sd
+
+        platform = self._details_platform(data)
+        title = _get(data, "title", str, optional=True)
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise _bad("title can't be empty.", field="title")
+            if len(title) > sd.TITLE_MAX[platform]:
+                raise _bad(f"{sd.LABELS[platform]} titles are at most {sd.TITLE_MAX[platform]} letters.",
+                           field="title", reason="out_of_range")
+        category_id = _get(data, "categoryId", str, optional=True)
+        if category_id is not None and platform == "youtube":
+            raise _bad("YouTube has no category to search: use videoCategoryId.", field="categoryId")
+        if category_id and platform == "kick" and not category_id.isdigit():
+            raise _bad("Kick's category ids are numbers (details.categories).", field="categoryId")
+        tags = _get(data, "tags", list, optional=True)
+        if tags is not None:
+            if platform == "kick":
+                raise _bad("Kick has no tags.", field="tags")
+            if not all(isinstance(t, str) for t in tags):
+                raise _bad("tags must be text.", field="tags")
+            tags = sd.clean_tags(tags) if platform == "twitch" else sd.split_tags(tags)
+            problem = sd.tag_problem(tags) if platform == "twitch" else sd.youtube_tag_problem(tags)
+            if problem:
+                raise _bad(problem, field="tags", reason="out_of_range")
+        youtube_only = {k: _get(data, k, str, optional=True) for k in ("description", "privacy", "videoCategoryId")}
+        if platform != "youtube" and any(v is not None for v in youtube_only.values()):
+            raise _bad("description, privacy and videoCategoryId are YouTube's.")
+        if youtube_only["privacy"] is not None and youtube_only["privacy"] not in sd.PRIVACY:
+            raise _bad("privacy must be one of public, unlisted, private.", field="privacy")
+        video_category = youtube_only["videoCategoryId"]
+        if video_category and video_category not in sd.YOUTUBE_CATEGORIES:
+            raise _bad("videoCategoryId must be one of details.get's videoCategories.", field="videoCategoryId")
+        keys = self._details_keys(platform)
+
+        def job():
+            details = sd.load(platform, *keys)  # what's there now, so fields not sent stay as they are
+            if title is not None:
+                details.title = title
+            if category_id is not None:
+                details.category_id = category_id
+                details.category = details.category if category_id else ""
+            if tags is not None:
+                details.tags = tags
+            if youtube_only["description"] is not None:
+                details.description = youtube_only["description"]
+            if youtube_only["privacy"] is not None:
+                details.privacy = youtube_only["privacy"]
+            if video_category is not None:
+                details.video_category = video_category
+            if not details.title.strip():
+                raise sd.DetailsError("Add a title.")
+            saved = sd.save(platform, details, "", keys[0])
+            # a new category: read back, so the answer names it (the platform knows its name, not the id sent)
+            return sd.load(platform, *keys) if category_id and platform != "youtube" else saved
+
+        return self._details_later(job, lambda d: self._details_out(platform, d))
+
+    @action("details.categories", "Categories on Twitch or Kick matching what was typed (2 letters or more), for "
+            "details.set's categoryId.", platform="twitch or kick", query="what was typed")
+    def details_categories(self, data):
+        from sprigcast.output import stream_details as sd
+
+        platform = self._details_platform(data)
+        if platform == "youtube":
+            raise _bad("YouTube's categories are details.get's videoCategories.", field="platform")
+        query = _get(data, "query", str)
+        return self._details_later(lambda: sd.search_categories(platform, query),
+                                   lambda found: {"categories": [{"id": i, "name": n} for i, n in found]})
 
     def _rewards(self, platform: str, then: Callable[[list[Any]], Any]) -> Any:
         """then(the platform's rewards), read fresh when this answer may wait, else the last ones read."""
@@ -2110,6 +2649,18 @@ class NativeApi:
         if problem:
             raise ApiError("not_allowed", problem)
         return {}
+
+    @action("stream.marker", "Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the "
+            "recording while recording. where says which got it.", label="?the mark's name (default: Chapter 1, 2...)")
+    def stream_marker(self, data):
+        label = _get(data, "label", str, optional=True, default="")
+        mark = getattr(self.host, "mark_moment", None)
+        if mark is None:
+            raise ApiError("not_allowed", "Marks aren't available here.")
+        problem, where = mark(label or "")
+        if problem:
+            raise ApiError("not_allowed", "Not live on Twitch or recording." if problem == "Not recording." else problem)
+        return {"ok": True, "where": where}
 
     @action("clips.status", "Whether clips are ready and how long a clip is.")
     def clips_status(self, data):

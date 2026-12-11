@@ -115,3 +115,33 @@ def test_a_rename_left_open_when_the_canvas_switches_keeps_its_name(tmp_path, mo
     _settle(app)
     assert tree._renaming is None and scene.name == "Switched Away"
     w.close()
+
+
+def test_a_plugin_saving_its_settings_leaves_the_leaves_list_where_it_was_scrolled(tmp_path, monkeypatch):
+    """(Dew, 0.6 build 7) With 15 plugin sprigs the wheel stopped at Text to Speech and the list jumped between the
+    top and the middle: each settings save through the Control API rebuilt the list, which threw the scroll back
+    and the picked row into view. The same leaves in the same order now update in place."""
+    from PySide6.QtWidgets import QApplication
+
+    col, w = _window(tmp_path, monkeypatch, "InsideInPlace")
+    _many(col)
+    w.resize(1280, 600)
+    w.show()
+    w._set_mode("build")
+    w._refresh_sources(keep_row=0)  # the top row picked
+    app = QApplication.instance()
+    _settle(app)
+    rows = [w.source_list.item(i) for i in range(w.source_list.count())]
+    bar = w.source_list.verticalScrollBar()
+    bar.setValue(bar.maximum())  # scrolled away from the picked row, as with the wheel
+    col.source("c39").name = "Renamed"
+    w._refresh_sources(keep_row=w.source_list.currentRow())
+    assert bar.value() == bar.maximum()  # at once, not only after Qt lays out again
+    _settle(app)
+    assert bar.value() == bar.maximum() and w.source_list.currentRow() == 0
+    assert [w.source_list.item(i) for i in range(w.source_list.count())] == rows  # the same rows, not rebuilt
+    assert "Renamed" in w.source_list.item(0).text()
+    col.scene("h1").items.append(SceneItem(source="c0"))  # a leaf added: rebuilt, as before
+    w._refresh_sources(keep_row=0)
+    assert w.source_list.count() == len(rows) + 1
+    w.close()

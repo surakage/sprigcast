@@ -1,12 +1,22 @@
 import gc
 import time
+import types
 
 from sprigcast.core import pacing
 
 
+def _clock(perf_counter, **more):
+    """The time module with perf_counter (and any of `more`) swapped, for one module to use: patching
+    time.perf_counter itself reaches every thread in the run."""
+    names = {n: getattr(time, n) for n in dir(time) if not n.startswith("_")}
+    return types.SimpleNamespace(**{**names, "perf_counter": perf_counter, **more})
+
+
 def test_slow_collections_are_remembered_for_the_late_frame_line(monkeypatch):
-    clock = iter([100.0, 100.002, 200.0, 200.060])
-    monkeypatch.setattr(pacing.time, "perf_counter", lambda: next(clock))
+    times = [100.0, 100.002, 200.0, 200.060]
+    # pacing's own clock only: patching time.perf_counter itself reached every thread, and an engine thread left
+    # over from another test died of StopIteration in retire._stop (Linux CI 2026-12-11)
+    monkeypatch.setattr(pacing, "time", _clock(lambda: times.pop(0) if len(times) > 1 else times[0]))
     monkeypatch.setattr(pacing, "last_pause", (0.0, 0.0, 0))
     pacing._on_gc("start", {"generation": 0})
     pacing._on_gc("stop", {"generation": 0, "collected": 3})  # 2 ms: not worth a mention
@@ -311,7 +321,7 @@ def test_the_late_frame_line_says_when_the_render_thread_waited_instead_of_worke
 
     engine = Engine.__new__(Engine)
     cpu = [10.0]
-    monkeypatch.setattr(engine_mod.time, "thread_time", lambda: cpu[0])
+    monkeypatch.setattr(engine_mod, "time", _clock(time.perf_counter, thread_time=lambda: cpu[0]))
     engine._ran_from = 10.0
     engine._marks = [("start", 0.0), ("sprigs", 0.002), ("vertical streams and recordings", 0.408)]
     cpu[0] = 10.004  # it ran 4 ms of the 408
@@ -496,7 +506,7 @@ def test_the_engine_reads_the_windows_stack_at_most_once_a_second(monkeypatch):
     fake = type("E", (), {})()
     fake._marks = []
     t = [0.0]
-    monkeypatch.setattr(engine.time, "perf_counter", lambda: t[0])
+    monkeypatch.setattr(engine, "time", _clock(lambda: t[0]))  # the engine's own clock only
     for frame in range(30):
         fake._marks, fake._window_at = [("start", t[0])], ""
         t[0] += engine.SLOW_STEP_S * 2
@@ -534,3 +544,28 @@ def test_freed_memory_is_handed_back_only_on_linux(monkeypatch):
     monkeypatch.setattr(pacing, "_trim_libc", [lambda pad: calls.append(pad) or 1])
     assert pacing.give_back_freed() >= 0.0
     assert calls == [0]
+
+
+def test_a_ui_burst_never_starts_a_thread_of_its_own(monkeypatch):
+    """E2-7110 log: starting the burst's end-timer thread made the window thread wait 1.0 s for it to come up.
+    One watcher thread, started once, ends every burst."""
+    import sys
+    import threading
+    import time
+
+    from sprigcast.app import theme
+
+    theme.start_burst_guard()
+    usual = sys.getswitchinterval()
+    monkeypatch.setattr(theme, "BURST_MAX_S", 0.05)
+    monkeypatch.setattr(theme, "BURST_HOLD_S", 0.05)
+    started = []
+    real_start = threading.Thread.start
+    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self) or real_start(self))
+    for _ in range(3):
+        theme.ui_burst()
+        deadline = time.monotonic() + 3
+        while theme.bursting() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert not theme.bursting() and sys.getswitchinterval() == usual
+    assert started == []

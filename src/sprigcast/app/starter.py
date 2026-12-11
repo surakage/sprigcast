@@ -308,7 +308,7 @@ CHIP_STYLE = theme.button_style(15, "7px 12px")
 SEGMENT_STYLE = (f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 12px;"
                  " padding: 4px 12px; font-weight: 600; }"
                  f"QPushButton:hover {{ color: {theme.TEXT}; }}"
-                 f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}")
+                 + theme.pick_checked("QPushButton"))  # the brand's silver pick (user 2026-12-10)
 
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:

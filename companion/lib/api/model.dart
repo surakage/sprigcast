@@ -1,12 +1,42 @@
 // What the phone shows, kept up to date from SprigCast's answers and events. Light on purpose: one connection,
 // events instead of polling, and a single slow health check (every 5 s) only while live.
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../camera/camera_slot.dart';
+import '../camera/camera_sender.dart' show Sending;
 import '../log.dart';
 import 'client.dart';
+import 'finder.dart';
+
+/// One piece of a chat line: words, or an emote picture (chat.parts, Linden PR 1654; sized at [h] tall).
+class ChatPart {
+  const ChatPart.words(this.text) : url = null, w = 0, h = 0;
+  const ChatPart.emote(this.text, this.url, this.w, this.h);
+  final String text;
+  final String? url;
+  final double w, h;
+  bool get isEmote => url != null && url!.isNotEmpty;
+
+  static ChatPart? from(Object? raw) {
+    if (raw is! Map) return null;
+    if (raw['emote'] is String) {
+      final h = (raw['h'] as num?)?.toDouble() ?? 28;
+      return ChatPart.emote(raw['emote'] as String, '${raw['url'] ?? ''}', (raw['w'] as num?)?.toDouble() ?? h, h);
+    }
+    return raw['text'] is String ? ChatPart.words(raw['text'] as String) : null;
+  }
+}
+
+/// A chatter's badge: its id (moderator, vip, subscriber...), the words for it, and a picture once the PC has them.
+class ChatBadge {
+  const ChatBadge(this.id, this.title, [this.url = '']);
+  final String id, title, url;
+}
 
 class ChatLine {
   ChatLine({
@@ -18,28 +48,81 @@ class ChatLine {
     this.color,
     this.action = false,
     this.notice = false,
+    this.first = false,
+    this.parts = const [],
+    this.badges = const [],
+    this.alert,
+    this.amount = 0,
+    this.tier = '',
+    this.money = '',
+    this.reward = '',
   });
 
-  factory ChatLine.from(Map<String, dynamic> d) => ChatLine(
-    platform: d['platform'] as String? ?? '',
-    id: '${d['id'] ?? ''}',
-    user: d['user'] as String? ?? '',
-    userId: '${d['userId'] ?? ''}',
-    text: d['text'] as String? ?? '',
-    color: _color(d['color']),
-    action: d['action'] == true,
-    notice: d['notice'] == true,
-  );
+  factory ChatLine.from(Map<String, dynamic> d) {
+    final names = ((d['badges'] as List?) ?? const []).map((b) => '$b').toList();
+    final info = ((d['badgeInfo'] as List?) ?? const []).whereType<Map>().toList();
+    return ChatLine(
+      platform: d['platform'] as String? ?? '',
+      id: '${d['id'] ?? ''}',
+      user: d['user'] as String? ?? '',
+      userId: '${d['userId'] ?? ''}',
+      text: d['text'] as String? ?? '',
+      color: _color(d['color']),
+      action: d['action'] == true,
+      notice: d['notice'] == true,
+      first: d['first'] == true || names.contains('first'),
+      parts: ((d['parts'] as List?) ?? const []).map(ChatPart.from).whereType<ChatPart>().toList(),
+      badges: info.isNotEmpty
+          ? [for (final b in info) ChatBadge('${b['id'] ?? ''}', '${b['title'] ?? b['id'] ?? ''}', '${b['url'] ?? ''}')]
+          : [for (final n in names) ChatBadge(n, n)],
+    );
+  }
+
+  /// A stream event from the "alert" group (alert.follow, sub, resub, gift, cheer, raid, redeem), shown in the feed
+  /// as a card. Null for anything that isn't one the feed shows.
+  static ChatLine? fromAlert(String name, Map<String, dynamic> d) {
+    final kind = name.startsWith('alert.') ? name.substring(6) : '';
+    if (!const {'follow', 'sub', 'resub', 'gift', 'cheer', 'raid', 'redeem'}.contains(kind)) return null;
+    return ChatLine(
+      platform: d['platform'] as String? ?? '',
+      id: '${d['id'] ?? d['ref'] ?? ''}',
+      user: d['user'] as String? ?? '',
+      userId: '${d['user_id'] ?? ''}',
+      text: d['text'] as String? ?? '',
+      alert: kind,
+      amount: (d['amount'] as num?) ?? 0,
+      tier: '${d['tier'] ?? ''}',
+      money: '${d['money'] ?? ''}',
+      reward: '${d['reward'] ?? ''}',
+    );
+  }
 
   final String platform, id, user, userId, text;
   final Color? color;
-  final bool action, notice;
+  final bool action, notice, first;
+  final List<ChatPart> parts;
+  final List<ChatBadge> badges;
+
+  /// follow, sub, resub, gift, cheer, raid or redeem for a stream event card; null for a chat line.
+  final String? alert;
+  final num amount;
+  final String tier, money, reward;
+
+  bool get isEvent => alert != null;
 
   static Color? _color(Object? hex) {
     if (hex is! String) return null;
     final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(hex.trim());
     return m == null ? null : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
   }
+}
+
+/// The chat line pinned on stream now (chat.pinned), and when it comes down by itself (null: until unpinned).
+class PinnedLine {
+  const PinnedLine(this.platform, this.id, this.line, this.until);
+  final String platform, id;
+  final ChatLine? line;
+  final DateTime? until;
 }
 
 class Bloom {
@@ -64,9 +147,15 @@ class Health {
 }
 
 class CompanionModel extends ChangeNotifier {
-  CompanionModel(this.client) {
+  CompanionModel(this.client, {String pcId = ''}) {
     _subs.add(client.links.listen(_onLink));
     _subs.add(client.stream.listen(_onEvent));
+    client.onMoved = _moved;
+    // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
+    if (pcId.isNotEmpty) {
+      this.pcId = pcId;
+      client.refind = () => finder.find(this.pcId);
+    }
   }
 
   final SprigCastClient client;
@@ -75,11 +164,41 @@ class CompanionModel extends ChangeNotifier {
 
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
-      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper);
+      _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
+        ..addListener(() => _sendPaused());
+
+  /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
+  /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
+  final Map<String, bool> _pausedSent = {};
+  void _sendPaused({bool all = false}) {
+    if (link != Link.connected || !features.contains('source.standBy')) return; // PCs that know `paused` (1736)
+    for (final slot in _slots.values) {
+      final code = slot.link?.url.pathSegments.lastOrNull;
+      if (code == null || code.isEmpty) continue;
+      final s = slot.sender;
+      final paused = s != null && s.paused && s.state != Sending.off && s.state != Sending.failed;
+      if (!all && _pausedSent[code] == paused) continue;
+      _pausedSent[code] = paused;
+      client.ask('phone.update', {'code': code, 'paused': paused}).catchError((_) => <String, dynamic>{});
+    }
+  }
+
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
-  static const wanted = ['chat', 'output', 'bloom', 'sound'];
+  // phone.keyframe / phone.health (Root 2026-12-10, by name) for the leaves this phone sends to; older PCs skip them
+  // "alert": follows, subs, raids and cheers as cards in the chat feed
+  static const wanted = [
+    'chat',
+    'output',
+    'bloom',
+    'sound',
+    'alert',
+    'phone.keyframe',
+    'phone.health',
+    'phone.usb',
+    'phone.tally',
+  ];
 
   Link link = Link.connecting;
   DateTime? liveSince;
@@ -90,6 +209,11 @@ class CompanionModel extends ChangeNotifier {
   List<Sound> sounds = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
+
+  /// The chat line pinned on stream (chat.pin), and everyone watching now across places (viewers.counts; null: none
+  /// known yet).
+  PinnedLine? pinned;
+  int? viewers;
   Set<String> features = {};
   Timer? _healthTimer;
 
@@ -102,6 +226,7 @@ class CompanionModel extends ChangeNotifier {
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
       _healthTimer?.cancel();
+      _watchBattery(false);
       logs.connected(false);
     }
     notifyListeners();
@@ -118,6 +243,139 @@ class CompanionModel extends ChangeNotifier {
         loadSounds(),
       ].map((f) => f.catchError((_) {})),
     );
+    await _refreshPins().catchError((_) {});
+    _watchBattery(link == Link.connected);
+    _sendPaused(all: true);
+  }
+
+  static const _device = MethodChannel('sprigcast/device');
+  int? _batteryPct;
+  bool _batteryCharging = false;
+  DateTime _batterySent = DateTime(2000);
+  Timer? _batteryLater;
+  bool _batteryOn = false;
+
+  /// Battery news for SprigCast (phone.update, Root PR 1605: shown on the phone leaves; feature "phone.status"), while connected to a PC that takes
+  /// it. Android tells the app when it changes (no polling); sent at most every 30 s, at once when charging changes.
+  void _watchBattery(bool on) {
+    // the PC lists the action itself ("phone.update"); "phone.status" kept for older test builds
+    final want = on && (features.contains('phone.update') || features.contains('phone.status'));
+    if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
+    _batteryOn = want;
+    if (!want) _batteryLater?.cancel();
+    _device.setMethodCallHandler(want ? _onDevice : null);
+    _device.invokeMethod('battery', {'on': want}).catchError((_) => null);
+  }
+
+  Future<void> _onDevice(MethodCall call) async {
+    if (call.method != 'battery') return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    final pct = (args['pct'] as num?)?.toInt();
+    final charging = args['charging'] == true;
+    final chargingChanged = charging != _batteryCharging;
+    _batteryPct = pct;
+    _batteryCharging = charging;
+    final wait = const Duration(seconds: 30) - DateTime.now().difference(_batterySent);
+    _batteryLater?.cancel();
+    if (chargingChanged || wait <= Duration.zero) {
+      _sendBattery();
+    } else {
+      _batteryLater = Timer(wait, _sendBattery);
+    }
+  }
+
+  void _sendBattery() {
+    final pct = _batteryPct;
+    if (pct == null || link != Link.connected) return;
+    _batterySent = DateTime.now();
+    final battery = {'pct': pct, 'charging': _batteryCharging};
+    final codes = {
+      for (final slot in _slots.values)
+        if (slot.link?.url.pathSegments.lastOrNull case final String code) code,
+    };
+    for (final code in codes) {
+      client.ask('phone.update', {'code': code, 'battery': battery}).catchError((_) => <String, dynamic>{});
+    }
+  }
+
+  /// The PC's own id (newer PCs): kept with the pairing, so the phone can find the PC again by it.
+  String pcId = '';
+
+  /// A new or changed [pcId] to keep.
+  void Function(String pcId)? onPcId;
+
+  /// Look for this PC by [pcId] when its address fails (set up once the id is known).
+  void _learnPcId(String id) {
+    if (id.isEmpty) return;
+    if (id != pcId) {
+      pcId = id;
+      onPcId?.call(id);
+    }
+    client.refind ??= () => finder.find(pcId);
+  }
+
+  PcFinder finder = const PcFinder();
+
+  /// The PC moved to a new address: saved phone leaf links move with it (same key and certificate pin).
+  void _moved(String host, int port, int? phonePort) {
+    PhoneLog.add('link: found SprigCast again at a new address');
+    for (final slot in _slots.values) {
+      slot.moveTo(host, phonePort);
+    }
+  }
+
+  /// Newer PCs list their id and each phone leaf's certificate fingerprint; a renewed one is pinned for the links.
+  /// Phone leaves on air now, by leaf code (phone.cameras onAir + phone.tally): the On Air tally on the tabs.
+  final Map<String, bool> onAir = {};
+
+  /// Small pictures of phone leaves as they are now on the PC (phone.thumb), kept 10 s so lists don't ask again.
+  final Map<String, ({Uint8List jpeg, DateTime at})> _thumbs = {};
+
+  void _readTally(Map<String, dynamic> cameras) {
+    if (!features.contains('phone.tally')) return;
+    for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      if (code.isNotEmpty) onAir[code] = c['onAir'] == true;
+    }
+    notifyListeners();
+  }
+
+  /// The leaf's picture from the PC (null: not drawing, or an older PC). Never more often than every 10 s per leaf.
+  Future<Uint8List?> thumb(String code, {int maxSide = 160}) async {
+    if (code.isEmpty || !features.contains('phone.thumb')) return null;
+    final kept = _thumbs[code];
+    if (kept != null && DateTime.now().difference(kept.at) < const Duration(seconds: 10)) return kept.jpeg;
+    try {
+      final got = await client.ask('phone.thumb', {'code': code, 'maxSide': maxSide});
+      final jpeg = base64Decode('${got['jpeg']}');
+      _thumbs[code] = (jpeg: jpeg, at: DateTime.now());
+      return jpeg;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The kept picture, if any, so a list shows it at once instead of blinking while it asks again.
+  Uint8List? cachedThumb(String code) => _thumbs[code]?.jpeg;
+
+  /// The leaf a slot sends to is on air now.
+  bool slotOnAir(CameraSlot slot) => onAir[slot.link?.url.pathSegments.lastOrNull ?? ''] == true;
+
+  Future<void> _refreshPins() async {
+    if (!features.contains('phone.cameras')) return;
+    final got = await client.ask('phone.cameras');
+    _learnPcId('${got['pcId'] ?? ''}');
+    _readTally(got);
+    // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
+    if (got['usb'] == true) client.preferUsb();
+    for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
+      if (code.isEmpty || !RegExp(r'^[0-9a-f]{64}$').hasMatch(fp)) continue;
+      for (final slot in _slots.values) {
+        if (slot.link?.url.pathSegments.lastOrNull == code) slot.repin(fp);
+      }
+    }
   }
 
   Future<void> _loadInfo() async {
@@ -180,6 +438,97 @@ class CompanionModel extends ChangeNotifier {
       ..addAll(((c['lines'] as List?) ?? const []).whereType<Map>().map((m) => ChatLine.from(m.cast())));
     reading = (c['reading'] as Map?)?.cast<String, dynamic>() ?? {};
     notifyListeners();
+    if (features.contains('chat.status')) await refreshReading();
+  }
+
+  /// chat.status places (connected, connecting, failed, off + why) in chat.recent's reading words, so one status line
+  /// reads both.
+  static Map<String, dynamic> readingFrom(List places) => {
+    for (final p in places.whereType<Map>())
+      if ((p['state'] != 'off' || p['why'] is String) && p['platform'] is String)
+        p['platform'] as String: switch (p['state']) {
+          // read, but the PC has no channel name for this place (Root 1729): say where to set it
+          'off' => 'unset: ${p['why']}',
+          'connected' => 'live',
+          'connecting' => p['why'] is String ? 'waiting: ${p['why']}' : 'connecting',
+          _ => 'offline: ${p['why'] ?? 'lost the connection'}',
+        },
+  };
+
+  /// Go Live On Phone started: the PC's chat readers look for the new stream at once (chat.checkNow, Root 1729), and
+  /// again 30 s later as the place's page catches up, like the PC's own Go Live. The PC never goes live itself here.
+  void checkChatNow() {
+    if (!features.contains('chat.checkNow')) return;
+    Future<void> ask() => client.ask('chat.checkNow').then((_) {}, onError: (_) {});
+    ask();
+    _checkAgain?.cancel();
+    _checkAgain = Timer(const Duration(seconds: 30), ask);
+  }
+
+  Timer? _checkAgain;
+
+  /// Everyone watching now, added up across the places that say (viewers.counts, about once a minute while live).
+  Future<void> refreshViewers() async {
+    if (!features.contains('viewers.counts') || !live) {
+      if (viewers != null) {
+        viewers = null;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      final c = await client.ask('viewers.counts');
+      int? sum;
+      for (final p in ((c['platforms'] as Map?) ?? const {}).values.whereType<Map>()) {
+        final n = p['viewers'];
+        if (p['live'] == true && n is num) sum = (sum ?? 0) + n.toInt();
+      }
+      viewers = sum;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  ChatLine? _find(String platform, String id) {
+    for (final l in chat.reversed) {
+      if (!l.isEvent && l.platform == platform && l.id == id) return l;
+    }
+    return null;
+  }
+
+  void _pinned(Map<String, dynamic> d) {
+    final platform = '${d['platform'] ?? ''}', id = '${d['id'] ?? ''}';
+    final until = d['until'] is num ? DateTime.fromMillisecondsSinceEpoch(((d['until'] as num) * 1000).round()) : null;
+    pinned = PinnedLine(platform, id, _find(platform, id), until);
+    _pinTimer?.cancel();
+    if (until != null) {
+      _pinTimer = Timer(until.difference(DateTime.now()) + const Duration(milliseconds: 500), () {
+        if (pinned?.id == id) {
+          pinned = null;
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  Timer? _pinTimer;
+
+  /// How each place's chat is doing now (live, connecting, waiting: why, offline: why), for the Chat tab's status
+  /// line. Asks for one line only; the lines already here stay.
+  Future<void> refreshReading() async {
+    try {
+      if (features.contains('chat.status')) {
+        final c = await client.ask('chat.status');
+        reading = readingFrom((c['places'] as List?) ?? const []);
+        notifyListeners();
+        return;
+      }
+      final c = await client.ask('chat.recent', {'count': 1});
+      final now = (c['reading'] as Map?)?.cast<String, dynamic>();
+      if (now != null) {
+        reading = now;
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   void _onEvent(ApiEvent e) {
@@ -188,10 +537,21 @@ class CompanionModel extends ChangeNotifier {
         chat.add(ChatLine.from(e.data));
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'chat.deleted':
-        chat.removeWhere((l) => l.platform == e.data['platform'] && l.id == '${e.data['id']}');
+        chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && l.id == '${e.data['id']}');
       case 'chat.cleared':
         final user = '${e.data['userId'] ?? ''}';
-        chat.removeWhere((l) => l.platform == e.data['platform'] && (user.isEmpty || l.userId == user));
+        chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && (user.isEmpty || l.userId == user));
+      case 'chat.status':
+        reading = readingFrom((e.data['places'] as List?) ?? const []);
+      case 'chat.pinned':
+        _pinned(e.data);
+      case 'chat.unpinned':
+        if (pinned == null || pinned!.id == '${e.data['id'] ?? pinned!.id}') pinned = null;
+      case final name when name.startsWith('alert.'):
+        final card = ChatLine.fromAlert(name, e.data);
+        if (card == null) return;
+        chat.add(card);
+        if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'stream.changed' || 'place.changed':
         _loadStream().catchError((_) {});
         return;
@@ -208,6 +568,37 @@ class CompanionModel extends ChangeNotifier {
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
         return;
+      case 'phone.tally':
+        // a phone leaf went on or off air (Root PR 1636: checked once a second, sent on change only)
+        final code = '${e.data['code'] ?? ''}';
+        if (code.isEmpty) return;
+        final on = e.data['onAir'] == true;
+        final was = onAir[code] == true;
+        onAir[code] = on;
+        // this phone's own leaf just went on air: one light buzz, like a camera's red tally light
+        if (on && !was && _slots.values.any((s) => s.link?.url.pathSegments.lastOrNull == code)) {
+          HapticFeedback.mediumImpact();
+        }
+        notifyListeners();
+        return;
+      case 'phone.usb':
+        // a phone was just plugged in and linked by cable (Root PR 1617; the PC looks every 5 s): try moving over.
+        // It may be another phone; then the quick try misses and Wi-Fi stays (at most once a minute).
+        if (e.data['usb'] == true) client.preferUsb();
+        return;
+      case 'phone.keyframe' || 'phone.health':
+        // for whichever of this phone's shares goes to that leaf (the leaf's code ends its link address)
+        final code = '${e.data['code'] ?? ''}';
+        for (final slot in _slots.values) {
+          final sender = slot.sender;
+          if (sender == null || code.isEmpty || slot.link?.url.pathSegments.lastOrNull != code) continue;
+          if (e.name == 'phone.keyframe') {
+            sender.keyframe();
+          } else {
+            sender.health(((e.data['behindMs'] as num?) ?? 0).toInt());
+          }
+        }
+        return;
       default:
         return;
     }
@@ -223,6 +614,8 @@ class CompanionModel extends ChangeNotifier {
   @override
   void dispose() {
     _healthTimer?.cancel();
+    _pinTimer?.cancel();
+    _checkAgain?.cancel();
     logs.dispose();
     for (final slot in _slots.values) {
       slot.dispose();

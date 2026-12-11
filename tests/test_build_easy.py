@@ -141,8 +141,9 @@ def test_build_tabs_sound_sections_add_undo(tmp_path, monkeypatch):
         # + Add lists real devices (here: none found, so it says so).
         monkeypatch.setattr(mw, "list_cameras", lambda: [])
         w._fill_add_source_menu()
-        titles = [a.text() for a in w.add_source_menu.actions()]
-        assert titles[-1] == "New Sprig…" and "Video Capture" not in titles  # a bloom takes sprigs only
+        titles = [a.text() for a in w.add_source_menu.actions() if not a.isSeparator()]
+        # a bloom takes sprigs only; Guest Link and Co-Stream Bloom (user 2026-12-11) follow New Sprig
+        assert titles[-3:] == ["New Sprig…", "Guest Link…", "Co-Stream Bloom…"] and "Video Capture" not in titles
         # Undo and redo the whole collection.
         w._copy_bloom("h1")
         assert len(col.scenes_for("horizontal")) == 2

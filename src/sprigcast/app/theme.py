@@ -1446,10 +1446,37 @@ def ui_burst(starts: bool = True) -> None:
         # thread is the one starved, the burst never ended. Every thread then swapped Python's lock every 0.1 ms,
         # which starved the window more: Mikedog151's PC (4 cores, build 48) froze 26 s opening Garden Check while
         # live and 8.8 s opening "End the stream?", "Python itself held up" both times (report SC-6WN4A4).
-        guard = threading.Timer(BURST_MAX_S + BURST_HOLD_S, _burst_end_for_sure)
-        guard.daemon = True
-        guard.name = "ui-burst-end"
-        guard.start()
+        # One watcher thread does this for every burst, made once: starting a new thread for each burst made
+        # the window thread wait for it to come up, 1.0 s on a starved 4 GB PC opening a pop-up (E2-7110 log).
+        _burst_wake.set()
+        if _burst_guard is None:
+            start_burst_guard()
+
+
+_burst_wake = threading.Event()
+_burst_guard: threading.Thread | None = None
+
+
+def start_burst_guard() -> None:
+    """Start the one thread that ends bursts past BURST_MAX_S. Done early (the app starting, this module loaded),
+    while the PC is calm, so no pop-up opening ever waits for a thread to start."""
+    global _burst_guard
+    if _burst_guard is not None and _burst_guard.is_alive():
+        return
+    _burst_guard = threading.Thread(target=_burst_watch, name="ui-burst-end", daemon=True)
+    _burst_guard.start()
+
+
+def _burst_watch() -> None:
+    while True:
+        _burst_wake.wait()
+        _burst_wake.clear()
+        while _usual_switch is not None:
+            left = _burst_began + BURST_MAX_S + BURST_HOLD_S - time.monotonic()
+            if left <= 0:
+                _burst_end_for_sure()
+                break
+            time.sleep(min(left, 1.0))  # (a new burst meanwhile moves _burst_began: looked at again)
 
 
 def bursting() -> bool:
@@ -1531,6 +1558,10 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         _set_symbol_fallbacks(app)
         _set_text_size(app)
         _set_spacing()
+        start_burst_guard()  # now, while the PC is calm: never while a pop-up opens
+        from sprigcast.app import a11y
+
+        a11y.show_keyboard_focus(app)  # a green ring wherever Tab puts the keyboard (A4)
     if wanted == "system":
         app.setStyleSheet("")
         app.setStyle(guarded_style(_system_style))  # the system look, still with the wheel guard
@@ -1561,7 +1592,35 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
     same_when_inactive(palette)
     app.setPalette(palette)
     app.setStyleSheet(STYLESHEET + nature_rules())
+    _own_tooltips(app)
     return True
+
+
+def _own_tooltips(app: QApplication) -> None:
+    """Tool tips in the app's font and colours. A tip takes QToolTip's own palette and font, which Windows fills
+    from the system (Segoe UI on black in dark mode: Dew's sweep 37), not the app's."""
+    from PySide6.QtWidgets import QToolTip
+
+    palette = QToolTip.palette()
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(PANEL))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(TEXT))
+    palette.setColor(QPalette.ColorRole.Window, QColor(PANEL))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(TEXT))
+    QToolTip.setPalette(palette)
+    QToolTip.setFont(app.font())
+
+
+def keep_own_look(app: QApplication | None = None) -> None:
+    """After the system changes its look (Windows light/dark switch, text size, a settings broadcast), Qt hands
+    menus, tool tips and lists the system's font and tip colours again: give them SprigCast's back (U4).
+    Cheap: a dozen font entries, no repaint of its own."""
+    app = app or QApplication.instance()
+    if app is None or _applied != "slothbloom" or os.environ.get("SPRIGCAST_SYSTEM_FONT"):
+        return
+    font = app.font()
+    if any(QApplication.font(name) != font for name in _OWN_FONT_CLASSES):
+        _same_font_everywhere(app)
+    _own_tooltips(app)
 
 
 # Nature shapes ---------------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 """Phone chat (Tools → Phone Chat): chat lines out to apps, chat.recent, the /phone page and its window."""
 
+import re
+
 import pytest
 from PySide6.QtCore import QObject, Signal
 from test_control_api import FakeHost, _collection, _qt
@@ -34,6 +36,8 @@ def wired():
     yield hub, apps, sent
     to_apps.LINES.clear()
     to_apps.STATES.clear()
+    to_apps.MESSAGES.clear()
+    to_apps.HUB = None
 
 
 def _say(hub, text, user="leaf", platform="twitch", id="m1", user_id="u1"):
@@ -52,7 +56,9 @@ def test_nothing_is_read_or_sent_until_an_app_asks_but_lines_read_are_kept(wired
     _say(hub, "hi")
     assert sent == [("chat.received", {"platform": "twitch", "id": "m1", "user": "leaf", "userId": "u1",
                                        "text": "hi", "color": "", "badges": ["vip"], "action": False,
-                                       "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5})]
+                                       "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5,
+                                       "first": False, "parts": [{"text": "hi"}],
+                                       "badgeInfo": [{"id": "vip", "title": "VIP", "url": ""}]})]
     apps.wanted(False)
     assert not hub.reasons and len(to_apps.LINES) == 2  # the last app left: reading stops, the lines stay
     _say(hub, "later")
@@ -94,6 +100,143 @@ def test_chat_events_and_answer_are_in_the_spec():
     for name in ("chat.received", "chat.deleted", "chat.cleared"):
         assert spec.EVENTS[name]["group"] == "chat"
     assert "chat.recent" in spec.ANSWERS and "events.chat" in FEATURES
+
+
+def test_parts_split_words_and_emote_pictures():
+    message = ChatMessage(platform="twitch", user="leaf", text="hi Kappa there wide",
+                          emotes=[(3, 7, "25"), (15, 18, "7tv:w")], images={"7tv:w": "https://x/w.webp"},
+                          ratios={"7tv:w": 2.0}, badges=("first", "subscriber"))
+    assert to_apps.parts(message) == [
+        {"text": "hi "}, {"emote": "Kappa", "url": to_apps.EMOTE_URL.format(id="25"), "w": 28, "h": 28},
+        {"text": " there "}, {"emote": "wide", "url": "https://x/w.webp", "w": 56, "h": 28}]
+    out = to_apps.line(message)
+    assert out["first"] is True and out["badges"] == ["first", "subscriber"]
+    assert [b["title"] for b in out["badgeInfo"]] == ["First Time Chatter", "Subscriber"]
+    kick = ChatMessage(platform="kick", user="a", text="ok emote", emotes=[(3, 7, "9"), (0, 99, "bad")])
+    assert to_apps.parts(kick) == [{"text": "ok "}, {"text": "emote"}]  # no picture known; outside the words: text
+
+
+def test_chat_status_says_how_each_chat_is_read(wired):
+    hub, apps, sent = wired
+    api = NativeApi(FakeHost(_collection()))
+    assert api.run("chat.status", {})["places"] == [
+        {"platform": "twitch", "state": "connected"}, {"platform": "youtube", "state": "off"},
+        {"platform": "kick", "state": "off"}]
+    apps.wanted(True)
+    hub.readers["kick"] = object()
+    hub.states["kick"] = "waiting: not live yet"
+    hub.states["youtube"], hub.readers["youtube"] = "offline: Sign in again", object()
+    hub.changed.emit()
+    assert sent[-1] == ("chat.status", {"places": [
+        {"platform": "twitch", "state": "connected"},
+        {"platform": "youtube", "state": "failed", "why": "Sign in again"},
+        {"platform": "kick", "state": "connecting", "why": "not live yet"}]})
+    count = len(sent)
+    hub.changed.emit()  # nothing changed: nothing sent
+    assert len(sent) == count
+
+
+@pytest.fixture
+def moderated(wired, monkeypatch):
+    from sprigcast.chat import moderation
+    from sprigcast.core import workers
+
+    hub, _, _ = wired
+    hub.names = lambda: {"twitch": "mychannel", "kick": "mychannel"}
+    done = []
+    hub._deleted = lambda p, i: done.append(("deleted", p, i))
+    hub._cleared = lambda p, u: done.append(("cleared", p, u))
+    calls = []
+    monkeypatch.setattr(moderation, "act", lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(workers, "run", lambda job, name="": job())
+    yield hub, calls, done
+
+
+def test_chat_moderation_actions(moderated):
+    hub, calls, done = moderated
+    _say(hub, "rude", id="m1", user_id="u1")
+    api = NativeApi(FakeHost(_collection()))
+    assert api.run("chat.delete", {"platform": "twitch", "id": "m1"}) == {"queued": "delete"}
+    assert calls[-1] == (("twitch", "mychannel", "delete"),
+                         {"user_id": "u1", "message_id": "m1", "seconds": 0, "text": "rude"})
+    assert api.run("chat.timeout", {"platform": "twitch", "userId": "u1", "seconds": 600}) == {"queued": "timeout"}
+    assert calls[-1][1]["seconds"] == 600
+    api.later_ok = True  # a connected app's own message: answered once the place said yes
+    later = api.run("chat.ban", {"platform": "twitch", "userId": "u1"})
+    later.job()
+    from concurrent.futures import Future
+
+    future = Future()
+    future.set_result(None)
+    assert later.then(future) == {"done": "ban"} and done[-1] == ("cleared", "twitch", "u1")
+
+
+def test_chat_moderation_says_why_not(moderated, monkeypatch):
+    from concurrent.futures import Future
+
+    from sprigcast.chat import moderation
+
+    hub, calls, _ = moderated
+    api = NativeApi(FakeHost(_collection()))
+    _say(hub, "hey", id="k1", user_id="u5", platform="kick")
+    hub.message.emit(ChatMessage(platform="twitch", user="me", text="hello", id="o1", user_id="u0",
+                                 badges=("broadcaster",)))
+
+    def reason(name, data):
+        with pytest.raises(ApiError) as caught:
+            api.run(name, data)
+        return caught.value.code, caught.value.extra.get("reason")
+
+    assert reason("chat.delete", {"platform": "kick", "id": "k1"}) == ("not_allowed", "platform")
+    assert reason("chat.ban", {"platform": "twitch", "userId": "u0"}) == ("not_allowed", "owner")
+    assert reason("chat.ban", {"platform": "youtube", "userId": "y1"}) == ("not_allowed", "not_reading")
+    assert reason("chat.delete", {"platform": "twitch", "id": "gone"})[0] == "not_found"
+    assert reason("chat.timeout", {"platform": "kick", "userId": "u5", "seconds": 0})[0] == "bad_request"
+    assert reason("chat.ban", {"platform": "tiktok", "userId": "u5"})[0] == "bad_request"
+    assert not calls
+    api.later_ok = True
+    later = api.run("chat.timeout", {"platform": "kick", "userId": "u5", "seconds": 60})
+    future = Future()
+    future.set_exception(moderation.NeedsAllow("kick", "Sign in to Kick again to allow this."))
+    with pytest.raises(ApiError) as caught:
+        later.then(future)
+    assert caught.value.extra["reason"] == "sign_in_again"
+
+
+def test_chat_pin_and_unpin(wired, monkeypatch):
+    from sprigcast.control import native
+
+    hub, _, _ = wired
+    _say(hub, "pin me", id="p1")
+    api = NativeApi(FakeHost(_collection()))
+    events = []
+    api.plugin_event = lambda name, data: events.append((name, data))
+    with pytest.raises(ApiError) as caught:
+        api.run("chat.pin", {"platform": "twitch", "id": "p1"})
+    assert caught.value.code == "plugin_missing"
+    pinned = []
+    monkeypatch.setitem(native._PLUGIN_ACTIONS, "pin.set", native.Action(
+        "pin.set", {}, "", lambda a, d: pinned.append(d), "test"))
+    monkeypatch.setitem(native._PLUGIN_ACTIONS, "pin.clear", native.Action(
+        "pin.clear", {}, "", lambda a, d: pinned.append("cleared"), "test"))
+    assert api.run("chat.pin", {"platform": "twitch", "id": "p1"}) == {"platform": "twitch", "id": "p1",
+                                                                       "until": None}
+    assert pinned == [{"text": "pin me", "user": "leaf"}] and events[-1][0] == "chat.pinned"
+    assert api.run("chat.unpin", {}) == {"platform": "twitch", "id": "p1"}
+    assert pinned[-1] == "cleared" and events[-1] == ("chat.unpinned", {"platform": "twitch", "id": "p1"})
+    out = api.run("chat.pin", {"platform": "twitch", "id": "p1", "seconds": 30})
+    assert out["until"] > 0
+    with pytest.raises(ApiError):
+        api.run("chat.pin", {"platform": "twitch", "id": "p1", "seconds": 9999})
+    native.NativeApi._pin_until.clear()
+
+
+def test_chat_upgrade_is_in_the_spec():
+    for name in ("chat.status", "chat.pinned", "chat.unpinned"):
+        assert spec.EVENTS[name]["group"] == "chat"
+    assert {"first", "parts", "badgeInfo"} <= set(spec.EVENTS["chat.received"]["fields"])
+    for name in ("chat.parts", "chat.moderate", "chat.pin", "chat.status"):
+        assert name in FEATURES
 
 
 def _page(path, method="GET"):
@@ -203,10 +346,14 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
                                                 settings={"phone": "abc123", "url": ""}))
     api = NativeApi(host)
     out = api.run("phone.cameras", {})
+    from sprigcast.app.phone_server import stream_caps
+
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
-                                "live": False, "state": "", "paired": False}]}
+                                "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
+                                "streamCaps": stream_caps(), "battery": None, "onAir": False}], "pcId": srv.pc_id(), "usb": False}
+    assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
-    assert got["key"] and got["url"] == ""  # no page running here: no address yet
+    assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet
     with srv.lock:
         assert srv.knows("abc123", got["key"]) and not srv.knows("abc123", "other")
     assert api.run("phone.cameras", {})["cameras"][0]["paired"]
@@ -215,6 +362,86 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
         assert not srv.knows("abc123", got["key"])
     with pytest.raises(ApiError):
         api.run("phone.cameraKey", {"source": "Mic"})  # not a Phone Camera leaf
+
+
+def test_phone_tally_says_when_the_leaf_is_on_air(tmp_path, monkeypatch):
+    """Briar's phone list (user "All" 2026-12-10): the phone shows On Air while its leaf shows in a bloom on air
+    and SprigCast is live or recording; not while it only sits in a bloom off air or nothing is sent."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SceneItem, SourceConfig
+
+    monkeypatch.setattr(phone_camera, "_server", PhoneServer(tmp_path))
+    host = FakeHost(_collection())
+    col = host.collection
+    col.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser", settings={"phone": "abc123"}))
+    col.sources.append(SourceConfig(id="phone-2", name="Phone Two", kind="browser", settings={"phone": "def456"}))
+    next(s for s in col.scenes if s.id == "p-frame").items.append(SceneItem(source="phone-1"))  # in a sprig on air
+    next(s for s in col.scenes if s.id == "brb-h").items.append(SceneItem(source="phone-2"))  # off air
+    api = NativeApi(host)
+    assert phone_camera.on_air_codes(col, False) == set()
+    assert [c["onAir"] for c in api.run("phone.cameras", {})["cameras"]] == [False, False]  # nothing sent
+    host.rec = {"seconds": 3.0, "path": "", "paused": False}
+    assert phone_camera.on_air_codes(col, True) == {"abc123"}
+    assert [c["onAir"] for c in api.run("phone.cameras", {})["cameras"]] == [True, False]
+    col.active_scenes["horizontal"] = "brb-h"
+    assert phone_camera.on_air_codes(col, True) == {"abc123", "def456"}  # (the vertical Chatting still shows the sprig)
+    # bloom (Briar's leaf cards): the bloom on air showing it, else the first holding it; none: left out
+    names = {s.id: s.name for s in col.scenes}
+    cards = api.run("phone.cameras", {})["cameras"]
+    assert cards[1]["bloom"] == names["brb-h"]
+    assert cards[0]["bloom"] in {names[i] for i in col.active_scenes.values()}  # its sprig shows in one on air
+    col.sources.append(SourceConfig(id="phone-3", name="Phone Three", kind="browser", settings={"phone": "ghi789"}))
+    assert "bloom" not in api.run("phone.cameras", {})["cameras"][2]
+    assert phone_camera.blooms_of(col, []) == {}
+
+
+def test_phone_thumb_and_stream_marker(tmp_path, monkeypatch):
+    """phone.thumb: a small JPEG of the leaf, made off the window's thread; stream.marker says where it went."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.control.native import Later
+    from sprigcast.core.scene import SourceConfig
+
+    monkeypatch.setattr(phone_camera, "_server", PhoneServer(tmp_path))
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
+                                                settings={"phone": "abc123"}))
+    asked = []
+
+    def phone_thumb_later(source_id, max_side):
+        asked.append((source_id, max_side))
+        return Later(lambda: {"width": 90, "height": 160, "jpeg": "AAA"}, lambda future: future.result())
+
+    host.phone_thumb_later = phone_thumb_later
+    api = NativeApi(host)
+    api.later_ok = True
+    later = api.run("phone.thumb", {"code": "abc123"})
+    from concurrent.futures import Future
+
+    done = Future()
+    done.set_result(later.job())
+    assert later.then(done) == {"width": 90, "height": 160, "jpeg": "AAA"} and asked == [("phone-1", 160)]
+    with pytest.raises(ApiError):
+        api.run("phone.thumb", {"code": "nope"})
+    with pytest.raises(ApiError):
+        api.run("phone.thumb", {"code": "abc123", "maxSide": 4000})
+    nothing = Later(lambda: None, lambda future: future.result())
+    host.phone_thumb_later = lambda _s, _m: nothing
+    later = api.run("phone.thumb", {"code": "abc123"})
+    done = Future()
+    done.set_result(None)
+    with pytest.raises(ApiError):
+        later.then(done)  # not drawing: said
+    marks = []
+    host.mark_moment = lambda label: marks.append(label) or (None, ["recording", "twitch"])
+    assert api.run("stream.marker", {"label": "Clutch"}) == {"ok": True, "where": ["recording", "twitch"]}
+    host.mark_moment = lambda label: ("Not recording.", [])
+    with pytest.raises(ApiError, match="Not live on Twitch or recording"):
+        api.run("stream.marker", {})
+    assert marks == ["Clutch"]
 
 
 def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
@@ -230,9 +457,14 @@ def test_phone_screen_leaves_say_so(tmp_path, monkeypatch):
     assert NativeApi(host).run("phone.cameras", {})["cameras"][0]["kind"] == "screen"
 
 
-def test_phone_cameras_with_none():
+def test_phone_cameras_with_none(tmp_path, monkeypatch):
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
     api = NativeApi(FakeHost(_collection()))
-    assert api.run("phone.cameras", {}) == {"cameras": []}
+    assert api.run("phone.cameras", {}) == {"cameras": [], "pcId": srv.pc_id(), "usb": False}  # (the app keeps it for mDNS)
 
 
 def test_phone_log_keeps_lines_per_device(tmp_path, monkeypatch):
@@ -297,8 +529,69 @@ def test_the_window_sends_chat_to_apps(tmp_path, monkeypatch):
         w.chat_to_apps.wanted(True)
         assert "apps" in w.chat_panel.hub.reasons
         w.chat_panel.hub.message.emit(ChatMessage(platform="twitch", user="leaf", text="hi", id="m9", user_id="u9"))
-        assert sent == ["chat.received"]
+        assert [n for n in sent if n != "chat.status"] == ["chat.received"]  # (reading starts: status may change)
         w.chat_to_apps.wanted(False)
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_the_phone_says_how_its_battery_is(tmp_path, monkeypatch):
+    """Phone-link item 14 (user "All" 2026-12-10): the companion app sends its battery; the leaf shows it."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+    from sprigcast.core.scene import SourceConfig
+
+    srv = PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    host = FakeHost(_collection())
+    host.collection.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
+                                                settings={"phone": "abc123", "url": ""}))
+    api = NativeApi(host)
+    assert api.run("phone.cameras", {})["cameras"][0]["battery"] is None and srv.battery_words("abc123") == ""
+    assert api.run("phone.update", {"code": "abc123", "battery": {"pct": 54.4, "charging": True}}) == {}
+    assert api.run("phone.cameras", {})["cameras"][0]["battery"] == {"pct": 54, "charging": True}
+    assert srv.battery_words("abc123") == "Battery 54%, charging"
+    api.run("phone.update", {"code": "abc123", "battery": {"pct": 9}})
+    assert srv.battery_words("abc123") == "Battery 9%"
+    for bad in ({"code": "nope"}, {"code": "abc123", "battery": {"pct": 140}},
+                {"code": "abc123", "battery": {"pct": True}}):
+        with pytest.raises(ApiError):
+            api.run("phone.update", bad)
+    assert "phone.update" in FEATURES and "phone.link" in FEATURES
+
+
+def test_thumb_is_a_small_jpeg():
+    import base64
+
+    import numpy as np
+
+    _qt()
+    from sprigcast.app import screenshot
+
+    class Engine:
+        def grab_source(self, source_id, back):
+            picture = np.zeros((1280, 720, 4), np.uint8)
+            picture[..., 0] = picture[..., 3] = 255
+            back(picture)
+
+    shot = screenshot.thumb(Engine(), "phone-1", 160)
+    assert (shot["width"], shot["height"]) == (90, 160)
+    assert base64.b64decode(shot["jpeg"])[:2] == b"\xff\xd8"  # JPEG
+
+
+def test_off_says_when_no_channel_is_named_and_check_now_looks_again(wired):
+    """User 2026-12-10: the phone showed only Twitch. A chat that's read but has no channel named says so, and
+    a phone that went live itself can make waiting chats look again (chat.checkNow)."""
+    hub, apps, sent = wired
+    apps.wanted(True)
+    hub.names = lambda: {"twitch": "me"}
+    looked = []
+    hub.check_now = lambda: looked.append(True)
+    api = NativeApi(FakeHost(_collection()))
+    places = api.run("chat.status", {})["places"]
+    assert places[1] == {"platform": "youtube", "state": "off", "why": to_apps.NOT_NAMED}
+    assert api.run("chat.checkNow", {}) == {"checking": ["twitch"]} and looked == [True]
+    to_apps.HUB = None
+    assert api.run("chat.checkNow", {}) == {"checking": []}

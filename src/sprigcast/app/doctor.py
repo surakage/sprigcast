@@ -55,6 +55,8 @@ class Finding:
     level: str  # "bad" | "warning" | "info" | "good"
     area: str  # "Keys", "Upload", "Encoder", "GPU", "Audio", "Sources", "Disk"
     text: str  # one sentence: what is wrong and what to do
+    # A one-click fix, when there is one: (button words, what it does). Its card shows the button.
+    act: tuple[str, Callable[[], None]] | None = field(default=None, compare=False)
 
     @property
     def title(self) -> str:
@@ -114,6 +116,8 @@ class Checkup:
     # (what, seconds): what has had Python draw the picture next to the native engine (render/engine.py slow_drawing)
     slow_drawing: tuple[str, float] | None = None
     slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
+    # (source id, changes): a mixer change made for you (a one-click fix), saved like the mixer's own
+    set_sound: Callable[[str, dict], None] | None = None
 
 
 class PeakWatch:
@@ -326,11 +330,30 @@ def _audio(c: Checkup) -> list[Finding]:
         if peak is None:
             continue
         if peak >= CLIPPING_DB:
-            found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} is clipping: lower its fader or the gain in Windows.", "{name} is clipping: lower its fader or the gain in the system's sound settings."), name=s.name)))
+            found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} is clipping: lower its fader or the gain in Windows.", "{name} is clipping: lower its fader or the gain in the system's sound settings."), name=s.name),
+                                 act=_lower_level(c, s, peak)))
         elif s in mics and ready.mic_state(s, c.heard_at, c.now or time.monotonic(), c.loudest) == ready.QUIET:
             # Not "heard nothing" while Garden check says "Mic heard": both ask ready.mic_state (sweep #25).
             found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} hasn't heard anything in the last two minutes: check it's the right device and not muted in Windows.", "{name} hasn't heard anything in the last two minutes: check it's the right device and not muted in the system's sound settings."), name=s.name)))
     return found
+
+
+LEVEL_HEADROOM_DB = 3.0  # Fix Level leaves the loudest peak this far under 0 dB
+LOWEST_FADER_DB = -60.0
+
+
+def _lower_level(c: Checkup, source, peak: float):
+    """Fix Level for a clipping sound: its fader down by its peak plus LEVEL_HEADROOM_DB (Mikedog151's mic at +7 dB,
+    export 2026-12-09-1754: the warning said what to do, but not by how much, and nothing did it)."""
+    if c.set_sound is None:
+        return None
+    step = round(max(0.0, peak) + LEVEL_HEADROOM_DB, 1)
+
+    def lower() -> None:
+        now = float(source.settings.get("volume_db", 0.0) or 0.0)
+        c.set_sound(source.id, {"volume_db": round(max(LOWEST_FADER_DB, now - step), 1)})
+
+    return tr("Lower by {db} dB", db=format(step, "g")), lower
 
 
 def plain_why(status: str) -> str:
@@ -639,7 +662,7 @@ class DoctorDialog(CardWindow):
     """Listens for a few seconds, then shows a verdict header and a card per finding."""
 
     def __init__(self, gather: Callable[[], Checkup], parent: QWidget | None = None, listen: float = LISTEN_SECONDS):
-        super().__init__("Stream doctor", parent)
+        super().__init__("Stream Doctor", parent)
         self.setStyleSheet(STYLE)
         self.card.setMinimumWidth(560)
         self._gather, self._listen = gather, listen
@@ -647,6 +670,20 @@ class DoctorDialog(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(18, 18, 18, 16)
         root.setSpacing(12)
+        # (sweep #25, Q2) the pop-up's own name and the red ×, like every other V1 pop-up
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        title_row.addWidget(pop_look.title("Stream Doctor"))
+        title_row.addStretch(1)
+        self.close_x = QPushButton()
+        self.close_x.setToolTip(tt("Close"))
+        self.close_x.setAccessibleName(tt("Close"))
+        self.close_x.setCursor(Qt.CursorShape.PointingHandCursor)
+        theme.make_cross(self.close_x, 30, red=True)
+        self.close_x.setAutoDefault(False)  # never Enter's button: Done is
+        self.close_x.clicked.connect(self.reject)
+        title_row.addWidget(self.close_x)
+        root.addLayout(title_row)
 
         header = QFrame()
         header.setObjectName("doctorHeader")
@@ -812,6 +849,17 @@ def _finding_card(f: Finding) -> QWidget:
         fix.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         words.addWidget(fix)
     layout.addLayout(words, 1)
+    if f.act is not None:
+        words_, run = f.act
+        fix_button = pop_look.button(words_)  # (plain: green is Done, Save, Add and Send)
+
+        def fixed() -> None:
+            run()
+            fix_button.setText(tr("Done"))
+            fix_button.setEnabled(False)
+
+        fix_button.clicked.connect(fixed)
+        layout.addWidget(fix_button, 0, Qt.AlignmentFlag.AlignVCenter)
     chip = QLabel((tr(f.area) if f.area != "All" else tr("All clear")))
     chip.setObjectName("chip")
     layout.addWidget(chip, 0, Qt.AlignmentFlag.AlignTop)

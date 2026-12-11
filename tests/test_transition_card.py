@@ -1,43 +1,84 @@
-"""The Transitions card's pick is what every switch uses (user 2026-11-25), unless a Between blooms rule names it."""
+"""Show and Hide on a plugin's own Settings page and in a leaf's right-click menu (user 2026-12-09)."""
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from test_live_layout import _window, app  # noqa: E402,F401
+import pytest
 
 
-def test_the_card_still_counts_after_undo_and_a_restore(tmp_path, monkeypatch, app):  # noqa: F811
-    from sprigcast.core.scene import ANY, Transition, TransitionRule
+@pytest.fixture
+def app():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
 
-    w = _window(tmp_path, monkeypatch)
+    return QApplication.instance() or QApplication([])
+
+
+def test_the_card_writes_every_placement(app):
+    from sprigcast.app.transition_card import TransitionCard
+    from sprigcast.core.scene import LeafTransition, SceneItem
+
+    a, b = SceneItem(source="ff"), SceneItem(source="ff")
+    a.show_transition = LeafTransition(kind="slide", direction="up", duration_ms=400)
+    card = TransitionCard([a, b])
+    assert card.show.kind.value() == "slide" and card.show.side.currentData() == "up"
+    assert card.show.time.value() == pytest.approx(0.4) and card.hide.kind.value() == "none"
+    assert card.hide.side.isHidden()  # a side only for Slide and Swipe
+    card.hide.kind.set_value("fade")
+    card.hide.time.setValue(9.0)  # past the most: the box stops at 5 s
+    assert card.apply()
+    for item in (a, b):
+        assert item.show_transition.kind == "slide" and item.show_transition.direction == "up"
+        assert item.hide_transition.kind == "fade" and item.hide_transition.duration_ms == 5000
+    assert not card.apply()  # nothing new
+
+
+def test_the_menu_picks_and_keeps_the_time(app):
+    from sprigcast.app.menu_look import V1Menu
+    from sprigcast.app.transition_card import menu
+    from sprigcast.core.scene import LeafTransition, SceneItem
+
+    item = SceneItem(source="x")
+    item.show_transition = LeafTransition(kind="fade", duration_ms=700)
+    said = []
+    m = V1Menu()
+    menu(m, [item], lambda: said.append(1))
+    show = m.actions()[0].menu()
+    slide = [a for a in show.actions() if a.text() == "Slide"][0].menu()
+    [a for a in slide.actions() if a.text() == "From Right"][0].trigger()
+    assert item.show_transition.kind == "slide" and item.show_transition.direction == "right"
+    assert item.show_transition.duration_ms == 700 and said == [1]
+    [a for a in show.actions() if a.text() == "None"][0].trigger()
+    assert item.show_transition is None
+
+
+def test_time_box_has_room_to_type(app):
+    """User, build 9: the Time boxes were empty and took no typing. NoButtons with the app's style sheet left a
+    1 px text field on Windows; the arrows are hidden by the box's own style instead."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractSpinBox, QWidget, QVBoxLayout
+
+    from sprigcast.app import theme
+    from sprigcast.app.transition_card import TransitionCard
+    from sprigcast.core.scene import LeafTransition, SceneItem
+
+    sheet, palette, font = app.styleSheet(), app.palette(), app.font()
+    theme.apply_theme(app)
     try:
-        shows = [s.id for s in w.collection.scenes if s.kind == "show" and not s.linked_to]
-        w.live_transitions.set_kind("slide")
-        w._undo_at = 0.0
-        w.undo()  # the collection gets a new transition object
-        assert w.live_transitions.transition is w.collection.transition
-        assert w.transitions_panel.transition is w.collection.transition
-        w.live_transitions.set_kind("move")
-        assert w.collection.transition.kind == "move"
-        assert w.collection.transition_for(shows[0], shows[-1]).kind == "move"
-        w.transitions_panel.set_kind("wipe")  # Build's card too, and the two stay together
-        assert w.collection.transition.kind == "wipe" and w.live_transitions.transition.kind == "wipe"
-        w._restore_state(w.collection.to_text(), saved=False)  # a garden switch puts a whole garden back the same way
-        w.live_transitions.set_kind("leaf")
-        assert w.collection.transition_for(shows[0], shows[-1]).kind == "leaf"
-        w.live_transitions.length.setValue(1200)  # Duration on Live's card (user 2026-11-25: didn't work either)
-        assert w.collection.transition_for(shows[0], shows[-1]).duration_ms == 1200
-        assert w.transitions_panel.length.value() == 1200
-        sent = []
-        w.engine.send = sent.append
-        w.live_transitions.length.setValue(900)
-        assert sent and sent[-1].collection.transition.duration_ms == 900  # the engine gets it at once
-        # A Between blooms rule wins for its own switch only.
-        w.collection.transition_rules = [TransitionRule(from_scene=ANY, to_scene=shows[-1],
-                                                        transition=Transition(kind="cut"))]
-        assert w.collection.transition_for(shows[0], shows[-1]).kind == "cut"
-        if len(shows) > 1:
-            assert w.collection.transition_for(shows[-1], shows[0]).kind == "leaf"
-    finally:
-        w.close()
+        item = SceneItem(source="ff")
+        item.show_transition = LeafTransition(kind="slide", direction="up", duration_ms=400)
+        card = TransitionCard([item])
+        host = QWidget()
+        QVBoxLayout(host).addWidget(card.frame)
+        host.show()
+        box = card.show.time
+        assert box.buttonSymbols() != QAbstractSpinBox.ButtonSymbols.NoButtons
+        assert "QAbstractSpinBox" in box.styleSheet()
+        assert box.lineEdit().width() >= 40
+        box.lineEdit().selectAll()
+        QTest.keyClicks(box.lineEdit(), "1.5")
+        QTest.keyClick(box.lineEdit(), Qt.Key.Key_Tab)
+        assert box.value() == 1.5
+        host.close()
+    finally:  # the app's look goes back: later tests (the update pop-up's sizes) see the plain one
+        app.setStyleSheet(sheet)
+        app.setPalette(palette)
+        app.setFont(font)

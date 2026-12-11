@@ -93,4 +93,13 @@ void main() {
       s.close();
     });
   });
+
+  test('a QR with the PC fingerprint pins it from the start', () {
+    final fp = 'ab' * 32;
+    final link = CameraLink.fromQr('https://192.168.1.20:47821/phone/Ab3dEf9h#fp=$fp')!;
+    expect(link.fingerprint, fp);
+    expect(link.url.fragment, isEmpty);
+    expect(CameraLink.fromQr('https://192.168.1.20:47821/phone/Ab3dEf9h#fp=nothex')!.fingerprint, isNull);
+    expect(CameraLink.fromQr('https://192.168.1.20:47821/phone/Ab3dEf9h')!.fingerprint, isNull);
+  });
 }

@@ -61,6 +61,7 @@ WINDOWS = {
     "phone-chat": "w.open_phone_chat()",
     "chat-bot": "w.open_chat_bot()",
     "audio-split": "w.open_audio_split()",
+    "loudness": "w.open_loudness()",
     "optimize": "w.open_optimizer()",
     "getting-started": "w.open_getting_started()",
     "garden-check": "w._open_garden_check()",

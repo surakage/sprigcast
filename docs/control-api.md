@@ -101,6 +101,7 @@ Error codes:
 | `doctor_warnings` | going live or recording would have asked first (the Stream doctor, low space): nothing started; `warnings` lists why, and `force: true` goes ahead |
 | `places_differ` | stream.start was given `places` and the places switched on aren't exactly those: nothing started; `places` lists the ones switched on |
 | `plugin_missing` | the action comes with a store plugin that isn't added; the message names it |
+| `declined` | the person at the PC said no (Don't Send), or no one answered in time: nothing was sent |
 | `failed` | something went wrong inside SprigCast |
 
 These codes are never renamed; new ones may be added. `app.actions` returns every action with its fields, so a plugin can build its menus from it.
@@ -156,6 +157,13 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `places.names` | A place answers to its name ("Twitch (horizontal)") as well as its id; places.list `fullName`; stream.status places `state` and `reconnects` |
 | `source.id_aliases` | A source answers to its id with its kind's older or newer prefix too (`camera-3` and `capture-3` are the same source) |
 | `app_audio.pids` | app_audio settings pids: [process id, ...] catches those processes' trees instead of apps |
+| `sound.musicMode` | sound.musicMode {sound, on}; sounds.list carries musicMode |
+| `item.transition` | item.transition: a leaf's Show and Hide transitions (none, fade, slide, swipe) |
+| `phone.link` | phone.cameras says code, fingerprint, pcId and streamCaps; the event group "phone" (asked for by name) brings phone.keyframe and phone.health; the PC answers mDNS as `_sprigcast._tcp` on the home network |
+| `phone.usb` | phone.cameras says `usb` (true while a phone plugged in by cable reaches this PC through `adb reverse` of the page's and the API's ports; only while adb already runs on the PC); the app can then use 127.0.0.1; the event phone.usb {usb, model} (group "phone") says when a phone links or unlinks |
+| `phone.tally` | phone.cameras `onAir`; the event `phone.tally` {code, onAir} (group "phone") when a Phone leaf goes on or off air while live or recording |
+| `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
+| `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -212,7 +220,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 | `custom` | `custom` (data), sent by another app with `app.broadcast` |
 | `plugin` | `plugins.changed` (plugins, added, removed: plugin ids) when a plugin is added or removed, and events sent by added plugins (`<plugin>.<what>`, see below) |
 | `alert` | Your Twitch channel's events, while a plugin that reacts to them is added and Twitch is connected: `alert.follow`, `alert.sub`, `alert.resub`, `alert.gift`, `alert.cheer`, `alert.raid`, `alert.redeem`, `alert.online`, `alert.offline` (kind, platform, user, userId, amount: bits, raid viewers, subs given, months or points, text, reward, rewardId, tier: 1, 2, 3 or prime, test, id). `events.test` {kind} sends a made-up one to try your alerts. Follows, subs and bits need Twitch connected again once after updating |
-| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
+| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty), `chat.status` (places: each chat connected, connecting, failed or off), `chat.pinned` (platform, id, until), `chat.unpinned` (platform, id). `chat.received` also has `parts` (the words in order: `{text}` or an emote picture `{emote, url, w, h}`), `badgeInfo` (`{id, title, url}` per badge) and `first` (their first line in the channel). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
 | `meters` | `meters` (levels per sound: peakDb, rmsDb), about 15 a second, only when asked for by name |
 
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
@@ -254,7 +262,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.checkUpdates` | Look for a newer SprigCast now, as Check for updates does. Answers `available`, `version` (the newer one, else null) and `current`. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off). Send it on its own, not as a step. | none |
 | `app.info` | Version, API version, the shapes that are on, each canvas's size, event groups and features. | none |
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
-| `app.stats` | Frames per second, render time and memory. | none |
+| `app.stats` | Frames per second, render time and memory; `costsBy`: what each source costs the drawing, in ms a second. | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
 | `plugins.simulate` | Show a made-up event on a plugin leaf, as its Simulate button does. Nothing is sent to a platform or chat and no count changes. | `source`, `simulation` ("twitch:follow") |
 | `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers. | `source` |
@@ -331,6 +339,7 @@ A sprig placed in a bloom has a placement on each canvas, and each placement has
 | `item.duplicate` | Copy something: a new source with the same settings and filters, placed the same way, on top. Not for sprigs. Answers `item`, `name`, `shapes`. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `name` (optional): the copy's name |
 | `item.hide` | Hide something inside a bloom or sprig. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical |
 | `item.lock` | Lock something in place in Build, or unlock it (no `locked`: toggle). | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `locked` (optional): true or false |
+| `item.transition` | How something inside a bloom or sprig shows or hides: `none` (it pops), `fade`, `slide` or `swipe`, from a side, over some ms. Played whenever its eye, a hotkey, a Seed, an app or a sprig's state shows or hides it. Only the fields you give change; answers both. | `item`: name or id, `bloom`/`sprig`/`shape` (optional) as item.lock, `onShow` (optional): {kind, direction (left, right, up, down), ms}, `onHide` (optional): the same |
 | `item.order` | Bring something forward or send it back. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `to`: top, bottom, up (one step) or down (one step) |
 | `item.place` | Move, size or turn something inside a bloom or sprig (only the fields you give change). | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical, `x` (optional): left edge, canvas pixels, `y` (optional): top edge, `scale` (optional): size, 1 = as big as the source, `scale_x` (optional): width only, 1 = as wide as the source, `scale_y` (optional): height only, 1 = as tall as the source, `rotation` (optional): degrees clockwise, `dx` (optional): pixels to move right (negative: left), `dy` (optional): pixels to move down (negative: up), `crop` (optional): `{left, top, right, bottom}` in source pixels (the sides you give change), `bounds` (optional): off, fit, fill or stretch, `bounds_width`, `bounds_height` (optional): the box in canvas pixels, `bounds_align` (optional): where the picture sits in its box, `align` (optional): the point it turns around, top_left to bottom_right (the picture stays where it is) |
 | `item.remove` | Take something out of a bloom or sprig. Its source stays. | `item`: name or id, `bloom` (optional): bloom it's in, `sprig` (optional): sprig it's in, `shape` (optional): both (default), horizontal or vertical |
@@ -392,6 +401,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 
 | Action | What it does | Fields |
 | --- | --- | --- |
+| `stream.marker` | Mark this moment: a Twitch stream marker while live on Twitch, and a chapter in the recording while recording. Answers `ok` and `where` (`recording`, `twitch`). | `label` (optional): the mark's name (default: Chapter 1, 2...) |
 | `record.chapter` | Add a chapter mark to the recording at this moment (editors and players list them). | `name` (optional): the chapter's name (default: Chapter 1, 2...) |
 | `record.pause` | Pause the recording. The file stays open; record.resume carries on in it. | none |
 | `record.resume` | Carry on recording in the same file after record.pause. | none |
@@ -417,6 +427,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `sound.balance` | Left/right: -1 left, 0 middle, 1 right. | `sound`: name or id, `balance`: -1 to 1 |
 | `sound.micFirst` | Lower everything else while your mic talks (ducking). Answers `on`; `sounds.list` says `ducking` and the `sound.ducking` event says when it changes. | `on`: true or false |
 | `sound.monitor` | Who hears a sound: `off` (the stream only), `on` (the stream and your headphones) or `only` (your headphones, never the stream): Monitor Off / On / Only in SprigCast. `sounds.list` and `sound.changed` say each sound's `monitor`. Desktop audio can only be off. | `sound`: name or id, `mode`: off, on or only |
+| `sound.musicMode` | Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps. `sounds.list` says each sound's `musicMode`. | `sound`: name or id, `on`: true or false |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
 | `sound.vodSafe` | Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it. | `sound`: name or id, `on` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |
@@ -430,6 +441,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
 | `source.rename` | Give a source a new name. | `source`: name or id, `name`: new name |
 | `source.refresh` | Load a web page source again, now. `not_allowed` while the page isn't open (off screen): it loads fresh when it's shown. | `source`: name or id |
+| `source.standBy` | Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down (`on`, default: switch it). The stream goes on; the camera stays open, so it comes back at once. `source.changed` says when it changes (`settings.stand_by`). Hotkey `stand-by:<source id>` does the same. | `source`, `on?` |
 | `source.remove` | Remove a source, taking it out of every bloom and sprig it's in. Answers `removed`, `places`. | `source`: name or id |
 | `source.rotate` | Turn a source to an angle wherever it's shown (0: upright again). | `source`: name or id, `degrees`: clockwise, -3600 to 3600 |
 | `source.set` | Change some of a source's settings: text, a browser page's url, an image file, a color... | `source`: name or id, `settings`: {key: value} |
@@ -480,8 +492,11 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `phone.log` | Save the companion app's log lines on this PC, so reports and opt-in log sharing carry them with the PC's logs. One rolling file per paired device (`phone-<name>.log`, about 1 MB plus one older copy) in SprigCast's logs folder; lines are cleaned again with the PC's privacy rules. Answers `saved`. | `lines` (up to 500, each up to 2000 characters), `all` (optional: a whole Send Logs Now batch) |
-| `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired}]. `url` is the phone's page (https on the home network, empty without one). | |
+| `phone.streamKeys` | The companion app asks for the stream keys saved in SprigCast, to go live from the phone. Only a paired device can ask (`not_allowed`, reason `not_paired`, otherwise). The first call shows **Send Your Stream Keys?** on the PC and answers `waiting`; ask again every 2 seconds. After Send it answers `places`: `{place, service, name, shape, server, key}` for each Twitch, YouTube and Kick place with a saved key (a sign-in-only place has none). Don't Send, or no answer in 60 seconds, answers `declined`. Keys are never written to the logs. | none |
+| `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery, onAir, bloom}], plus `pcId`, `usb` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `bloom` is the bloom it shows in: the one on air, else the first holding it (left out when none). `url` is the phone's page (https on the home network, empty without one). | |
+| `phone.thumb` | A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards: `jpeg` (base64), `width`, `height`. Ask while the card is on screen, at most every 10 s. | `code` (the leaf's pairing code), `maxSide` (optional, 32-480, default 160) |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
+| `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. `paused` true (the app's Privacy Pause) shows the leaf's Stand By card until `paused` false; send it with each update. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}), `paused?` |
 
 ### chat
 
@@ -489,6 +504,16 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | --- | --- | --- |
 | `chat.recent` | The last chat lines (up to 50, oldest first) as `lines`, and `reading`: how each chat's reading is going. Lines are kept only while an app asks for chat (`events: ["chat"]`). | `count` (optional: 1 to 50, the default 50) |
 | `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in) |
+| `chat.status` | How reading each chat is going: `places` has `{platform, state, why}` for Twitch, YouTube and Kick, state `connected`, `connecting`, `failed` (why says what) or `off` (why `no channel named (Chat panel, Names)` when chat is read but that place has no channel). The `chat.status` event says when it changes. | none |
+| `chat.checkNow` | You went live from somewhere else (a phone): chats still waiting for a stream to start look again now. Ask again 15 to 45 s later too. Answers `checking`: the chats being read. | none |
+| `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
+| `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
+| `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |
+| `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
+| `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
+| `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Accounts; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
+| `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `videoCategoryId` (optional, YouTube) |
+| `details.categories` | Twitch or Kick categories matching what was typed (2 letters or more): `categories` `[{id, name}]`, at most 12. | `platform` (`twitch` or `kick`), `query` |
 
 ### reward
 

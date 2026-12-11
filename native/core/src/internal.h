@@ -135,9 +135,16 @@ struct Compositor {
     ComPtr<ID3D11SamplerState> border;                   // past the picture's edge is see-through
     std::unordered_map<uint64_t, ComPtr<ID3D11PixelShader>> shaders;
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
     // The engine counts its frames here: a picture already drawn through its shader this frame (the same item
     // on a second canvas) is used again. 0 (a device used on its own) = drawn each time.
     uint64_t frame = 0;
+    // Next-level item 3 (draw only what changed): the engine frame each source last got a new picture in, and the
+    // last frame everything changed (a new snapshot, look, shape or shader): a picture through a shader that reads
+    // no time (not shader_live) is drawn again only when its source changed since (sc::shade_still).
+    std::unordered_map<uint64_t, uint64_t> changed_at;
+    uint64_t all_changed_at = 0;
+    std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
 };
 
 HRESULT compile(const char *source, size_t size, const char *entry, const char *profile, ComPtr<ID3DBlob> &out);
@@ -263,6 +270,12 @@ bool has_scene(sc_device &dev, uint64_t scene);
 // `why`, when given, gets the source that made it not still (a new picture, or a filter that moves; 0 = the scene
 // isn't there or sprigs go too deep).
 bool scene_still(sc_device &dev, uint64_t scene, const std::unordered_set<uint64_t> &changed, uint64_t *why = nullptr);
+
+// Next-level item 7: where snapshot scene `scene`, drawn width x height, changed since engine frame `since` (boxes
+// x0, y0, x1, y1 as shares, compose_math.h sc::moved_boxes) for the encoder. `now` gets the device's frame. False
+// (and `out` empty): no hint. Off: SPRIGCAST_NO_MOVING_REGIONS=1. The device's lock must be held.
+bool canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uint64_t since, std::vector<float> &out,
+                  uint64_t &now);
 
 // Draws `picture` into the rectangle x, y, w, h of a target `tw` x `th` (the phase 1 drawing: bilinear, "over"
 // blending, or a plain copy with blend = false). The device's lock must be held.

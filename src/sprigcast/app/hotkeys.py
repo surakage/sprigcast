@@ -32,6 +32,7 @@ SCENE_PREFIX = "scene:"
 SOUND_PREFIX = "sound:"  # "sound:<source id>:<toggle|mute|unmute>"
 MEDIA_PREFIX = "media:"  # "media:<source id>:<toggle|restart|stop>"
 STATE_PREFIX = "state:"  # "state:<sprig id>:<state name>"; an empty name goes back to as built
+STAND_BY_PREFIX = "stand-by:"  # "stand-by:<source id>": the camera's Stand By card on / off
 GAME_PREFIX = "game:"  # "game:<source id>": a game capture takes the window in front
 
 _MODIFIERS = {"ctrl": "<ctrl>", "alt": "<alt>", "shift": "<shift>", "meta": "<cmd>"}
@@ -99,6 +100,10 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
              for source in collection.sources if source.kind == "game_capture"
              and source.settings.get("mode") == "hotkey"]
     groups.append(("Game capture", games))
+    from sprigcast.app.stand_by_menu import can_stand_by
+
+    groups.append(("Stand By", [(f"{STAND_BY_PREFIX}{source.id}", f"{source.name}: Stand By on / off")
+                                for source in collection.sources if can_stand_by(source)]))
     from sprigcast import plugin_hooks
 
     groups.append(("Plugins", plugin_hooks.hotkey_actions(collection)))

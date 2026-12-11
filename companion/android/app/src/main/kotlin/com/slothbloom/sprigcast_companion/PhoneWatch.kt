@@ -1,0 +1,229 @@
+package com.slothbloom.sprigcast_companion
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+
+/**
+ * What the phone itself says, without timers (all from Android's own callbacks):
+ * - heat (thermal status, Android 10+) and Battery Saver: while either is on, direct shares step down (ideas 6/10);
+ * - Wi-Fi gone for 3 s while sharing: the share stops with a clear note instead of a minute of retries (idea 11);
+ * - battery level and charging, for SprigCast's phone status (idea 14);
+ * - the Wi-Fi band and strength, for the hint before sharing (idea 10).
+ */
+object PhoneWatch {
+    private const val TAG = "PhoneWatch"
+    private const val LEFT_WIFI_MS = 3000L
+    const val LEFT_WIFI_NOTE = "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again."
+
+    /** Step down (true) or back up (false); [why] for the note. */
+    var onStepDown: ((Boolean, String) -> Unit)? = null
+
+    /** Wi-Fi has been gone for 3 s while sharing. */
+    var onLeftWifi: (() -> Unit)? = null
+
+    /** Battery percent and charging, when either changes (whole percents only). */
+    var onBattery: ((Int, Boolean) -> Unit)? = null
+
+    private val main = Handler(Looper.getMainLooper())
+    private var context: Context? = null
+    private var users = 0
+    private var hot = false
+    private var saver = false
+    private var stepped = false
+    private var thermalListener: Any? = null
+    private var saverReceiver: BroadcastReceiver? = null
+    private var batteryReceiver: BroadcastReceiver? = null
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var wifiOn = true
+    private val leftWifi = Runnable { if (users > 0 && !wifiOn) onLeftWifi?.invoke() }
+    private var lastPct = -1
+    private var lastCharging = false
+
+    /** A direct share started: watch heat, Battery Saver and Wi-Fi until the last one stops. */
+    @Synchronized
+    fun sharing(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        if (on) {
+            if (users++ > 0) return
+            this.context = app
+            watchHeat(app)
+            watchWifi(app)
+        } else {
+            if (users == 0 || --users > 0) return
+            stopWatching(app)
+        }
+    }
+
+    /** The share now steps down if the phone is already hot or saving (asked by each share at its start). */
+    val steppedDown: Boolean get() = stepped
+
+    private fun changed() {
+        val now = hot || saver
+        if (now == stepped) return
+        stepped = now
+        val why = when {
+            hot -> "Your phone is warm, so sharing is lighter until it cools down."
+            saver -> "Battery Saver is on, so sharing is lighter."
+            else -> ""
+        }
+        AppLog.i(TAG, "step down $now (hot $hot, saver $saver)")
+        onStepDown?.invoke(now, why)
+    }
+
+    private fun watchHeat(context: Context) {
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                hot = status >= PowerManager.THERMAL_STATUS_SEVERE
+                changed()
+            }
+            power.addThermalStatusListener(context.mainExecutor, listener)
+            thermalListener = listener
+            hot = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        }
+        saver = power.isPowerSaveMode
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                saver = power.isPowerSaveMode
+                changed()
+            }
+        }
+        context.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        saverReceiver = receiver
+        changed()
+    }
+
+    private fun watchWifi(context: Context) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                wifiOn = true
+                main.removeCallbacks(leftWifi)
+            }
+
+            override fun onLost(network: Network) {
+                wifiOn = false
+                main.removeCallbacks(leftWifi)
+                main.postDelayed(leftWifi, LEFT_WIFI_MS)
+            }
+        }
+        try {
+            connectivity.registerNetworkCallback(
+                NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback,
+            )
+            wifiCallback = callback
+        } catch (e: Exception) {
+            AppLog.w(TAG, "can't watch Wi-Fi: $e")
+        }
+    }
+
+    private fun stopWatching(context: Context) {
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (thermalListener as? PowerManager.OnThermalStatusChangedListener)?.let { power.removeThermalStatusListener(it) }
+        }
+        thermalListener = null
+        saverReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
+        saverReceiver = null
+        wifiCallback?.let {
+            try {
+                (context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)
+            } catch (_: Exception) {}
+        }
+        wifiCallback = null
+        main.removeCallbacks(leftWifi)
+        wifiOn = true
+        hot = false
+        saver = false
+        stepped = false
+    }
+
+    // Battery (for phone.status) -------------------------------------------------------------------------------
+
+    /** Battery news while the app is connected to SprigCast (Android's own battery broadcast; no polling). */
+    @Synchronized
+    fun battery(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        batteryReceiver?.let { try { app.unregisterReceiver(it) } catch (_: Exception) {} }
+        batteryReceiver = null
+        if (!on) return
+        lastPct = -1
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (level < 0 || scale <= 0) return
+                val pct = level * 100 / scale
+                val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                if (pct == lastPct && charging == lastCharging) return
+                lastPct = pct
+                lastCharging = charging
+                onBattery?.invoke(pct, charging)
+            }
+        }
+        app.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) // sticky: answers at once too
+        batteryReceiver = receiver
+    }
+
+    // Wi-Fi hint -----------------------------------------------------------------------------------------------
+
+    /** {ghz, rssi} of the Wi-Fi now, or null when not on Wi-Fi. Band and strength need no location permission. */
+    @Suppress("DEPRECATION")
+    fun wifi(context: Context): Map<String, Any>? {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return null
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+        val info = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+            ?: return null
+        val mhz = info.frequency
+        val ghz = when {
+            mhz in 2400..2500 -> 2.4
+            mhz in 4900..5900 -> 5.0
+            mhz >= 5925 -> 6.0
+            else -> 0.0
+        }
+        return mapOf("ghz" to ghz, "rssi" to info.rssi)
+    }
+}
+
+/**
+ * Why the app closed last time (Android 11+ ApplicationExitInfo): a crash, a freeze (ANR) or Android closing it for
+ * memory. Each one is told once (the newest seen is kept), so the app can say so honestly and offer to send the log.
+ */
+object LastExit {
+    private const val PREFS = "last_exit"
+
+    fun read(context: Context): Map<String, Any>? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val exit = am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return null
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (exit.timestamp <= prefs.getLong("seen", 0L)) return null
+            prefs.edit().putLong("seen", exit.timestamp).apply()
+            val kind = when (exit.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH -> "crash"
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+                android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "memory"
+                else -> return null // closed by the streamer, updated, or Android tidying up: nothing to say
+            }
+            mapOf("kind" to kind, "time" to exit.timestamp, "detail" to (exit.description ?: ""))
+        } catch (e: Exception) {
+            null
+        }
+    }
+}

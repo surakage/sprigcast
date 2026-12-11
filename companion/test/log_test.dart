@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprigcast_companion/log.dart';
 
@@ -6,6 +8,7 @@ void main() {
     PhoneLog.recent.clear();
     PhoneLog.unsent.clear();
     PhoneLog.sendToPc.value = false;
+    PhoneLog.away.value = false;
   });
 
   test('addresses are cut to their last number', () {
@@ -35,12 +38,76 @@ void main() {
     PhoneLog.add('hello');
     await sender.sendNew();
     expect(asked, isEmpty);
-    expect(await sender.sendNow(), contains('too old'));
+    expect((await sender.sendNow()).words, contains('Too Old'));
     features = {'phone.log'};
     await sender.sendNew();
     expect(asked.single['do'], 'phone.log');
-    expect((asked.single['lines'] as List).single, endsWith('hello'));
+    final batch = asked.single['lines'] as List;
+    expect(batch.first, endsWith('hello'));
+    expect(batch.last, contains('logs not sent: this SprigCast is too old'), reason: 'the phone notes a failed send');
     expect(PhoneLog.unsent, isEmpty);
-    expect(await sender.sendNow(), startsWith('Sent 1'));
+    final sent = await sender.sendNow();
+    expect(sent.ok, isTrue);
+    expect(sent.words, 'Logs Sent to Your PC (2 Lines)');
+    expect(PhoneLog.recent.last, endsWith('logs sent to the PC (2 lines)'), reason: 'the phone notes the send too');
+  });
+
+  test('logs go in pieces of at most 500 lines, in order, the first marked all', () async {
+    expect(logPieces(List.generate(1200, (i) => '$i')).map((p) => p.length), [500, 500, 200]);
+    expect(logPieces(const []), isEmpty);
+    final asked = <Map<String, dynamic>>[];
+    final sender = LogSender((action, [data = const {}]) async {
+      asked.add({...data});
+      return {};
+    }, () => {'phone.log'});
+    PhoneLog.recent.addAll(List.generate(700, (i) => 'line $i'));
+    final sent = await sender.sendNow();
+    expect(sent.words, 'Logs Sent to Your PC (700 Lines)');
+    expect(asked.map((a) => (a['lines'] as List).length), [500, 200]);
+    expect(asked.first['all'], isTrue);
+    expect(asked.last.containsKey('all'), isFalse);
+    expect((asked.last['lines'] as List).last, 'line 699');
+  });
+
+  test('Send Logs Now gives up when the PC never answers', () async {
+    final sender = LogSender(
+      (action, [data = const {}]) => Completer<Map<String, dynamic>>().future,
+      () => {'phone.log'},
+    );
+    final r = await sender.sendNow(wait: const Duration(milliseconds: 50));
+    expect(r.ok, isFalse);
+    expect(r.words, contains("Didn't Answer"));
+    expect(PhoneLog.recent.last, contains("logs not sent: the PC didn't answer"));
+  });
+
+  testWidgets('sends only when something new was logged, and waits while the app is out of sight', (tester) async {
+    final asked = <List>[];
+    final sender = LogSender((action, [data = const {}]) async {
+      asked.add(data['lines'] as List);
+      return {};
+    }, () => {'phone.log'});
+    PhoneLog.sendToPc.value = true;
+    sender.connected(true);
+    await tester.pump(const Duration(minutes: 5));
+    expect(asked, isEmpty, reason: 'nothing logged, nothing sent, no 30 s wakeups');
+    PhoneLog.add('one');
+    PhoneLog.add('two');
+    await tester.pump(const Duration(seconds: 29));
+    expect(asked, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked.single.length, 2, reason: 'one batch 30 s after the first new line');
+    PhoneLog.away.value = true;
+    PhoneLog.add('while away');
+    await tester.pump(const Duration(minutes: 5));
+    expect(asked.length, 1, reason: 'out of sight: wait');
+    PhoneLog.away.value = false;
+    await tester.pump();
+    expect(asked.length, 2, reason: 'back in sight: send at once');
+    expect(asked.last.single, endsWith('while away'));
+    sender.dispose();
+    PhoneLog.add('after');
+    await tester.pump(const Duration(minutes: 1));
+    expect(asked.length, 2);
+    expect(PhoneLog.onNew, isNull);
   });
 }

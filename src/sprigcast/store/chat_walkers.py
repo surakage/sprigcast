@@ -52,16 +52,17 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
+from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 15, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 18, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Simulate > Chatters Walk In shows each walker saying hello in the Preview."}
+          "new": "Build's canvas shows the sample walkers at their real live size."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -115,12 +116,22 @@ def village() -> list[Kind]:
     return _VILLAGE
 
 
+_FOUND: dict[str, Kind] = {}  # every critter by its name (lower case) and its number
+
+
 def find(text: str) -> Kind | None:
+    """A critter by name or number. Looked up, not searched: each frame asks for every walker's (151 names
+    lowered and compared each time was most of Chat Walkers' frame)."""
+    kinds = village()
+    if len(_FOUND) < len(kinds):
+        for kind in reversed(kinds):  # (the first one wins a name two share, as the search did)
+            _FOUND[kind.name.lower()] = kind
+        for kind in reversed(kinds):
+            _FOUND[str(kind.num)] = kind
     wanted = str(text or "").strip().lower().lstrip("#")
-    for kind in village():
-        if kind.name.lower() == wanted or (wanted.isdigit() and kind.num == int(wanted)):
-            return kind
-    return None
+    if wanted.isdigit():
+        return _FOUND.get(str(int(wanted))) or _FOUND.get(wanted)
+    return _FOUND.get(wanted)
 
 
 def _has(mask: str, num: int) -> bool:
@@ -613,16 +624,38 @@ class ChatWalkersSource(Source):
 
         s = {**cls.defaults, **settings}
         side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
-        colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
-        floor = H - FLOOR
         gap = int(side * 1.6)  # a walker and its name tag each
-        d = drawn.Drawn(W, H)
+        d = cls._sample_walkers(s, simulation, W, H, [gap * (i + 0.5) for i in range(len(SAMPLE_NAMES))])
+        band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
+        wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
+        return d.paint().copy(0, H - band, wide, band)
+
+    @classmethod
+    def canvas_sample(cls, settings: dict[str, Any]):
+        """Build's canvas: the whole leaf with the walkers TRUE TO SIZE along its bottom, spread out as they walk live
+        (user 2026-12-10 "do they actually look like this live so big?": the pop-up's close-up strip, fitted to
+        the leaf, drew them about 3x too big)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        s = {**cls.defaults, **settings}
+        w, h = (TALL_W, TALL_H) if s.get("follows") else (W, H)
+        n = len(SAMPLE_NAMES)
+        return cls._sample_walkers(s, None, w, h, [w * (i + 0.5) / n for i in range(n)]).paint()
+
+    @classmethod
+    def _sample_walkers(cls, s: dict[str, Any], simulation: str | None, w: int, h: int, xs: list[float]):
+        from sprigcast.community import SAMPLE_NAMES
+
+        side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
+        colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
+        floor = h - FLOOR
+        d = drawn.Drawn(w, h)
         for i, name in enumerate(SAMPLE_NAMES):
             kind = find(name)
             sprite = PICTURES.sprite(kind.num, False, side, i % 2 == 0) if kind else None
             if sprite is None:
                 continue
-            x = gap * (i + 0.5)  # close together at the left, so the Preview can show them big (Dew, V1 build 9)
+            x = xs[i]  # the Preview: close together at the left, so it can show them big (Dew, V1 build 9)
             sw, sh = sprite.width(), sprite.height()
             top = floor - sh
             d.image(f"walker:{kind.num}:0:{side}:{int(i % 2 == 0)}", sprite, x - sw / 2, top, sw, sh)
@@ -637,9 +670,7 @@ class ChatWalkersSource(Source):
                 y -= bubble.height() + 4
                 d.image(f"walker-bubble:{said}:{side}:{colours}", bubble, x - bubble.width() / 2, y,
                         bubble.width(), bubble.height())
-        band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
-        wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
-        return d.paint().copy(0, H - band, wide, band)
+        return d
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -724,8 +755,8 @@ class ChatWalkersSource(Source):
         settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
         walkers = list(self.crowd.walkers.values())
-        _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),
-                      "glimmer": w.glimmer} for w in walkers]
+        _SHOWN[:] = [{"name": w.name, "critter": getattr(find(str(w.num)), "name", ""), "glimmer": w.glimmer}
+                     for w in walkers]
         if not walkers:
             self.status = "waiting for chat (while you're live)" if live else _off_air_words()
             if self._empty_sent:
@@ -1169,6 +1200,7 @@ def extension_card_status() -> tuple[bool, str]:
 
 
 ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
+ChatWalkersSource.card_link_fields = {"Twitch Extension": ("extension_code",)}  # the code: only until paired
 
 _EXTENSION_KINDS = frozenset(extension_link.KINDS)
 

@@ -307,3 +307,24 @@ class UnlockedGL:
         self.glBindBuffer(GL_COPY_READ_BUFFER, 0)
         return out
 
+    def read_buffer_into(self, buffer, out) -> memoryview:
+        """buffer.read() into ``out`` (any writable buffer of at least buffer.size bytes, e.g. one from
+        render/picture_ring.PictureRing) instead of new memory: no fresh pages each frame. Returns a memoryview
+        of the buffer.size bytes written (it holds ``out``)."""
+        view = memoryview(out).cast("B")
+        if view.readonly or view.nbytes < buffer.size:
+            raise ValueError(f"read_buffer_into needs a writable buffer of at least {buffer.size} bytes")
+        room = (ctypes.c_char * buffer.size).from_buffer(view)
+        self.glBindBuffer(GL_COPY_READ_BUFFER, buffer.glo)
+        try:
+            self.glGetBufferSubData(GL_COPY_READ_BUFFER, 0, buffer.size, room)
+        finally:
+            self.glBindBuffer(GL_COPY_READ_BUFFER, 0)
+            del room
+        return view[:buffer.size]
+
+    def read_buffer_reused(self, buffer, ring) -> memoryview:
+        """read_buffer_into a buffer the ring (PictureRing) hands out, so the same memory is filled again once
+        nobody holds the picture any more. Drop-in for read_buffer where the taker accepts a memoryview."""
+        return self.read_buffer_into(buffer, ring.get(buffer.size))
+

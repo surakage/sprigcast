@@ -26,10 +26,13 @@ class ApiEvent {
 
 /// What the app keeps between runs (in the phone's secure storage).
 class Pairing {
-  const Pairing({required this.host, required this.port, required this.key});
+  const Pairing({required this.host, required this.port, required this.key, this.pcId = ''});
   final String host;
   final int port;
   final String key;
+
+  /// The PC's own id (phone.cameras' pcId, also in its mDNS advert): finds it again after its address changes.
+  final String pcId;
 }
 
 typedef SocketMaker = WebSocketChannel Function(Uri uri);
@@ -45,10 +48,31 @@ class SprigCastClient {
     SocketMaker? socket,
   }) : _socket = socket ?? WebSocketChannel.connect;
 
-  final String host;
-  final int port;
+  String host;
+  int port;
   String? key;
   String? code;
+
+  /// Looks for the PC on the home network when its saved address keeps failing (PcFinder); null: don't look.
+  Future<({String host, int port, int? phonePort})?> Function()? refind;
+
+  /// The PC was found at a new address (kept for next time; phone leaves move with it).
+  void Function(String host, int port, int? phonePort)? onMoved;
+  bool _finding = false;
+
+  /// Android: try the USB cable first (SprigCast runs `adb reverse` for its ports, Root PR 1617, so the PC answers on
+  /// the phone's own 127.0.0.1 at the same port). A loopback try with no cable is refused at once, so it costs
+  /// nothing; the home address comes right after.
+  bool usbFirst = false;
+
+  /// Connected over the USB cable now; phone leaves go the same way.
+  bool viaUsb = false;
+  bool _usbNow = true; // this round still starts with the cable
+  bool _tryingUsb = false;
+  bool _up = false;
+  DateTime _usbAsked = DateTime(2000); // one move-over a minute at most: no loop when the cable is another phone's
+
+  static const usbHost = '127.0.0.1';
 
   /// Event groups and single events to get (API 1 names).
   final List<String> events;
@@ -83,10 +107,13 @@ class SprigCastClient {
       _set(Link.unpaired);
       return;
     }
-    final channel = _socket(Uri(scheme: 'ws', host: host, port: port, path: '/sprigcast'));
+    _tryingUsb = usbFirst && _usbNow && code == null;
+    _up = false;
+    final channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
     _channel = channel;
     // a connect that hangs (phone just woke, Wi-Fi changing) would never call onDone: give up after 10 s and retry
-    _again = Timer(const Duration(seconds: 10), () {
+    // (2 s for the cable: over USB the PC answers at once or not at all)
+    _again = Timer(Duration(seconds: _tryingUsb ? 2 : 10), () {
       if (_channel == channel && state != Link.connected) {
         _sub?.cancel();
         channel.sink.close();
@@ -101,6 +128,26 @@ class SprigCastClient {
       onError: (_) {},
       cancelOnError: false,
     );
+  }
+
+  /// SprigCast says a phone is on the cable (phone.cameras "usb": true) but this link runs over Wi-Fi: move over,
+  /// at most once a minute (the cable may be another phone's, or adb reverse not set up yet).
+  void preferUsb() {
+    if (!usbFirst || viaUsb || state != Link.connected || _closed) return;
+    if (DateTime.now().difference(_usbAsked) < const Duration(minutes: 1)) return;
+    _usbAsked = DateTime.now();
+    final channel = _channel;
+    _usbNow = true;
+    _sub?.cancel();
+    for (final waiting in _waiting.values) {
+      waiting.completeError(ApiError('failed', 'Lost the connection to SprigCast.'));
+    }
+    _waiting.clear();
+    channel?.sink.close();
+    _channel = null;
+    _retry = 0;
+    _set(Link.reconnecting);
+    connect();
   }
 
   void _send(Map<String, dynamic> message) => _channel?.sink.add(jsonEncode(message));
@@ -125,6 +172,8 @@ class SprigCastClient {
     } else if (message['welcome'] is Map) {
       _again?.cancel();
       _retry = 0;
+      _up = true;
+      viaUsb = _tryingUsb;
       _set(Link.connected);
     } else if (message.containsKey('event')) {
       final data = message['data'];
@@ -153,6 +202,16 @@ class SprigCastClient {
     }
     _waiting.clear();
     if (_closed) return;
+    final usbMissed = _tryingUsb && !_up && closeCode != 4009 && closeCode != 4011;
+    viaUsb = false;
+    if (usbMissed) {
+      // no cable (or no adb on the PC): straight on to the home address, no wait
+      _usbNow = false;
+      _again?.cancel();
+      connect();
+      return;
+    }
+    _usbNow = true; // the next round tries the cable first again
     if (closeCode == 4009) {
       key = null; // removed in SprigCast's Settings
       _set(Link.unpaired);
@@ -167,6 +226,26 @@ class SprigCastClient {
     final wait = Duration(seconds: [1, 2, 4, 8, 15][_retry.clamp(0, 4)]);
     _retry++;
     _again = Timer(wait, connect);
+    // the saved address failed twice: maybe the router gave the PC a new one; look for it by its id
+    final look = refind;
+    if (_retry >= 2 && look != null && !_finding) {
+      _finding = true;
+      look().then(
+        (found) {
+          _finding = false;
+          if (found == null || _closed || state == Link.connected) return;
+          if (found.host == host && found.port == port) return;
+          host = found.host;
+          port = found.port;
+          onMoved?.call(host, port, found.phonePort);
+          _again?.cancel();
+          connect();
+        },
+        onError: (_) {
+          _finding = false;
+        },
+      );
+    }
   }
 
   /// Ask SprigCast to do something; answers its result or throws [ApiError].

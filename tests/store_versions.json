@@ -4,68 +4,68 @@
   "dff1e5441472375f2a22b39f21fb286db7dbec6af43417f2fdc7fcfffc8595a4"
  ],
  "alerts": [
-  13,
-  "589f597d5d21833e3f00f6d9060aa0853fca6b498db00945de7f14de4f991ab1"
+  14,
+  "9c1622c3a0f97d850c1bfc6fcfaa759fc0b499183ae1f54aab1d8857f2bf7321"
  ],
  "audio_visualizer": [
-  4,
-  "0fdeec20d74dc52e01f95cb252d89be89b4288ca0112dfcb88f681c18c1e568d"
+  5,
+  "446010e392246cefddf4154cc3db19c23c3a9c753356f2e61bde7dd3b6fa520a"
  ],
  "barrel_roll": [
   7,
   "fb4c9df0f90e6c9cbf982d80d35cff1fe7106c05607a295eb441d1c5fa8afe39"
  ],
  "break_guard": [
-  15,
-  "ef0ff91f3e8fef004c9c1542772d5218857519a2ae3d0134aafb54c3de041b1d"
+  17,
+  "ed9f952c258239d66bf816605e18b364859713b59e124532aa840f93fbe352e6"
  ],
  "chat_walkers": [
-  15,
-  "eba668051601ccf71cebb62797b79858f4ea8dbf49aca55cacd0078ffc79cd95"
+  18,
+  "4a8961cb98a496998fc213e054420eb08a8b0770e0b99dee9e9d12c9eceea451"
  ],
  "clip_player": [
-  16,
-  "26ed938bf5e84b0b02fa56ccfb6d0d8fbd3e674b00e1c571452f52f8a0ffcb80"
+  17,
+  "efd4b0746f77dd5fffbab796f84d87d8e6257261c03e471baacfbb15af112725"
  ],
  "countdown": [
   13,
   "04ebead493b0629e8c13f3b1e88a8b155f38c3a4e873acd5fefcdae79f7b063d"
  ],
  "cover_art": [
-  3,
-  "0230da99aa506e5d8cc16e978f926afe3073dffecca6dd518bd95ebdae525371"
+  4,
+  "b9cc2e6e54aaa091ec5faceac6243d3ae1a1649272d07ad3dce5b774decf7c1e"
  ],
  "critter_catch": [
-  14,
-  "8526199a28f5b884a4c26f3dd89af496f0d77fb2430ab37dc3c47f8e655dd62c"
+  16,
+  "b8264ab253744ba575aee1f104c4b1a667e29d295a414aa835c1942c22c1e337"
  ],
  "death_count": [
   9,
   "47eb7137e6f6da0244a19542432bbf0e8101af152241e4cc35d39b5714f2e511"
  ],
  "emote_wall": [
-  6,
-  "22e867b0bd6d5e86c2cfe081a72c5b7fa7c2f12ffe2bf536aee1972877480818"
+  7,
+  "4167f3010aaa7da0e7966f7944781fb645dbe0d6ab5a7ee31ca24e44f33fed8c"
  ],
  "ending_cards": [
   1,
   "cf27258d80b475d5df4eb5d6e84bdeb7f2030e54b3b40922eb0b5e7379339415"
  ],
  "fan_crown": [
-  16,
-  "117a4c40627fb8b17bfd98825fce160caf1c166a515736aefe52bd5a668bc580"
+  17,
+  "2a54ee84c126657f3297300708a96366a42027a3dcadd200bc66802c9d7c51a0"
  ],
  "first_five": [
-  16,
-  "e73e1b3b4fc8324eefc6628484b64b7d8fb9ee9eb6833ec017a532554c69c449"
+  17,
+  "514d3c565fa9b7f4a2d532cb05b241c690307d653e1a59e80f574a86b4748161"
  ],
  "freeze": [
   3,
   "7709a61e1c0a55cda2786b5f8395acf4fb2cd38b616717d9a18cdd8aad226ae6"
  ],
  "goal_tracker": [
-  6,
-  "30ead8d9f655e9c2b3b6ba36359b085e3ff9ae586d11cc72b909bbf1356aa958"
+  9,
+  "11eb2bfbeaccd54418b1992b65cc39430a95096bdac2f3e903d81458c3d29edc"
  ],
  "gradient": [
   1,
@@ -84,8 +84,8 @@
   "1de589f975493e37381e6e986126aa136d76ad8da540d55a9c333fb27a9cbf58"
  ],
  "instant_replay": [
-  7,
-  "356518d97fc4d0eee026ed4261f4f7ad3a7ada7bc703415c819a20b5143eaa0b"
+  9,
+  "e1b9004f4313f71e54aa4b0114409eafc215736768cd4d012799d352657f3cfc"
  ],
  "live_captions": [
   10,
@@ -112,16 +112,16 @@
   "99ad5b2f13a51278d29dbe0e338daf62861bbf029a35eaf337d7ad1b645e09da"
  ],
  "now_playing": [
-  10,
-  "4b3b66a29905aea5db4d02ed5d42d1ca0e5fe9cb6263531a7fc541f866765e24"
+  11,
+  "db233d61e177f46eb838ecfba69a64aceb47917d360842fe7f7ad457e585f0e5"
  ],
  "pinned": [
   5,
   "aa2971b316f8c42cbdb01aa5fc152f0403be5877669cf4765190b6437e5417c6"
  ],
  "playing_now": [
-  5,
-  "e47461c4c5cc0906c6b7c30402263999387c617c65b6d437b3e4643c7dda1823"
+  6,
+  "f88f6e964c66d59d8d204c6e9f801f9941666908b6db75cbabd99f23507f939d"
  ],
  "pngtuber": [
   8,
@@ -136,8 +136,8 @@
   "74b9a3d99b9a146d9a4a85ac4d5c021f8bdcdff81dbd76d423685b0d2ff54791"
  ],
  "roll_call": [
-  16,
-  "221ce27fc158284082c84d0b5ead4c17ce5bd8c66963413907199ed1c727f65e"
+  17,
+  "2e48a4c5bb3ecba7087ed2c34c7c06836f01275137e663b576cc62e7d8e135ed"
  ],
  "slide_show": [
   6,
@@ -160,12 +160,12 @@
   "f0f6efcdd83ba9664f4c65497b074059cba8ce284d8c409e87b8e0b51b9ca4cf"
  ],
  "text_to_speech": [
-  12,
-  "84e05b3d5dcfba9509161d766218da5b7924bec16f643d9278602de360d29f65"
+  13,
+  "1ae3396f82847bbdcf87eda30f0089d6a8f7c9e9722da0b86fa7c95eb32bd08f"
  ],
  "ticker": [
-  2,
-  "5a673d314125ff63d90f8599695e095afce18e7dcb5873319258130789c19cc2"
+  4,
+  "35433a1bda5afe2b6060c6ef3348207982b687fbbacf4d331fcffae3b99fb690"
  ],
  "tilt": [
   1,

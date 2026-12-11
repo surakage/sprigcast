@@ -161,6 +161,13 @@ def _simple(value: dict | None) -> str:
 _BADGES = {"OWNER": "broadcaster", "MODERATOR": "moderator", "VERIFIED": "verified"}
 
 
+def _photo(body: dict) -> str:
+    """The chatter's picture (authorPhoto's biggest), for chat cards."""
+    photos = (body.get("authorPhoto") or {}).get("thumbnails") or []
+    photo = str((photos[-1] or {}).get("url") or "") if photos and isinstance(photos[-1], dict) else ""
+    return "https:" + photo if photo.startswith("//") else photo
+
+
 def message_from_item(item: dict) -> ChatMessage | None:
     """One chat item (text, Super Chat, membership...) -> ChatMessage, or None for things we skip."""
     for kind, body in item.items():
@@ -182,7 +189,7 @@ def message_from_item(item: dict) -> ChatMessage | None:
                 badges.append("member")
         message = ChatMessage(platform="youtube", user=user, text=text, id=body.get("id", ""),
                               user_id=body.get("authorExternalChannelId", ""), badges=tuple(badges),
-                              emotes=emotes, images=images)
+                              emotes=emotes, images=images, picture=_photo(body))
         if kind in ("liveChatPaidMessageRenderer", "liveChatPaidStickerRenderer"):
             amount = _simple(body.get("purchaseAmountText"))
             message.notice, message.emotes = True, []

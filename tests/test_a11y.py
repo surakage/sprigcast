@@ -1,0 +1,73 @@
+"""A4: painted rows work from the keyboard and are named for screen readers; search boxes are named."""
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QAccessible, QFocusEvent, QKeyEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QToolButton, QWidget  # noqa: E402
+
+from sprigcast.app import a11y  # noqa: E402
+
+
+@pytest.fixture
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def _name(widget):
+    return QAccessible.queryAccessibleInterface(widget).text(QAccessible.Text.Name)
+
+
+def test_enter_and_space_click_a_painted_row(app):
+    clicks = []
+    row = a11y.clickable(QWidget(), "Tune Mic", lambda: clicks.append(1))
+    assert row.focusPolicy() == Qt.FocusPolicy.TabFocus and row.accessibleName() == "Tune Mic"
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Space):
+        app.sendEvent(row, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+    assert clicks == [1, 1]
+    app.sendEvent(row, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier))
+    assert clicks == [1, 1]
+
+
+def test_focus_names_a_row_by_its_tip(app):
+    row = a11y.clickable(QWidget(), "", lambda: None)
+    row.setToolTip("Show the Voice sounds")
+    app.sendEvent(row, QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.TabFocusReason))
+    assert row.accessibleName() == "Show the Voice sounds"
+
+
+def test_search_fields_are_named(app):
+    from sprigcast.app.sound_pickers import search_field
+
+    edit = search_field("Search help")
+    assert _name(edit) == edit.placeholderText()
+    names = sorted(b.accessibleName() for b in edit.findChildren(QToolButton))
+    assert names and all(names)
+
+
+def test_keyboard_ring_follows_tab_not_clicks(app):
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout
+
+    ring = a11y.FocusRing(app)
+    try:
+        window = QWidget()
+        box = QVBoxLayout(window)
+        first, second = QPushButton("One"), QPushButton("Two")
+        box.addWidget(first)
+        box.addWidget(second)
+        window.resize(200, 120)
+        window.show()
+        ring._moved(first, second)  # Tab from One to Two
+        assert ring.ring is not None and ring.ring.parent() is second and ring.ring.isVisibleTo(second)
+        assert ring.ring.geometry() == second.rect()
+        ring._moved(second, first)
+        assert ring.ring.parent() is first
+        ring._moved(None, second)  # the window came back: no ring
+        assert ring.target is None and not ring.ring.isVisible()
+        window.close()
+    finally:
+        app.focusChanged.disconnect(ring._moved)

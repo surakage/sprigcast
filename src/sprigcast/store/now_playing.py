@@ -40,12 +40,13 @@ import numpy as np
 from sprigcast.audio import listen
 from sprigcast.control.native import ApiError, register_action, send_event
 from sprigcast.core import drawn, painted, style, workers
+from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 10, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 11, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
@@ -1252,7 +1253,7 @@ class NowPlayingSource(Source):
         what = (track.title, track.artist, track.album, track.art, track.length > 0, self.detail,
                 tuple(sorted(self.settings.items(), key=lambda kv: kv[0])))
         key = (what, int(position) if position is not None else None, round(alpha, 3))
-        due = now - self._last >= 1.0 / BAR_FPS - 0.002
+        due = now - self._last >= 1.0 / motion.fps(BAR_FPS) - 0.002
         if (moves or key != self._shown) and due and not self._busy:
             self._shown = key
             self._last = now

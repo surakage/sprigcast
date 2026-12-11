@@ -224,20 +224,24 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
         dark = QColor(style.qcolor(accent)).lightness() > 150 and first
         p.setPen(QColor("#141414") if dark else QColor("#ffffff"))
         p.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), person.place)
-        p.setFont(name_font)
         soft = QColor(ink)
         soft.setAlphaF(ink.alphaF() * (0.45 if person.open else 1.0))
         p.setPen(soft)
         lane = side + gap * k - 4
-        name = nm.elidedText("Open" if person.open else person.name, Qt.TextElideMode.ElideRight, lane)
-        p.drawText(QPointF(rect.center().x() - nm.horizontalAdvance(name) / 2, tag.bottom() + 6 + nm.ascent()), name)
+        # (user 2026-12-11 "find a way for the names not to cut ... if the name cant be fixed without clipping
+        # remove it and show only the profile picture"): smaller, then without its count, else the picture alone
+        name, font, m = fit_name("Open" if person.open else person.name, name_font, lane)
+        if name:
+            p.setFont(font)
+            p.drawText(QPointF(rect.center().x() - m.horizontalAdvance(name) / 2, tag.bottom() + 6 + nm.ascent()),
+                       name)
         cx += side + gap * k
     p.end()
     return image
 
 
 def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, look: style.Style,
-                    detail: float = 1.0, height: int = cards.H, chip_colour: str = ""):
+                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3):
     """One viewer on the glass card: their picture at the left (crowned for Fan Crown), the top line, the big
     words and a line under them. The alert uses it too: picture, name, what they did, and the place's chip."""
     from PySide6.QtCore import QPointF, QRectF, Qt
@@ -261,8 +265,80 @@ def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, l
         small = cards._fonts(look)[1]
         small.setPixelSize(round(26 * look.scale))
         sm = QFontMetricsF(small)
+        if wrap > 1:  # (user 2026-12-10 "no point for alerts to be cut") onto more lines, a step smaller, not cut
+            lines, small, sm = fit_lines(line, small, room, y + h - 18 - (top - 4), wrap)
+        else:
+            lines = [sm.elidedText(line, Qt.TextElideMode.ElideRight, room)]
         p.setFont(small)
         p.setPen(style.qcolor(look.label) if look.label else ink)
-        p.drawText(QPointF(left, top + sm.capHeight() - 4), sm.elidedText(line, Qt.TextElideMode.ElideRight, room))
+        step = sm.lineSpacing()
+        for n, one in enumerate(lines):
+            p.drawText(QPointF(left, top + sm.capHeight() - 4 + n * step), one)
     p.end()
     return image
+
+
+LEAST_PX = 16  # the smallest a wrapped line gets before its last line is cut
+NAME_LEAST_PX = 14  # a name under a picture gets this small before it gives way
+
+
+def fit_name(text: str, font, lane: float):
+    """(words, font, metrics) for a name under a picture: whole at its size or smaller (to NAME_LEAST_PX); then
+    without its " · count"; else "" (the picture alone). Never cut."""
+    from PySide6.QtGui import QFontMetricsF
+
+    least = min(font.pixelSize(), NAME_LEAST_PX) if font.pixelSize() > 0 else 0
+    tries = [text]
+    if " · " in text:
+        tries.append(text.rsplit(" · ", 1)[0])
+    for words in tries:
+        f = type(font)(font)
+        m = QFontMetricsF(f)
+        while m.horizontalAdvance(words) > lane and f.pixelSize() > least:
+            f.setPixelSize(f.pixelSize() - 1)
+            m = QFontMetricsF(f)
+        if m.horizontalAdvance(words) <= lane:
+            return words, f, m
+    return "", font, QFontMetricsF(font)
+
+
+def wrap_words(text: str, metrics, room: float, most: int) -> list[str]:
+    """`text` broken at spaces into lines no wider than `room`; when it needs more than `most`, the last one is cut
+    with "…" (a word longer than a whole line is cut on its own)."""
+    from PySide6.QtCore import Qt
+
+    lines: list[str] = []
+    now = ""
+    for word in text.split():
+        trial = f"{now} {word}" if now else word
+        if not now or metrics.horizontalAdvance(trial) <= room:
+            now = trial
+        else:
+            lines.append(now)
+            now = word
+    if now:
+        lines.append(now)
+    if len(lines) > most:
+        lines = lines[: most - 1] + [" ".join(lines[most - 1:])]
+    return [metrics.elidedText(one, Qt.TextElideMode.ElideRight, room) for one in lines]
+
+
+def fit_lines(text: str, font, room: float, height: float, most: int, least: int = 0):
+    """(lines, font, metrics): `text` wrapped onto as few lines as it needs, at most `most`, the font stepping down
+    (to `least`, LEAST_PX when 0) until every line fits `room` across and all of them fit `height`. Only when even the smallest
+    can't hold it all is the last line cut with "…"."""
+    from PySide6.QtGui import QFontMetricsF
+
+    font = type(font)(font)
+    least = least or LEAST_PX
+    if font.pixelSize() <= 0:  # sized in points: wrap at this size only
+        m = QFontMetricsF(font)
+        return wrap_words(text, m, room, most), font, m
+    while True:
+        m = QFontMetricsF(font)
+        fits = max(1, int((height - m.capHeight()) // m.lineSpacing()) + 1)  # lines this size has room for
+        lines = wrap_words(text, m, room, max(1, min(most, fits)))
+        whole = " ".join(lines) == " ".join(text.split())
+        if whole or font.pixelSize() <= least:
+            return lines, font, m
+        font.setPixelSize(font.pixelSize() - 1)

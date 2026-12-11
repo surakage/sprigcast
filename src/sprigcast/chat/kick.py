@@ -86,7 +86,8 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
         return ChatMessage(platform="kick", user=_name(sender), text=text,
                            color=colour if re.fullmatch(r"#[0-9A-Fa-f]{6}", colour) else "",
                            id=str(data.get("message_id", "")), user_id=str(sender.get("user_id", "")),
-                           badges=badges, emotes=emotes, images=images)
+                           badges=badges, emotes=emotes, images=images,
+                           picture=str(sender.get("profile_picture") or ""))
     if event == "channel.subscription.new":
         text = f"{_name(data.get('subscriber'))} subscribed"
     elif event == "channel.subscription.renewal":

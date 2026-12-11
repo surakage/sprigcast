@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/model.dart';
 import '../log.dart';
 import '../main.dart' show look;
+import '../whats_new.dart';
+import 'guest_screen.dart';
 import 'theme.dart';
 
 /// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes.
@@ -29,6 +31,7 @@ class MenuSheet extends StatefulWidget {
 
 class _MenuSheetState extends State<MenuSheet> {
   bool sending = false;
+  ({bool ok, String words})? sent;
 
   /// Dark now: the saved pick, or the phone's own look until one is picked.
   bool get _dark => look.value == 'system'
@@ -49,12 +52,24 @@ class _MenuSheetState extends State<MenuSheet> {
     setState(() {});
   }
 
+  /// The answer shows in the sheet itself (a SnackBar would land behind it).
   Future<void> _sendNow() async {
-    setState(() => sending = true);
+    HapticFeedback.lightImpact();
+    setState(() {
+      sending = true;
+      sent = null;
+    });
     final said = await widget.model.logs.sendNow();
     if (!mounted) return;
-    setState(() => sending = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+    if (said.ok) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.heavyImpact();
+    }
+    setState(() {
+      sending = false;
+      sent = said;
+    });
   }
 
   @override
@@ -132,8 +147,54 @@ class _MenuSheetState extends State<MenuSheet> {
                       label: sending ? 'Sending…' : 'Send Logs Now',
                       onTap: sending ? null : _sendNow,
                     ),
+                    if (sent case final r?) ...[
+                      SizedBox(height: 8),
+                      Row(
+                        key: const Key('logSendResult'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            r.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                            size: 18,
+                            color: r.ok ? Canopy.add : Canopy.remove.fill,
+                          ),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              r.words,
+                              style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
+              ),
+              gap,
+              Section(
+                title: 'About',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      buildLabel,
+                      style: TextStyle(color: Canopy.text, fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                    SizedBox(height: 10),
+                    CanopyButton.job(Canopy.apply, label: "What's New", onTap: () => showWhatsNew(context)),
+                  ],
+                ),
+              ),
+              gap,
+              CanopyButton.job(
+                Canopy.apply,
+                label: 'Join A Stream As A Guest',
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(MaterialPageRoute(builder: (_) => const GuestScreen()));
+                },
               ),
               gap,
               CanopyButton.job(Canopy.remove, label: 'Forget This PC', onTap: () => Navigator.pop(context, true)),
@@ -225,3 +286,77 @@ class CanopyToggle extends StatelessWidget {
     );
   }
 }
+
+/// The newest notes in a brand card sheet.
+Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (context) => SafeArea(
+    top: false,
+    child: Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: 560),
+      margin: EdgeInsets.fromLTRB(8, 0, 8, 8),
+      decoration: BoxDecoration(
+        color: Canopy.chrome,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+      ),
+      // the notes scroll; Got It always stays in sight, even on the 4-inch iPhone SE
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    "What's New",
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+                  ),
+                  SizedBox(height: 4),
+                  Text(buildLabel, style: TextStyle(color: Canopy.muted, fontSize: 13.5)),
+                  for (final note in whatsNew.take(3)) ...[
+                    SizedBox(height: 12),
+                    Section(
+                      title: note.title,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final line in note.lines)
+                            Padding(
+                              padding: EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: EdgeInsets.only(top: 2, right: 8),
+                                    child: Icon(Icons.eco_rounded, size: 16, color: Canopy.save.fill),
+                                  ),
+                                  Expanded(
+                                    child: Text(line, style: TextStyle(color: Canopy.text, fontSize: 15)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: CanopyButton.job(Canopy.save, label: 'Got It', onTap: () => Navigator.pop(context)),
+          ),
+        ],
+      ),
+    ),
+  ),
+);

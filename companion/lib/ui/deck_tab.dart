@@ -1,0 +1,1079 @@
+// Deck: the phone as a Stream Deck (user 2026-12-10, Petal companion-ui-3 "Deck v2"). Sideways, 5 x 3 slots a page,
+// swipe between pages. An empty slot is a dashed "+" card: a tap there opens the Add a Button panel and the pick lands
+// in that slot. A tap on a key presses it (Go Live / End Stream and keys set to Hold to Confirm need a 1 s hold); a
+// long press opens that key's settings. Keys show live state: the bloom on air, a muted mic, Go Live and Record with
+// their time. The panel sits beside the grid, or over it on small phones.
+import 'dart:async';
+import 'dart:math' show min;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/client.dart';
+import '../api/model.dart';
+import '../deck/deck.dart';
+import 'theme.dart';
+
+class DeckTab extends StatefulWidget {
+  const DeckTab({super.key, required this.model, this.keeper = const DeckKeeper(), this.turn = true});
+  final CompanionModel model;
+  final DeckKeeper keeper;
+
+  /// Turn the phone sideways while the Deck shows (off in tests).
+  final bool turn;
+
+  @override
+  State<DeckTab> createState() => _DeckTabState();
+}
+
+class _DeckTabState extends State<DeckTab> {
+  List<DeckPage> pages = [];
+  bool loaded = false;
+  final pager = PageController();
+  int page = 0;
+  Timer? _tick;
+
+  /// The open panel: adding to a slot, or a key's settings. Null: closed.
+  ({int page, int slot, bool add})? panel;
+
+  CompanionModel get m => widget.model;
+
+  @override
+  void initState() {
+    super.initState();
+    pager.addListener(_title);
+    if (widget.turn) {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    }
+    widget.keeper.load().then((saved) async {
+      var deck = saved;
+      if (deck == null) {
+        // first time: a starter deck from the PC's blooms and sounds
+        await m.loadSounds().catchError((_) {});
+        deck = starterDeck(m.blooms, m.sounds);
+        await widget.keeper.save(deck);
+      }
+      if (mounted) {
+        setState(() {
+          pages = deck!;
+          _title();
+          loaded = true;
+        });
+      }
+    });
+    // Go Live and Record keys count their time
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && (m.live || m.recording)) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    pager.dispose();
+    // leave the top bar's title to the next tab (after this frame, not while the tree is being torn down)
+    WidgetsBinding.instance.addPostFrameCallback((_) => deckTitle.value = null);
+    // back to upright: every other screen stays portrait (user 2026-12-10)
+    if (widget.turn) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {});
+    _title();
+    await widget.keeper.save(pages);
+  }
+
+  /// The page name (and "Main → Sounds" mid-swipe) for the top bar.
+  void _title() {
+    final scrolling = pager.hasClients && pager.position.isScrollingNotifier.value;
+    final at = scrolling ? (pager.page ?? page.toDouble()) : page.toDouble();
+    String name(int i) => i < pages.length ? pages[i].name : 'New Page';
+    final from = at.floor().clamp(0, pages.length);
+    final moving = (at - at.round()).abs() > 0.02 && from + 1 <= pages.length;
+    deckTitle.value = DeckTitle(
+      moving ? '${name(from)} › ${name(from + 1)}' : name(at.round().clamp(0, pages.length)),
+      dots: pages.length + 1,
+      at: at.round().clamp(0, pages.length),
+      onTap: page < pages.length ? _pageSettings : null,
+    );
+  }
+
+  Future<void> _newPage() async {
+    setState(() => pages.add(DeckPage(newPageName(pages), const [])));
+    await _save();
+  }
+
+  /// Tap the page name: rename it, or delete it (with its keys).
+  Future<void> _pageSettings() async {
+    if (page >= pages.length) return;
+    final what = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Canopy.panel,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.edit_rounded, color: Canopy.edit),
+              title: Text(
+                'Rename Page',
+                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
+              ),
+              onTap: () => Navigator.pop(context, 'rename'),
+            ),
+            if (pages.length > 1)
+              ListTile(
+                leading: Icon(Icons.delete_outline_rounded, color: Canopy.remove.fill),
+                title: Text(
+                  'Delete Page',
+                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
+                ),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || what == null) return;
+    if (what == 'rename') {
+      final name = await _rename(pages[page].name);
+      if (name == null || name.trim().isEmpty) return;
+      pages[page].name = name.trim();
+    } else if (pages[page].isEmpty ||
+        await _confirm('Delete ${pages[page].name}?', 'Its buttons go with it.', 'Delete', color: Canopy.remove.fill)) {
+      pages.removeAt(page);
+      page = page.clamp(0, pages.length - 1);
+      panel = null;
+    } else {
+      return;
+    }
+    await _save();
+  }
+
+  Future<String?> _rename(String now) {
+    final text = TextEditingController(text: now);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          'Rename Page',
+          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+        ),
+        content: TextField(
+          controller: text,
+          autofocus: true,
+          maxLength: 20,
+          style: TextStyle(color: Canopy.bright),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, text.text),
+            child: Text(
+              'Save',
+              style: TextStyle(color: Canopy.save.fill, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _say(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+
+  // Pressing --------------------------------------------------------------------------------------------------
+
+  Future<void> _run(String action, [Map<String, dynamic> data = const {}, String? anyway]) async {
+    try {
+      final r = await m.client.ask(action, data);
+      final note = r['note'];
+      if (note is String && note.isNotEmpty) _say(note);
+    } on ApiError catch (e) {
+      if (e.code == 'doctor_warnings' && anyway != null && mounted) {
+        final warnings = ((e.extra['warnings'] as List?) ?? []).map((w) => w is Map ? '${w['message'] ?? w}' : '$w');
+        if (await _confirm('Before You Start', warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway)) {
+          await m.client.ask(action, {...data, 'force': true}).catchError((Object e) {
+            _say('$e');
+            return <String, dynamic>{};
+          });
+        }
+      } else {
+        _say(e.message);
+      }
+    }
+  }
+
+  Future<bool> _confirm(String title, String text, String yes, {Color? color}) async {
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          title,
+          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+        ),
+        content: Text(text, style: TextStyle(color: Canopy.text, height: 1.35)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              yes,
+              style: TextStyle(color: color ?? Canopy.live, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    return answer ?? false;
+  }
+
+  Future<void> _press(DeckKey k) async {
+    if (m.link != Link.connected) return _say('Not connected to SprigCast.');
+    HapticFeedback.lightImpact();
+    if (k.holds && !await _hold(k)) return;
+    switch (k.kind) {
+      case KeyKind.live:
+        await (m.live ? _run('stream.stop') : _run('stream.start', const {}, 'Go Live Anyway'));
+      case KeyKind.record:
+        await (m.recording ? _run('record.stop') : _run('record.start', const {}, 'Record Anyway'));
+      case KeyKind.clip:
+        await m.client
+            .ask('clip.save')
+            .then(
+              (r) => _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}'),
+              onError: (Object e) => _say(e is ApiError ? e.message : '$e'),
+            );
+      case KeyKind.mark:
+        final marker = m.features.contains('stream.marker');
+        await m.client
+            .ask(marker ? 'stream.marker' : 'record.chapter')
+            .then(
+              (_) => _say(marker ? 'Marked.' : 'Marker added to the recording.'),
+              onError: (Object e) => _say(e is ApiError ? e.message : '$e'),
+            );
+      case KeyKind.bloom:
+        await _run('bloom.show', {'bloom': k.id});
+      case KeyKind.sound:
+        await _run('sound.toggle', {'sound': k.id});
+      case KeyKind.item:
+        await _run('item.toggle', {'item': k.id, if (k.bloom != null) 'bloom': k.bloom});
+      case KeyKind.action:
+        await _run('hotkey.run', {'hotkey': k.id});
+    }
+  }
+
+  /// A 1 s hold on a red (or green) disc before the key runs (Petal deckhold), so a stray tap never ends a stream.
+  Future<bool> _hold(DeckKey k) async {
+    final places = m.health.places
+        .map((p) => '${p['name'] ?? p['service'] ?? ''}')
+        .where((n) => n.isNotEmpty)
+        .toSet()
+        .join(', ');
+    final ending = k.kind == KeyKind.live && m.live;
+    final held = await showDialog<bool>(
+      context: context,
+      builder: (context) => _HoldCard(
+        title: k.kind == KeyKind.live ? (ending ? 'End Stream?' : 'Go Live?') : '${k.title}?',
+        note: k.kind == KeyKind.live ? places : '',
+        color: k.kind == KeyKind.live && !ending ? Canopy.save.fill : Canopy.remove.fill,
+      ),
+    );
+    return held ?? false;
+  }
+
+  // Setting up -------------------------------------------------------------------------------------------------
+
+  Future<List<DeckKey>>? _hotkeys;
+
+  void _open(int p, int slot, {required bool add}) {
+    if (add && m.link != Link.connected) return _say('Connect to SprigCast to add buttons.');
+    if (!add) HapticFeedback.selectionClick();
+    _hotkeys ??= m.client
+        .ask('hotkey.list')
+        .then(
+          (r) => ((r['hotkeys'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((h) => DeckKey(KeyKind.action, id: '${h['id']}', label: '${h['about'] ?? h['id']}'))
+              .toList(),
+        )
+        .catchError((Object _) => <DeckKey>[]);
+    m.loadSounds().catchError((_) {});
+    setState(() => panel = (page: p, slot: slot, add: add));
+  }
+
+  Future<void> _put(DeckKey? k) async {
+    final at = panel;
+    if (at == null) return;
+    pages[at.page].slots[at.slot] = k;
+    setState(() => panel = null);
+    await _save();
+  }
+
+  Future<void> _move(int by) async {
+    final at = panel;
+    if (at == null) return;
+    final slots = pages[at.page].slots;
+    final to = at.slot + by;
+    if (to < 0 || to >= keysPerPage) return;
+    final other = slots[to];
+    slots[to] = slots[at.slot];
+    slots[at.slot] = other;
+    setState(() => panel = (page: at.page, slot: to, add: false));
+    await _save();
+  }
+
+  Widget _panel(BuildContext context) {
+    final at = panel!;
+    void close() => setState(() => panel = null);
+    final key = pages[at.page].slots[at.slot];
+    return Material(
+      color: Canopy.panel,
+      shape: Border(left: BorderSide(color: Canopy.edge)),
+      child: at.add || key == null
+          ? FutureBuilder<List<DeckKey>>(
+              future: _hotkeys,
+              builder: (context, hot) =>
+                  _AddPanel(model: m, hotkeys: hot.data ?? const [], onPick: _put, onClose: close),
+            )
+          : _KeyPanel(
+              key: ValueKey('${at.page}-${at.slot}'),
+              deckKey: key,
+              onSave: _put,
+              onRemove: () => _put(null),
+              onChange: () => setState(() => panel = (page: at.page, slot: at.slot, add: true)),
+              onMove: at.slot > 0 || at.slot < keysPerPage - 1 ? _move : null,
+              canLeft: at.slot > 0,
+              canRight: at.slot < keysPerPage - 1,
+              onClose: close,
+            ),
+    );
+  }
+
+  // Showing ----------------------------------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loaded) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: m,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, box) {
+          // beside the grid when there's room; over it on small phones (Petal: 360 tall or less)
+          final beside = box.maxWidth >= 700 && box.maxHeight > 300;
+          final grid = _grid();
+          if (panel == null) return grid;
+          if (beside) {
+            return Row(
+              children: [
+                Expanded(child: grid),
+                SizedBox(width: min(360, box.maxWidth * 0.4), child: _panel(context)),
+              ],
+            );
+          }
+          return Stack(
+            children: [
+              grid,
+              Positioned.fill(child: _panel(context)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _grid() => NotificationListener<ScrollEndNotification>(
+    onNotification: (_) {
+      _title();
+      return false;
+    },
+    child: _pages(),
+  );
+
+  Widget _pages() => PageView.builder(
+    controller: pager,
+    itemCount: pages.length + 1,
+    onPageChanged: (i) => setState(() {
+      page = i;
+      if (panel != null && panel!.page != i) panel = null;
+      _title();
+    }),
+    itemBuilder: (context, p) => Padding(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+      child: p == pages.length
+          ? _NewPage(onTap: _newPage)
+          : LayoutBuilder(
+              builder: (context, box) {
+                const gap = 8.0;
+                final rows = keysPerPage ~/ keysAcross;
+                final w = (box.maxWidth - gap * (keysAcross - 1)) / keysAcross;
+                final h = (box.maxHeight - gap * (rows - 1)) / rows;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (var i = 0; i < keysPerPage; i++)
+                      SizedBox(
+                        width: w,
+                        height: h,
+                        child: Container(
+                          // the slot being set up is outlined green
+                          foregroundDecoration: panel?.page == p && panel?.slot == i
+                              ? BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: Canopy.save.fill, width: 3),
+                                )
+                              : null,
+                          child: pages[p].slots[i] == null
+                              ? _EmptySlot(onTap: () => _open(p, i, add: true))
+                              : _Key(
+                                  model: m,
+                                  deckKey: pages[p].slots[i]!,
+                                  onTap: () => _press(pages[p].slots[i]!),
+                                  onLongPress: () => _open(p, i, add: false),
+                                ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+    ),
+  );
+}
+
+/// The top bar's words on the Deck: the page name (or "Main → Sounds" mid-swipe) and its dots.
+class DeckTitle {
+  const DeckTitle(this.text, {required this.dots, required this.at, this.onTap});
+  final String text;
+  final int dots, at;
+  final VoidCallback? onTap;
+}
+
+final deckTitle = ValueNotifier<DeckTitle?>(null);
+
+/// The page past the last one: a dashed "New Page" card (Petal decknew).
+class _NewPage extends StatelessWidget {
+  const _NewPage({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'New Page',
+    excludeSemantics: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: CustomPaint(
+        painter: _Dashed(Canopy.muted.withValues(alpha: 0.6)),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, size: 40, color: Canopy.bright),
+              Text(
+                'New Page',
+                style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+String _clock(DateTime since) {
+  final d = DateTime.now().difference(since);
+  final h = d.inHours, mm = d.inMinutes % 60, ss = d.inSeconds % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(mm)}:${two(ss)}' : '$mm:${two(ss)}';
+}
+
+/// One key, in its live state (Petal companion-ui-3 "deck").
+class _Key extends StatelessWidget {
+  const _Key({
+    required this.model,
+    required this.deckKey,
+    required this.onTap,
+    required this.onLongPress,
+    this.small = false,
+  });
+  final CompanionModel model;
+  final DeckKey deckKey;
+  final VoidCallback onTap, onLongPress;
+  final bool small; // a tile in the Add a Button panel
+
+  @override
+  Widget build(BuildContext context) {
+    final m = model;
+    final k = deckKey;
+    // look: fill, edge, ink, icon, icon colour, second line, glow
+    Color fill = Canopy.button, edge = Canopy.buttonEdge, ink = Canopy.bright;
+    IconData? icon;
+    Color? iconColor;
+    String? under;
+    var glow = false;
+    switch (k.kind) {
+      case KeyKind.live:
+        fill = Canopy.pearl;
+        ink = Canopy.pearlText;
+        icon = Icons.sensors_rounded;
+        iconColor = m.live ? Canopy.live : Canopy.pearlText;
+        if (m.live) {
+          edge = Canopy.live;
+          under = _clock(m.liveSince!);
+        }
+      case KeyKind.record:
+        fill = Canopy.pearl;
+        ink = Canopy.pearlText;
+        icon = Icons.fiber_manual_record_rounded;
+        iconColor = m.recording ? const Color(0xFFE5343E) : Canopy.pearlText;
+        if (m.recording) {
+          edge = const Color(0xFFE5343E);
+          under = m.recordPaused ? 'Paused' : _clock(m.recordSince!);
+        }
+      case KeyKind.clip:
+        fill = Canopy.clip.fill;
+        edge = Canopy.clip.edge;
+        ink = Canopy.clip.ink;
+        icon = Icons.content_cut_rounded;
+      case KeyKind.mark:
+        icon = Icons.flag_outlined;
+      case KeyKind.bloom:
+        final b = m.blooms.where((b) => b.id == k.id).firstOrNull;
+        final onAir = b != null && b.onAir.isNotEmpty;
+        icon = Icons.crop_landscape_rounded;
+        if (onAir) {
+          fill = Canopy.pick;
+          edge = Canopy.live;
+          ink = Canopy.pickText;
+          iconColor = Canopy.pickText;
+          under = 'On Air';
+          glow = true;
+        } else if (b == null && m.blooms.isNotEmpty) {
+          under = 'Not Found';
+        }
+      case KeyKind.sound:
+        final s = m.sound(k.id);
+        fill = Canopy.pearl;
+        ink = Canopy.pearlText;
+        final muted = s?.muted ?? false;
+        icon = muted ? Icons.mic_off_rounded : Icons.volume_up_rounded;
+        iconColor = muted ? Canopy.remove.fill : Canopy.add;
+        if (muted) edge = Canopy.remove.fill;
+        under = s == null ? null : (muted ? 'Muted' : 'On');
+      case KeyKind.item:
+        icon = Icons.visibility_outlined;
+      case KeyKind.action:
+        icon = Icons.bolt_rounded;
+    }
+    return Semantics(
+      button: true,
+      label: [k.title, ?under].join(', '),
+      hint: 'Long press for settings',
+      excludeSemantics: true,
+      child: Material(
+        color: fill,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: edge, width: edge == Canopy.buttonEdge ? 1.5 : 3),
+        ),
+        shadowColor: Canopy.live,
+        elevation: glow ? 6 : 0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 30, color: iconColor ?? ink),
+                  const SizedBox(height: 4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    child: Text(
+                      k.title,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
+                    ),
+                  ),
+                  if (under != null)
+                    Text(
+                      under,
+                      style: TextStyle(color: ink.withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.w800),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptySlot extends StatelessWidget {
+  const _EmptySlot({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Add a button here',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: CustomPaint(
+          painter: _Dashed(Canopy.muted.withValues(alpha: 0.6)),
+          child: Center(child: Icon(Icons.add_rounded, size: 30, color: Canopy.muted)),
+        ),
+      ),
+    );
+  }
+}
+
+class _Dashed extends CustomPainter {
+  _Dashed(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(18)).deflate(1));
+    for (final metric in path.computeMetrics()) {
+      for (double d = 0; d < metric.length; d += 12) {
+        canvas.drawPath(metric.extractPath(d, d + 6), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dashed old) => old.color != color;
+}
+
+/// Add a Button (Petal deckplus): Find, then Stream, Blooms, Sound, Leaves (pick a bloom, then what's in it) and
+/// Actions (hotkeys, plugins' too). The pick lands in the slot.
+class _AddPanel extends StatefulWidget {
+  const _AddPanel({required this.model, required this.hotkeys, required this.onPick, required this.onClose});
+  final CompanionModel model;
+  final List<DeckKey> hotkeys;
+  final ValueChanged<DeckKey> onPick;
+  final VoidCallback onClose;
+
+  @override
+  State<_AddPanel> createState() => _AddPanelState();
+}
+
+class _AddPanelState extends State<_AddPanel> {
+  String find = '';
+  String? itemsOf; // a bloom picked for Leaves
+  List<DeckKey>? items;
+
+  Future<void> _items(Bloom b) async {
+    setState(() {
+      itemsOf = b.name;
+      items = null;
+    });
+    final r = await widget.model.client
+        .ask('items.list', {'bloom': b.id})
+        .catchError((Object _) => <String, dynamic>{});
+    final shapes = (r['shapes'] as Map?) ?? const {};
+    final seen = <String>{};
+    final found = <DeckKey>[
+      for (final list in shapes.values)
+        if (list is List)
+          for (final it in list.whereType<Map>())
+            if (seen.add('${it['id']}')) DeckKey(KeyKind.item, id: '${it['id']}', label: '${it['name']}', bloom: b.id),
+    ];
+    if (mounted) setState(() => items = found);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.model;
+    bool fits(DeckKey k) => find.isEmpty || k.title.toLowerCase().contains(find.toLowerCase());
+    final groups = <(String, List<DeckKey>)>[
+      ('Stream', const [DeckKey(KeyKind.live), DeckKey(KeyKind.record), DeckKey(KeyKind.clip), DeckKey(KeyKind.mark)]),
+      ('Blooms', [for (final b in m.blooms) DeckKey(KeyKind.bloom, id: b.id, label: b.name)]),
+      ('Sound', [for (final s in m.sounds) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
+      ('Actions', widget.hotkeys),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
+      children: [
+        _PanelTitle(icon: Icons.add_rounded, title: 'Add a Button', onClose: widget.onClose),
+        const SizedBox(height: 8),
+        TextField(
+          onChanged: (v) => setState(() => find = v.trim()),
+          style: TextStyle(color: Canopy.bright, fontSize: 15),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Find a button',
+            hintStyle: TextStyle(color: Canopy.muted),
+            prefixIcon: Icon(Icons.search_rounded, color: Canopy.muted, size: 20),
+            filled: true,
+            fillColor: Canopy.chrome,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
+            ),
+          ),
+        ),
+        for (final (name, keys) in groups)
+          if (keys.where(fits).isNotEmpty) ...[_head(name), _tiles(keys.where(fits).toList())],
+        if (m.blooms.isNotEmpty && find.isEmpty) ...[
+          _head(itemsOf == null ? 'Leaves · Pick a Bloom' : 'Leaves in $itemsOf'),
+          if (itemsOf == null)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final b in m.blooms) Chip2(label: b.name, on: false, onTap: () => _items(b))],
+            )
+          else if (items == null)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (items!.isEmpty)
+            Text('Nothing in that bloom.', style: TextStyle(color: Canopy.muted))
+          else
+            _tiles(items!),
+        ],
+      ],
+    );
+  }
+
+  Widget _head(String text) => Padding(
+    padding: const EdgeInsets.only(top: 14, bottom: 8),
+    child: Text(
+      text.toUpperCase(),
+      style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+    ),
+  );
+
+  Widget _tiles(List<DeckKey> keys) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final k in keys)
+        SizedBox(
+          width: 76,
+          height: 76,
+          child: _Key(model: widget.model, deckKey: k, small: true, onTap: () => widget.onPick(k), onLongPress: () {}),
+        ),
+    ],
+  );
+}
+
+class _PanelTitle extends StatelessWidget {
+  const _PanelTitle({required this.title, required this.onClose, this.icon});
+  final String title;
+  final IconData? icon;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      if (icon != null) ...[Icon(icon, color: Canopy.bright, size: 22), const SizedBox(width: 6)],
+      Expanded(
+        child: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: Canopy.bright, fontSize: 18, fontWeight: FontWeight.w800),
+        ),
+      ),
+      ToolTile(color: Canopy.button, icon: Icons.close_rounded, tip: 'Close', onTap: onClose),
+    ],
+  );
+}
+
+/// A key's settings (Petal deckset): what it does (Change Button), Label, Hold to Confirm, Move, Remove, Save.
+class _KeyPanel extends StatefulWidget {
+  const _KeyPanel({
+    super.key,
+    required this.deckKey,
+    required this.onSave,
+    required this.onRemove,
+    required this.onChange,
+    required this.onMove,
+    required this.canLeft,
+    required this.canRight,
+    required this.onClose,
+  });
+  final DeckKey deckKey;
+  final ValueChanged<DeckKey> onSave;
+  final VoidCallback onRemove, onChange, onClose;
+  final ValueChanged<int>? onMove;
+  final bool canLeft, canRight;
+
+  @override
+  State<_KeyPanel> createState() => _KeyPanelState();
+}
+
+class _KeyPanelState extends State<_KeyPanel> {
+  late final label = TextEditingController(text: widget.deckKey.title);
+  late bool hold = widget.deckKey.hold;
+
+  @override
+  void dispose() {
+    label.dispose();
+    super.dispose();
+  }
+
+  String get _does => switch (widget.deckKey.kind) {
+    KeyKind.live => 'Go Live / End Stream',
+    KeyKind.record => 'Record / Stop',
+    KeyKind.clip => 'Save a Clip',
+    KeyKind.mark => 'Mark',
+    KeyKind.bloom => 'Show Bloom',
+    KeyKind.sound => 'Mute / Unmute',
+    KeyKind.item => 'Show / Hide a Leaf',
+    KeyKind.action => 'Run Action',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final k = widget.deckKey;
+    final fixed = k.kind.index < KeyKind.bloom.index; // Go Live, Record, Clip, Mark keep their words
+    final small = TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w800);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+      children: [
+        _PanelTitle(title: k.title, onClose: widget.onClose),
+        const SizedBox(height: 10),
+        Text('Does', style: small),
+        const SizedBox(height: 4),
+        Material(
+          color: Canopy.chrome,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+          ),
+          child: ListTile(
+            dense: true,
+            title: Text(
+              fixed ? _does : '$_does · ${k.label.isEmpty ? k.id : k.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
+            ),
+            trailing: Text(
+              'Change',
+              style: TextStyle(color: Canopy.apply.fill, fontWeight: FontWeight.w800),
+            ),
+            onTap: widget.onChange,
+          ),
+        ),
+        if (!fixed) ...[
+          const SizedBox(height: 10),
+          Text('Label', style: small),
+          const SizedBox(height: 4),
+          TextField(
+            controller: label,
+            maxLength: 24,
+            style: TextStyle(color: Canopy.bright, fontSize: 15),
+            decoration: InputDecoration(
+              isDense: true,
+              counterText: '',
+              filled: true,
+              fillColor: Canopy.chrome,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
+              ),
+            ),
+          ),
+        ],
+        if (k.kind != KeyKind.live)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: hold,
+            onChanged: (v) => setState(() => hold = v),
+            title: Text(
+              'Hold to Confirm',
+              style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
+            ),
+          ),
+        if (widget.onMove != null)
+          Row(
+            children: [
+              Expanded(
+                child: Chip2(label: 'Move Left', on: false, onTap: widget.canLeft ? () => widget.onMove!(-1) : () {}),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Chip2(label: 'Move Right', on: false, onTap: widget.canRight ? () => widget.onMove!(1) : () {}),
+              ),
+            ],
+          ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: CanopyButton.job(Canopy.remove, label: 'Remove', onTap: widget.onRemove),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: CanopyButton.job(
+                Canopy.save,
+                label: 'Save',
+                onTap: () => widget.onSave(k.copy(label: fixed ? null : label.text.trim(), hold: hold)),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// "End Stream?" (or Go Live?, or any key set to Hold to Confirm): hold the disc for a second (Petal deckhold).
+class _HoldCard extends StatefulWidget {
+  const _HoldCard({required this.title, required this.note, required this.color});
+  final String title, note;
+  final Color color;
+
+  @override
+  State<_HoldCard> createState() => _HoldCardState();
+}
+
+class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixin {
+  late final hold = AnimationController(vsync: this, duration: const Duration(seconds: 1))
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed && mounted) {
+        HapticFeedback.heavyImpact();
+        Navigator.pop(context, true);
+      }
+    });
+
+  @override
+  void dispose() {
+    hold.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Canopy.panel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 24, 18),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              button: true,
+              label: 'Hold for one second',
+              child: GestureDetector(
+                onTapDown: (_) => hold.forward(),
+                onTapUp: (_) => hold.reverse(),
+                onTapCancel: () => hold.reverse(),
+                child: AnimatedBuilder(
+                  animation: hold,
+                  builder: (context, _) => SizedBox(
+                    width: 88,
+                    height: 88,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 88,
+                          height: 88,
+                          decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+                        ),
+                        SizedBox(
+                          width: 76,
+                          height: 76,
+                          child: CircularProgressIndicator(value: hold.value, strokeWidth: 5, color: Colors.white),
+                        ),
+                        Icon(
+                          widget.title == 'Go Live?' ? Icons.sensors_rounded : Icons.stop_rounded,
+                          color: Colors.white,
+                          size: 34,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 18),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  AnimatedBuilder(
+                    animation: hold,
+                    builder: (context, _) => Text(
+                      hold.value > 0 ? 'Keep Holding… 1 s' : 'Hold the Button for 1 s',
+                      style: TextStyle(color: Canopy.muted, fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  if (widget.note.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.note,
+                      style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    child: Text(
+                      'Cancel',
+                      style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -73,3 +73,25 @@ def test_no_webhook_posts_nothing(tmp_path, monkeypatch, capsys):
     assert discord_post.main(["release", "v0.4.0", str(setup)]) == 0
     assert "nothing was posted" in capsys.readouterr().out
     assert json.dumps(discord_post.message("release", "v0.4.0", setup, None))  # serializable
+
+
+def test_merged_since_last_test_reads_titles_as_utf8(monkeypatch):
+    """Windows reads a program's output as cp1252 unless told otherwise, and a curly quote in a commit title then
+    broke the Tester Garden post (0.6 test build 7). git's output is always read as UTF-8, and a failed read is ''."""
+    import subprocess
+    from types import SimpleNamespace
+
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(kw)
+        if cmd[1] == "tag":
+            return SimpleNamespace(stdout="test-0.6-6\n")
+        if cmd[1] == "log" and "--first-parent" in cmd:
+            return SimpleNamespace(stdout="abc\tPhone \u201cScreen\u201d \u2014 fix (#1586)\n")
+        return SimpleNamespace(stdout=None)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    text = discord_post.merged_since_last_test("test-0.6-7")
+    assert "\u201cScreen\u201d" in text and "(#1586)" in text
+    assert seen and all(kw.get("encoding") == "utf-8" for kw in seen)

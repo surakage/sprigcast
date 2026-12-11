@@ -2,7 +2,7 @@
 
 One Markdown file per help topic. These files are the single source for:
 
-- the in-app help (SprigCast builds `help-index.json` from them at build time and searches it offline), and
+- the in-app help (Help → Search Help, F1: the files ship inside SprigCast and are searched offline), and
 - the guide and help search on https://sprigcast.slothbloom.com (the website syncs this folder).
 
 The file name is the page's address: `sound.md` is https://sprigcast.slothbloom.com/guide/sound.
@@ -21,7 +21,7 @@ opens: settings:Audio             # optional: where the app's Go There button ju
 ```
 
 `opens` is one of `settings:<Settings tab>` (General, Appearance, Stream, Audio, Video, Recording,
-Connections), `tool:rewards`, `tool:chat-bot`, `tool:audio-split`, `tool:optimize`, `tool:garden-check`,
+Connections), `tool:rewards`, `tool:chat-bot`, `tool:audio-split`, `tool:optimize`, `tool:garden-check`, `tool:loudness`,
 `screen:live` or `screen:build`.
 
 Links to other help pages and the website use full `https://sprigcast.slothbloom.com/...` addresses.

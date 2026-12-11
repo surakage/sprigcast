@@ -161,6 +161,77 @@ def test_art_goes_to_the_card_once(monkeypatch):
     assert not bridge._arts and ("forget", "s") in calls
 
 
+
+def test_a_source_put_to_sleep_lets_go_of_its_pictures_on_the_card():
+    """Dew, 0.6 build 7: Emote Wall and Chat Walkers kept 62-74 MB after their bloom went off air, Main 820 MB
+    after a garden switch back. Asleep, a drawn source's art and a still picture go, as in the Python compositor;
+    a source the engine reads itself (a player) keeps its link."""
+    from sprigcast.render import native_bridge
+
+    calls = []
+
+    class Engine:
+        def upload(self, source_id, frame, order, size, keep=False):
+            calls.append(("upload", source_id))
+
+        def draws(self, source_id, w, h, items):
+            calls.append(("draws", source_id))
+
+        def forget(self, source_id):
+            calls.append(("forget", source_id))
+
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.engine, bridge.failed = Engine(), False
+    bridge._arts, bridge._last_upload, bridge._media, bridge._lists = {}, {"still": 1.0}, {"video": object()}, 0
+    d = drawn.Drawn(200, 100)
+    d.image("card", _picture(60, 40), 0, 0, 60, 40)
+    bridge.draw_list("walkers", d)
+    del calls[:]
+    bridge.forget_asleep("walkers")
+    bridge.forget_asleep("still")
+    bridge.forget_asleep("video")
+    assert calls == [("forget", "walkers/art/card"), ("forget", "still")]
+    assert not bridge._arts and "still" not in bridge._last_upload and "video" in bridge._media
+    bridge.draw_list("walkers", d)  # awake again: its art goes back
+    assert ("upload", "walkers/art/card") in calls
+
+
+def test_a_sliding_list_goes_to_the_engine_once_to_slide_itself(monkeypatch):
+    """Hemlock idea 2 (2026-12-10): a Marquee goes to Engine.source_marquee (Oak PR 1595), still places first."""
+    from sprigcast.render import native_bridge
+
+    calls = []
+
+    class Engine:
+        def upload(self, source_id, frame, order, size, keep=False):
+            calls.append(("upload", source_id))
+
+        def draws(self, source_id, w, h, items):
+            calls.append(("draws", source_id))
+
+        def source_marquee(self, source_id, w, h, items, moving_from, px_per_s, x0, x1, period, t0):
+            calls.append(("marquee", source_id, [i[0] for i in items], moving_from, px_per_s, x0, x1, period, t0))
+
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.engine, bridge.failed = Engine(), False
+    bridge._arts, bridge._last_upload, bridge._media, bridge._lists = {}, {}, {}, 0
+    d = drawn.Marquee(400, 40)
+    d.image("bar", _picture(400, 40), 0, 0, 400, 40)
+    d.start_sliding(30.0, 50.0, 390.0, 220.0, 12.5)
+    d.image("a", _picture(100, 40), 390, 0, 100, 40)
+    d.image("b", _picture(120, 40), 490, 0, 120, 40)
+    monkeypatch.setattr(drawn, "MARQUEE", True)
+    bridge.draw_list("t", d)
+    assert calls[-1] == ("marquee", "t", ["t/art/bar", "t/art/a", "t/art/b"], 1, 30.0, 50.0, 390.0, 220.0, 12.5)
+    monkeypatch.setattr(drawn, "MARQUEE", False)  # an engine without it: drawn as a list where the words are now
+    bridge.draw_list("t", d)
+    assert calls[-1] == ("draws", "t")
+    seen = d.at(12.5 + 2.0)  # 60 units on: every copy inside the room, none past it
+    shown = [p for p in seen.items() if p[0] != "bar"]
+    assert shown and all(50.0 - 0.01 <= x and x + w <= 390.0 + 0.01 for _key, _img, x, _y, w, *_ in shown)
+    assert sum(w for _key, _img, _x, _y, w, *_ in shown) == pytest.approx(340.0, abs=1.0)  # the room stays full
+
+
 @needs_engine
 def test_the_engine_draws_a_list_like_python_paints_it(snap):
     from sprigcast.core.scene import Scene, SceneItem
