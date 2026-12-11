@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/model.dart';
+import 'chat_tab.dart' show ChatTab;
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
 
@@ -118,6 +119,7 @@ class ChatBubbleFeed extends ChangeNotifier {
               {
                 'user': l.user,
                 'text': l.text,
+                'emotes': emoteSpots(l),
                 'color': readable(l.color ?? Canopy.platform(l.platform), const Color(0xFF0A0E0C)).toARGB32(),
               },
           ],
@@ -227,4 +229,39 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
       },
     );
   }
+}
+
+/// Where each emote picture sits in a line's text, for the bubble: {from, to, url} (UTF-16 offsets, as Android's).
+/// Empty when the parts don't spell the text (an older PC).
+List<Map<String, Object>> emoteSpots(ChatLine l) {
+  if (l.parts.isEmpty || l.parts.map((p) => p.text).join() != l.text) return const [];
+  final out = <Map<String, Object>>[];
+  var at = 0;
+  for (final p in l.parts) {
+    if (p.isEmote) out.add({'from': at, 'to': at + p.text.length, 'url': p.url!});
+    at += p.text.length;
+  }
+  return out;
+}
+
+/// A line's words with its emote pictures in place ([size] tall), for small chat glances.
+List<InlineSpan> chatPieces(ChatLine l, {double size = 20, TextStyle? style}) {
+  if (l.parts.isEmpty) return [TextSpan(text: l.text, style: style)];
+  return [
+    for (final p in l.parts)
+      if (p.isEmote)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Image(
+            image: ChatTab.emotePicture(p.url!),
+            height: size,
+            width: p.h > 0 ? size * p.w / p.h : size,
+            fit: BoxFit.contain,
+            semanticLabel: p.text,
+            errorBuilder: (_, _, _) => Text(p.text, style: style),
+          ),
+        )
+      else
+        TextSpan(text: p.text, style: style),
+  ];
 }

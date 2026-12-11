@@ -158,10 +158,17 @@ class MainActivity : FlutterActivity() {
                 "lines" -> {
                     val raw = call.argument<List<Map<String, Any?>>>("lines") ?: emptyList()
                     val lines = raw.map { l ->
-                        Triple(
+                        ChatBubble.Line(
                             l["user"] as? String ?: "",
                             l["text"] as? String ?: "",
                             (l["color"] as? Number)?.toInt(),
+                            ((l["emotes"] as? List<*>) ?: emptyList<Any>()).mapNotNull { e ->
+                                val m = e as? Map<*, *> ?: return@mapNotNull null
+                                val from = (m["from"] as? Number)?.toInt() ?: return@mapNotNull null
+                                val to = (m["to"] as? Number)?.toInt() ?: return@mapNotNull null
+                                val url = m["url"] as? String ?: return@mapNotNull null
+                                Triple(from, to, url)
+                            },
                         )
                     }
                     ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt())
