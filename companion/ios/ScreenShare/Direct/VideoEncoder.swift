@@ -25,6 +25,9 @@ final class VideoEncoder {
   /// the screen) it goes out again with new times, so the places keep getting pictures and don't drop the stream.
   private var lastKey: CMSampleBuffer?
   private var failing = false
+  /// Set by the encoder's callback when a picture came back with an error (iOS can shut the session down so that
+  /// encoding still "starts" fine but every picture fails, build 13 log 2026-12-11: 0 kbps at 60 fps).
+  private var callbackFailed: OSStatus = noErr
   private var lastReopen: TimeInterval = 0
 
   /// HEVC in use. Starts as asked; drops to H.264 for good if this phone's HEVC encoder won't open.
@@ -263,6 +266,21 @@ final class VideoEncoder {
   }
 
   private func submit(_ buffer: CVPixelBuffer, time: Double) -> Bool {
+    if callbackFailed != noErr, size != .zero {
+      let now = ProcessInfo.processInfo.systemUptime
+      guard now - lastReopen >= 2 else {
+        resendKey(time: time)
+        return false
+      }
+      if !failing { ShareLog.write("video encoder: pictures failed (\(callbackFailed)); opening it again") }
+      callbackFailed = noErr
+      lastReopen = now
+      if !open(size) {
+        failing = true
+        resendKey(time: time)
+        return false
+      }
+    }
     guard let session else { return false }
     var props: CFDictionary? = nil
     if forceKey {
@@ -274,7 +292,11 @@ final class VideoEncoder {
       session, imageBuffer: buffer, presentationTimeStamp: pts, duration: .invalid,
       frameProperties: props, infoFlagsOut: nil
     ) { [weak self] status, _, sample in
-      guard status == noErr, let sample, let self else { return }
+      guard let self else { return }
+      guard status == noErr, let sample else {
+        if status != noErr { self.callbackFailed = status }
+        return
+      }
       if Self.isKey(sample) { self.lastKey = sample }
       self.deliver(sample)
     }
