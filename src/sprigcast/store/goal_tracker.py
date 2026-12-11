@@ -61,7 +61,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 9, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Goal names stop at 20 letters and shrink to fit beside the count, never cut. Count is greyed while Start From My Real Count reads it."}
+          "new": "From lists only places that can give that number. Names stop at 20 letters and shrink to fit, never cut. Count is grayed out while Start From My Real Count reads it."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
