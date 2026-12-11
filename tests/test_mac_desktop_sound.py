@@ -133,6 +133,9 @@ def test_sprigcast_and_every_program_it_started_are_left_out(monkeypatch):
                processes.Running(701, 700, "helper", 0), processes.Running(800, 1, "Music", 0)]
     monkeypatch.setattr(processes, "snapshot", lambda: running)
     assert mac_desktop_sound.left_out() == sorted([own, 700, 701])
+    # The helper itself is never one (Maple, build 9: each new helper restarted the next, every 20 s)
+    running.append(processes.Running(900, own, f"/Applications/SprigCast.app/Contents/MacOS/{mac_desktop_sound.HELPER}", 0))
+    assert mac_desktop_sound.left_out() == sorted([own, 700, 701])
 
     def broken():
         raise OSError("no ps")
@@ -210,6 +213,9 @@ def test_the_engine_is_handed_the_helper_and_its_left_out_list(tmp_path, monkeyp
     pids[0] = [own, 4242]
     assert _wait(lambda: "4242" in source.native_capture()[0], 3)
     assert source.native_capture()[0].endswith("\t".join(f"--exclude-pid\t{p}" for p in sorted([own, 4242])))
+    pids[0] = [own, 5151]  # 4242 ended and a new one came: the ended one drops off the list
+    assert _wait(lambda: "5151" in source.native_capture()[0], 3)
+    assert "4242" not in source.native_capture()[0]
     monkeypatch.setenv(mac_desktop_sound.ENGINE_OFF, "1")
     with pytest.raises(RuntimeError):
         source.native_capture()  # Python runs the helper, as before

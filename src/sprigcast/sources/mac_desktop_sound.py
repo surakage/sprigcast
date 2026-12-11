@@ -45,7 +45,10 @@ def left_out() -> list[int]:
         return [own]
     children: dict[int, list[int]] = {}
     for item in running:
-        children.setdefault(item.parent, []).append(item.pid)
+        # The desktop sound helper itself never: it hears nothing of its own, and each new one counted as "a program
+        # SprigCast started" restarted the helper every 20 s, its dead pid piling onto the list (Maple, build 9).
+        if Path(item.name).name != HELPER:
+            children.setdefault(item.parent, []).append(item.pid)
     found, waiting = [own], [own]
     while waiting:
         for child in children.get(waiting.pop(), []):
@@ -112,7 +115,7 @@ class EngineDevice:
             new, self._seen = (now - set(self._pids)) & self._seen, now - set(self._pids)
             if new:
                 log.info("desktop sound: SprigCast started %d more program(s), leaving their sound out too", len(new))
-                self._pids = sorted(set(self._pids) | new)
+                self._pids = sorted((set(self._pids) & now) | new)  # the ones that have ended drop off
         finally:
             self._looking = False
 
