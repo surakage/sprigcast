@@ -268,11 +268,14 @@ void main() {
         await size(tester);
         final s = await tester.runAsync(setup);
         var answer = 'send';
+        var calls = 0;
         Future<Map<String, dynamic>> ask() async {
           if (answer == 'declined') throw ApiError('declined', 'The streamer said no.');
+          if (++calls < 3) return {'waiting': true};
           return {
             'places': [
-              {'service': 'twitch', 'name': 'Twitch', 'server': 'rtmp://live.twitch.tv/app', 'key': 'live_pc_key'},
+              {'service': 'twitch', 'shape': 'vertical', 'server': '', 'key': 'live_vertical'},
+              {'service': 'twitch', 'shape': 'horizontal', 'server': 'rtmp://live.twitch.tv/app', 'key': 'live_pc_key'},
               {'service': 'youtube', 'name': 'YouTube', 'server': '', 'key': 'yt-pc-key'},
               {'service': 'facebook', 'name': 'Facebook', 'server': '', 'key': 'fb'},
               {'service': 'kick', 'name': 'Kick', 'server': '', 'key': ''},
@@ -299,7 +302,11 @@ void main() {
 
         await tester.tap(find.byKey(const Key('keysFromPc')));
         await tester.pump();
+        expect(find.text('Answer on Your PC'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 2));
         await tester.pump();
+        expect(calls, 3);
         expect(s.keys['twitch'], 'live_pc_key');
         expect(s.keys['youtube'], 'yt-pc-key');
         expect(s.keys.containsKey('kick'), isFalse);

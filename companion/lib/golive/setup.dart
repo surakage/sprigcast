@@ -85,7 +85,8 @@ class GoLiveSetup extends StatelessWidget {
   final GoSetup setup;
   final VoidCallback onNext;
 
-  /// Asks the linked PC for its saved stream keys (phone.streamKeys; the PC asks the streamer first). Null hides
+  /// Asks the linked PC for its saved stream keys (phone.streamKeys: {waiting: true} until the streamer answers the
+  /// PC's pop-up, then {places}). Null hides
   /// Get Keys From My PC: no PC linked, or a PC that can't send them.
   final Future<Map<String, dynamic>> Function()? askPc;
 
@@ -392,7 +393,16 @@ class _FromPcState extends State<_FromPc> {
     setState(() => waiting = true);
     String said;
     try {
-      final got = widget.setup.takeFromPc((await widget.ask())['places'] as List? ?? const []);
+      // the PC asks "Send Your Stream Keys?" and answers {waiting: true} until the streamer picks (Linden: poll every
+      // 2 s; Don't Send or 60 s without an answer = "declined"). Keys are never logged.
+      var answer = await widget.ask();
+      final until = DateTime.now().add(const Duration(seconds: 75));
+      while (answer['waiting'] == true && mounted) {
+        if (DateTime.now().isAfter(until)) throw ApiError('declined', 'Not Sent');
+        await Future<void>.delayed(const Duration(seconds: 2));
+        answer = await widget.ask();
+      }
+      final got = widget.setup.takeFromPc(answer['places'] as List? ?? const []);
       said = got == 0
           ? 'No Twitch, YouTube or Kick Keys on Your PC'
           : got == 1

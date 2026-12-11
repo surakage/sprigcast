@@ -249,11 +249,7 @@ class SprigCastClient {
   }
 
   /// Ask SprigCast to do something; answers its result or throws [ApiError].
-  Future<Map<String, dynamic>> ask(
-    String action, [
-    Map<String, dynamic> data = const {},
-    Duration wait = const Duration(seconds: 15),
-  ]) {
+  Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}]) {
     if (_channel == null || state != Link.connected) {
       return Future.error(ApiError('failed', 'Not connected to SprigCast.'));
     }
@@ -262,7 +258,7 @@ class SprigCastClient {
     _waiting[id] = waiting;
     _send({'id': id, 'do': action, 'data': data});
     return waiting.future.timeout(
-      wait,
+      const Duration(seconds: 15),
       onTimeout: () {
         _waiting.remove(id);
         throw ApiError('failed', 'SprigCast took too long to answer.');

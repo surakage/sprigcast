@@ -142,7 +142,7 @@ class _LiveTabState extends State<LiveTab> {
                 setup: goSetup,
                 onNext: () => openReadyCheck(context, model: m),
                 askPc: connected && m.features.contains('phone.streamKeys')
-                    ? () => m.client.ask('phone.streamKeys', const {}, const Duration(seconds: 75))
+                    ? () => m.client.ask('phone.streamKeys')
                     : null,
               )
             else
