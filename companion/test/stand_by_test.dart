@@ -132,6 +132,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // the place logos load before the picture
+    await tester.runAsync(() async {
+      final at = tester.element(find.byType(Scaffold).first);
+      for (final p in goPlaces) {
+        await precacheImage(AssetImage('assets/brand/${p.id}.png'), at);
+      }
+    });
+    await tester.pump();
     expect(find.byKey(const Key('standByStyles')), findsOneWidget);
     await tester.tap(find.byKey(const Key('standBy-bars')));
     await tester.tap(find.byKey(const Key('standByLine-own')));
