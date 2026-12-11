@@ -107,6 +107,30 @@ void main() {
     expect(chat.on, isFalse);
   });
 
+  test('back in the app after a while, the readers connect again; a short look away changes nothing', () async {
+    var opened = 0;
+    final chat = OwnChat(
+      socket: (_) {
+        opened++;
+        return FakeSocket();
+      },
+      extras: ExtraEmotes(fetch: (_) async => null),
+    )..start({'twitch': 'sloth'});
+    expect(opened, 1);
+    final now = DateTime.now();
+    chat
+      ..wentAway(now.subtract(const Duration(seconds: 5)))
+      ..back(now: now);
+    expect(opened, 1);
+    chat
+      ..wentAway(now.subtract(const Duration(minutes: 16)))
+      ..back(now: now);
+    expect(opened, 2, reason: 'iOS kept the app asleep: the socket may be dead without saying so');
+    chat.back(now: now);
+    expect(opened, 2, reason: 'one wake per time away');
+    chat.stop();
+  });
+
   test('GoSetup keeps each place\'s chat channel for picked places', () {
     FlutterSecureStorage.setMockInitialValues({});
     final s = GoSetup()
