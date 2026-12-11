@@ -493,6 +493,66 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { _ in
         PhoneLog.write("go live: camera back")
       })
+    // everything else that can change a stream, as it happens (no names, numbers or keys)
+    observers.append(
+      center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+        let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+        guard reason == .newDeviceAvailable || reason == .oldDeviceUnavailable || reason == .override else { return }
+        let route = AVAudioSession.sharedInstance().currentRoute
+        let mic = route.inputs.first.map { Self.portWord($0.portType) } ?? "none"
+        let out = route.outputs.first.map { Self.portWord($0.portType) } ?? "none"
+        PhoneLog.write("go live: sound route changed, mic \(mic), sound out \(out)")
+      })
+    observers.append(
+      center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+        let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+        PhoneLog.write(began ? "go live: mic interrupted by iOS (a call, Siri or an alarm)" : "go live: mic interruption over")
+      })
+    observers.append(
+      center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+        PhoneLog.write("go live: app left the screen (camera stops until it's back)")
+      })
+    observers.append(
+      center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+        PhoneLog.write("go live: app back on screen")
+      })
+    observers.append(
+      center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+        PhoneLog.write("go live: iOS says memory is low")
+      })
+    observers.append(
+      center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in
+        PhoneLog.write("go live: phone heat now \(PhoneLiveStream.heatWord())")
+      })
+    observers.append(
+      center.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+        PhoneLog.write("go live: Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
+      })
+    let route = AVAudioSession.sharedInstance().currentRoute
+    PhoneLog.write(
+      "go live: mic \(route.inputs.first.map { Self.portWord($0.portType) } ?? "none"), sound out "
+        + (route.outputs.first.map { Self.portWord($0.portType) } ?? "none"))
+  }
+
+  /// A plain word for an audio port (its kind only, never the device's own name).
+  static func portWord(_ port: AVAudioSession.Port) -> String {
+    switch port {
+    case .builtInMic: return "phone mic"
+    case .builtInSpeaker: return "phone speaker"
+    case .builtInReceiver: return "earpiece"
+    case .headsetMic: return "headset mic"
+    case .headphones: return "headphones"
+    case .bluetoothHFP: return "Bluetooth (call quality)"
+    case .bluetoothA2DP: return "Bluetooth"
+    case .bluetoothLE: return "Bluetooth LE"
+    case .usbAudio: return "USB audio"
+    case .carAudio: return "car"
+    case .airPlay: return "AirPlay"
+    case .HDMI: return "HDMI"
+    case .lineIn: return "line in"
+    case .lineOut: return "line out"
+    default: return "other"
+    }
   }
 
   /// On [queue]: pictures come upright for the way the phone is held (flat or face-down keeps the last way).
