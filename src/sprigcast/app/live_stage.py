@@ -1342,10 +1342,23 @@ class LiveSide(QWidget):
             self.last_stream.setVisible(False)
             return
         level, _line = record.verdict()
-        text = "Last stream: smooth" if level == "good" else "Last stream: bumpy"
-        if record.dropped:
-            text += tr("  ·  {count} drop", count=record.dropped) if record.dropped == 1 else \
-                tr("  ·  {count} drops", count=record.dropped)
+        # A stream with no drops and no reconnects read "bumpy" for a few late frames at Go Live (Maple, build 9
+        # Mac, 2026-12-11): "bumpy" only when it really was (health.verdict "bad"); a few bumps say what they were,
+        # short enough for the Destinations card's narrowest width.
+        def drops(count: int) -> str:
+            return tr("{count} drop", count=count) if count == 1 else tr("{count} drops", count=count)
+
+        if level == "good":
+            text = "Last stream: smooth"
+        elif level == "bad":
+            text = "Last stream: bumpy" + (f"  ·  {drops(record.dropped)}" if record.dropped else "")
+        elif record.dropped:
+            text = f"Last stream: {drops(record.dropped)}"
+        elif record.hitches:
+            text = "Last stream: " + (tr("{count} PC hitch", count=record.hitches) if record.hitches == 1 else
+                                      tr("{count} PC hitches", count=record.hitches))
+        else:
+            text = "Last stream: a few bumps"
         dot = {"good": theme.ACCENT, "warning": theme.WARN}.get(level, theme.BAD)
         self.last_stream.setIcon(_dot_icon(dot, 8))
         self.last_stream.setText(" " + text)

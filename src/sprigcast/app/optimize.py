@@ -625,6 +625,7 @@ def _cpu_cost(ms_720: float, step: tuple[int, int]) -> float:
 
 PROVEN = "upload/proven_kbps"  # QSettings: the upload (bitrates + audio) the last clean stream carried
 PROVEN_MIN_S = 60  # a stream must run this long, untroubled, to count
+CARRIED_CLOSE = 0.8  # a stream that averaged at least this much of its set bitrate proves the set bitrate
 
 
 def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
@@ -644,7 +645,16 @@ def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
             pilot = getattr(getattr(st, "shared", None), "autopilot", None)
         if st.dropped > st.frames * 0.001 or st.reconnects or (pilot is not None and pilot.steps_down):
             return 0
-        total += int(st.bitrate_kbps) + audio_kbps
+        planned = int(st.bitrate_kbps) + audio_kbps
+        # What it really carried: a still "Starting soon" bloom averaged 204 kbps of a 6000 set, and the stream
+        # "proved 6160 kbps fits" (Maple, build 9 Mac, 2026-12-11). Only a stream that came close to what was set
+        # proves that; a lighter one proves what it carried.
+        sent_bytes = getattr(st, "bytes_out", None)
+        if isinstance(sent_bytes, (int, float)) and sent_bytes > 0:
+            carried = int(sent_bytes * 8 / 1000 / seconds)
+            if carried < planned * CARRIED_CLOSE:
+                planned = carried
+        total += planned
     return total
 
 
