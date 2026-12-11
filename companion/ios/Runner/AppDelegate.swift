@@ -261,6 +261,24 @@ enum ShareChannel {
 ///   read  -> the whole log as text ("" when there is none)
 ///   clear -> empties it
 enum LogsChannel {
+  private static var readBytes = 0
+
+  private static func dropFront(_ count: Int, of url: URL) {
+    let fd = open(url.path, O_RDWR)
+    guard fd >= 0 else { return }
+    defer { close(fd) }
+    flock(fd, LOCK_EX)
+    defer { flock(fd, LOCK_UN) }
+    guard let data = try? Data(contentsOf: url) else { return }
+    // If the extension trimmed the log since the read, the front no longer matches: keep everything (resending a
+    // few lines beats losing them).
+    guard count > 0, count <= data.count else { return }
+    let rest = data.suffix(from: data.startIndex + count)
+    ftruncate(fd, 0)
+    lseek(fd, 0, SEEK_SET)
+    _ = rest.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+  }
+
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/logs", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
@@ -270,9 +288,14 @@ enum LogsChannel {
       }
       switch call.method {
       case "read":
-        result((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+        let data = (try? Data(contentsOf: url)) ?? Data()
+        readBytes = data.count
+        result(String(decoding: data, as: UTF8.self))
       case "clear":
-        try? FileManager.default.removeItem(at: url)
+        // Drops only what the last "read" handed over. Lines the extension wrote after that read stay, so a send
+        // (which reads, sends, then clears) never throws away a stream's newest lines.
+        dropFront(readBytes, of: url)
+        readBytes = 0
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
