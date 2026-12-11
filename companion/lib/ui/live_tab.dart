@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import '../golive/live_screens.dart';
+import '../golive/phone_details.dart';
+import '../log.dart';
 import '../golive/phone_live.dart';
 import '../golive/setup.dart';
 import 'my_buttons.dart';
@@ -216,16 +218,19 @@ class _LiveTabState extends State<LiveTab> {
         ],
       ),
     ),
-    // Title, category and tags for Twitch, YouTube and Kick, through the PC's own sign-ins (Linden: details.*)
-    if (connected && m.features.contains('details.edit')) ...[
-      SizedBox(height: gap),
-      CanopyButton(
-        key: const Key('openDetails'),
-        icon: Icons.edit_rounded,
-        label: 'Stream Details',
-        onTap: () => showDetailsSheet(context, m.client.ask),
-      ),
-    ],
+    // Title, category and tags for Twitch, YouTube and Kick (user 2026-12-11: any time, not only in Go Live On
+    // Phone): through the PC's own sign-ins when it can (Linden: details.*), else the phone's own Places sign-ins.
+    SizedBox(height: gap),
+    CanopyButton(
+      key: const Key('openDetails'),
+      icon: Icons.edit_rounded,
+      label: 'Stream Details',
+      onTap: () {
+        final viaPc = connected && m.features.contains('details.edit');
+        PhoneLog.add('details: opened (${viaPc ? 'through the PC' : "with the phone's sign-ins"})');
+        showDetailsSheet(context, viaPc ? m.client.ask : PhoneDetails(goSetup).ask);
+      },
+    ),
   ];
 
   Widget _health() {
