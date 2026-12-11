@@ -52,12 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 16, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 17, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Simulate a clip or a raider's clip from the Preview. Build shows the clip's frame as a sample too, not a plain box, and a new player's sprig is filed in the Plugins folder."}
+          "new": "Cover Place is on the Cover Art card now, and a new player puts the cover art Inside the Corner of the clip."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -77,7 +77,7 @@ TITLE_FADE_S = 0.5
 TITLE_STEPS = 6  # faded copies while it goes
 INSET = 18  # inside the corner: room between the clip's edge and the cover, in the frame's units
 FRAME = {"border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
-         "cover_size": 45, "cover_place": "outside", "title_style": "strip", "title_seconds": 6}  # the clip player's frame settings, for its frame Leaf (swapped whole)
+         "cover_size": 45, "cover_place": "inside", "title_style": "strip", "title_seconds": 6}  # the clip player's frame settings, for its frame Leaf (swapped whole)
 KEEP_COVERS = 60
 H = cards.H
 W = 640
@@ -322,7 +322,7 @@ class ClipPlayerSource(MediaSource):
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
                 "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
                 "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
-                "cover_size": 45, "cover_place": "outside", "raid_clips": True,
+                "cover_size": 45, "cover_place": "inside", "raid_clips": True,
                 "title_style": "strip", "title_seconds": 6,
                 "monitor": True}  # Stream + me: you hear your clips too (user 2026-12-07: "does not play sounds")
     choices = {"cover_at": CORNERS, "cover_place": COVER_PLACES, "title_style": TITLE_STYLES}
@@ -332,12 +332,13 @@ class ClipPlayerSource(MediaSource):
         ("Clips", ("path", "count", "shortest", "longest", "gap", "speed", "raid_clips")),
         ("Playing", ("only_live", "play_on_start", "restart_on_show", "loop", "clear_on_end", "hw_decode")),
         ("Border", ("border_width", "border_color")),
-        ("Cover Art", ("cover_at", "cover_size")),
+        ("Cover Art", ("cover_at", "cover_place", "cover_size")),  # (user 2026-12-10: Cover Place was missed on Title)
         ("Title", ("title_style", "title_seconds")),
     )
     card_switches = {"Border": "border"}
     shows_when = {"border_width": ("border", (True,)), "border_color": ("border", (True,)),
                   "cover_size": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left")),
+                  "cover_place": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left")),
                   "title_seconds": ("title_style", ("strip", "corner", "caption"))}
     units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×", "title_seconds": "s"}
     labels = {"title_style": "Style", "title_seconds": "Show For"}
@@ -522,7 +523,7 @@ def frame_settings(settings: dict[str, Any]) -> dict[str, Any]:
             "border_width": _number(settings, "border_width", 6, 0, 30),
             "cover_at": at if at in dict(CORNERS) else "bottom_right",
             "cover_size": _number(settings, "cover_size", 45, 20, 80),
-            "cover_place": "inside" if settings.get("cover_place") == "inside" else "outside",
+            "cover_place": "outside" if settings.get("cover_place") == "outside" else "inside",
             "title_style": str(settings.get("title_style") or "strip") if str(settings.get("title_style") or "strip")
             in dict(TITLE_STYLES) else "strip",
             "title_seconds": _number(settings, "title_seconds", 6, 2, 60)}
@@ -734,7 +735,7 @@ def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0, title: tu
         clip = QPainterPath()
         clip.addRoundedRect(QRectF(MARGIN, MARGIN, VIDEO_W, VIDEO_H), 12, 12)
         shape = QPainterPath(clip)
-        box = cover_rect(look["cover_at"], look["cover_size"], edge, look.get("cover_place", "outside"))
+        box = cover_rect(look["cover_at"], look["cover_size"], edge, look.get("cover_place", "inside"))
         art = QImage(cover) if (box and cover) else QImage()
         if title is not None and look.get("title_style", "strip") != "off":
             p.save()
