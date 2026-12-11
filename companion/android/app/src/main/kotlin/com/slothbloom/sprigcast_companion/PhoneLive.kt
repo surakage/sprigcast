@@ -212,6 +212,8 @@ object PhoneLive {
         phoneSound = null
         try { noise?.release() } catch (_: Exception) {}
         noise = null
+        try { echo?.release() } catch (_: Exception) {}
+        echo = null
         soundThread?.interrupt()
         soundThread = null
         for (c in listOfNotNull(video, audio)) {
@@ -540,7 +542,8 @@ object PhoneLive {
     private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
     private const val DUCK_UP = 0.00008 // ~250 ms to come back
     private const val GATE_OPEN_RMS = 500.0 // about -36 dBFS after the boost: a voice opens the gate
-    private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
+    private const val GATE_CLOSED = 0.06 // about -24 dB between words, not dead silence
+    private const val CLICK_CREST = 7.0 // peak / average above this = a click or tap, not speech
     private const val GATE_HOLD_NS = 300_000_000L // stays open 0.3 s after the voice
     private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
     private const val GATE_RELEASE = 0.00005 // ~400 ms to close
@@ -557,11 +560,22 @@ object PhoneLive {
         codec.start()
         audio = codec
         val minMono = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        mic = try {
-            AudioRecord(MediaRecorder.AudioSource.CAMCORDER, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minMono, RATE))
+        // The phone's own voice processing first (the call/video-chat path: noise and echo removal tuned for
+        // speech, user 2026-12-10 "i still hear my keyboard"); the plain camcorder mic if a phone refuses it.
+        fun open(source: Int): AudioRecord? = try {
+            AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(minMono, RATE))
                 .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
         } catch (e: Exception) {
-            Log.w(TAG, "no mic: $e"); null
+            Log.w(TAG, "mic source $source refused: $e"); null
+        }
+        mic = open(MediaRecorder.AudioSource.VOICE_COMMUNICATION) ?: open(MediaRecorder.AudioSource.CAMCORDER)
+        mic?.let { m ->
+            Log.i(TAG, "live: mic ${if (m.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "voice processing" else "camcorder"}")
+            try {
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                    echo = android.media.audiofx.AcousticEchoCanceler.create(m.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (_: Exception) {}
         }
         val p = projection
         if (p != null && Build.VERSION.SDK_INT >= 29) {
@@ -604,6 +618,9 @@ object PhoneLive {
     private var gateGain = 0.0
     private var gateOpenNs = 0L
     private var noise: android.media.audiofx.NoiseSuppressor? = null
+    private var echo: android.media.audiofx.AcousticEchoCanceler? = null
+    private var noiseFloor = 200.0 // the room's own level between words (after the boost), learned as it goes
+    private var voicedBlocks = 0
     private var lowCut = LowCut(48_000, 100.0)
     private val micClean = DoubleArray(1024)
 
@@ -671,14 +688,26 @@ object PhoneLive {
             // hum, wind), then a gate that closes on room noise between words and opens at once for the voice.
             val n = if (micOn) gotMic.coerceAtMost(BLOCK) else 0
             var sum = 0.0
+            var top = 0.0
             for (i in 0 until BLOCK) {
                 val x = if (i < n) lowCut.next(micBuf[i].toDouble()) else 0.0
                 micClean[i] = x
                 sum += x * x
+                if (Math.abs(x) > top) top = Math.abs(x)
             }
             val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
             val nowBlock = System.nanoTime()
-            if (rms > GATE_OPEN_RMS) gateOpenNs = nowBlock + GATE_HOLD_NS
+            // The gate opens for speech, not for every sound: louder than the room by ~10 dB, steady rather than a
+            // spike (a key click's peak is many times its average; a voice's is a few), for 2 blocks in a row (~40 ms,
+            // longer than a click). Once open, the voice keeps it open.
+            val gateOpen = nowBlock < gateOpenNs
+            val threshold = max(GATE_OPEN_RMS, noiseFloor * 3.2)
+            val crest = if (rms > 0) top * MIC_GAIN / rms else 99.0
+            val voiced = rms > threshold && (gateOpen || crest < CLICK_CREST)
+            voicedBlocks = if (voiced) voicedBlocks + 1 else 0
+            if (voiced && (gateOpen || voicedBlocks >= 2)) gateOpenNs = nowBlock + GATE_HOLD_NS
+            // the room's level: follows quiet blocks down quickly, creeps up slowly (a fan turning on)
+            if (n > 0 && !voiced) noiseFloor = if (rms < noiseFloor) noiseFloor * 0.8 + rms * 0.2 else noiseFloor * 0.995 + rms * 0.005
             val gateTo = if (nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
             // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
             if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
