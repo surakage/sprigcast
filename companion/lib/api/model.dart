@@ -171,7 +171,7 @@ class CompanionModel extends ChangeNotifier {
   /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
   final Map<String, bool> _pausedSent = {};
   void _sendPaused({bool all = false}) {
-    if (link != Link.connected || !features.contains('phone.status')) return;
+    if (link != Link.connected || !features.contains('source.standBy')) return; // PCs that know `paused` (1736)
     for (final slot in _slots.values) {
       final code = slot.link?.url.pathSegments.lastOrNull;
       if (code == null || code.isEmpty) continue;
@@ -258,7 +258,8 @@ class CompanionModel extends ChangeNotifier {
   /// Battery news for SprigCast (phone.update, Root PR 1605: shown on the phone leaves; feature "phone.status"), while connected to a PC that takes
   /// it. Android tells the app when it changes (no polling); sent at most every 30 s, at once when charging changes.
   void _watchBattery(bool on) {
-    final want = on && features.contains('phone.status');
+    // the PC lists the action itself ("phone.update"); "phone.status" kept for older test builds
+    final want = on && (features.contains('phone.update') || features.contains('phone.status'));
     if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
     _batteryOn = want;
     if (!want) _batteryLater?.cancel();
