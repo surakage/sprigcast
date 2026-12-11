@@ -627,10 +627,13 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   Widget _picture() {
     if (widget.stand != null) return widget.stand!;
     if (live.textureId >= 0) {
+      // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
+      // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
+      // screen it's locked to.
       final child = FittedBox(
-        fit: BoxFit.cover,
+        fit: live.source == 'camera' ? BoxFit.contain : BoxFit.cover,
         clipBehavior: Clip.hardEdge,
-        child: SizedBox(width: 1080, height: 1920, child: Texture(textureId: live.textureId)),
+        child: SizedBox(width: 1920, height: 1080, child: Texture(textureId: live.textureId)),
       );
       if (live.source != 'both') return child;
       // Both: drag the face bubble; on letting go it snaps to the nearest clear corner
