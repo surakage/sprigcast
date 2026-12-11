@@ -356,6 +356,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
     session.addInput(input)
     videoInput = input
+    pickMode(input)
     let video = AVCaptureVideoDataOutput()
     video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     video.alwaysDiscardsLateVideoFrames = true
@@ -377,24 +378,49 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     return nil
   }
 
+  /// After the camera is in the session (inside its configuration): a camera mode at least the stream's size that
+  /// films at the stream's fps. The 720p/1080p presets pick a 30 fps mode, so a 60 fps plan ran at 30 (phone log
+  /// 2026-12-11). Smallest such mode wins (less to scale), unbinned before binned.
+  private func pickMode(_ input: AVCaptureDeviceInput) {
+    let device = input.device
+    let fps = Double(plan.fps)
+    let long = Int32(max(plan.width, plan.height)), short = Int32(min(plan.width, plan.height))
+    func size(_ f: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(f.formatDescription) }
+    func films(_ f: AVCaptureDevice.Format) -> Bool {
+      f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= fps && $0.minFrameRate <= fps }
+    }
+    let best = device.formats.filter { f in
+      let d = size(f)
+      return max(d.width, d.height) >= long && min(d.width, d.height) >= short && films(f)
+    }.min { a, b in
+      let da = size(a), db = size(b)
+      let pa = Int(da.width) * Int(da.height), pb = Int(db.width) * Int(db.height)
+      if pa != pb { return pa < pb }
+      return !a.isVideoBinned && b.isVideoBinned
+    }
+    guard (try? device.lockForConfiguration()) != nil else { return }
+    defer { device.unlockForConfiguration() }
+    let gap = CMTime(value: 1, timescale: CMTimeScale(plan.fps))
+    if let best {
+      session.sessionPreset = .inputPriority
+      device.activeFormat = best
+      device.activeVideoMinFrameDuration = gap
+      device.activeVideoMaxFrameDuration = gap
+      let d = size(best)
+      PhoneLog.write("go live: camera mode \(d.width)x\(d.height) at \(plan.fps) fps")
+    } else if films(device.activeFormat) {
+      device.activeVideoMinFrameDuration = gap
+      device.activeVideoMaxFrameDuration = gap
+    } else {
+      PhoneLog.write("go live: this camera has no mode for \(plan.fps) fps; it runs at its own rate")
+    }
+  }
+
   private func cameraInput(front: Bool) -> AVCaptureDeviceInput? {
     guard
       let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: front ? .front : .back),
       let input = try? AVCaptureDeviceInput(device: device)
     else { return nil }
-    let fps = plan.fps
-    if (try? device.lockForConfiguration()) != nil {
-      if device.activeFormat.videoSupportedFrameRateRanges.contains(where: {
-        $0.maxFrameRate >= Double(fps) && $0.minFrameRate <= Double(fps)
-      }) {
-        let gap = CMTime(value: 1, timescale: CMTimeScale(fps))
-        device.activeVideoMinFrameDuration = gap
-        device.activeVideoMaxFrameDuration = gap
-      } else {
-        PhoneLog.write("go live: this camera mode can't do \(fps) fps; it runs at its own rate")
-      }
-      device.unlockForConfiguration()
-    }
     return input
   }
 
@@ -406,6 +432,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       if self.session.canAddInput(new) {
         self.session.addInput(new)
         self.videoInput = new
+        self.pickMode(new)
         self.front.toggle()
       } else {
         self.session.addInput(old)
