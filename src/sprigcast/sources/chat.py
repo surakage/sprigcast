@@ -343,10 +343,38 @@ def _critter_file(num: int, glimmer: bool) -> Path | None:
     return None
 
 
-def avatar(message: ChatMessage, side: int, ring: tuple, u: float):
-    """Critter Speech: the chatter's walker critter in a circle with their platform's colour round it. Kept small."""
+def _profile_picture(message: ChatMessage):
+    """(user 2026-12-11 "chat does not pull the viewer profile pictures") the chatter's own profile picture as a PIL
+    picture once read (core/avatars.py: Twitch from Helix, YouTube and Kick from what their chat sends), else None:
+    asked for once a chatter a run, on a helper, while the critter stands in."""
+    from sprigcast.core import avatars
+
+    if not (message.user_id or message.user):
+        return None
+    picture = avatars.ready(message)
+    if picture is None:
+        avatars.want(message)
+        return None
+    from PIL import Image
+    from PySide6.QtGui import QImage
+
+    image = picture.convertToFormat(QImage.Format.Format_RGBA8888)
+    return Image.frombuffer("RGBA", (image.width(), image.height()), bytes(image.constBits()), "raw", "RGBA",
+                            image.bytesPerLine(), 1).copy()
+
+
+def avatar(message: ChatMessage, side: int, ring: tuple, u: float, own: bool = True):
+    """Critter Speech: the chatter's profile picture (own, once read) or their walker critter, in a circle with their
+    platform's colour round it. Kept small."""
     from PIL import Image, ImageDraw
 
+    face = _profile_picture(message) if own else None
+    if face is not None:
+        key = ("face", message.platform, (message.user_id or message.user).lower(), side, ring)
+        if key in _AVATARS:
+            _AVATARS.move_to_end(key)
+            return _AVATARS[key]
+        return _ring(face, key, side, ring, u)
     num, glimmer = _walker_num(message)
     key = (num, glimmer, side, ring)
     if key in _AVATARS:
@@ -371,6 +399,28 @@ def avatar(message: ChatMessage, side: int, ring: tuple, u: float):
             out.alpha_composite(layer)
         except OSError:
             log.debug("chat: critter art %s not read", path)
+    return _finish(out, key, side, ring, u)
+
+
+def _ring(face, key, side: int, ring: tuple, u: float):
+    """A profile picture cut to the circle."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    big = side * 3
+    disc = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(disc).ellipse((0, 0, big - 1, big - 1), fill=255)
+    out = Image.new("RGBA", (big, big), (29, 43, 36, 255))
+    out.putalpha(disc)
+    layer = face.convert("RGBA").resize((big, big), Image.LANCZOS)
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), disc))
+    out.alpha_composite(layer)
+    return _finish(out, key, side, ring, u)
+
+
+def _finish(out, key, side: int, ring: tuple, u: float):
+    from PIL import Image, ImageDraw
+
+    big = out.width
     width = max(3, round(2 * u * 3))
     ImageDraw.Draw(out).ellipse((width // 2, width // 2, big - 1 - width // 2, big - 1 - width // 2),
                                 outline=ring, width=width)
@@ -1061,12 +1111,15 @@ class ChatSource(Source):
         version, lines = FEED.version, None
         hide = float(self.settings.get("hide_after", DEFAULTS["hide_after"]) or 0)
         # What decides the picture: the feed, arrived emote pictures, and (when fading) which lines are still young.
-        key = (version, EMOTES.version, int(now // 1) if hide else 0)
+        from sprigcast.core import avatars
+
+        faces = avatars.LANDED[0]  # profile pictures arriving redraw the box too
+        key = (version, EMOTES.version, int(now // 1) if hide else 0, faces)
         if key == self._seen and self._frame is not None:
             return None
         _, lines = FEED.snapshot()
         shown = self._shown_lines(lines, now)
-        visible_key = (version, EMOTES.version, tuple(id(line) for line in shown))
+        visible_key = (version, EMOTES.version, tuple(id(line) for line in shown), faces)
         if visible_key == getattr(self, "_drawn", None) and self._frame is not None:
             self._seen = key
             return None
