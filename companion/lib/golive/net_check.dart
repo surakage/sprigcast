@@ -4,6 +4,7 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel;
 
+import '../log.dart';
 import 'phone_live.dart';
 
 /// 'wifi', 'mobile', 'ethernet', 'none', or '' when the phone didn't say (older iPhone build).
@@ -60,6 +61,9 @@ class NetCheck extends ChangeNotifier {
       network = await _kind();
       mbps = network == 'none' ? null : await _measure();
       if (mbps != null) lastUploadMbps = mbps;
+      PhoneLog.add(
+        'ready check: $network, upload ${mbps == null ? 'not measured' : '${mbps!.toStringAsFixed(1)} Mbps'}',
+      );
     } finally {
       running = false;
       at = DateTime.now();

@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.util.Log
 
 /**
  * What the phone itself says, without timers (all from Android's own callbacks):
@@ -79,7 +78,7 @@ object PhoneWatch {
             saver -> "Battery Saver is on, so sharing is lighter."
             else -> ""
         }
-        Log.i(TAG, "step down $now (hot $hot, saver $saver)")
+        AppLog.i(TAG, "step down $now (hot $hot, saver $saver)")
         onStepDown?.invoke(now, why)
     }
 
@@ -126,7 +125,7 @@ object PhoneWatch {
             )
             wifiCallback = callback
         } catch (e: Exception) {
-            Log.w(TAG, "can't watch Wi-Fi: $e")
+            AppLog.w(TAG, "can't watch Wi-Fi: $e")
         }
     }
 

@@ -20,7 +20,6 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.text.style.StyleSpan
-import android.util.Log
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -137,7 +136,7 @@ object ChatBubble {
         if (on) main.postDelayed({
             if (id == shareId && sharing && !front && !entire && !oneApp) {
                 oneApp = true
-                Log.i(TAG, "the picked app came to the front: a single app, the bubble may show")
+                AppLog.i(TAG, "the picked app came to the front: a single app, the bubble may show")
                 refresh()
             }
         }, 1500)
@@ -153,7 +152,7 @@ object ChatBubble {
                 if (id == shareId && sharing && front && visible && oneApp) {
                     oneApp = false
                     entire = true
-                    Log.i(TAG, "the capture stays visible with this app on top: entire screen, the bubble stays hidden")
+                    AppLog.i(TAG, "the capture stays visible with this app on top: entire screen, the bubble stays hidden")
                     refresh()
                 }
             }, 1000)
@@ -177,7 +176,7 @@ object ChatBubble {
         if (!isVisible && sharing && !oneApp) {
             entire = false
             oneApp = true
-            Log.i(TAG, "the share is a single app: the bubble may show")
+            AppLog.i(TAG, "the share is a single app: the bubble may show")
             refresh()
         }
     }
@@ -275,7 +274,7 @@ object ChatBubble {
             count = badge
             draw()
         } catch (e: Exception) {
-            Log.w(TAG, "can't show the bubble: $e")
+            AppLog.w(TAG, "can't show the bubble: $e")
         }
     }
 
@@ -319,7 +318,7 @@ object ChatBubble {
             cardLines = list
             draw()
         } catch (e: Exception) {
-            Log.w(TAG, "can't show the chat card: $e")
+            AppLog.w(TAG, "can't show the chat card: $e")
         }
     }
 

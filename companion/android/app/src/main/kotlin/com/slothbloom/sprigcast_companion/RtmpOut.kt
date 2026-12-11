@@ -1,6 +1,5 @@
 package com.slothbloom.sprigcast_companion
 
-import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -100,7 +99,7 @@ class RtmpOut(
                 live = false
                 if (!running) break
                 val words = refusal(e)
-                Log.w(TAG, "$name: $e")
+                AppLog.w(TAG, "$name: $e")
                 tries++
                 if (tries > MAX_TRIES || words.startsWith("Wrong")) {
                     say("failed", words)
@@ -292,7 +291,7 @@ class RtmpOut(
                     val values = Amf.read(m.data.toByteArray())
                     if (values.getOrNull(0) == "onStatus") {
                         val code = "${(values.getOrNull(3) as? Map<*, *>)?.get("code")}"
-                        Log.i(TAG, "$name: $code")
+                        AppLog.i(TAG, "$name: $code")
                         if (code.contains("Unpublish") || code.contains("Denied")) s.close()
                     }
                 }

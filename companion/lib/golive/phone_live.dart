@@ -341,6 +341,7 @@ class PhoneLive extends ChangeNotifier {
       case 'place':
         final name = '${e['name']}';
         final p = places.putIfAbsent(name, () => PlaceNow(name));
+        if (p.state != '${e['state']}') PhoneLog.add('go live: $name ${e['state']} (${e['words'] ?? ''})');
         p.state = '${e['state']}';
         p.words = '${e['words'] ?? p.state}';
       case 'stats':
@@ -358,9 +359,11 @@ class PhoneLive extends ChangeNotifier {
         }
       case 'stepdown':
         targetKbps = (e['kbps'] as num?)?.toInt() ?? targetKbps;
+        PhoneLog.add('go live: stepped down to $targetKbps kbps (${e['why'] ?? 'slow upload'})');
         _say('Lowered to ${(targetKbps / 1000).toStringAsFixed(1)} Mbps Until It Recovers');
       case 'ended':
         endedWhy = e['why'] as String?;
+        PhoneLog.add('go live: ended by the phone: ${endedWhy ?? 'no reason given'}');
         _finish(Map<String, dynamic>.from(e)..remove('type'));
     }
     notifyListeners();
@@ -435,6 +438,11 @@ class PhoneLive extends ChangeNotifier {
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
         if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
       }
+      PhoneLog.add(
+        'go live: start ${setup.source} ${setup.quality} ${upright ? 'upright' : 'sideways'}, '
+        'places ${setup.picked.map((p) => p.id).join(', ')}, mic ${muted ? 'off' : 'on'}, '
+        'stand by ${setup.standByStyle} line ${setup.standByLine}',
+      );
       final youtube = await _youtubeReady(setup);
       places
         ..clear()
@@ -503,6 +511,7 @@ class PhoneLive extends ChangeNotifier {
   /// End the stream (Hold to End).
   Future<void> stop() async {
     if (!live) return;
+    PhoneLog.add('go live: Hold to End after $seconds s');
     Map<String, dynamic> s = {};
     try {
       s = await _ch.invokeMapMethod<String, dynamic>('stop') ?? {};
@@ -512,6 +521,7 @@ class PhoneLive extends ChangeNotifier {
 
   void _finish(Map<String, dynamic> s) {
     if (!live) return;
+    PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
     paused = false;
     textureId = -1;
@@ -526,6 +536,7 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> setMuted(bool on) async {
     muted = on;
+    PhoneLog.add('go live: mic ${on ? 'off' : 'on'}');
     if (on) micLevel.value = 0;
     tell(on ? 'Mic Off' : 'Mic On');
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
@@ -535,6 +546,11 @@ class PhoneLive extends ChangeNotifier {
   /// camera so they do not show something private but still can talk"). Coming back draws the next card ahead.
   Future<void> pause(bool on) async {
     paused = on;
+    PhoneLog.add(
+      on
+          ? 'go live: camera paused, stand by card shown (${cardStyle.isEmpty ? 'not drawn yet' : cardStyle})'
+          : 'go live: camera back, stand by card hidden',
+    );
     if (on && _carding != null) await _carding; // the card is drawn at start; only a just-changed pick waits
     await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
     if (!on) unawaited(readyStandBy());
@@ -573,6 +589,7 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> flip() async {
     front = !front;
+    PhoneLog.add('go live: ${front ? 'front' : 'back'} camera');
     tell(front ? 'Front Camera' : 'Back Camera');
     await _ch.invokeMethod('flip').catchError((_) => null);
   }

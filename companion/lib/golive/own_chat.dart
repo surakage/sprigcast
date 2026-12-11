@@ -47,6 +47,10 @@ class OwnChat extends ChangeNotifier {
   final List<_Reader> _readers = [];
   bool get on => _readers.isNotEmpty;
 
+  /// Messages per place since the last minute's log line (counts only, never names or words).
+  final Map<String, int> _count = {};
+  Timer? _minute;
+
   /// Read these places ({'twitch': login, 'kick': slug, 'youtube': 'channel/UC…' or '@handle'}).
   void start(Map<String, String> names) {
     stop();
@@ -63,11 +67,20 @@ class OwnChat extends ChangeNotifier {
       reading[e.key] = 'connecting';
       r.go();
     }
-    if (_readers.isNotEmpty) PhoneLog.add('own chat: reading ${_readers.map((r) => r.place).join(', ')}');
+    if (_readers.isNotEmpty) {
+      PhoneLog.add('own chat: reading ${_readers.map((r) => r.place).join(', ')}');
+      _count.clear();
+      _minute = Timer.periodic(const Duration(minutes: 1), (_) {
+        PhoneLog.add('own chat: last minute ${_readers.map((r) => '${r.place} ${_count[r.place] ?? 0}').join(', ')}');
+        _count.clear();
+      });
+    }
     notifyListeners();
   }
 
   void stop() {
+    _minute?.cancel();
+    _minute = null;
     for (final r in _readers) {
       r.stop();
     }
@@ -85,6 +98,7 @@ class OwnChat extends ChangeNotifier {
   void _add(ChatLine l) {
     if (l.id.isNotEmpty && lines.any((o) => o.platform == l.platform && o.id == l.id)) return;
     lines.add(l);
+    _count[l.platform] = (_count[l.platform] ?? 0) + 1;
     if (lines.length > keep) lines.removeRange(0, lines.length - keep);
     notifyListeners();
   }
@@ -96,6 +110,7 @@ class OwnChat extends ChangeNotifier {
 
   void _state(String place, String words) {
     if (reading[place] == words) return;
+    PhoneLog.add('own chat: $place $words');
     reading[place] = words;
     notifyListeners();
   }
