@@ -697,23 +697,19 @@ def _stripe(p, shape, x: float, y: float, h: float, accent: str) -> None:
 SMALL_LEAST = 0.7  # a long small line steps down to this share of its size before it's cut with "…"
 
 
-def _fit_small(text: str, font, room: float, least: float | None = None):
-    """(line, font, metrics): the small line at its size, or smaller (to SMALL_LEAST of it, 14 px at least, or to
-    `least` px when given) until it fits `room`; cut with "…" only past that."""
+def _fit_small(text: str, font, room: float):
+    """(line, font, metrics): the small line at its size, or smaller (to SMALL_LEAST of it, 14 px at least) until it
+    fits `room`; cut with "…" only past that."""
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QFontMetricsF
 
     font = type(font)(font)
     m = QFontMetricsF(font)
-    if least is None:
-        least = max(14, round(font.pixelSize() * SMALL_LEAST)) if font.pixelSize() > 0 else 0
+    least = max(14, round(font.pixelSize() * SMALL_LEAST)) if font.pixelSize() > 0 else 0
     while m.horizontalAdvance(text) > room and font.pixelSize() > least:
         font.setPixelSize(font.pixelSize() - 1)
         m = QFontMetricsF(font)
     return m.elidedText(text, Qt.TextElideMode.ElideRight, room), font, m
-
-
-fit_small = _fit_small  # for plugins that draw their own lines (Goal Tracker)
 
 
 def paint(width: int, words: Words, text_colour: str | None = None, card_colour: str | None = None,

@@ -1739,6 +1739,10 @@ class SettingsDialog(CardDialog):
                 row = self._card_row(key, defaults, settings)
                 if row is None:
                     continue
+                few = dict.get(self.fields, key)
+                if self._few_words(key) and isinstance(few, QComboBox):  # (user 2026-12-10 "the gap too wide")
+                    few.setStyleSheet(few.styleSheet().replace(BOLD_COMBO, ""))  # like the snug ones sharing a line
+                    snug_combo(few)
                 box.addWidget(row)
                 self.rows[key] = row
             self._small_line(box, small, units)
@@ -1914,9 +1918,14 @@ class SettingsDialog(CardDialog):
     def _short_choice(self, key: str) -> bool:
         """A fixed list of a few short words (Speed, Quality, Corner): a snug drop-down that shares a line. Lists
         made from the garden (sources, blooms, rewards) keep the whole width: their names can be long."""
+        if key in self.shows_when:  # one shown or hidden alone keeps its own line (snug there: _few_words)
+            return False
+        return self._few_words(key)
+
+    def _few_words(self, key: str) -> bool:
+        """A fixed list of a few short words."""
         options = self.choices.get(key)
-        if (options is None or callable(options) or key in self.secrets or key in self.follows
-                or key in self.shows_when):  # one shown or hidden alone keeps its own line
+        if options is None or callable(options) or key in self.secrets or key in self.follows:
             return False
         try:
             words = [str(label) for _, label in options]

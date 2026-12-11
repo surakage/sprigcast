@@ -75,9 +75,9 @@ class KeySignIn {
     if (_got?.isCompleted == false) _got!.completeError(SignInProblem('Sign-in stopped.'));
   }
 
-  Future<Fetched> fetch(String place) => switch (place) {
+  Future<Fetched> fetch(String place, {String? saved}) => switch (place) {
     'twitch' => twitch(),
-    'youtube' => youtube(),
+    'youtube' => youtube(saved: saved),
     'kick' => kick(),
     _ => Future.error(SignInProblem('No sign-in for this place. Paste the key instead.')),
   };
@@ -290,7 +290,7 @@ class KeySignIn {
     return token;
   }
 
-  Future<Fetched> youtube() async {
+  Future<Fetched> youtube({String? saved}) async {
     final (code, redirect, verifier) = await _loopback(
       who: 'Google',
       page: (redirect, challenge, state) => Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
@@ -324,23 +324,43 @@ class KeySignIn {
       final title = (s['snippet'] as Map?)?['title'];
       return reusable == true && kind == 'rtmp' && title != 'SprigCast Vertical';
     }).toList();
-    String keyOf(Map s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}';
-    final found = items.map(keyOf).where((k) => k.isNotEmpty).firstOrNull;
-    if (found != null) return (key: found, server: null, account: 'YouTube');
-    final made = await _send(
-      'POST',
-      Uri.parse('$api/liveStreams?part=snippet,cdn,contentDetails'),
-      token: token,
-      json: {
-        'snippet': {'title': 'SprigCast'},
-        'cdn': {'frameRate': 'variable', 'ingestionType': 'rtmp', 'resolution': 'variable'},
-        'contentDetails': {'isReusable': true},
-      },
-      who: 'YouTube',
+    // Only a key a YouTube stream is waiting on shows up (user 2026-12-10: the first key wasn't the one Studio uses,
+    // so YouTube stayed off air). Same pick as the PC (output/service_signin.pick_youtube_key): the waiting streams'
+    // keys come from the live, then upcoming, then the Stream-now broadcasts.
+    final waiting = <String>[];
+    for (final q in [
+      'broadcastStatus=active&broadcastType=all',
+      'broadcastStatus=upcoming&broadcastType=all',
+      'broadcastType=persistent&mine=true',
+    ]) {
+      final r = await _send(
+        'GET',
+        Uri.parse('$api/liveBroadcasts?part=id,snippet,contentDetails&$q&maxResults=50'),
+        token: token,
+        who: 'YouTube',
+      );
+      final bs = (r['items'] as List? ?? const []).whereType<Map>().toList()
+        ..sort(
+          (a, b) => '${(a['snippet'] as Map?)?['scheduledStartTime'] ?? '9999'}'.compareTo(
+            '${(b['snippet'] as Map?)?['scheduledStartTime'] ?? '9999'}',
+          ),
+        );
+      waiting.addAll(
+        bs.map((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}').where((i) => i.isNotEmpty),
+      );
+    }
+    // which channel this is (Google's account picker can hand over a brand channel instead of the personal one)
+    final ch = await _send('GET', Uri.parse('$api/channels?part=snippet&mine=true'), token: token, who: 'YouTube');
+    final channel =
+        '${(((ch['items'] as List?)?.whereType<Map>().firstOrNull)?['snippet'] as Map?)?['title'] ?? 'YouTube'}';
+    final all = (list['items'] as List? ?? const []).whereType<Map>().toList();
+    final picked = pickYoutubeKey(items.isEmpty ? all : items, saved: saved, waiting: waiting);
+    if (picked.isNotEmpty) return (key: picked, server: null, account: channel);
+    // never a new key behind the streamer's back (user 2026-12-10: the key it pulled was in none of their lists)
+    throw SignInProblem(
+      'The YouTube channel "$channel" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, '
+      'then try again. Signed in to the wrong channel? Sign in again and pick the other one.',
     );
-    final key = keyOf(made);
-    if (key.isEmpty) throw SignInProblem("YouTube didn't make a stream key: ${_said(made)}.");
-    return (key: key, server: null, account: 'YouTube');
   }
 
   Future<Fetched> kick() async {
@@ -368,4 +388,20 @@ class KeySignIn {
     final url = '${stream['url'] ?? ''}';
     return (key: key, server: url.isEmpty ? null : url, account: '${channel['slug'] ?? 'Kick'}');
   }
+}
+
+/// Which of the channel's YouTube stream keys to send to (the PC's pick_youtube_key): the saved key while a stream
+/// waits on it; else the first key a stream waits on ([waiting]: bound stream ids, live and soonest first); else the
+/// saved key while the channel still has it; else the first. '' when the channel has none.
+String pickYoutubeKey(List<Map> streams, {String? saved, List<String> waiting = const []}) {
+  String key(Map s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}';
+  final keys = streams.where((s) => key(s).isNotEmpty).toList();
+  final mine = keys.where((s) => saved != null && saved.isNotEmpty && key(s) == saved).firstOrNull;
+  if (mine != null && waiting.contains('${mine['id']}')) return saved!;
+  for (final id in waiting) {
+    final bound = keys.where((s) => '${s['id']}' == id).firstOrNull;
+    if (bound != null) return key(bound);
+  }
+  if (mine != null) return saved!;
+  return keys.isEmpty ? '' : key(keys.first);
 }
