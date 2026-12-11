@@ -110,9 +110,8 @@ final class PhoneLiveStream {
   /// the tall box (user test 2026-12-10). The stream keeps the shape the phone had at the start; turns fit inside.
   static let followTurns = false
   private var metaShaped = true  // Screen used to take the phone's shape at the first picture; now a set shape
-  /// The stream's shape (user 2026-12-11, same as Android): Camera is always tall, Screen always wide. A tall phone
-  /// screen fits inside the wide stream with bars on the sides, never squeezed or cut; a camera held sideways fits
-  /// inside the tall one the same way. Told to the places before publishing, so every player sizes it right from the start.
+  /// The stream's shape (user 2026-12-11): always a wide box, for Camera and Screen. Whatever way the phone is held,
+  /// the whole picture fits inside it (soft blurred sides around a tall one), never squeezed or cut. Told to the places before publishing, so every player sizes it right from the start.
   let size: CGSize
 
   init(plan: PhoneLivePlan, kind: String) {
@@ -120,15 +119,13 @@ final class PhoneLiveStream {
     self.kind = kind
     kbps = plan.kbps
     let long = max(plan.width, plan.height) & ~1, short = min(plan.width, plan.height) & ~1
-    size = kind == "screen" ? CGSize(width: long, height: short) : CGSize(width: short, height: long)
+    size = CGSize(width: long, height: short)  // always wide (user 2026-12-11 "yes do that too": Camera as well)
     video = VideoEncoder(
       longSide: CGFloat(long), bitrate: plan.kbps * 1000, hevc: false, fps: plan.fps, canvas: size)
     muted = !plan.mic
     audio.micOn = plan.mic
-    if kind == "screen" {
-      video.neverCrop = true
-      video.blurBars = true  // soft blurred sides around an upright screen, not black bars
-    }
+    video.neverCrop = true  // the whole picture always shows
+    video.blurBars = true  // soft blurred sides around a tall picture, not black bars
     audio.gateOn = true
     audio.voiceFirst = kind == "screen"  // voice on top of the phone's own sound
     audio.cleanMic = kind == "screen"  // the extension's mic has no iOS voice clean-up
