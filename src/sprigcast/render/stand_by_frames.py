@@ -50,6 +50,18 @@ def picture(style: str, line: str, w: int, h: int) -> np.ndarray:
     return np.ascontiguousarray(rows[:, :width * 4].reshape(height, width, 4))
 
 
+def look(settings: dict[str, Any]) -> tuple[str, str]:
+    """(style, line) shown now: Bramble's stand_by.shown when there (Surprise Me picks the look each time it goes
+    on), else the settings as they are."""
+    from sprigcast.core import stand_by
+
+    shown = getattr(stand_by, "shown", None)
+    if shown is not None:
+        style, line = shown(settings)
+        return str(style), str(line or "")
+    return str(settings.get("stand_by_style") or "bars"), str(settings.get("stand_by_line") or "")
+
+
 class Cards:
     """Which leaves show their card, and which card each was last sent (so it's sent once)."""
 
@@ -61,8 +73,7 @@ class Cards:
 
     def frame(self, source_id: str, settings: dict[str, Any], box: tuple[int, int]) -> np.ndarray | None:
         """The card to send now, or None when the one sent is still right."""
-        style = str(settings.get("stand_by_style") or "bars")
-        line = str(settings.get("stand_by_line") or "")
+        style, line = look(settings)
         w, h = card_size(*box)
         key = (style, line, w, h)
         if self._sent.get(source_id) == key:
