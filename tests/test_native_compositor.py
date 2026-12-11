@@ -360,6 +360,21 @@ def test_the_engines_frame_loop_draws_like_todays_compositor(case, tmp_path):
 
 
 @needs_engine
+def test_the_engines_first_device_has_its_shaders_made_ready(caplog):
+    """Every device the frame thread makes is warmed (a tiny bloom of each texture kind drawn once), its first one
+    too: until build 9 only a device made again after a fault was, and a Mac's first bloom took 633 ms."""
+    caplog.set_level("INFO", logger="sprigcast.native")
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and "shaders made ready" not in caplog.text:
+            sprigcore.drain_log()
+            time.sleep(0.05)
+        assert eng.stats()["running"]
+    if sys.platform != "win32":  # (Direct3D warms its shaders on its own thread, said in its own words)
+        assert "the graphics card's shaders made ready in" in caplog.text
+
+
+@needs_engine
 def test_the_engine_rebuilds_after_faults_and_its_kept_pictures_come_back(device):
     pic = nc.picture(16, 16)
     scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="top_left")])
