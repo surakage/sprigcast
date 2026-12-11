@@ -117,6 +117,8 @@ final class PhoneLiveStream {
     muted = !plan.mic
     audio.micOn = plan.mic
     if kind == "screen" { video.neverCrop = true }
+    audio.gateOn = true
+    audio.gateMain = kind == "camera"  // Camera's main sound is the mic; Screen's is the phone's own (not gated)
   }
 
   /// Starts every place. False when none could be set up (bad server address).
