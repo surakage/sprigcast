@@ -12,6 +12,7 @@
 import CoreImage
 import CoreMedia
 import Foundation
+import Network
 import UIKit
 
 /// What Dart's "start" asked for. The Screen mode hands it to the extension through the App Group.
@@ -164,6 +165,8 @@ final class PhoneLiveStream {
     video.onSample = { [weak self] sample in self?.packVideo(sample) }
     audio.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
     outs.forEach { $0.start() }
+    watchNetwork()
+    ShareLog.write("go live: heat \(Self.heatWord()), Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
     readBattery()
     let t = DispatchSource.makeTimerSource(queue: work)
     t.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
@@ -183,6 +186,8 @@ final class PhoneLiveStream {
     timer = nil
     outs.forEach { $0.stop() }
     work.async { self.video.close() }
+    path?.cancel()
+    path = nil
     ShareLog.write("go live: stopped")
     return summary()
   }
@@ -460,9 +465,15 @@ final class PhoneLiveStream {
       "heat": heat, "battery": battery, "places": places,
     ])
     if tick % 200 == 0 {
+      // mic: loudest sample in these 10 s (dBFS; "muted" / "no sound" so a silent stream shows up in the log)
+      let peak = audio.peak
+      audio.peak = 0
+      let mic = muted ? "muted" : peak > 0.0001 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "no sound"
       ShareLog.write(
-        "go live: \(placeKbps) kbps each, \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
-          + String(format: "memory %.0f MB", DirectStream.footprintMB()))
+        "go live: \(placeKbps) kbps each (aim \(kbps)), \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
+          + String(format: "memory %.0f MB", DirectStream.footprintMB())
+          + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
+          + (paused ? ", paused" : ""))
     }
   }
 
@@ -486,6 +497,37 @@ final class PhoneLiveStream {
 
   /// iOS doesn't tell apps the phone's temperature, only how hot it is in four steps: these are rough degrees
   /// for the live screen's heat line (41 and up = iOS says "serious": time to step down).
+  static func heatWord() -> String {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return "normal"
+    case .fair: return "warm"
+    case .serious: return "hot"
+    case .critical: return "very hot"
+    @unknown default: return "?"
+    }
+  }
+
+  // The network under the stream: a switch (Wi-Fi <-> mobile, or lost) is logged as it happens.
+  private var path: NWPathMonitor?
+  private var lastNet = ""
+
+  private func watchNetwork() {
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { [weak self] p in
+      let kind =
+        p.status != .satisfied ? "none"
+        : p.usesInterfaceType(.wifi) ? "Wi-Fi"
+        : p.usesInterfaceType(.cellular) ? "mobile data"
+        : p.usesInterfaceType(.wiredEthernet) ? "cable" : "other"
+      let words = kind + (p.isConstrained ? " (Low Data Mode)" : "") + (p.isExpensive && kind != "mobile data" ? " (hotspot)" : "")
+      guard let self, words != self.lastNet else { return }
+      ShareLog.write(self.lastNet.isEmpty ? "go live: network \(words)" : "go live: network changed to \(words)")
+      self.lastNet = words
+    }
+    monitor.start(queue: net)
+    path = monitor
+  }
+
   static func heatC() -> Double {
     switch ProcessInfo.processInfo.thermalState {
     case .nominal: return 30
