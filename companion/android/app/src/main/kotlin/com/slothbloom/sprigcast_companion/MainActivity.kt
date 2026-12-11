@@ -264,6 +264,28 @@ class MainActivity : FlutterActivity() {
                         requestPermissions(missing.toTypedArray(), ASK_LIVE)
                     }
                 }
+                // Screen/Both: the service with the camera and mic BEFORE Android's share picker, while the app is in
+                // front. "A single app" jumps to that app at once, and Android refuses a camera or mic service
+                // started from behind (S25 2026-12-11: "Starting FGS with type microphone ... requires ...").
+                "prestart" -> {
+                    val source = call.argument<String>("source") ?: "camera"
+                    val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    val cam = source != "screen" && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (!mic && !cam) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    ShareService.withScreen = false
+                    ShareService.withCamera = cam
+                    ShareService.withMic = mic
+                    ShareService.title = "Live From Your Phone"
+                    ShareService.line = "Starting…"
+                    ShareService.sound = false
+                    ShareService.start(applicationContext) { ok ->
+                        AppLog.i("SprigCastLive", "live: service ready before the share picker: $ok")
+                        result.success(ok)
+                    }
+                }
                 "start" -> {
                     val source = call.argument<String>("source") ?: "camera"
                     val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
