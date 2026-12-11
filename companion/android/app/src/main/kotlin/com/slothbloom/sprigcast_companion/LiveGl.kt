@@ -311,9 +311,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             if (released) return
             val now = System.nanoTime()
             val gap = 1_000_000_000L / fps
-            if (encoder != EGL14.EGL_NO_SURFACE && now - lastDrawNs > gap * 2 &&
-                (screen?.fresh == true || camera?.fresh == true || paused)
-            ) {
+            // sent even before the first screen frame (a dark picture), so the place never sees a silent link
+            if (encoder != EGL14.EGL_NO_SURFACE && now - lastDrawNs > gap * 2) {
                 try {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     lastDrawNs = now
@@ -553,7 +552,12 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             }
         }
         if (!done.await(3, TimeUnit.SECONDS)) {
-            if (!quietWhenStopping) throw IllegalStateException("drawing didn't answer")
+            if (!quietWhenStopping) {
+                // never crash the app over it (S25 2026-12-11 closed on coming back during Both); the GL thread
+                // carries on with the job when it frees up
+                AppLog.w(TAG, "drawing didn't answer within 3 s; carrying on")
+                return
+            }
             AppLog.w(TAG, "drawing didn't answer within 3 s while stopping; letting it go")
             released = true
             thread.quitSafely()
