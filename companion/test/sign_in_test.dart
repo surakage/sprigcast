@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/phone_details.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/sign_in.dart';
@@ -152,6 +153,23 @@ void main() {
       expect(made['status'], {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': true});
       expect((made['contentDetails'] as Map)['latencyPreference'], 'low');
       expect((made['contentDetails'] as Map)['enableDvr'], false);
+    });
+
+    test('Stream Details Save changes a waiting stream now and never makes one', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      for (final (bound, now) in [
+        (['s1'], true),
+        (<String>[], false),
+      ]) {
+        final yt = FakeYoutube((m, u, j) => channel(m, u, j, bound: bound));
+        final setup = GoSetup()..saveKey('youtube', 'aaaa-bbbb-cccc-dddd', null);
+        setup.keepYoutubeSignIn('r');
+        final d = PhoneDetails(setup, signIn: () => yt);
+        final got = await d.ask('details.set', {'platform': 'youtube', 'title': 'From my phone'});
+        expect(yt.asked.where((a) => a.startsWith('POST liveBroadcasts')), isEmpty);
+        expect(yt.asked.any((a) => a.startsWith('PUT liveBroadcasts?part=snippet')), now);
+        expect('${got['note']}', now ? contains('waiting YouTube stream') : contains('when you go live'));
+      }
     });
 
     test('a typed title wins', () async {

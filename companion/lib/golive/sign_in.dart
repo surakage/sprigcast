@@ -531,7 +531,8 @@ class KeySignIn {
   /// Go Live, YouTube: makes sure a YouTube stream waits on [key], so YouTube goes live without Studio open. A live,
   /// upcoming or Stream-now broadcast already on the key: 'waiting'. Else, like the PC's Stream Details save
   /// (output/stream_details._youtube_save): a new broadcast (title: [title], else your last stream's, else "Live";
-  /// [privacy]; auto start and stop) bound to the key's stream: 'made'. Throws [SignInProblem].
+  /// [privacy]; auto start and stop) bound to the key's stream: 'made'. With [make] false (Stream Details Save) a
+  /// waiting stream takes the details and nothing is made: 'none'. Throws [SignInProblem].
   Future<String> youtubeReady({
     required String refresh,
     required String key,
@@ -543,6 +544,7 @@ class KeySignIn {
     bool? madeForKids,
     String? latency,
     bool? dvr,
+    bool make = true,
   }) async {
     final r = await send(
       'POST',
@@ -673,6 +675,7 @@ class KeySignIn {
       await video('${waiting['id']}');
       return 'waiting';
     }
+    if (!make) return 'none'; // Stream Details Save: change a waiting stream only, never make one
     var name = title.trim();
     if (name.isEmpty) {
       try {
