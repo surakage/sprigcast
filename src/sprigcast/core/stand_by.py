@@ -17,8 +17,18 @@ from __future__ import annotations
 
 import random
 
-STYLES = ("bars", "dark", "light")
-STYLE_NAMES = {"bars": "Color Bars", "dark": "Canopy Dark", "light": "Canopy Light"}
+STYLES = ("bars", "dark", "light", "static", "loading", "construction", "paused", "coffee")
+STYLE_NAMES = {"bars": "Color Bars", "dark": "Canopy Dark", "light": "Canopy Light", "static": "TV Static",
+               "loading": "Stuck Loading", "construction": "Under Construction", "paused": "Game Paused",
+               "coffee": "Coffee Break"}
+SURPRISE = "random"  # stand_by_style "random": a different style each time Stand By goes on (pick_style)
+# Each style's own words (title lines wide, title lines tall, subtitle): the same joke, told its own way
+WORDS = {
+    "loading": (["LOADING... 99%"], ["LOADING...", "99%"], "Please Stand By"),
+    "construction": (["UNDER CONSTRUCTION"], ["UNDER", "CONSTRUCTION"], "Please Stand By"),
+    "paused": (["GAME PAUSED"], ["GAME", "PAUSED"], "Press Start to Continue"),
+    "coffee": (["BRB: COFFEE"], ["BRB:", "COFFEE"], "Please Stand By"),
+}
 TITLE = "PLEASE STAND BY"
 SUBTITLE = "Technical Difficulties"
 JOKES = (
@@ -32,6 +42,11 @@ JOKES = (
     "Camera is buffering its feelings.",
     "BRB, untangling cables.",
     "Paused for snack reasons.",
+    "The camera is shy right now.",
+    "Plot twist incoming. Please hold.",
+    "Our intern unplugged something.",
+    "Reticulating splines...",
+    "Still talking, just not showing. Trust us.",
 )
 LINE_MOST = 60  # letters in a streamer's own line (it is fitted, never cut, but stays one line)
 
@@ -42,6 +57,21 @@ STRIP = ("#00214c", "#ffffff", "#32006a", "#131313", "#090909", "#131313", "#1d1
 _PAINTED: dict[tuple, object] = {}  # (style, line, w, h) -> QImage
 MOST_KEPT = 12
 _LAST_JOKE: list[str] = []
+
+
+def pick_style(chosen: str, last: str = "") -> str:
+    """The style to show: the chosen one, or for Surprise Me a random one (never the last one again)."""
+    if chosen in STYLES:
+        return chosen
+    return random.choice([s for s in STYLES if s != last])
+
+
+def shown(settings: dict) -> tuple[str, str]:
+    """(style, line) to paint for a leaf's settings: Surprise Me's pick of this time (stand_by_look) or the chosen
+    style, and the line picked when Stand By went on."""
+    chosen = str(settings.get("stand_by_style") or "bars")
+    style = settings.get("stand_by_look") if chosen == SURPRISE else chosen
+    return (style if style in STYLES else "bars"), str(settings.get("stand_by_line") or "")
 
 
 def next_joke() -> str:
@@ -80,11 +110,13 @@ def _draw(style: str, line: str, w: int, h: int):
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
     try:
-        if style == "bars":
-            band, colours = _bars(p, w, h)
+        drawer = {"bars": _bars, "static": _static, "loading": _loading, "construction": _construction,
+                  "paused": _paused, "coffee": _coffee}.get(style)
+        if drawer is not None:
+            band, colours = drawer(p, w, h)
         else:
             band, colours = _canopy(p, w, h, style == "dark")
-        _words(p, w, h, band, colours, line)
+        _words(p, w, h, band, colours, line, style)
     finally:
         p.end()
     return image
@@ -265,7 +297,7 @@ def _joke_lines(line, px, room):
     return [" ".join(words[:best]), " ".join(words[best:])]
 
 
-def _words(p, w, h, band, colours, line):
+def _words(p, w, h, band, colours, line, style="bars"):
     """PLEASE STAND BY (two lines on a tall card), Technical Difficulties and the joke line, centered in band."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF
@@ -273,11 +305,12 @@ def _words(p, w, h, band, colours, line):
     accent, fg, bg = colours
     top, bottom = band
     tall = h > w
-    base = w * 0.13 if tall else h * (0.065 if accent == "#ffd640" else 0.085)
+    base = w * 0.13 if tall else h * (0.065 if style in ("bars", "static") else 0.085)
     room = w * 0.86
-    titles = ["PLEASE", "STAND BY"] if tall else [TITLE]
+    wide_titles, tall_titles, subtitle = WORDS.get(style, ([TITLE], ["PLEASE", "STAND BY"], SUBTITLE))
+    titles = tall_titles if tall else wide_titles
     f1 = _fit(titles, "press start 2p", 400, base, room)
-    f2 = _fit([SUBTITLE], "Nunito", 800, base * (0.75 if tall else 0.95), room)
+    f2 = _fit([subtitle], "Nunito", 800, base * (0.75 if tall else 0.95), room)
     lines = _joke_lines(line, max(12.0, base * 0.5), room)
     f3 = _fit(lines, "Nunito", 600, max(12.0, base * 0.5), room) if line else None
     m1, m2 = QFontMetricsF(f1), QFontMetricsF(f2)
@@ -295,7 +328,7 @@ def _words(p, w, h, band, colours, line):
     y += gap - m1.height() * 0.4
     p.setPen(QColor(fg))
     p.setFont(f2)
-    p.drawText(QRectF(0, y, w, m2.height()), centre, SUBTITLE)
+    p.drawText(QRectF(0, y, w, m2.height()), centre, subtitle)
     y += m2.height() + gap / 2
     if f3 is not None:
         a, b = QColor(fg), QColor(bg)
@@ -305,3 +338,151 @@ def _words(p, w, h, band, colours, line):
         for text in lines:
             p.drawText(QRectF(0, y, w, QFontMetricsF(f3).height()), centre, text)
             y += QFontMetricsF(f3).height()
+
+
+def _plain(p, w, h, colour):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor
+
+    p.fillRect(QRectF(0, 0, w, h), QColor(colour))
+
+
+def _static(p, w, h):
+    """TV snow (a still, seeded: the same every time) with a black band for the words."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor
+
+    _plain(p, w, h, "#202020")
+    noise = random.Random(11)
+    cell = max(4, round(min(w, h) / 90))
+    for y in range(0, h, cell):
+        shade_row = noise.randint(-20, 20)  # a few brighter rolling lines
+        for x in range(0, w, cell):
+            v = max(0, min(255, noise.randint(30, 230) + shade_row))
+            p.fillRect(QRectF(x, y, cell, cell), QColor(v, v, v))
+    tall = h > w
+    top, bottom = (h * 0.34, h * 0.70) if tall else (h * 0.30, h * 0.72)
+    p.fillRect(QRectF(0, top, w, bottom - top), QColor(10, 10, 12, 235))
+    return (top, bottom), ("#ffd640", "#ffffff", "#0e0e10")
+
+
+def _loading(p, w, h):
+    """A loading bar stuck at 99% and a spinner that gave up."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor
+
+    _plain(p, w, h, "#14211b")
+    tall = h > w
+    bw, bh = w * (0.7 if tall else 0.5), max(14.0, h * 0.045)
+    x, y = (w - bw) / 2, h * (0.30 if tall else 0.26)
+    p.setPen(_pen("#ecf3ee", max(3.0, bh * 0.18)))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(x, y, bw, bh), bh / 2, bh / 2)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#4fd08a"))
+    inset = bh * 0.22
+    p.drawRoundedRect(QRectF(x + inset, y + inset, (bw - 2 * inset) * 0.99, bh - 2 * inset), bh / 3, bh / 3)
+    r = bh * 1.1  # the spinner: dots fading round, one fallen off
+    cx, cy = w / 2, y - r * 2.2
+    for k in range(8):
+        import math
+
+        a = k / 8 * math.tau
+        p.setBrush(QColor(236, 243, 238, 60 + k * 24))
+        p.drawEllipse(QPointF(cx + math.cos(a) * r, cy + math.sin(a) * r), r * 0.18, r * 0.18)
+    p.setBrush(QColor("#ecf3ee"))
+    p.drawEllipse(QPointF(cx + r * 1.9, cy + r * 1.6), r * 0.18, r * 0.18)  # the one that fell
+    return (y + bh * 1.6, h * 0.95), ("#ffc44d", "#ecf3ee", "#14211b")
+
+
+def _construction(p, w, h):
+    """Caution stripes at top and foot and a traffic cone."""
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QColor, QPolygonF
+
+    _plain(p, w, h, "#1c1c1c")
+    sh = max(18.0, h * 0.07)
+    for y0 in (0.0, h - sh):
+        p.save()
+        p.setClipRect(QRectF(0, y0, w, sh))
+        p.fillRect(QRectF(0, y0, w, sh), QColor("#ffc928"))
+        p.setBrush(QColor("#151515"))
+        step = sh * 1.4
+        x = -sh
+        while x < w + sh:
+            p.drawPolygon(QPolygonF([QPointF(x, y0 + sh), QPointF(x + step / 2, y0 + sh),
+                                     QPointF(x + step / 2 + sh, y0), QPointF(x + sh, y0)]))
+            x += step
+        p.restore()
+    tall = h > w
+    s = w * 0.3 if tall else h * 0.2
+    cx, base = w / 2, h * (0.40 if tall else 0.42)
+    p.setBrush(QColor("#ff7a1a"))
+    p.drawPolygon(QPolygonF([QPointF(cx - s * 0.12, base - s), QPointF(cx + s * 0.12, base - s),
+                             QPointF(cx + s * 0.45, base), QPointF(cx - s * 0.45, base)]))
+    p.setBrush(QColor("#f4f4f4"))
+    for t0, t1 in ((0.35, 0.5), (0.65, 0.8)):
+        def at(t):
+            return s * (0.12 + (0.45 - 0.12) * t)
+        p.drawPolygon(QPolygonF([QPointF(cx - at(t0), base - s + s * t0), QPointF(cx + at(t0), base - s + s * t0),
+                                 QPointF(cx + at(t1), base - s + s * t1), QPointF(cx - at(t1), base - s + s * t1)]))
+    p.setBrush(QColor("#ff7a1a"))
+    p.drawRoundedRect(QRectF(cx - s * 0.6, base, s * 1.2, s * 0.12), s * 0.04, s * 0.04)
+    return (base + s * 0.2, h - sh), ("#ffc928", "#ffffff", "#1c1c1c")
+
+
+def _paused(p, w, h):
+    """A game's pause screen: pause bars and three pixel hearts, one empty."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor
+
+    _plain(p, w, h, "#1a1630")
+    tall = h > w
+    u = (w * 0.022) if tall else (h * 0.012)
+    for y in range(0, h, max(2, round(u * 0.6))):  # scanlines
+        if (y // max(2, round(u * 0.6))) % 2:
+            p.fillRect(QRectF(0, y, w, max(1, round(u * 0.3))), QColor(0, 0, 0, 50))
+    s = u * 10
+    cx, cy = w / 2, h * (0.26 if tall else 0.24)
+    for dx in (-0.55, 0.15):
+        p.fillRect(QRectF(cx + s * dx, cy - s * 0.6, s * 0.4, s * 1.2), QColor("#ffffff"))
+    heart = ["01100110", "11111111", "11111111", "01111110", "00111100", "00011000"]
+    px = u * 0.9
+    for k in range(3):
+        hx = cx + (k - 1) * px * 11 - px * 4
+        hy = cy + s * 0.95
+        for r, row in enumerate(heart):
+            for c, bit in enumerate(row):
+                if bit == "1":
+                    full = k < 2
+                    p.fillRect(QRectF(hx + c * px, hy + r * px, px, px), QColor("#ff4d6d" if full else "#4a4566"))
+    return (cy + s * 0.95 + px * 8, h * 0.95), ("#ffd640", "#ffffff", "#1a1630")
+
+
+def _coffee(p, w, h):
+    """Morning Canopy with a big mug and steam."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath
+
+    _plain(p, w, h, "#eef4ef")
+    tall = h > w
+    s = w * 0.3 if tall else h * 0.2
+    cx, top = w / 2, h * (0.26 if tall else 0.22)
+    p.setBrush(QColor("#7a4b2a"))
+    p.drawRoundedRect(QRectF(cx - s * 0.55, top, s * 1.1, s), s * 0.12, s * 0.12)
+    p.setPen(_pen("#7a4b2a", s * 0.12))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(cx + s * 0.62, top + s * 0.45), s * 0.22, s * 0.25)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#4fd08a"))
+    p.drawEllipse(QPointF(cx, top + s * 0.55), s * 0.16, s * 0.16)  # a little leaf mark on the mug
+    p.setPen(_pen("#9fb0a7", max(3.0, s * 0.05)))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for dx in (-0.25, 0.0, 0.25):
+        path = QPainterPath(QPointF(cx + s * dx, top - s * 0.08))
+        path.cubicTo(QPointF(cx + s * (dx - 0.15), top - s * 0.3), QPointF(cx + s * (dx + 0.15), top - s * 0.45),
+                     QPointF(cx + s * dx, top - s * 0.65))
+        p.drawPath(path)
+    p.setPen(Qt.PenStyle.NoPen)
+    _rect(p, cx - s * 0.75, top + s, cx + s * 0.75, top + s * 1.06, "#c9d6cd")  # the table
+    return (top + s * 1.2, h * 0.95), ("#b07000", "#1f2e27", "#eef4ef")

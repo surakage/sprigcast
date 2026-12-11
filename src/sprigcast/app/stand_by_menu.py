@@ -2,7 +2,7 @@
 
 The leaf's settings carry it (Root's backend reads them and shows core.stand_by's card in the leaf's box):
 - stand_by: on / off
-- stand_by_style: "bars" | "dark" | "light"
+- stand_by_style: one of core.stand_by.STYLES, or "random" (Surprise Me: stand_by_look is this time's pick)
 - stand_by_line: the small bottom line; empty = a random joke each time Stand By goes on
 The camera stays open while the card shows (so it comes back at once), so its light stays on.
 """
@@ -36,6 +36,8 @@ def set_on(config, on: bool) -> None:
     settings["stand_by"] = bool(on)
     if on and not settings.get("stand_by_own"):
         settings["stand_by_line"] = stand_by.next_joke()
+    if on and settings.get("stand_by_style") == stand_by.SURPRISE:
+        settings["stand_by_look"] = stand_by.pick_style(stand_by.SURPRISE, settings.get("stand_by_look", ""))
     config.settings = settings
 
 
@@ -55,11 +57,14 @@ def fill(menu, config, changed: Callable[[], None], ask_text: Callable[[str], tu
     toggle.toggled.connect(flip)
     card = menu.addMenu(tt("Stand By Card"))
     style_now = (config.settings or {}).get("stand_by_style", "bars")
-    for key in stand_by.STYLES:
-        pick = card.addAction(tt(stand_by.STYLE_NAMES[key]))
+    for key in (stand_by.SURPRISE, *stand_by.STYLES):
+        pick = card.addAction(tt("Surprise Me") if key == stand_by.SURPRISE else tt(stand_by.STYLE_NAMES[key]))
         pick.setCheckable(True)
         pick.setChecked(style_now == key)
-        pick.triggered.connect(lambda _=False, k=key: (_put(config, stand_by_style=k), changed()))
+        pick.triggered.connect(lambda _=False, k=key: (_pick_style(config, k), changed()))
+        if key == stand_by.SURPRISE:
+            pick.setToolTip(tt("A different card each time Stand By goes on"))
+            card.addSeparator()
     card.addSeparator()
     own = bool((config.settings or {}).get("stand_by_own"))
     jokes = card.addAction(tt("Random Joke Line"))
@@ -81,6 +86,12 @@ def fill(menu, config, changed: Callable[[], None], ask_text: Callable[[str], tu
     card.addSeparator()
     note = card.addAction(tt("The camera light stays on while the card shows"))
     note.setEnabled(False)
+
+
+def _pick_style(config, key: str) -> None:
+    _put(config, stand_by_style=key)
+    if key == stand_by.SURPRISE:
+        _put(config, stand_by_look=stand_by.pick_style(key, (config.settings or {}).get("stand_by_look", "")))
 
 
 def _put(config, **values) -> None:

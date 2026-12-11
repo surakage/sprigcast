@@ -74,3 +74,14 @@ def test_menu_style_and_own_line():
     assert leaf.settings["stand_by_style"] == "light"
     next(a for a in card.actions() if a.text().startswith("Your Own Line")).trigger()
     assert leaf.settings["stand_by_own"] and leaf.settings["stand_by_line"] == "Snack break"
+
+
+def test_surprise_me_picks_a_new_style_each_time():
+    leaf = Leaf("camera", {"stand_by_style": "random"})
+    looks = []
+    for _ in range(12):
+        stand_by_menu.set_on(leaf, True)
+        looks.append(leaf.settings["stand_by_look"])
+        assert stand_by.shown(leaf.settings)[0] == looks[-1] in stand_by.STYLES
+    assert all(a != b for a, b in zip(looks, looks[1:])) and len(set(looks)) > 2
+    assert stand_by.shown({"stand_by_style": "paused"}) == ("paused", "")
