@@ -134,8 +134,8 @@ final class VideoEncoder {
   /// Ask for a keyframe on the next frame (after frames were dropped, so SprigCast can pick up cleanly).
   func keyframeNext() { forceKey = true }
 
-  /// A new screen frame: turn it upright, scale it, encode it.
-  func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
+  /// The picture upright and at the size it goes out (fitted into the canvas when there is one).
+  private func compose(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> (CIImage, CGSize) {
     var image = CIImage(cvPixelBuffer: pixels).oriented(Self.upright(orientation))
     let full = image.extent.size
     image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
@@ -161,6 +161,30 @@ final class VideoEncoder {
       image = image.transformed(
         by: CGAffineTransform(scaleX: want.width / full.width, y: want.height / full.height))
     }
+    return (image, want)
+  }
+
+  /// Go Live paused: the phone's own preview keeps showing the camera (as it would go out) while the stream gets
+  /// the plain picture.
+  func previewOnly(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+    guard onPreview != nil, canvas != nil else { return }
+    let (image, want) = compose(pixels, orientation: orientation)
+    preview(image, want)
+  }
+
+  private func preview(_ image: CIImage, _ want: CGSize) {
+    guard let onPreview, canvas != nil else { return }
+    // at most 960 wide (the phone shows it small), same picture as the stream
+    let scale = min(1, 960 / want.width)
+    let small = CGSize(width: CGFloat(Int(want.width * scale) & ~1), height: CGFloat(Int(want.height * scale) & ~1))
+    guard let p = previewBuffer(small) else { return }
+    context.render(image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)), to: p)
+    onPreview(p)
+  }
+
+  /// A new screen frame: turn it upright, scale it, encode it.
+  func encode(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) -> Bool {
+    let (image, want) = compose(pixels, orientation: orientation)
     if want != size || session == nil {
       guard open(want) else { return false }
     }
@@ -171,15 +195,7 @@ final class VideoEncoder {
     Self.tag709(out)  // before rendering: CoreImage converts to YCbCr with the buffer's own matrix
     context.render(image, to: out)
     last = out
-    if let onPreview, canvas != nil {
-      // the preview: at most 960 wide (the phone shows it small), same picture as the stream
-      let scale = min(1, 960 / want.width)
-      let small = CGSize(width: CGFloat(Int(want.width * scale) & ~1), height: CGFloat(Int(want.height * scale) & ~1))
-      if let p = previewBuffer(small) {
-        context.render(image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)), to: p)
-        onPreview(p)
-      }
-    }
+    preview(image, want)
     return submit(out, time: time)
   }
 

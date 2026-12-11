@@ -209,9 +209,15 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
+      if self.paused {
+        // the plain picture goes out from everyTick (it only runs when no real picture came for 0.5 s, so
+        // lastVideo must not move here: it did, and the stream got one plain frame then nothing, which froze and
+        // stuttered players, user 2026-12-11). The phone's own preview keeps the camera.
+        self.video.previewOnly(pixels, orientation: orientation)
+        return
+      }
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
-      if self.paused { return }  // the dark picture is sent instead (everyTick)
       if self.kind == "screen", !self.metaShaped {
         self.video.shapeCanvas(pixels, orientation: orientation)
         if let shape = self.video.canvas {
