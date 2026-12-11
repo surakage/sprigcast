@@ -22,8 +22,12 @@ class BubbleState {
     this.sharing = false,
     this.oneApp = false,
     this.showing = false,
+    this.masked = false,
   });
   final bool possible, allowed, sharing, oneApp, showing;
+
+  /// Go Live On Phone covers the bubble in its own stream, so it shows with the entire screen too.
+  final bool masked;
 
   static BubbleState from(Object? raw) => raw is Map
       ? BubbleState(
@@ -32,6 +36,7 @@ class BubbleState {
           sharing: raw['sharing'] == true,
           oneApp: raw['oneApp'] == true,
           showing: raw['showing'] == true,
+          masked: raw['masked'] == true,
         )
       : const BubbleState();
 }
@@ -49,6 +54,7 @@ class ChatBubbleFeed extends ChangeNotifier {
   bool wanted = false;
   BubbleState state = const BubbleState();
   int _seen = 0, _ownSeen = 0;
+  bool? _ownOn; // which chat the bubble showed last: the phone's own (a phone stream) or the PC's
   Timer? _soon;
 
   bool get android => defaultTargetPlatform == TargetPlatform.android;
@@ -94,6 +100,7 @@ class ChatBubbleFeed extends ChangeNotifier {
     if (on) {
       _seen = model.chat.length;
       _ownSeen = ownChat.lines.length;
+      _ownOn = ownChat.on;
       model.addListener(_changed);
       ownChat.addListener(_changed); // a phone stream's own chat (own_chat.dart)
       _send(0);
@@ -102,6 +109,15 @@ class ChatBubbleFeed extends ChangeNotifier {
   }
 
   void _changed() {
+    // the phone's own chat started or stopped (another account than the PC's, user 2026-12-11: the bubble kept
+    // the PC's old Twitch lines): the bubble swaps its whole list at once
+    if (_ownOn != ownChat.on) {
+      _ownOn = ownChat.on;
+      _seen = model.chat.length;
+      _ownSeen = ownChat.lines.length;
+      _send(0, fresh: true);
+      return;
+    }
     if (_soon != null) return;
     // a burst of lines is sent once
     _soon = Timer(const Duration(milliseconds: 300), () {
@@ -114,13 +130,17 @@ class ChatBubbleFeed extends ChangeNotifier {
     });
   }
 
-  void _send(int added) {
+  /// Lines the bubble's card keeps (it scrolls).
+  static const keep = 40;
+
+  void _send(int added, {bool fresh = false}) {
     final last = (ownChat.on ? ownChat.lines : model.chat).where((l) => !l.isEvent && l.text.isNotEmpty).toList();
     _ch
         .invokeMethod('lines', {
           'added': added,
+          if (fresh) 'fresh': true,
           'lines': [
-            for (final l in last.skip(last.length > 6 ? last.length - 6 : 0))
+            for (final l in last.skip(last.length > keep ? last.length - keep : 0))
               {
                 'user': l.user,
                 'text': l.text,
@@ -193,6 +213,8 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
             ? 'Pick A Single App (your game) when you share, so only you see the bubble.'
             : s.oneApp
             ? 'Showing over your game. Viewers never see it.'
+            : s.masked
+            ? 'Showing over the entire screen. Your stream covers it with a blur, so viewers can\'t read it.'
             : 'Hidden: the entire screen is shared, so viewers would see it.';
         return Semantics(
           toggled: f.wanted,

@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
@@ -48,6 +49,10 @@ import kotlin.math.abs
  *  - MediaProjection's onCapturedContentVisibilityChanged(false) only ever comes for a single app: that proves it too.
  *  - Safety net: if this app comes back in front and the capture still says "visible" a second later, it is the
  *    entire screen (a single app would be hidden behind us), so the bubble goes for the rest of that share.
+ *
+ * Go Live On Phone draws the stream itself (LiveGl), so there the bubble also shows with the entire screen (user
+ * 2026-12-11 "add them for both app and full screen"): LiveGl covers the bubble's spots ([spots]) with a soft blur of
+ * the screen, so viewers never read it. [maskable] says the stream can do that; a PC share (DirectScreen) can't.
  */
 object ChatBubble {
     private const val TAG = "ChatBubble"
@@ -65,6 +70,13 @@ object ChatBubble {
     data class Line(val user: String, val text: String, val color: Int?, val emotes: List<Triple<Int, Int, String>>)
 
     private var lines: List<Line> = emptyList()
+
+    /** Go Live On Phone's own drawing covers the bubble in the stream, so it may show with the entire screen too. */
+    @Volatile var maskable = false
+
+    /** Where the bubble and its card are on the screen right now: (x0, y0, x1, y1), 0..1 of the screen, top-left. */
+    @Volatile var spots: List<FloatArray> = emptyList()
+        private set
 
     // emote pictures (Twitch, 7TV, BetterTTV, FrankerFaceZ, Kick, YouTube), loaded once off the main thread
     private val pictures = LruCache<String, Bitmap>(80)
@@ -115,7 +127,7 @@ object ChatBubble {
 
     fun state(context: Context): Map<String, Any> = mapOf(
         "possible" to possible, "allowed" to allowed(context), "sharing" to sharing, "oneApp" to oneApp,
-        "showing" to (disc != null),
+        "showing" to (disc != null), "masked" to maskable,
     )
 
     fun want(context: Context, on: Boolean) = main.post {
@@ -166,6 +178,7 @@ object ChatBubble {
     fun ended() = main.post {
         sharing = false
         oneApp = false
+        maskable = false
         shareId++
         refresh()
     }
@@ -181,16 +194,55 @@ object ChatBubble {
         }
     }
 
-    /** The last lines (name, words, name colour) and how many came since the last call. */
-    fun lines(next: List<Line>, added: Int) = main.post {
-        lines = next.takeLast(6)
+    /**
+     * The last lines (name, words, name colour) and how many came since the last call. [fresh]: a new list (another
+     * chat, e.g. the phone's own Twitch account after the PC's), so the count starts again.
+     */
+    fun lines(next: List<Line>, added: Int, fresh: Boolean = false) = main.post {
+        lines = next.takeLast(KEEP)
+        if (fresh) unread = 0
         if (card == null) unread += added
         draw()
     }
 
+    private const val KEEP = 40 // lines the card keeps (it scrolls, user 2026-12-11 "i cant scroll")
+
+    /** Go Live On Phone's stream covers the bubble ([on]), so it shows with the entire screen too. */
+    fun covered(context: Context, on: Boolean) = main.post {
+        app = context.applicationContext
+        maskable = on
+        if (on) AppLog.i(TAG, "the stream covers the bubble: it shows with one app or the entire screen")
+        refresh()
+    }
+
+    /** The screen turned: the spots are worked out again. */
+    fun relook() = main.post { measure() }
+
+    /** Works out [spots] from the bubble's and card's windows, with a small margin (their shadows, a moving drag). */
+    private fun measure() {
+        val c = app
+        val views = listOfNotNull(disc, card)
+        if (c == null || views.isEmpty() || Build.VERSION.SDK_INT < 30) {
+            spots = emptyList()
+            return
+        }
+        val wm = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val b = wm.currentWindowMetrics.bounds
+        val sw = b.width().toFloat().coerceAtLeast(1f)
+        val sh = b.height().toFloat().coerceAtLeast(1f)
+        val pad = dp(c, 8f)
+        val at = IntArray(2)
+        spots = views.map { v ->
+            v.getLocationOnScreen(at)
+            floatArrayOf(
+                (at[0] - pad) / sw, (at[1] - pad) / sh, (at[0] + v.width + pad) / sw, (at[1] + v.height + pad) / sh,
+            )
+        }
+    }
+
     private fun refresh() {
         val c = app ?: return
-        val show = wanted && sharing && oneApp && possible && allowed(c)
+        val show = wanted && sharing && (oneApp || maskable) && possible && allowed(c)
         if (show && disc == null) open(c) else if (!show && disc != null) close()
     }
 
@@ -256,6 +308,7 @@ object ChatBubble {
                         p.x = (x + dx).toInt(); p.y = (y + dy).toInt()
                         try { wm.updateViewLayout(frame, p) } catch (_: Exception) {}
                         card?.let { k -> (k.layoutParams as? WindowManager.LayoutParams)?.let { kp -> kp.x = p.x; kp.y = p.y + size + dp(c, 6f); try { wm.updateViewLayout(k, kp) } catch (_: Exception) {} } }
+                        main.post { measure() }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -268,6 +321,7 @@ object ChatBubble {
             }
             true
         }
+        frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> measure() }
         try {
             wm.addView(frame, p)
             disc = frame
@@ -285,6 +339,8 @@ object ChatBubble {
             try { wm.removeView(open) } catch (_: Exception) {}
             card = null
             cardLines = null
+            scroll = null
+            measure()
             return
         }
         unread = 0
@@ -299,26 +355,42 @@ object ChatBubble {
             }
         }
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(list)
+        // scrolls back through the last lines (user 2026-12-11 "i cant scroll"); at most ~5 lines tall
+        val roll = CappedScroll(c, dp(c, 190f)).apply {
+            isVerticalScrollBarEnabled = true
+            addView(list)
+        }
+        box.addView(roll)
         box.addView(TextView(c).apply {
-            text = "Tap the Bubble to Close · Drag to Move"
+            text = "Swipe to Scroll · Tap the Bubble to Close"
             setTextColor(Color.parseColor("#B3E3EBE6"))
             textSize = 11.5f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(0, dp(c, 6f), 0, 0)
         })
+        // touchable so it scrolls; touches outside the card still go to the game (not focusable = not modal)
         val p = params(c, dp(c, 260f), WindowManager.LayoutParams.WRAP_CONTENT).apply {
             y = this@ChatBubble.y + dp(c, 62f)
-            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE // touches go to the game under it
         }
+        box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> measure() }
         try {
             wm.addView(box, p)
             card = box
             cardLines = list
+            scroll = roll
             draw()
         } catch (e: Exception) {
             AppLog.w(TAG, "can't show the chat card: $e")
+        }
+    }
+
+    private var scroll: ScrollView? = null
+
+    /** A ScrollView no taller than [most] px. */
+    private class CappedScroll(c: Context, private val most: Int) : ScrollView(c) {
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
         }
     }
 
@@ -328,6 +400,10 @@ object ChatBubble {
         badge.visibility = if (unread > 0 && card == null) View.VISIBLE else View.GONE
         val list = cardLines ?: return
         val c = list.context
+        // follows new lines only while it's at the bottom (scrolled up to read = it stays put)
+        val roll = scroll
+        val atBottom = roll == null || roll.getChildAt(0) == null ||
+            roll.scrollY + roll.height >= roll.getChildAt(0).height - dp(c, 24f)
         list.removeAllViews()
         if (lines.isEmpty()) {
             list.addView(TextView(c).apply {
@@ -363,6 +439,7 @@ object ChatBubble {
                 setPadding(0, dp(c, 2f), 0, dp(c, 2f))
             })
         }
+        if (atBottom) roll?.let { r -> r.post { r.fullScroll(View.FOCUS_DOWN) } }
     }
 
     private fun close() {
@@ -372,7 +449,9 @@ object ChatBubble {
         disc?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         card = null
         cardLines = null
+        scroll = null
         disc = null
         count = null
+        spots = emptyList()
     }
 }
