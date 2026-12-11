@@ -569,6 +569,7 @@ object PhoneLive {
             Log.w(TAG, "mic source $source refused: $e"); null
         }
         mic = open(MediaRecorder.AudioSource.VOICE_COMMUNICATION) ?: open(MediaRecorder.AudioSource.CAMCORDER)
+        voiceProcessed = mic?.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION
         mic?.let { m ->
             Log.i(TAG, "live: mic ${if (m.audioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "voice processing" else "camcorder"}")
             try {
@@ -621,6 +622,7 @@ object PhoneLive {
     private var echo: android.media.audiofx.AcousticEchoCanceler? = null
     private var noiseFloor = 200.0 // the room's own level between words (after the boost), learned as it goes
     private var voicedBlocks = 0
+    private var voiceProcessed = false
     private var lowCut = LowCut(48_000, 100.0)
     private val micClean = DoubleArray(1024)
 
@@ -708,7 +710,9 @@ object PhoneLive {
             if (voiced && (gateOpen || voicedBlocks >= 2 || crest < 4.0)) gateOpenNs = nowBlock + GATE_HOLD_NS
             // the room's level: follows quiet blocks down quickly, creeps up slowly (a fan turning on)
             if (n > 0 && !voiced) noiseFloor = if (rms < noiseFloor) noiseFloor * 0.8 + rms * 0.2 else noiseFloor * 0.995 + rms * 0.005
-            val gateTo = if (nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
+            // with the phone's voice processing on, it already took the room down: a gate on top eats soft words
+            // (iPhone build 7 lesson), so the gate only works on the plain camcorder mic
+            val gateTo = if (voiceProcessed || nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
             // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
             if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
             val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
