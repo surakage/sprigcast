@@ -1,0 +1,371 @@
+// Sign in on the phone to fetch a stream key, the same sign-ins SprigCast uses on the PC (Settings > Stream):
+// - Twitch: the device-code sign-in with SprigCast's public Twitch app (no secret, no redirect), then Helix
+//   streams/key.
+// - YouTube and Kick: a browser sign-in back to a one-shot server on this phone (127.0.0.1, like the PC's loopback)
+//   with PKCE; the code goes to SprigCast's sign-in helper (signin.slothbloom.com), which holds the secrets, for a
+//   token; then the key is read (YouTube: a reusable key, made when there is none; Kick: key and server).
+// Only the key is kept (with the other keys in the Keychain / Keystore): the sign-in token is dropped at once,
+// exactly like the PC. The page opens inside the app (Custom Tab / Safari view), so the phone keeps listening.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:url_launcher/url_launcher.dart';
+
+/// SprigCast's public Client IDs, the same as the PC (src/sprigcast/output/twitch_auth.py, service_signin.py).
+const twitchClientId = 'jsv3nwvolg6ph5e5s9tyzphwzcyvbp';
+const youtubeClientId = '497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.googleusercontent.com';
+const kickClientId = '01M7JQPKVG11WQPN9YZDNZV8KW';
+const signInHelper = 'https://signin.slothbloom.com/v1/token';
+const kickPort = 51587; // Kick matches the redirect exactly: http://localhost:51587/callback
+
+class SignInProblem implements Exception {
+  SignInProblem(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// What a sign-in found: the key, and Kick's server when it has its own.
+typedef Fetched = ({String key, String? server, String account});
+
+/// Opens a page inside the app (Custom Tab / Safari view). Tests swap it.
+typedef OpenPage = Future<void> Function(Uri page);
+
+Future<void> openInApp(Uri page) async {
+  final ok = await launchUrl(page, mode: LaunchMode.inAppBrowserView).catchError((_) => false);
+  if (!ok) await launchUrl(page, mode: LaunchMode.externalApplication);
+}
+
+Future<void> closeInApp() async {
+  try {
+    await closeInAppWebView();
+  } catch (_) {}
+}
+
+String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+
+/// (verifier, S256 challenge), like the PC's pkce_pair.
+(String, String) pkcePair([Random? random]) {
+  final r = random ?? Random.secure();
+  final verifier = _b64(List.generate(48, (_) => r.nextInt(256)));
+  return (verifier, _b64(sha256.convert(utf8.encode(verifier)).bytes));
+}
+
+class KeySignIn {
+  KeySignIn({HttpClient Function()? client, OpenPage? open})
+    : _client = client ?? HttpClient.new,
+      _open = open ?? openInApp;
+
+  final HttpClient Function() _client;
+  final OpenPage _open;
+  bool _cancelled = false;
+  final List<HttpServer> _servers = [];
+  Completer<String>? _got;
+
+  /// Stops a sign-in that is waiting (the sheet closed, or Cancel).
+  void cancel() {
+    _cancelled = true;
+    for (final s in _servers) {
+      s.close(force: true);
+    }
+    if (_got?.isCompleted == false) _got!.completeError(SignInProblem('Sign-in stopped.'));
+  }
+
+  Future<Fetched> fetch(String place) => switch (place) {
+    'twitch' => twitch(),
+    'youtube' => youtube(),
+    'kick' => kick(),
+    _ => Future.error(SignInProblem('No sign-in for this place. Paste the key instead.')),
+  };
+
+  // HTTP ---------------------------------------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    Uri url, {
+    Map<String, String>? form,
+    Object? json,
+    String? token,
+    Map<String, String> headers = const {},
+    required String who,
+  }) async {
+    final client = _client()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.openUrl(method, url).timeout(const Duration(seconds: 15));
+      req.headers.set('Accept', 'application/json');
+      if (token != null) req.headers.set('Authorization', 'Bearer $token');
+      headers.forEach(req.headers.set);
+      List<int>? body;
+      if (form != null) {
+        req.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
+        body = utf8.encode(Uri(queryParameters: form).query);
+      } else if (json != null) {
+        req.headers.contentType = ContentType.json;
+        body = utf8.encode(jsonEncode(json));
+      }
+      if (body != null) {
+        req.contentLength = body.length; // not chunked
+        req.add(body);
+      }
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      final text = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+      Map<String, dynamic> data;
+      try {
+        final d = jsonDecode(text.isEmpty ? '{}' : text);
+        data = d is Map<String, dynamic> ? d : {'data': d};
+      } catch (_) {
+        data = {};
+      }
+      data['_status'] = res.statusCode;
+      return data;
+    } on TimeoutException {
+      throw SignInProblem("$who didn't answer. Check the connection and try again.");
+    } on SocketException {
+      throw SignInProblem("Couldn't reach $who. Check the connection and try again.");
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static String _said(Map<String, dynamic> r) {
+    final e = r['error'];
+    final m = r['message'] ?? r['error_description'] ?? (e is Map ? e['message'] : e);
+    return m == null ? 'error ${r['_status']}' : '$m';
+  }
+
+  // Twitch: device code -------------------------------------------------------------------------------------------
+
+  Future<Fetched> twitch({Duration every = const Duration(seconds: 5)}) async {
+    const scopes = 'channel:read:stream_key';
+    final start = await _send(
+      'POST',
+      Uri.parse('https://id.twitch.tv/oauth2/device'),
+      form: {'client_id': twitchClientId, 'scopes': scopes},
+      who: 'Twitch',
+    );
+    final device = start['device_code'] as String?;
+    if (device == null) throw SignInProblem('Twitch refused to start sign-in: ${_said(start)}.');
+    final user = '${start['user_code'] ?? ''}';
+    var page = '${start['verification_uri'] ?? 'https://www.twitch.tv/activate'}';
+    if (!page.contains('device-code=') && user.isNotEmpty) {
+      page += '${page.contains('?') ? '&' : '?'}device-code=${Uri.encodeQueryComponent(user)}';
+    }
+    final wait = Duration(seconds: (start['interval'] as num?)?.toInt() ?? every.inSeconds);
+    final until = DateTime.now().add(Duration(seconds: (start['expires_in'] as num?)?.toInt() ?? 1800));
+    await _open(Uri.parse(page));
+    String? token;
+    while (token == null) {
+      if (_cancelled) throw SignInProblem('Sign-in stopped.');
+      if (DateTime.now().isAfter(until)) throw SignInProblem('The Twitch code ran out. Try again.');
+      await Future<void>.delayed(wait < every ? wait : every);
+      if (_cancelled) throw SignInProblem('Sign-in stopped.');
+      final r = await _send(
+        'POST',
+        Uri.parse('https://id.twitch.tv/oauth2/token'),
+        form: {
+          'client_id': twitchClientId,
+          'scopes': scopes,
+          'device_code': device,
+          'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
+        },
+        who: 'Twitch',
+      );
+      if (r['access_token'] is String) {
+        token = r['access_token'] as String;
+        break;
+      }
+      final said = _said(r);
+      if (said == 'authorization_pending' || said == 'slow_down') continue;
+      if (said == 'access_denied') throw SignInProblem('Sign-in was declined on Twitch.');
+      throw SignInProblem('Twitch sign-in failed: $said.');
+    }
+    await closeInApp();
+    final h = {'Client-Id': twitchClientId};
+    final users = await _send(
+      'GET',
+      Uri.parse('https://api.twitch.tv/helix/users'),
+      token: token,
+      headers: h,
+      who: 'Twitch',
+    );
+    final me = (users['data'] as List?)?.cast<Map>().firstOrNull;
+    if (me == null) throw SignInProblem("Twitch didn't return your account.");
+    final keys = await _send(
+      'GET',
+      Uri.parse('https://api.twitch.tv/helix/streams/key?broadcaster_id=${me['id']}'),
+      token: token,
+      headers: h,
+      who: 'Twitch',
+    );
+    final key = (keys['data'] as List?)?.cast<Map>().firstOrNull?['stream_key'] as String?;
+    if (key == null || key.isEmpty) throw SignInProblem("Twitch didn't return a stream key.");
+    return (key: key, server: null, account: '${me['display_name'] ?? me['login'] ?? 'Twitch'}');
+  }
+
+  // YouTube and Kick: browser sign-in back to this phone ---------------------------------------------------------
+
+  @visibleForTesting
+  Future<(String, String, String)> loopbackForTest(
+    Uri Function(String redirect, String challenge, String state) page, {
+    int port = 0,
+    String host = '127.0.0.1',
+  }) => _loopback(who: 'Test', page: page, port: port, host: host);
+
+  /// Waits for the sign-in page to come back to http://[host]:[port]/callback with the code.
+  Future<(String code, String redirect, String verifier)> _loopback({
+    required String who,
+    required Uri Function(String redirect, String challenge, String state) page,
+    int port = 0,
+    String host = '127.0.0.1',
+  }) async {
+    final (verifier, challenge) = pkcePair();
+    final state = _b64(List.generate(24, (_) => Random.secure().nextInt(256)));
+    try {
+      _servers.add(await HttpServer.bind(InternetAddress.loopbackIPv4, port));
+    } on SocketException {
+      throw SignInProblem('Port $port on this phone is busy, so $who sign-in can\'t finish. Try again.');
+    }
+    final bound = _servers.first.port;
+    // "localhost" may be tried as ::1 first (Safari), so listen there too on the same port
+    if (host == 'localhost') {
+      try {
+        _servers.add(await HttpServer.bind(InternetAddress.loopbackIPv6, bound));
+      } on SocketException {
+        // no IPv6 loopback: 127.0.0.1 is enough
+      }
+    }
+    final redirect = 'http://$host:$bound/callback';
+    final got = _got = Completer<String>();
+    Future<void> answer(HttpRequest req) async {
+      final q = req.uri.queryParameters;
+      final ok = req.uri.path == '/callback' && q['code'] != null && q['state'] == state;
+      req.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType.html;
+      req.response.write(
+        '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;'
+        'background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>'
+        '${ok ? 'Signed in' : 'Sign-in didn\'t finish'}</h2><p>Go back to SprigCast Companion.</p></body>',
+      );
+      await req.response.close();
+      if (got.isCompleted) return;
+      if (ok) {
+        got.complete(q['code']!);
+      } else if (q['error'] != null) {
+        got.completeError(SignInProblem('$who sign-in was declined (${q['error']}).'));
+      }
+    }
+
+    for (final s in _servers) {
+      s.listen(answer, onError: (_) {});
+    }
+    await _open(page(redirect, challenge, state));
+    try {
+      final code = await got.future.timeout(const Duration(minutes: 5));
+      return (code, redirect, verifier);
+    } on TimeoutException {
+      throw SignInProblem('$who sign-in took too long. Try again.');
+    } finally {
+      for (final s in _servers) {
+        await s.close(force: true);
+      }
+      _servers.clear();
+      await closeInApp();
+    }
+  }
+
+  Future<String> _swap(String service, String code, String verifier, String redirect, String who) async {
+    final r = await _send(
+      'POST',
+      Uri.parse(signInHelper),
+      form: {'service': service, 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect},
+      who: "SprigCast's sign-in helper",
+    );
+    final token = r['access_token'];
+    if (token is! String || token.isEmpty) throw SignInProblem('$who sign-in failed: ${_said(r)}.');
+    return token;
+  }
+
+  Future<Fetched> youtube() async {
+    final (code, redirect, verifier) = await _loopback(
+      who: 'Google',
+      page: (redirect, challenge, state) => Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+        'client_id': youtubeClientId,
+        'redirect_uri': redirect,
+        'response_type': 'code',
+        'scope': 'https://www.googleapis.com/auth/youtube',
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+        'state': state,
+        'prompt': 'select_account',
+      }),
+    );
+    final token = await _swap('youtube', code, verifier, redirect, 'Google');
+    const api = 'https://www.googleapis.com/youtube/v3';
+    final list = await _send(
+      'GET',
+      Uri.parse('$api/liveStreams?part=id,cdn,snippet,contentDetails&mine=true&maxResults=50'),
+      token: token,
+      who: 'YouTube',
+    );
+    if ('${list['error']}'.contains('liveStreamingNotEnabled') || '${list['error']}'.contains('not enabled')) {
+      throw SignInProblem(
+        "Live streaming isn't on for this YouTube channel yet. Turn it on at youtube.com/features (it can take up "
+        'to a day), then try again.',
+      );
+    }
+    final items = (list['items'] as List? ?? const []).whereType<Map>().where((s) {
+      final reusable = (s['contentDetails'] as Map?)?['isReusable'] ?? true;
+      final kind = (s['cdn'] as Map?)?['ingestionType'] ?? 'rtmp';
+      final title = (s['snippet'] as Map?)?['title'];
+      return reusable == true && kind == 'rtmp' && title != 'SprigCast Vertical';
+    }).toList();
+    String keyOf(Map s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}';
+    final found = items.map(keyOf).where((k) => k.isNotEmpty).firstOrNull;
+    if (found != null) return (key: found, server: null, account: 'YouTube');
+    final made = await _send(
+      'POST',
+      Uri.parse('$api/liveStreams?part=snippet,cdn,contentDetails'),
+      token: token,
+      json: {
+        'snippet': {'title': 'SprigCast'},
+        'cdn': {'frameRate': 'variable', 'ingestionType': 'rtmp', 'resolution': 'variable'},
+        'contentDetails': {'isReusable': true},
+      },
+      who: 'YouTube',
+    );
+    final key = keyOf(made);
+    if (key.isEmpty) throw SignInProblem("YouTube didn't make a stream key: ${_said(made)}.");
+    return (key: key, server: null, account: 'YouTube');
+  }
+
+  Future<Fetched> kick() async {
+    final (code, redirect, verifier) = await _loopback(
+      who: 'Kick',
+      port: kickPort,
+      host: 'localhost',
+      page: (redirect, challenge, state) => Uri.https('id.kick.com', '/oauth/authorize', {
+        'response_type': 'code',
+        'client_id': kickClientId,
+        'redirect_uri': redirect,
+        'scope': 'user:read channel:read streamkey:read',
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+        'state': state,
+      }),
+    );
+    final token = await _swap('kick', code, verifier, redirect, 'Kick');
+    final r = await _send('GET', Uri.parse('https://api.kick.com/public/v1/channels'), token: token, who: 'Kick');
+    final channel = (r['data'] as List?)?.whereType<Map>().firstOrNull;
+    if (channel == null) throw SignInProblem("Kick didn't return your channel. Allow every permission Kick asks for.");
+    final stream = channel['stream'] as Map? ?? const {};
+    final key = '${stream['key'] ?? ''}';
+    if (key.isEmpty) throw SignInProblem("Kick didn't share the stream key. Sign in again and allow it.");
+    final url = '${stream['url'] ?? ''}';
+    return (key: key, server: url.isEmpty ? null : url, account: '${channel['slug'] ?? 'Kick'}');
+  }
+}
