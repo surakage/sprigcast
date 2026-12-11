@@ -57,10 +57,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 6, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 7, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Back to the line-and-bar card in every look, seasonal and holiday ones included, with Round, Leaf or Square corners."}
+          "new": "Long goal names and the per-place counts get smaller to fit instead of being cut."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -74,6 +74,7 @@ SPLIT = 30  # room under a goal's bar for each place's own count (Start From My 
 SPLIT_PX = 20
 START_H = 2 * PAD + ROW + LINE + 2 * cards.EDGE  # a new card: two goals (the defaults)
 NAME_PX, COUNT_PX = 30, 34
+LEAST_PX = 15  # a long goal name (or place counts line) gets this small before it is ever cut
 
 TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
 NAMES = {key: label for key, label in TRACKS if key}
@@ -378,7 +379,7 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
                       "empty": True}]
     place_font = QFont(name_font)
     place_font.setPixelSize(look.px(SPLIT_PX))
-    name_m, count_m = QFontMetricsF(name_font), QFontMetricsF(count_font)
+    count_m = QFontMetricsF(count_font)
     line = count_m.capHeight() + 18 + BAR  # one goal: its words, then its bar
     extra = SPLIT * sum(splits)
     top = y + (h - (len(shown) - 1) * ROW - line - extra) / 2
@@ -386,11 +387,12 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
         base = top + count_m.capHeight()
         number = "" if goal.get("empty") else cards.cased(line_text(goal), look.big_case)
         number_w = count_m.horizontalAdvance(number)
-        p.setFont(name_font)
         p.setPen(soft)
         room = max(10.0, right - left - number_w - 16)
-        p.drawText(QPointF(left, base), name_m.elidedText(cards.cased(goal["name"], look.small_case),
-                                                          Qt.TextElideMode.ElideRight, room))
+        # a long name gets smaller to fit before it's ever cut (user 2026-12-11: all words shown)
+        name, fitted, _ = cards.fit_small(cards.cased(goal["name"], look.small_case), name_font, room, LEAST_PX)
+        p.setFont(fitted)
+        p.drawText(QPointF(left, base), name)
         if number:
             p.setFont(count_font)
             p.setPen(style.qcolor(look.accent) if goal["done"] else ink)
@@ -399,11 +401,11 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
             cards._vine(p, QRectF(left, base + 18, right - left - 16, BAR), goal["share"], ink, look.accent, look)
         places = [] if goal.get("empty") else split_places(goal)
         if places:  # each place's own count under the bar (user 2026-12-08, "Please do")
-            p.setFont(place_font)
             p.setPen(soft)
             words = "   ".join(f"{NAMES_OF.get(place, place)} {count}" for place, count in places)
-            p.drawText(QPointF(left, base + 18 + BAR + SPLIT - 4),
-                       QFontMetricsF(place_font).elidedText(words, Qt.TextElideMode.ElideRight, right - left))
+            words, fitted, _ = cards.fit_small(words, place_font, right - left, LEAST_PX)
+            p.setFont(fitted)
+            p.drawText(QPointF(left, base + 18 + BAR + SPLIT - 4), words)
             top += SPLIT
         top += ROW
     p.end()

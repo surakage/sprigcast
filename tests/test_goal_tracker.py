@@ -217,3 +217,22 @@ def test_simulate_counts_a_made_up_event_on_its_goal_only(gt):
     assert src.video_frame() is not None and src.settings["goal_1_count"] == before
     pic, sim = cls.sample(s), cls.sample(s, simulation="twitch:follow")
     assert pic is not None and sim is not None and pic != sim
+
+
+def test_a_long_goal_name_gets_smaller_instead_of_cut(gt, monkeypatch):
+    """User 2026-12-11 ("check the other plugins"): words on cards are shown whole; a long name shrinks to fit."""
+    from PySide6.QtGui import QFont
+
+    from sprigcast.core import cards
+
+    calls = []
+    real = cards.fit_small
+    monkeypatch.setattr(cards, "fit_small", lambda text, font, room, least=None: calls.append(text) or real(text, font, room, least))
+    name = "New Webcam And A Better Microphone"
+    settings = {**gt.GoalTrackerSource.defaults, "goal_1_name": name}
+    image = gt.paint(settings, gt.goals(settings))
+    assert image.width() == gt.W and any(name.lower() in c.lower() for c in calls)
+    font = QFont()
+    font.setPixelSize(26)
+    line, small, m = real(name, font, m_room := 440)
+    assert "…" not in line and m.horizontalAdvance(line) <= m_room and small.pixelSize() < 26
