@@ -36,6 +36,10 @@ import UIKit
   }
 }
 
+/// "install" -> {from: "appstore"|"testflight"|"xcode", version, build, appId, storeUrl, testflightUrl}: where this
+/// copy came from, for the update check (user 2026-12-11). iOS apps can't update themselves: an App Store copy
+/// checks itunes.apple.com/lookup?bundleId=... (Dart) and the pop-up's Update opens [storeUrl] (the App Store
+/// page, Update button); a TestFlight copy is updated by the TestFlight app ([testflightUrl] opens it there).
 /// Tells the Dart side which App Store country the phone uses ("USA", "GBR", ...), or nil when
 /// unknown (simulator, no App Store account). Apple only allows an outside tip link on the
 /// United States storefront (App Review Guidelines 3.1.1(a) / 3.1.3), so the Tip button uses this.
@@ -43,6 +47,10 @@ enum StorefrontChannel {
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/storefront", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
+      if call.method == "install" {
+        result(install())
+        return
+      }
       guard call.method == "countryCode" else {
         result(FlutterMethodNotImplemented)
         return
@@ -52,6 +60,29 @@ enum StorefrontChannel {
         await MainActor.run { result(code) }
       }
     }
+  }
+
+  static let appId = "6845812958"
+
+  static func install() -> [String: Any] {
+    let info = Bundle.main.infoDictionary ?? [:]
+    #if DEBUG
+      let from = "xcode"
+    #else
+      // TestFlight copies carry a sandbox receipt; App Store copies a real one; a copy put on by Xcode has none
+      let receipt = Bundle.main.appStoreReceiptURL
+      let from =
+        receipt?.lastPathComponent == "sandboxReceipt" ? "testflight"
+        : receipt.map { FileManager.default.fileExists(atPath: $0.path) } == true ? "appstore" : "xcode"
+    #endif
+    return [
+      "from": from,
+      "version": info["CFBundleShortVersionString"] as? String ?? "",
+      "build": info["CFBundleVersion"] as? String ?? "",
+      "appId": appId,
+      "storeUrl": "itms-apps://apps.apple.com/app/id\(appId)",
+      "testflightUrl": "itms-beta://beta.itunes.apple.com/v1/app/\(appId)",
+    ]
   }
 }
 
