@@ -114,6 +114,11 @@ Future<void> openReadyCheck(BuildContext context, {CompanionModel? model, PhoneD
     builder: (_) => ReadyCheck(setup: goSetup, live: phoneLive, model: model),
   );
   final places = goSetup.detailsPlaces;
+  final unsigned = [
+    for (final p in goSetup.picked)
+      if (needsSignIn(goSetup, p.id)) p.id,
+  ];
+  if (unsigned.isNotEmpty) PhoneLog.add('go live: no sign-in kept for ${unsigned.join(', ')}, so no details for them');
   if (places.isEmpty) return Navigator.of(context).push(ready);
   PhoneLog.add('go live: stream details for ${places.join(', ')}');
   final phone = details ?? PhoneDetails(goSetup);
