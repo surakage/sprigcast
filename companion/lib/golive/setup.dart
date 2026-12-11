@@ -10,6 +10,7 @@ import '../ui/theme.dart';
 import 'net_check.dart';
 import 'phone_live.dart';
 import 'sign_in.dart';
+import 'stand_by.dart';
 
 /// The network test's result and the best settings for it, with Use Best Settings and Test Again.
 class NetworkCard extends StatefulWidget {
@@ -225,6 +226,10 @@ class GoLiveSetup extends StatelessWidget {
             _places(context, tight),
             SizedBox(height: gap),
             _stream(context, tight),
+            if (setup.source == 'camera') ...[
+              SizedBox(height: gap),
+              _card(context, tight, 'Stand By Card', StandByPicker(setup: setup)),
+            ],
             SizedBox(height: gap + 6),
             CanopyButton.job(
               Canopy.save,
@@ -1021,4 +1026,166 @@ class _YoutubeTitleState extends State<_YoutubeTitle> {
     decoration: goBox(hint: 'YouTube Title (Empty = Your Last One)').copyWith(counterText: ''),
     onChanged: widget.setup.setTitle,
   );
+}
+
+/// The Stand By card a camera pause shows on stream (stand_by.dart): the style (or Surprise Me) and the bottom
+/// line (a new joke each time, the streamer's own, or none). User 2026-12-11: "these options should be available
+/// in the mobile going live part".
+class StandByPicker extends StatefulWidget {
+  const StandByPicker({super.key, required this.setup});
+  final GoSetup setup;
+
+  @override
+  State<StandByPicker> createState() => _StandByPickerState();
+}
+
+class _StandByPickerState extends State<StandByPicker> {
+  late final _own = TextEditingController(text: widget.setup.standByOwn);
+
+  @override
+  void dispose() {
+    _own.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final setup = widget.setup;
+    final lines = [('joke', 'Joke'), ('own', 'My Own'), ('none', 'None')];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Pause the camera and viewers see this. Your mic stays on, so you can keep talking.',
+          style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
+        SizedBox(height: 10),
+        SizedBox(
+          height: 96,
+          child: ListView(
+            key: const Key('standByStyles'),
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final (i, id) in [surprise, ...standByStyles].indexed) ...[
+                if (i > 0) SizedBox(width: 8),
+                _StandByThumb(
+                  key: Key('standBy-$id'),
+                  style: id,
+                  on: setup.standByStyle == id,
+                  onTap: () => setup.setStandBy(style: id),
+                ),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(height: 10),
+        Row(
+          children: [
+            for (final (i, (id, label)) in lines.indexed) ...[
+              if (i > 0) SizedBox(width: 8),
+              Expanded(
+                child: _Tile(
+                  key: Key('standByLine-$id'),
+                  on: setup.standByLine == id,
+                  onTap: () => setup.setStandBy(line: id),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label, maxLines: 1, style: GoLiveSetup._tileWords(setup.standByLine == id)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (setup.standByLine == 'own') ...[
+          SizedBox(height: 10),
+          TextField(
+            key: const Key('standByOwn'),
+            controller: _own,
+            maxLength: standByLineMost,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: goBox(hint: 'Your line, like "Be right back, hiding the mess"'),
+            onChanged: (t) => setup.setStandBy(own: t),
+          ),
+        ] else if (setup.standByLine == 'joke')
+          Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'A different joke each pause, like "${standByJokes[1]}".',
+              style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// One style: a small copy of the real card (drawn at 320 x 180 and scaled down), its name under it.
+class _StandByThumb extends StatelessWidget {
+  const _StandByThumb({super.key, required this.style, required this.on, required this.onTap});
+  final String style;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    label: standByNames[style],
+    child: GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: SizedBox(
+        width: 112,
+        child: Column(
+          children: [
+            Container(
+              width: 112,
+              height: 63,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: on ? 3 : 1.5),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: style == surprise
+                  ? Container(
+                      color: Canopy.button,
+                      alignment: Alignment.center,
+                      child: Icon(Icons.shuffle_rounded, size: 30, color: Canopy.bright),
+                    )
+                  : RepaintBoundary(
+                      child: FittedBox(
+                        fit: BoxFit.fill,
+                        child: SizedBox(width: 320, height: 180, child: CustomPaint(painter: _StandByPainter(style))),
+                      ),
+                    ),
+            ),
+            SizedBox(height: 5),
+            Text(
+              standByNames[style] ?? style,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: on ? Canopy.bright : Canopy.muted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _StandByPainter extends CustomPainter {
+  _StandByPainter(this.style);
+  final String style;
+
+  @override
+  void paint(Canvas canvas, Size size) => drawStandBy(canvas, style, '', size.width, size.height);
+
+  @override
+  bool shouldRepaint(_StandByPainter old) => old.style != style;
 }
