@@ -52,12 +52,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 16, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 17, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A new card starts at the same base size as the others. Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
-                 "the ones it made before stay picked."}
+          "new": "Rows you add keep their full height, Reset Totals Each Month says what starts again, the bloom box says "
+                 "what empty does, and Just Numbers is gone from Looks."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -501,7 +501,11 @@ class PunishmentsSource(Source):
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
               "effect_gap": (0, 60, 1, "s"), **community.WAIT_RANGES}
-    labels = dict(community.WAIT_LABELS)
+    # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
+    # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month"}
+    placeholders = {"exercise_bloom": "Stay on the bloom you're on"}
+    unlooks = ("Just Numbers",)
     choices = {community.QUEUE_KEY: community.queue_choices}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a

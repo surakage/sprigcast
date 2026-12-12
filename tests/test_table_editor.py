@@ -69,3 +69,17 @@ def test_rows_added_while_open_keep_their_height(app):
     assert editor.scroll.sizeHint().height() < tall * (SHOW_ROWS + 1)  # asks for SHOW_ROWS rows, not all five
     editor.setText("")  # a fresh list: the scroll counts the new rows, not the old ones
     assert len(editor.rows) == 1 and editor.scroll.minimumSizeHint().height() == tall
+
+
+def test_punishments_looks_and_wording(app):
+    """(user 2026-12-12 "make sure the entire plugin is up to standard") Looks grouped without Just Numbers, the
+    month's reset names the totals, and the empty bloom box says what empty does."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store.punishments import PunishmentsSource as cls
+
+    dialog = SettingsDialog("Streamer Punishments", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    picker = dialog.extras.picker
+    names = [picker.itemText(i) for i in range(picker.count())]
+    assert "Just Numbers" not in names and "BASIC" in names and "Glass" in names
+    assert dialog.fields["exercise_bloom"].lineEdit().placeholderText() == "Stay on the bloom you're on"
+    dialog.close()
