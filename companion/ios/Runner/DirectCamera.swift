@@ -12,7 +12,7 @@
 //   stop  -> ends the stream
 //   pause {on} -> Privacy Pause: SprigCast gets a dark "Camera paused" picture and silence, the stream stays up
 //   keyframe {} / health {behindMs} -> from SprigCast's Control API events phone.keyframe / phone.health
-// and calls Dart's "event" {state: "live"|"paused"|"ended"|"size", note: String, forget: Bool}; "size" has the
+// and calls Dart's "event" {state: "live"|"waiting"|"paused"|"ended"|"size", note: String, forget: Bool}; "size" has the
 // preview's "WxH" as its note, sent first and again whenever the phone turns; "level" has the mic's loudest
 // sample of the last 0.1 s (0..1, e.g. "0.412") about 10 times a second, for the meter.
 // forget = SprigCast no longer knows the link (401, 404, new certificate): link again.
@@ -188,6 +188,9 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
       link: link, kind: "camera", longSide: longSide, bitrate: longSide > 1280 ? 6_000_000 : 3_500_000)
     stream.onEnd = { [weak self] why, forget in self?.endedBySprigCast(why, forget: forget) }
     stream.onLevel = { level in Self.event("level", String(format: "%.3f", level)) }  // the mic meter
+    stream.onWaiting = { on in
+      on ? Self.event("waiting", DirectStream.waitingNote) : Self.event("live", "Live in SprigCast")
+    }
     self.stream = stream
     stream.start()
     ShareLog.write(
