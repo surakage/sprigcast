@@ -273,8 +273,8 @@ class TableEditor(QWidget):
         self.rows_box.setContentsMargins(0, 0, 0, 0)
         self.rows_box.setSpacing(8)
         self.rows_box.addStretch(1)  # rows sit at the top when the table has more room than they need
-        self.scroll = _RowsScroll(holder, self.rows)
-        box.addWidget(self.scroll, 1)
+        self.rows_scroll = _RowsScroll(holder, self.rows)
+        box.addWidget(self.rows_scroll, 1)
         from sprigcast.app.pngtuber_dialog import _add_tile
 
         self.add = _add_tile(add_tip)
@@ -294,7 +294,7 @@ class TableEditor(QWidget):
             self.textChanged.emit(self.text())
         self._fit()
         if focus:  # the new row in view, once the table has its new size
-            QTimer.singleShot(0, self, lambda r=row: self.scroll.ensureWidgetVisible(r, 0, 0))
+            QTimer.singleShot(0, self, lambda r=row: self.rows_scroll.ensureWidgetVisible(r, 0, 0))
 
     def _remove(self, row: _Row) -> None:
         self.rows.remove(row)
@@ -304,7 +304,7 @@ class TableEditor(QWidget):
         self._fit()
 
     def _fit(self) -> None:
-        self.scroll.updateGeometry()
+        self.rows_scroll.updateGeometry()
         top = self.window()
         if top is not None and top is not self and top.isVisible():
             # a settings pop-up grows in place (its top stays put) and keeps its new size for every tab
