@@ -4663,6 +4663,8 @@
  "Game Paused": "Jeu en Pause",
  "Coffee Break": "Pause Café",
  "A different card each time Stand By goes on": "Une carte différente à chaque mise en attente",
+ "Reset Totals Each Month": "Remettre les totaux à zéro chaque mois",
+ "Stay on the bloom you're on": "Rester sur le bloom actuel",
  "{cpu}% of the whole Mac": "{cpu} % de tout le Mac",
  "Mac CPU": "Processeur du Mac"
 }

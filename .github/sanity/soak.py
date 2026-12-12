@@ -487,6 +487,50 @@ def rest_reading(samples: list[dict]) -> dict:
 _SLOW = re.compile(r"everything waited|late frame|took \d|WARNING|ERROR|Traceback")
 
 
+def busy(pid: int, seconds: float = 3.0) -> None:
+    """Which process and which threads use the CPU right now (test-0.6-9's long soak: 304% CPU at rest, 2
+    processes, and the job log couldn't say whose): % of one core over a few seconds, busiest first."""
+    import psutil
+
+    try:
+        procs = [psutil.Process(pid), *psutil.Process(pid).children(recursive=True)]
+    except psutil.Error:
+        return
+    before = {}
+    for p in procs:
+        try:
+            before[p.pid] = (p.cpu_times(), {t.id: t.user_time + t.system_time for t in p.threads()})
+        except psutil.Error:
+            pass
+    time.sleep(seconds)
+    rows, threads = [], []
+    for p in procs:
+        try:
+            was, was_threads = before[p.pid]
+            now = p.cpu_times()
+            role = role_of(p.name(), p.cmdline())
+            rows.append(((now.user + now.system - was.user - was.system) / seconds * 100, role, p.pid))
+            names = {}
+            if os.name != "nt":
+                for t in p.threads():
+                    try:
+                        names[t.id] = Path(f"/proc/{p.pid}/task/{t.id}/comm").read_text().strip()
+                    except OSError:
+                        names[t.id] = "?"
+            for t in p.threads():
+                used = (t.user_time + t.system_time - was_threads.get(t.id, t.user_time + t.system_time))
+                threads.append((used / seconds * 100, role, names.get(t.id, str(t.id))))
+        except (psutil.Error, KeyError):
+            pass
+    print("--- Who used the CPU just now (% of one core) ---")
+    for pct, role, p in sorted(rows, reverse=True):
+        print(f"process {role} (pid {p}): {pct:.0f}%")
+    for pct, role, name in sorted(threads, reverse=True)[:12]:
+        if pct >= 5:
+            print(f"  thread {name} in {role}: {pct:.0f}%")
+    sys.stdout.flush()
+
+
 def why_stuck(proc: subprocess.Popen, pid: int, out: Path) -> None:
     """Show in the job log what SprigCast was doing when it stopped answering (build 7 on Linux, 2026-12-10: only
     'no answer in 180 s', and the app's own log sat in an artifact). Off Windows, SIGABRT makes faulthandler write
@@ -504,6 +548,7 @@ def why_stuck(proc: subprocess.Popen, pid: int, out: Path) -> None:
         folder = next((Path(m.group(1)) for m in re.finditer(r"logs in (\S+?)(?: \(|$)", text, re.M)), None)
     crash = folder / "crash.log" if folder else None
     start = crash.stat().st_size if crash and crash.is_file() else 0
+    busy(pid)
     if os.name != "nt" and proc.poll() is None:
         try:
             os.kill(pid, signal.SIGABRT)

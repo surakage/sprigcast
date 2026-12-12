@@ -41,3 +41,45 @@ def test_the_form_saves_the_table_as_the_plugins_text(app):
     values = dialog.values()
     assert values["effects"] == cls.defaults["effects"] and values["exercises"] == cls.defaults["exercises"]
     dialog.close()
+
+
+def test_rows_added_while_open_keep_their_height(app):
+    """(user 2026-12-12) Screen Effects squeezed with each row added: the names ran over the boxes and the Add tile
+    shrank to a sliver. Every row keeps its own height; past what fits, the rows scroll inside the table."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from sprigcast.app.table_editor import SHOW_ROWS, TableEditor
+    from sprigcast.store.punishments import PunishmentsSource
+
+    holder = QWidget()
+    editor = TableEditor("Blackout | blackout | Game | 10 | 500", PunishmentsSource.tables["effects"])
+    QVBoxLayout(holder).addWidget(editor)
+    holder.resize(520, 360)  # room for about two rows
+    holder.show()
+    for _ in range(4):
+        editor.add.click()
+        app.processEvents()
+    for _ in range(5):
+        app.processEvents()
+    tall = editor.rows[0].sizeHint().height()
+    assert len(editor.rows) == 5
+    assert all(row.height() == tall for row in editor.rows)
+    assert editor.add.height() == editor.add.sizeHint().height()
+    assert editor.rows_scroll.verticalScrollBar().maximum() > 0  # the rest scroll
+    assert editor.rows_scroll.sizeHint().height() < tall * (SHOW_ROWS + 1)  # asks for SHOW_ROWS rows, not all five
+    editor.setText("")  # a fresh list: the scroll counts the new rows, not the old ones
+    assert len(editor.rows) == 1 and editor.rows_scroll.minimumSizeHint().height() == tall
+
+
+def test_punishments_looks_and_wording(app):
+    """(user 2026-12-12 "make sure the entire plugin is up to standard") Looks grouped without Just Numbers, the
+    month's reset names the totals, and the empty bloom box says what empty does."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store.punishments import PunishmentsSource as cls
+
+    dialog = SettingsDialog("Streamer Punishments", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    picker = dialog.extras.picker
+    names = [picker.itemText(i) for i in range(picker.count())]
+    assert "Just Numbers" not in names and "BASIC" in names and "Glass" in names
+    assert dialog.fields["exercise_bloom"].lineEdit().placeholderText() == "Stay on the bloom you're on"
+    dialog.close()

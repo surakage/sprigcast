@@ -651,6 +651,32 @@ void main() {
         live.dispose();
       });
 
+      testWidgets('left the app: Technical Difficulties, then a countdown with Stay Paused, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        final live = PhoneLive()
+          ..live = true
+          ..paused = true
+          ..awayPaused = true;
+        await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
+        await tester.pump();
+        expect(find.text('Viewers See Technical Difficulties'), findsOneWidget);
+        await shot(tester, 'golaway');
+        live
+          ..backIn = 3
+          ..notifyListeners();
+        await tester.pump();
+        expect(find.text('Camera Back In 3'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golbackin');
+        await tester.tap(find.byKey(const Key('stayPaused')));
+        await tester.pump();
+        expect((live.paused, live.awayPaused, live.backIn), (true, false, 0));
+        expect(find.byKey(const Key('pausedNote')), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1300));
+        live.dispose();
+      });
+
       if (w > 400) {
         testWidgets('sideways live, $name', (tester) async {
           await size(tester, sideways: true);

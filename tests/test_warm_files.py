@@ -19,7 +19,9 @@ def test_only_files_not_loaded_yet_are_read_and_the_soonest_first(tmp_path):
     files = warm_files.files_to_warm(pkg, {"sprigcast", "sprigcast.app", "sprigcast.app.main_window"})
     names = [str(p.relative_to(pkg)).replace("\\", "/") for p in files]
     assert "app/main_window.py" not in names and "__init__.py" not in names  # loaded already
-    assert names[:2] == ["app/__pycache__/projector.cpython-312.pyc", "app/projector.py"]  # loaded soonest
+    assert names[0] == "app/__pycache__/projector.cpython-312.pyc"  # loaded soonest
+    assert "app/projector.py" not in names  # an import opens only its compiled file (cold starts, 2026-12-12)
+    assert "app/zebra.py" in names  # no compiled file: its source is what an import reads
     assert names.index("app/zebra.py") < names.index("store/move.py") < names.index("core/scene.py")
 
 

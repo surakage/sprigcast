@@ -19,10 +19,13 @@ def test_level_log_names_a_stinger_by_its_file_only():
     assert "someone" not in line
 
 
-def test_level_log_all_silent_is_one_count():
+def test_level_log_all_silent_says_nothing_and_silent_ones_are_one_count():
     log = LevelLog(now=0.0)
     log.feed({f"browser-{n}": (-60.0, -60.0) for n in range(70)}, now=1.0)
-    assert log.feed({}, now=61.0) == "sound levels, loudest in the last minute: 70 silent"
+    assert log.feed({}, now=61.0) is None  # all silent: no line ("10 silent" 2,408 times; Dew 2026-12-12)
+    log.feed({**{f"browser-{n}": (-60.0, -60.0) for n in range(70)}, "mic": (-12.0, -12.0)}, now=62.0)
+    line = log.feed({}, now=122.0)
+    assert line.endswith("70 silent") and "-12 dB" in line
 
 
 def test_a_sound_over_0_db_is_said_and_not_every_minute(caplog):

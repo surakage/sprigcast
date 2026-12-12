@@ -52,6 +52,9 @@ struct DirectLink {
 
 final class DirectStream {
   var onEnd: ((String, Bool) -> Void)?  // why, forget the link (see StreamUploader.onEnd)
+  /// SprigCast isn't showing this leaf right now (true) / is again (false): see StreamUploader.onWaiting.
+  var onWaiting: ((Bool) -> Void)?
+  static let waitingNote = "SprigCast isn't showing this leaf right now. Waiting…"
   /// The sound's loudest sample (0...1) about 10 times a second, for the app's meter (0 while paused or silent).
   var onLevel: ((Float) -> Void)?
   private var meterTicks = 0
@@ -113,6 +116,7 @@ final class DirectStream {
     audio?.onFrame = { [weak self] data, time in self?.packAudio(data, time: time) }
     upload.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
     upload.onReconnect = { [weak self] in self?.video.keyframeNext() }
+    upload.onWaiting = { [weak self] on in self?.onWaiting?(on) }
     if kind == "screen" { upload.reload = { DirectLink.load(group: DirectLink.group) } }
   }
 

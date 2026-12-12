@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
 import numpy as np
@@ -53,7 +53,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 2, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 3, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
@@ -655,7 +655,10 @@ def page_address() -> str:
     localhost, not the bare IP."""
     with _server_lock:
         if _server[0] is None:
-            _server[0] = ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+            from sprigcast.core.local_http import LocalServer
+
+            _server[0] = LocalServer(("127.0.0.1", 0), _Page)
+            _server[0].name = "video requests page"
             _server[0].daemon_threads = True
             threading.Thread(target=_server[0].serve_forever, name="video-requests-page", daemon=True).start()
             log.info("video requests: player page on port %d", _server[0].server_address[1])
