@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../ui/chat_bubble.dart' show chatPieces;
+import '../ui/chat_tab.dart' show PlatformMark;
 import '../ui/menu_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tip.dart';
@@ -336,7 +337,7 @@ class ReadyCheckState extends State<ReadyCheck> {
               : _Mark.good,
           'Battery',
           st.saver
-              ? 'Battery Saver On · Lowers Quality'
+              ? '$saverName On · Lowers Quality'
               : st.battery < 0
               ? (st.charging ? 'Charging' : 'Unknown')
               : '${st.battery}% · ${st.charging ? 'Charging' : 'Not Charging'}',
@@ -950,7 +951,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                     Text(
                       live.lighter == 'hot'
                           ? (tight ? 'Warm' : 'Phone Warm · Lower Quality')
-                          : (tight ? 'Saver' : 'Battery Saver · Lower Quality'),
+                          : (tight ? 'Saver' : '$saverName · Lower Quality'),
                       key: const Key('lighterChip'),
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                     ),
@@ -1112,6 +1113,15 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     Text.rich(
       TextSpan(
         children: [
+          // which place it came from, by its logo before the name (user 2026-12-11)
+          if (const {'twitch', 'youtube', 'kick'}.contains(l.platform))
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(right: 5),
+                child: PlatformMark(platform: l.platform, size: 15),
+              ),
+            ),
           TextSpan(
             text: '${l.user} ',
             style: TextStyle(color: readable(l.color ?? Canopy.chat.fill, Colors.black), fontWeight: FontWeight.w800),
@@ -1131,6 +1141,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (const {'twitch', 'youtube', 'kick'}.contains(l.platform)) ...[
+            PlatformMark(platform: l.platform, size: 15),
+            SizedBox(width: 5),
+          ],
           Icon(icon, size: 16, color: Colors.white),
           SizedBox(width: 6),
           Flexible(
@@ -1541,3 +1555,6 @@ class StreamEnded extends StatelessWidget {
     ),
   );
 }
+
+/// What the phone calls its battery saver: Low Power Mode on iPhone, Battery Saver on Android.
+String get saverName => GoSetup.iPhone ? 'Low Power Mode' : 'Battery Saver';

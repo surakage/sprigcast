@@ -140,6 +140,7 @@ class ChatBubbleFeed extends ChangeNotifier {
                 'user': l.user,
                 'text': l.text,
                 'emotes': emoteSpots(l),
+                'platform': l.platform,
                 'color': readable(l.color ?? Canopy.platform(l.platform), const Color(0xFF0A0E0C)).toARGB32(),
               },
           ],

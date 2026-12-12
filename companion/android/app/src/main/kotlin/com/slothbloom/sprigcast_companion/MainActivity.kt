@@ -191,6 +191,7 @@ class MainActivity : FlutterActivity() {
                                 val url = m["url"] as? String ?: return@mapNotNull null
                                 Triple(from, to, url)
                             },
+                            l["platform"] as? String ?: "",
                         )
                     }
                     ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt(), call.argument<Boolean>("fresh") == true)

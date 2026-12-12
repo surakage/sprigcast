@@ -186,7 +186,7 @@ class _ChatTabState extends State<ChatTab> {
             ListTile(
               leading: p == 'all'
                   ? Icon(Icons.forum_outlined, color: Canopy.bright)
-                  : _PlatformMark(platform: p, size: 22),
+                  : PlatformMark(platform: p, size: 22),
               title: Text(
                 Canopy.platformName(p),
                 style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
@@ -505,7 +505,7 @@ class _ChatTabState extends State<ChatTab> {
                             alignment: PlaceholderAlignment.middle,
                             child: Padding(
                               padding: const EdgeInsets.only(right: 5),
-                              child: _PlatformMark(platform: p, size: 18),
+                              child: PlatformMark(platform: p, size: 18),
                             ),
                           ),
                       ],
@@ -627,7 +627,7 @@ class _ChatTabState extends State<ChatTab> {
                               children: [
                                 sendTo == 'all'
                                     ? Icon(Icons.forum_outlined, size: 22, color: Canopy.bright)
-                                    : _PlatformMark(platform: sendTo, size: 22),
+                                    : PlatformMark(platform: sendTo, size: 22),
                                 Icon(Icons.expand_more_rounded, size: 18, color: Canopy.muted),
                               ],
                             ),
@@ -802,7 +802,7 @@ class _PlaceChip extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.pickText),
                 )
               else
-                _PlatformMark(platform: show, size: 18),
+                PlatformMark(platform: show, size: 18),
               Icon(Icons.expand_more_rounded, size: 17, color: Canopy.pickText),
             ],
           ),
@@ -910,7 +910,7 @@ class _Line extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.only(top: size * 0.15),
-          child: _PlatformMark(platform: line.platform, size: size * 1.15),
+          child: PlatformMark(platform: line.platform, size: size * 1.15),
         ),
         SizedBox(width: 7),
         Expanded(child: words),
@@ -1041,7 +1041,7 @@ class _EventCard extends StatelessWidget {
               ),
             ),
             SizedBox(width: 6),
-            _PlatformMark(platform: line.platform, size: 16),
+            PlatformMark(platform: line.platform, size: 16),
           ],
         ),
       ),
@@ -1113,8 +1113,8 @@ class _Pinned extends StatelessWidget {
   }
 }
 
-class _PlatformMark extends StatelessWidget {
-  const _PlatformMark({required this.platform, this.size = 20});
+class PlatformMark extends StatelessWidget {
+  const PlatformMark({super.key, required this.platform, this.size = 20});
   final String platform;
   final double size;
 
