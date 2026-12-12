@@ -18,7 +18,7 @@ jobs:
         shell: bash
         env:
           PYTHONPATH: src
-        run: python tools/diag/looks_win.py
+        run: python -u tools/diag/looks_win.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

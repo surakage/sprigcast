@@ -27,6 +27,15 @@ for i in range(p.count()):
 p.showPopup(); pump(30)
 v = p.view()
 print("rows", [(i, v.visualRect(m.index(i, 0)).height(), v.isRowHidden(i)) for i in range(p.count())])
-v.window().grab().save("diag/popup.png")
+img = v.window().grab().toImage()
+# a heading row: is anything drawn there? count light pixels per row band
+for i in range(min(8, p.count())):
+    r = v.visualRect(m.index(i, 0)); lit = 0
+    for y in range(max(0, r.top()), min(img.height(), r.bottom())):
+        for x in range(0, img.width(), 2):
+            if img.pixelColor(x, y).lightness() > 120: lit += 1
+    print("row", i, repr(p.itemText(i)), r.top(), r.height(), "lit", lit, flush=True)
+print("view font", v.font().family(), "item font", m.item(0).font().family(), m.item(0).font().pixelSize(), flush=True)
+print("fg", m.item(0).foreground().color().name(), flush=True)
 d.grab().save("diag/dialog.png")
 os._exit(0)
