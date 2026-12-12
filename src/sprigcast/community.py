@@ -175,6 +175,7 @@ class OwnReward:
         self._tried = -TRY_AGAIN_S
         self._asked = ""  # the name setting last given to ensure() once made or found
         self._old: str | None = None  # the id of the reward this plugin made before, once read
+        self.manages_on = False  # its plugin turns it on and off itself (First Five, Critter Catch's jars)
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = (),
@@ -240,6 +241,7 @@ class KickReward:
         self._cost_given: int | None = None
         self._tried = -TRY_AGAIN_S
         self._old: str | None = None
+        self.manages_on = False  # as OwnReward's
         _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, picked: str | None = None) -> None:
@@ -429,6 +431,12 @@ _DONE: dict[str, int] = {}  # queue -> redemptions shown this session
 _BOOKED: dict[str, list[tuple[float, float, str]]] = {}  # queue -> booked turns (start, end, who): who is on now
 _OTHER_AT = [-1e9]  # when a reward SprigCast didn't make was last redeemed (time.monotonic())
 _REWARDS: list = []  # every OwnReward: their ids are SprigCast's own
+
+
+def managed_by_plugin(platform: str, reward_id: str) -> bool:
+    """A plugin turns this reward on and off itself (Tools → Rewards → Show In leaves it to the plugin)."""
+    return bool(reward_id) and any(r.manages_on and r.id == reward_id and getattr(r, "platform", "twitch") == platform
+                                   for r in _REWARDS)
 WAIT_KEYS = (QUEUE_KEY, "other_redeem_wait")  # the settings each waiting plugin has
 WAIT_DEFAULTS = {QUEUE_KEY: MAIN_QUEUE, "other_redeem_wait": 10}
 WAIT_RANGES = {"other_redeem_wait": (0, 120, 1, "s")}
