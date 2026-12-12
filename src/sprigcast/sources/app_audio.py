@@ -151,16 +151,26 @@ def describe(settings: dict[str, Any]) -> str:
 def root_processes(processes: list[tuple[int, int, str]], names: set[str]) -> dict[int, str]:
     """pid -> name for each wanted app whose parent isn't the same app (one capture covers its tree).
 
-    `processes` is (pid, parent pid, exe name) for everything running.
+    `processes` is (pid, parent pid, exe name) for everything running. Six App sound rows asked this of the same
+    shared list at the same moment, each lower-casing all ~450 names, and the window waited 413 and 663 ms right
+    after (Dew's PC, 2026-12-10): the plain names are worked out once per list, and each answer kept for it.
     """
-    names = {plain_app(n) for n in names}
-    by_pid = {pid: plain_app(name) for pid, _parent, name in processes}
-    roots = {}
-    for pid, parent, name in processes:
-        lower = plain_app(name)
-        if lower in names and by_pid.get(parent) not in names:
-            roots[pid] = name
-    return roots
+    wanted = frozenset(plain_app(n) for n in names)
+    with _roots_lock:
+        global _roots_for
+        if _roots_for is None or _roots_for[0] is not processes:
+            _roots_for = (processes, {pid: plain_app(name) for pid, _parent, name in processes}, {})
+        _list, by_pid, answers = _roots_for
+        found = answers.get(wanted)
+        if found is None:
+            found = answers[wanted] = {pid: name for pid, parent, name in processes
+                                       if by_pid[pid] in wanted and by_pid.get(parent) not in wanted}
+    return dict(found)
+
+
+# The list root_processes last worked on: (that list, pid -> plain name, plain names wanted -> answer)
+_roots_for: tuple[list, dict[int, str], dict[frozenset, dict[int, str]]] | None = None
+_roots_lock = threading.Lock()
 
 
 SHARE_SECONDS = 1.9  # every App sound row scans every 2 s; within this they share one list (row 184)
