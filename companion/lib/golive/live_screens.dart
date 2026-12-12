@@ -991,9 +991,12 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                       ),
                       SizedBox(width: 4),
                       Text(
-                        readAloud.headphones
-                            ? (tight ? 'Reading' : 'Reading Chat')
-                            : (tight ? 'Paused' : 'Reading Paused · Connect Headphones'),
+                        !readAloud.headphones
+                            ? (tight ? 'Paused' : 'Reading Paused · Connect Headphones')
+                            : GoSetup.iPhone && widget.setup.source == 'screen'
+                            // ReplayKit's app sound would carry the voice to viewers (Hawthorn): iOS stays quiet
+                            ? (tight ? 'Paused' : 'Reading Paused While Sharing The Screen')
+                            : (tight ? 'Reading' : 'Reading Chat'),
                         key: const Key('readAloudChip'),
                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                       ),
