@@ -65,10 +65,10 @@ def test_rows_added_while_open_keep_their_height(app):
     assert len(editor.rows) == 5
     assert all(row.height() == tall for row in editor.rows)
     assert editor.add.height() == editor.add.sizeHint().height()
-    assert editor.scroll.verticalScrollBar().maximum() > 0  # the rest scroll
-    assert editor.scroll.sizeHint().height() < tall * (SHOW_ROWS + 1)  # asks for SHOW_ROWS rows, not all five
+    assert editor.rows_scroll.verticalScrollBar().maximum() > 0  # the rest scroll
+    assert editor.rows_scroll.sizeHint().height() < tall * (SHOW_ROWS + 1)  # asks for SHOW_ROWS rows, not all five
     editor.setText("")  # a fresh list: the scroll counts the new rows, not the old ones
-    assert len(editor.rows) == 1 and editor.scroll.minimumSizeHint().height() == tall
+    assert len(editor.rows) == 1 and editor.rows_scroll.minimumSizeHint().height() == tall
 
 
 def test_punishments_looks_and_wording(app):
