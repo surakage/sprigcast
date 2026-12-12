@@ -53,7 +53,10 @@ def start() -> int:
     global _server
     with _lock:
         if _server is None:
-            _server = ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+            from sprigcast.core.local_http import LocalServer
+
+            _server = LocalServer(("127.0.0.1", 0), _Page)
+            _server.name = "clip page"
             _server.daemon_threads = True
             threading.Thread(target=_server.serve_forever, name="clip-page", daemon=True).start()
             log.info("clip page: serving on port %d", _server.server_address[1])

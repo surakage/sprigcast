@@ -201,7 +201,8 @@ class TwitchEvents(QObject):
                 self._old = None
                 self._say("live" if not self.missing else self.state)
                 return
-            self._tries = 0
+            # (the back-off restarts only once subscribing worked: with a lost sign-in nothing subscribes, Twitch
+            # closes the link ~10 s later, and it retried every 12 s all night, 2,230 times; Dew's PC, 2026-12-10)
             threading.Thread(target=_subscribe, args=(str(session.get("id") or ""), self._subscribed.emit),
                              name="twitch-events", daemon=True).start()
         elif kind == "session_reconnect":  # Twitch is moving us: open the new link, keep the old until it welcomes
@@ -227,6 +228,7 @@ class TwitchEvents(QObject):
         if error:
             self._say(f"offline: {error}")
             return
+        self._tries = 0  # subscribed: a later drop starts the back-off over
         if missing:
             self._say(f"live (connect Twitch again once for {missing_words(missing)})")
         else:

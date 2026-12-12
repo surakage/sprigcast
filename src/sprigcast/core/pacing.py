@@ -219,7 +219,7 @@ _frame_at = 0.0  # perf_counter time of the last frame
 # the window's thread: when the frame's end didn't come in time (the new engine's render tick, a busy moment), the
 # window stood still the whole 50 ms and then did its work on top (71 ms as Settings opened, PC 2026-11-19).
 FRAME_WAIT_S = 0.02
-HOUSEKEEPING_SLOW_MS = 5.0
+HOUSEKEEPING_SLOW_MS = 16.0  # a frame at 60 fps (5 ms wrote 2,264 lines in two days on the PC, Dew 2026-12-12)
 _housekeeping_logged = float("-inf")
 
 
@@ -487,6 +487,11 @@ def page_faults() -> int | None:
         return None
 
 
+FAULTS_SAY = 5000  # page faults a second worth a line each minute
+FAULTS_QUIET_S = 600.0  # fewer: a line this often
+_faults_said: float | None = None
+
+
 def watch_faults(now: float | None = None) -> str | None:
     """Once a minute: the whole process's page faults a second. The camera's minute line had the only reading, so
     with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live). On a Mac and Linux
@@ -499,8 +504,13 @@ def watch_faults(now: float | None = None) -> str | None:
     then, _faults_then = _faults_then, (now, count)
     if then is None or now - then[0] <= 0:
         return None
-    line = f"page faults: {(count - then[1]) / (now - then[0]):,.0f} a second over the last {now - then[0]:.0f} s"
-    log.info(line)
+    rate = (count - then[1]) / (now - then[0])
+    line = f"page faults: {rate:,.0f} a second over the last {now - then[0]:.0f} s"
+    global _faults_said
+    # Said when it's many, else every FAULTS_QUIET_S: once a minute wrote 2,396 lines of 500-1k (Dew 2026-12-12)
+    if rate >= FAULTS_SAY or _faults_said is None or now - _faults_said >= FAULTS_QUIET_S:
+        _faults_said = now
+        log.info(line)
     return line
 
 

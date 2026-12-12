@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
 import numpy as np
@@ -655,7 +655,10 @@ def page_address() -> str:
     localhost, not the bare IP."""
     with _server_lock:
         if _server[0] is None:
-            _server[0] = ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+            from sprigcast.core.local_http import LocalServer
+
+            _server[0] = LocalServer(("127.0.0.1", 0), _Page)
+            _server[0].name = "video requests page"
             _server[0].daemon_threads = True
             threading.Thread(target=_server[0].serve_forever, name="video-requests-page", daemon=True).start()
             log.info("video requests: player page on port %d", _server[0].server_address[1])
