@@ -61,6 +61,11 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var screen: Input? = null
     private var camera: Input? = null
 
+    /** Two Cameras (user 2026-12-11): the other camera, drawn as the bubble over [camera]'s full picture. */
+    private var second: Input? = null
+    @Volatile var secondMirror = true
+    @Volatile var secondSensorSideways = true
+
     /** Camera: quarter turns (degrees) that stand the picture up, and un-mirror (front camera). */
     @Volatile var cameraTurn = 0
     @Volatile var cameraMirror = false
@@ -179,6 +184,18 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         return s!!
     }
 
+    /** A surface the second camera (Two Cameras' bubble) draws into, at its size. */
+    fun secondSurface(w: Int, h: Int): Surface {
+        var s: Surface? = null
+        sync {
+            second?.let { old -> old.st.release(); old.surface.release() }
+            val i = input(w, h)
+            second = i
+            s = i.surface
+        }
+        return s!!
+    }
+
     private fun input(w: Int, h: Int): Input {
         val ids = IntArray(1)
         GLES20.glGenTextures(1, ids, 0)
@@ -241,13 +258,14 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
-            for (i in listOfNotNull(screen, camera)) {
+            for (i in listOfNotNull(screen, camera, second)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
                 i.st.release()
             }
             screen = null
             camera = null
+            second = null
             EGL14.eglDestroyContext(display, context)
             EGL14.eglTerminate(display)
         }
@@ -415,6 +433,16 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val x0 = (1 - fw) / 2
             val y0 = (1 - fh) / 2
             draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+            val b = second
+            if (b != null && bubbleOn && b.fresh) {
+                // Two Cameras: the other camera in the round bubble, placed on the main camera's picture
+                val side = bubbleSize * min(fw * w, fh * h)
+                val bw = side / w
+                val bh = side / h
+                val bx = (x0 + bubbleX * fw - bw / 2).coerceIn(x0, x0 + fw - bw)
+                val by = (y0 + bubbleY * fh - bh / 2).coerceIn(y0, y0 + fh - bh)
+                draw(b, bx, by, bx + bw, by + bh, w, h, cameraTurn, secondMirror, circle = true, natural = secondSensorSideways)
+            }
         }
     }
 

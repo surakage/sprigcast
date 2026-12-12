@@ -295,7 +295,7 @@ class MainActivity : FlutterActivity() {
                         result.error("camera", "The camera isn't allowed for SprigCast Companion.", null)
                         return@setMethodCallHandler
                     }
-                    ShareService.withScreen = source != "camera"
+                    ShareService.withScreen = source != "camera" && source != "cameras"
                     ShareService.withCamera = source != "screen"
                     ShareService.withMic = mic
                     ShareService.title = "Live From Your Phone"
@@ -353,6 +353,8 @@ class MainActivity : FlutterActivity() {
                     if (rgba != null) PhoneLive.standBy(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
                     result.success(null)
                 }
+                // Two Cameras is offered only on phones that can run a back and a front camera at once
+                "twoCameras" -> result.success(PhoneLive.twoCameras(applicationContext) != null)
                 "network" -> {
                     // Go Live setup's network test: Wi-Fi, mobile data or cable (mobile gets gentler settings)
                     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
