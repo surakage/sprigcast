@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.menu_look import V1Menu
@@ -187,7 +187,13 @@ class PlaceDialog(CardDialog):
         for spin in (page.bitrate, page.enhanced_kbps):
             spin.setFixedWidth(bold.horizontalAdvance("50,000 kbps") + 34)
         # The words in the fields and the canvas switch: the full text colour too
-        self.setStyleSheet(self.styleSheet() + f"QLineEdit, QComboBox, QAbstractSpinBox {{ color: {theme.TEXT_BRIGHT}; }}")
+        # Each field's own sheet, not the whole card's: a new sheet on the card restyled every widget in it again,
+        # 334-388 ms of the open on the Mac (Maple, build 9, place_dialog.py:190)
+        for kind in (QLineEdit, QComboBox, QAbstractSpinBox):  # (only its own kind: a QLineEdit rule on a spin box
+            for field in form.findChildren(kind):              # reached its inner box and pushed it out)
+                if kind is QLineEdit and isinstance(field.parentWidget(), (QComboBox, QAbstractSpinBox)):
+                    continue
+                field.setStyleSheet(field.styleSheet() + f" {kind.__name__} {{ color: {theme.TEXT_BRIGHT}; }}")
         for card in (page._connection, page.enhanced_box, page.video_box):  # titles as the mockup: 17 px, heavy
             head = card.layout().itemAt(0).layout()
             for i in range(head.count() if head is not None else 0):

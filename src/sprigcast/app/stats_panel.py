@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import shutil
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -11,6 +12,8 @@ from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr
+
+MAC = sys.platform == "darwin"  # (Maple, build 9) a Mac isn't a PC
 
 try:
     import psutil
@@ -54,11 +57,12 @@ class StatsPanel(QWidget):
             rows.append(_row(tr("GPU → CPU copies"), tr("{value} per second (previews you can see + outputs)", value=format(getattr(engine_stats, 'readbacks', 0), '.0f'))))
         if self._process is not None:
             cpu = self._process.cpu_percent() / max(1, psutil.cpu_count() or 1)
-            rows.append(_row(tr("SprigCast CPU"), tr("{cpu}% of the whole PC", cpu=format(cpu, '.0f'))))
+            rows.append(_row(tr("SprigCast CPU"), tr("{cpu}% of the whole Mac" if MAC else "{cpu}% of the whole PC",
+                                                    cpu=format(cpu, '.0f'))))
             from sprigcast.app.resources import memory_text
 
             rows.append(_row(tr("SprigCast memory"), memory_text(self._process)))
-            rows.append(_row(tr("PC CPU"), tr("{value}%", value=format(psutil.cpu_percent(), '.0f'))))
+            rows.append(_row(tr("Mac CPU" if MAC else "PC CPU"), tr("{value}%", value=format(psutil.cpu_percent(), '.0f'))))
         try:
             folder = recordings_folder if recordings_folder.exists() else recordings_folder.anchor or Path.home()
             free = shutil.disk_usage(folder).free / 2**30  # GB as Explorer counts them (GiB)

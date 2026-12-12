@@ -4688,5 +4688,7 @@
  "Always on, whatever bloom is on air": "Siempre activa, sea cual sea el bloom al aire",
  "{name} (not in this garden)": "{name} (no está en este garden)",
  "“{name}” now shows in {where}.": "«{name}» ahora se muestra en {where}.",
- "every bloom": "todos los blooms"
+ "every bloom": "todos los blooms",
+ "{cpu}% of the whole Mac": "{cpu}% de todo el Mac",
+ "Mac CPU": "CPU del Mac"
 }

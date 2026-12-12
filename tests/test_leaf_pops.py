@@ -42,3 +42,27 @@ def test_gradient_round_hides_the_angle_and_looks_light_up(qapp):
     assert dialog.look_tiles["Spotlight"].isChecked() and not dialog.look_tiles["Canopy"].isChecked()
     dialog.middle._clear()
     assert dialog.values()["middle_color"] == "" and not dialog.look_tiles["Spotlight"].isChecked()
+
+
+def test_chat_look_pictures_are_drawn_off_the_window_thread(qapp, monkeypatch):
+    """(Dew, build 9) the look tiles' Pillow pictures held the pop-up's first paint 317 ms on the PC: they're drawn
+    on a worker and the tiles repaint when they're back."""
+    import threading
+    import time
+
+    from sprigcast.app import leaf_pops
+
+    monkeypatch.setattr(leaf_pops, "_CHAT_TILES", {})
+    drawn_on = set()
+    real = leaf_pops._chat_frame
+    monkeypatch.setattr(leaf_pops, "_chat_frame", lambda key: (drawn_on.add(threading.current_thread().name),
+                                                               real(key))[1])
+    dialog = ChatBoxDialog("Chat Box", {})
+    end = time.monotonic() + 10
+    while len(leaf_pops._CHAT_TILES) < len(dialog.look_tiles) and time.monotonic() < end:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert set(leaf_pops._CHAT_TILES) >= set(dialog.look_tiles)
+    assert threading.main_thread().name not in drawn_on
+    dialog.grab()  # paints with the pictures in place
+    dialog.deleteLater()
