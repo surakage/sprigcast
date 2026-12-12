@@ -14,7 +14,19 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sprigcast.app import theme
 from sprigcast.app.card import combo
@@ -23,6 +35,9 @@ from sprigcast.core.lang import tr, tt
 TRASH = 30
 NUMBER_WIDTH = 66
 STACK_OVER = 3  # more parts than this don't fit one line beside the Preview: each row stacks
+# (user 2026-12-12: Punishments' Screen Effects squeezed with each row added, the names over the boxes) every row keeps
+# its full height; the pop-up grows for up to this many, then the rows scroll inside the table
+SHOW_ROWS = 3
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -71,6 +86,7 @@ class _Row(QWidget):
         on its top line and the rest under them, each with its name over its box."""
         super().__init__()
         self.stacked = stacked
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)  # never squeezed: the table scrolls
         if stacked:
             self.setObjectName("tableRow")
             self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -188,6 +204,34 @@ class _Row(QWidget):
         return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept
 
 
+class _RowsScroll(QScrollArea):
+    """The rows. It asks for room for up to SHOW_ROWS of them and can give up all but one: a short screen, or more
+    rows than that, and the rows scroll here at their own height instead of being squeezed."""
+
+    def __init__(self, holder: QWidget, rows: list) -> None:
+        super().__init__()
+        self._rows = rows
+        self.setWidget(holder)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet(theme.CLEAR_SCROLL)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+
+    def _tall(self, count: int) -> int:
+        rows = self._rows[:count]
+        if not rows:
+            return 0
+        spacing = self.widget().layout().spacing()
+        return sum(r.sizeHint().height() for r in rows) + spacing * (len(rows) - 1)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.widget().sizeHint().width(), self._tall(SHOW_ROWS))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.widget().minimumSizeHint().width(), self._tall(1))
+
+
 class TableEditor(QWidget):
     """Column names, the rows, then the green Add tile. text() is the plugin's own one-line-each list."""
 
@@ -223,15 +267,20 @@ class TableEditor(QWidget):
                 widget = head.itemAt(i).widget()
                 if widget is not None:
                     widget.deleteLater()
-        self.rows_box = QVBoxLayout()
+        self.rows: list[_Row] = []
+        holder = QWidget()
+        self.rows_box = QVBoxLayout(holder)
+        self.rows_box.setContentsMargins(0, 0, 0, 0)
         self.rows_box.setSpacing(8)
-        box.addLayout(self.rows_box)
+        self.rows_box.addStretch(1)  # rows sit at the top when the table has more room than they need
+        self.rows_scroll = _RowsScroll(holder, self.rows)
+        box.addWidget(self.rows_scroll, 1)
         from sprigcast.app.pngtuber_dialog import _add_tile
 
         self.add = _add_tile(add_tip)
         self.add.clicked.connect(lambda: self._add_row([], focus=True))
+        self.add.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
-        self.rows: list[_Row] = []
         self.setText(text)
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
@@ -239,11 +288,13 @@ class TableEditor(QWidget):
         row.removed.connect(self._remove)
         row.changed.connect(lambda: self.textChanged.emit(self.text()))
         self.rows.append(row)
-        self.rows_box.addWidget(row)
+        self.rows_box.insertWidget(self.rows_box.count() - 1, row)  # above the stretch
         if focus:
             row.boxes[0].setFocus()
             self.textChanged.emit(self.text())
         self._fit()
+        if focus:  # the new row in view, once the table has its new size
+            QTimer.singleShot(0, self, lambda r=row: self.rows_scroll.ensureWidgetVisible(r, 0, 0))
 
     def _remove(self, row: _Row) -> None:
         self.rows.remove(row)
@@ -253,9 +304,11 @@ class TableEditor(QWidget):
         self._fit()
 
     def _fit(self) -> None:
+        self.rows_scroll.updateGeometry()
         top = self.window()
         if top is not None and top is not self and top.isVisible():
-            QTimer.singleShot(0, top, top.adjustSize)
+            # a settings pop-up grows in place (its top stays put) and keeps its new size for every tab
+            QTimer.singleShot(0, top, getattr(top, "_fit_in_place", top.adjustSize))
 
     def text(self) -> str:
         return "\n".join(line for line in (r.line() for r in self.rows) if line)
@@ -264,7 +317,7 @@ class TableEditor(QWidget):
         for row in list(self.rows):
             row.setParent(None)
             row.deleteLater()
-        self.rows = []
+        self.rows.clear()  # the same list the scroll counts
         for raw in str(text or "").splitlines():
             parts = [p.strip() for p in raw.split("|")]
             if parts and parts[0]:
