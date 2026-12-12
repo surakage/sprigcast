@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
@@ -74,11 +75,29 @@ void main() {
         // Send Logs Now answers in the sheet itself (a SnackBar would hide behind it)
         await tester.ensureVisible(find.byKey(const Key('menuSendLogs')));
         await tester.pumpAndSettle();
+        // not connected to the PC (user 2026-12-12: away from home): the logs go through the phone's Share sheet
+        var shared = 0;
+        final m = tester.binding.defaultBinaryMessenger;
+        m.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (c) async => Directory.systemTemp.path,
+        );
+        m.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/share'), (c) async {
+          shared++;
+          return 'com.google.android.gm';
+        });
+        addTearDown(() {
+          m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), null);
+          m.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/share'), null);
+        });
         await tester.tap(find.byKey(const Key('menuSendLogs')));
-        await tester.pump();
-        await tester.pump();
+        for (var i = 0; i < 20 && find.byKey(const Key('logSendResult')).evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+        expect(shared, 1);
         expect(find.byKey(const Key('logSendResult')), findsOneWidget);
-        expect(find.textContaining("Couldn't Send"), findsOneWidget);
+        expect(find.textContaining('Logs Went Through Share'), findsOneWidget);
         if (shots != null) {
           final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
           await tester.runAsync(() async {

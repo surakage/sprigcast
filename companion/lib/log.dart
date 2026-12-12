@@ -131,6 +131,18 @@ class PhoneLog {
   }
 
   /// The iPhone screen share's own log (written by the ScreenShare extension), "" when there is none.
+  /// Away from the PC (user 2026-12-12: "wont allow me to send logs if I am away from my computer"): the logs as
+  /// one text file for the phone's own Share sheet (email, Discord, Drive). Same lines the PC would get: never chat
+  /// text, names or keys.
+  static Future<File> shareFile(String label) async {
+    final lines = [...recent, ...await screenShareLines()];
+    final dir = await getTemporaryDirectory();
+    final stamp = DateTime.now().toIso8601String().substring(0, 16).replaceAll(':', '-');
+    final file = File('${dir.path}/sprigcast-companion-log-$stamp.txt');
+    await file.writeAsString(['SprigCast Companion $label', ...lines].join('\n'));
+    return file;
+  }
+
   static Future<List<String>> screenShareLines() async {
     if (!Platform.isIOS) return const [];
     try {

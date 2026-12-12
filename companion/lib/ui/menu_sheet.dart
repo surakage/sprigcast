@@ -11,6 +11,7 @@ import '../update_check.dart' show checkForUpdateNow;
 import '../main.dart' show look;
 import '../whats_new.dart';
 
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'action_disc.dart';
@@ -63,13 +64,23 @@ class _MenuSheetState extends State<MenuSheet> {
     setState(() {});
   }
 
-  /// The answer shows in the sheet itself (a SnackBar would land behind it).
+  /// The answer shows in the sheet itself (a SnackBar would land behind it). Away from the PC, the logs open in the
+  /// phone's Share sheet instead (email, Discord, Drive), so they can still be sent.
   Future<void> _sendNow() async {
     HapticFeedback.lightImpact();
     setState(() {
       sending = true;
       sent = null;
     });
+    if (widget.model.link != Link.connected) {
+      final said = await _shareLogs();
+      if (!mounted) return;
+      setState(() {
+        sending = false;
+        sent = said;
+      });
+      return;
+    }
     final said = await widget.model.logs.sendNow();
     if (!mounted) return;
     if (said.ok) {
@@ -81,6 +92,30 @@ class _MenuSheetState extends State<MenuSheet> {
       sending = false;
       sent = said;
     });
+  }
+
+  Future<({bool ok, String words})> _shareLogs() async {
+    final box = context.findRenderObject() as RenderBox?;
+    try {
+      final file = await PhoneLog.shareFile(buildLabel);
+      final r = await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'text/plain')],
+          subject: 'SprigCast Companion logs',
+          sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      PhoneLog.add('logs shared from the phone (${r.status.name})');
+      return (
+        ok: r.status != ShareResultStatus.unavailable,
+        words: r.status == ShareResultStatus.dismissed
+            ? 'Not Connected To Your PC. Logs Not Shared.'
+            : 'Not Connected To Your PC, So The Logs Went Through Share.',
+      );
+    } catch (e) {
+      PhoneLog.add('logs not shared: $e');
+      return (ok: false, words: "Couldn't Share The Logs: $e");
+    }
   }
 
   bool looking = false;
