@@ -33,7 +33,73 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLogs") {
       LogsChannel.register(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastReadAloud") {
+      ReadAloud.shared.register(messenger: registrar.messenger())
+    }
   }
+}
+
+/// Read Chat Aloud, only into headphones (user 2026-12-12, Briar PR 1782). Channel "sprigcast/readAloud":
+///   headphones -> Bool        say {text} -> nil, then "done" when the line ends, fails or is stopped        stop
+///   phone -> Dart: "headphones" {on} on every route change.
+/// Speaks through the app's own audio session as it is (no switch to voice chat, so the mic is untouched), and goes
+/// quiet at once when headphones go. While the screen is being broadcast nothing is spoken: ReplayKit's app sound
+/// would carry our own voice into the stream.
+final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
+  static let shared = ReadAloud()
+  private var channel: FlutterMethodChannel?
+  private let synth = AVSpeechSynthesizer()
+  private var lastOn: Bool?
+
+  func register(messenger: FlutterBinaryMessenger) {
+    synth.delegate = self
+    synth.usesApplicationAudioSession = true
+    let channel = FlutterMethodChannel(name: "sprigcast/readAloud", binaryMessenger: messenger)
+    self.channel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return result(nil) }
+      switch call.method {
+      case "headphones":
+        result(Self.headphones())
+      case "say":
+        let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
+        result(nil)
+        guard !text.isEmpty, Self.headphones(), !UIScreen.main.isCaptured else {
+          self.done()
+          return
+        }
+        self.synth.speak(AVSpeechUtterance(string: text))
+      case "stop":
+        self.synth.stopSpeaking(at: .immediate)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+  }
+
+  /// Headphones of any kind: wired, Bluetooth (A2DP, hands-free, LE) or USB. Not the speaker, AirPlay or a car.
+  static func headphones() -> Bool {
+    let kinds: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .usbAudio]
+    return AVAudioSession.sharedInstance().currentRoute.outputs.contains { kinds.contains($0.portType) }
+  }
+
+  @objc private func routeChanged() {
+    let on = Self.headphones()
+    if !on { synth.stopSpeaking(at: .immediate) }
+    guard on != lastOn else { return }
+    lastOn = on
+    DispatchQueue.main.async { self.channel?.invokeMethod("headphones", arguments: ["on": on]) }
+  }
+
+  private func done() {
+    DispatchQueue.main.async { self.channel?.invokeMethod("done", arguments: nil) }
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { done() }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { done() }
 }
 
 /// "install" -> {from: "appstore"|"testflight"|"xcode", version, build, appId, storeUrl, testflightUrl}: where this
