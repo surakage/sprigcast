@@ -13,6 +13,10 @@ final class StreamUploader {
   var onEnd: ((String, Bool) -> Void)?
   /// A new connection replaced a failed one: the next frame must be a keyframe (with PAT/PMT).
   var onReconnect: (() -> Void)?
+  /// SprigCast isn't showing this leaf (503 + Retry-After, Root PR 1793): true while we wait, false once it takes
+  /// the stream again. Not a loss: no retry counted, nothing sent meanwhile.
+  var onWaiting: ((Bool) -> Void)?
+  private var waiting = false
   private var startedAt: TimeInterval = 0
   private var retries = 0
   private var pinFailed = false  // SprigCast showed a different certificate than the one pinned at pairing
@@ -68,6 +72,15 @@ final class StreamUploader {
         ShareLog.write("direct stream: connected to \(host):\(port)")
         self.sendHead()
         self.listen()
+        // no 503 within 2 s of connecting: SprigCast is taking it again
+        if self.waiting {
+          self.queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, c === self.connection, self.waiting else { return }
+            self.waiting = false
+            ShareLog.write("direct stream: SprigCast is showing this leaf again")
+            self.onWaiting?(false)
+          }
+        }
       case .failed(let error):
         ShareLog.write("direct stream: connection failed: \(error)")
         if self.pinFailed { return self.endChangedCertificate() }
@@ -130,6 +143,7 @@ final class StreamUploader {
         let code = text.split(separator: " ").dropFirst().first.map(String.init) ?? "?"
         ShareLog.write("direct stream: SprigCast answered \(code)")
         switch code {
+        case "503": return self.waitForLeaf(text)
         case "401": return self.end("SprigCast forgot this phone. Link it again.", retry: false, forget: true)
         case "404": return self.end("This leaf isn't in SprigCast anymore. Link it again.", retry: false, forget: true)
         default: return self.end("SprigCast stopped receiving your screen (\(code)).")
@@ -163,6 +177,32 @@ final class StreamUploader {
     }
     ended = true
     onEnd?(why, forget)
+  }
+
+  /// 503: nothing in SprigCast has shown this leaf for a while. Wait Retry-After (5-120 s, 15 if missing), then
+  /// connect again. Runs on [queue].
+  private func waitForLeaf(_ answer: String) {
+    guard !ended else { return }
+    connection?.cancel()
+    connection = nil
+    inFlight = 0
+    var wait = 15.0
+    for line in answer.components(separatedBy: "\r\n") where line.lowercased().hasPrefix("retry-after:") {
+      if let n = Double(line.dropFirst("retry-after:".count).trimmingCharacters(in: .whitespaces)) { wait = n }
+    }
+    wait = min(120, max(5, wait))
+    ShareLog.write("direct stream: SprigCast isn't showing this leaf, waiting \(Int(wait)) s")
+    if !waiting {
+      waiting = true
+      onWaiting?(true)
+    }
+    queue.asyncAfter(deadline: .now() + wait) { [weak self] in
+      guard let self, !self.ended else { return }
+      if let fresh = self.reload?() { self.link = fresh }
+      self.retries = 0  // waiting isn't a failure: a fresh 3 quick tries after it
+      self.onReconnect?()
+      self.start()
+    }
   }
 
   /// The PC answered with a certificate other than the pinned one: SprigCast was reset or reinstalled (or it's
