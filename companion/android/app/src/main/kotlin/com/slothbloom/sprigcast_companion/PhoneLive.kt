@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioAttributes
@@ -97,6 +98,7 @@ object PhoneLive {
     private var lastSent = 0L
     private var lastFrames = 0L
     private var hottest = 0.0
+    private var lastMinuteLog = 0
 
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
@@ -682,7 +684,16 @@ object PhoneLive {
                                 range?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                             }
-                            s.setRepeatingRequest(request.build(), null, handler)
+                            val what = if (bubble) "bubble camera" else "camera"
+                            AppLog.i(TAG, "live: $what $id opened, ${size.width}x${size.height}, ${range ?: "auto"} fps")
+                            var seen = false
+                            s.setRepeatingRequest(request.build(), object : CameraCaptureSession.CaptureCallback() {
+                                override fun onCaptureCompleted(cs: CameraCaptureSession, r: CaptureRequest, t: TotalCaptureResult) {
+                                    if (seen) return
+                                    seen = true
+                                    AppLog.i(TAG, "live: $what $id first picture")
+                                }
+                            }, handler)
                         } catch (e: Exception) {
                             AppLog.w(TAG, "camera request failed: $e")
                         }
@@ -1077,6 +1088,11 @@ object PhoneLive {
                 }
                 val heat = batteryTemp()
                 if (heat > hottest) hottest = heat
+                val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
+                if (secs > 0 && secs % 60 == 0 && secs != lastMinuteLog) {
+                    lastMinuteLog = secs
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $shownFps fps, sending $placeKbps of $kbps kbps, dropped $dropped")
+                }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
                     "fps" to shownFps,

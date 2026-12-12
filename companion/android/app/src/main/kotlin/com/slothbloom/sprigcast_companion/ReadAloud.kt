@@ -74,8 +74,10 @@ object ReadAloud {
     private fun changed() {
         val now = headphones()
         if (now == last) return
+        val first = last == null
         last = now
-        AppLog.i(TAG, "headphones ${if (now) "connected" else "gone"}")
+        AppLog.i(TAG, if (first) "headphones at start: ${if (now) "connected" else "none"}" else "headphones ${if (now) "connected" else "gone"}")
+        if (!now && !first && (tts?.isSpeaking == true || pending != null)) AppLog.i(TAG, "stopped reading: headphones gone")
         if (!now) { tts?.stop(); pending = null } // never on the speaker, where the mic would hear it
         channel?.invokeMethod("headphones", mapOf("on" to now))
     }

@@ -85,7 +85,15 @@ class ReadAloud extends ChangeNotifier {
   }
 
   /// The stream ended: stop mid-line and forget the queue.
-  void stopReading() => _hush();
+  void stopReading() {
+    if (_read > 0 || _skipped > 0) PhoneLog.add('read aloud: read $_read lines, skipped $_skipped this stream');
+    _read = 0;
+    _skipped = 0;
+    _hush();
+  }
+
+  int _read = 0;
+  int _skipped = 0;
 
   /// The chat as it is now: lines not seen before are spoken. The first look only marks what's already there.
   void feed(List<ChatLine> lines) {
@@ -100,7 +108,11 @@ class ReadAloud extends ChangeNotifier {
     if (!active) return;
     for (final l in fresh) {
       final words = spoken(l);
-      if (words != null) waiting.add(words);
+      if (words != null) {
+        waiting.add(words);
+      } else {
+        _skipped++;
+      }
     }
     if (waiting.length > most) waiting.removeRange(0, waiting.length - most);
     _next();
@@ -109,6 +121,7 @@ class ReadAloud extends ChangeNotifier {
   void _next() {
     if (_speaking || waiting.isEmpty || !active) return;
     _speaking = true;
+    if (_read++ == 0) PhoneLog.add('read aloud: first line spoken');
     _ch.invokeMethod('say', {'text': waiting.removeAt(0)}).catchError((_) {
       _speaking = false;
     });
