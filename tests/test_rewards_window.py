@@ -218,3 +218,25 @@ def test_no_rewards_keeps_three_cards_side_by_side(window):
     assert not window.delete_button.isVisible() and not window.save_button.isVisible()
     assert window.form_frame.sizeHint().height() >= tall
     window.close()
+
+
+def test_show_in_picks_blooms_and_saves_at_once(window, monkeypatch, tmp_path):
+    """(user 2026-12-12) Show In: tick the blooms a reward is on in; Every Bloom clears them."""
+    from sprigcast import reward_blooms
+
+    monkeypatch.setattr(reward_blooms, "_file", lambda: tmp_path / "reward-blooms.json")
+    monkeypatch.setattr(reward_blooms, "_PICKS", None)
+    monkeypatch.setattr(window, "_bloom_names", lambda: ["Starting Soon", "Live Gameplay"])
+    window.pick(window.rows[0].reward)
+    assert window.blooms_button.isEnabled() and window.blooms_button.text() == "Every Bloom"
+    window._fill_blooms_menu()
+    texts = [a.text() for a in window.blooms_menu.actions() if not a.isSeparator()]
+    assert texts == ["Every Bloom", "Starting Soon", "Live Gameplay"]
+    gameplay = window.blooms_menu.actions()[-1]
+    gameplay.trigger()
+    assert reward_blooms.blooms_of("twitch", "1") == ["Live Gameplay"]
+    assert window.blooms_button.text() == "Live Gameplay" and "hidden in the rest" in window.blooms_note.text()
+    window.blooms_menu.actions()[0].trigger()  # Every Bloom
+    assert reward_blooms.blooms_of("twitch", "1") == [] and window.blooms_button.text() == "Every Bloom"
+    window.pick(window.rows[1].reward)  # another app's reward: can't be changed
+    assert not window.blooms_button.isEnabled()

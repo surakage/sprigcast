@@ -20,7 +20,8 @@ month's totals and what's owed. Most exercises per stream (5, all exercises toge
 refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
 The totals start again each month (Reset Totals Each Month, on; off, they keep adding up); right-click the leaf →
 Reset This Month (or its hotkey) starts them again by hand. Its rewards show on Twitch only while the bloom on air
-holds a Punishments leaf (inside a sprig too, eye on); switch to a bloom without it and they hide.
+holds a Punishments leaf (inside a sprig too, eye on); switch to a bloom without it and they hide. A reward with its
+own blooms picked in Tools → Rewards → Show In follows those instead.
 
 Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
 read from the Chat panel's own reader, Twitch calls on a helper thread.
@@ -167,26 +168,10 @@ _OPEN: dict[str, bool] = {}  # reward title -> shown to viewers, as last told to
 
 def shows_on_air(col) -> bool:
     """A Punishments leaf shows in a bloom on air on any canvas, inside sprigs too (its eye on all the way down)."""
-    configs = {s.id: s for s in col.sources}
+    from sprigcast.plugin_hooks import on_air_sources
 
-    def holds(scene, path: tuple[str, ...]) -> bool:
-        for placed in scene.items:
-            config = configs.get(placed.source)
-            if config is None or not placed.visible:
-                continue
-            if config.kind == KIND:
-                return True
-            part = col.part_of(config)
-            if part is not None and part.id not in path and len(path) < 16 \
-                    and holds(col.shape_for(part, scene.canvas), (*path, part.id)):
-                return True
-        return False
-
-    for canvas in col.canvases:
-        bloom = col.active_scene(canvas.id) if canvas.enabled else None
-        if bloom is not None and holds(bloom, (bloom.id,)):
-            return True
-    return False
+    ids = {s.id for s in col.sources if s.kind == KIND}
+    return bool(ids & on_air_sources(col))
 
 
 def open_rewards(api) -> None:
@@ -197,7 +182,11 @@ def open_rewards(api) -> None:
     if getattr(col, "canvases", None) is None:
         return  # no garden to look in: leave them as they are
     want = shows_on_air(col)
+    from sprigcast import reward_blooms
+
     for name, reward in REWARDS.items():
+        if reward_blooms.picked("twitch", reward.id):
+            continue  # its own blooms picked in Tools → Rewards → Show In: those decide, not this leaf
         if reward.id and _OPEN.get(name) != want:
             _OPEN[name] = want
             reward.change(paused=False, enabled=want)
