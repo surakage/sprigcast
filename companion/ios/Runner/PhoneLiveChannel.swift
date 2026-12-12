@@ -26,6 +26,8 @@ final class PhoneLiveChannel {
   private static var camera: PhoneLiveCamera?
   /// The newest Stand By card, kept across streams (Dart sends one after each start and each pause end).
   private static var standBy: CIImage?
+  /// The Technical Difficulties card for the native away pause (Dart sends it at Go Live start: "standByAway").
+  private static var standByAway: CIImage?
   // Screen mode (the extension streams)
   private static var screenOn = false
   private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
@@ -83,6 +85,7 @@ final class PhoneLiveChannel {
         result(nil)
       case "pause":
         let on = (args["on"] as? Bool) ?? false
+        if !on { camera?.stream.setCard(Self.standBy) }  // back from an away pause: the streamer's own card again
         camera?.stream.setPaused(on)
         if screenOn { PhoneLiveBridge.setControl(pause: on) }
         result(nil)
@@ -93,6 +96,14 @@ final class PhoneLiveChannel {
         {
           Self.standBy = card
           camera?.stream.setCard(card)
+        }
+        result(nil)
+      case "standByAway":
+        if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
+          let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)
+        {
+          Self.standByAway = card
+          camera?.awayCard = card
         }
         result(nil)
       case "flip":
@@ -191,6 +202,7 @@ final class PhoneLiveChannel {
     let cam = PhoneLiveCamera(plan: plan, front: (args["front"] as? Bool) ?? true, textures: textures)
     camera = cam
     if let standBy = Self.standBy { cam.stream.setCard(standBy) }
+    cam.awayCard = Self.standByAway
     cam.begin { id, error in
       if let error {
         camera = nil
@@ -322,6 +334,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private var observers: [NSObjectProtocol] = []
   private var held: UIDeviceOrientation = .portrait
   private var ended = false
+  /// Technical Difficulties card shown by [awayPause] (nil: the Stand By card or the plain picture).
+  var awayCard: CIImage?
   /// The mic while iOS holds the camera (app off the screen): keeps the stream's sound going, and keeps the app
   /// running (background audio), so the places still get the Stand By card or the last picture.
   private let awayMic = AwayMic()
@@ -513,6 +527,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// even if Dart is suspended before its own pause lands. Coming back is Dart's job (its "Camera Back In" count).
   private func awayPause(_ why: String) {
     guard !ended else { return }
+    if let awayCard { stream.setCard(awayCard) }
     stream.setPaused(true)
     PhoneLog.write("go live: \(why); picture paused until the streamer is back")
   }

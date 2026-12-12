@@ -288,10 +288,15 @@ final class PhoneLiveStream {
   /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
   private var card: CIImage?
 
-  func setCard(_ image: CIImage) {
+  func setCard(_ image: CIImage?) {
     work.async { [weak self] in
-      self?.card = image
-      ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+      guard let self, self.card !== image else { return }
+      self.card = image
+      if let image {
+        ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+      }
+      // already paused: the new card goes out now
+      if self.paused, let image { _ = self.video.encodeCard(image, time: self.nextStillTime()) }
     }
   }
 
