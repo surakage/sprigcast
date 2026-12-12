@@ -390,7 +390,12 @@ final class PhoneLiveStream {
     let now = ProcessInfo.processInfo.systemUptime
     if lastVideo > 0, now - lastVideo >= 0.5 {
       let time = nextStillTime()
-      _ = paused ? video.cover(text: " ", turns: 0, time: time) : video.repeatLast(time: time)
+      if paused, let card {
+        // no camera frames (app in the background): the Stand By card keeps going, not a dark picture
+        _ = video.encodeCard(card, time: time)
+      } else {
+        _ = paused ? video.cover(text: " ", turns: 0, time: time) : video.repeatLast(time: time)
+      }
     }
     tick += 1
     if tick % 20 == 0 { stats() }

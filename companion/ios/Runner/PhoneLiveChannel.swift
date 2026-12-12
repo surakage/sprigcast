@@ -508,6 +508,15 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     if id >= 0 { textures?.unregisterTexture(id) }
   }
 
+  /// Safety net (user 2026-12-12: "automatic safety precautions so that if someone forgot they are covered"):
+  /// once the camera can't run, viewers get the Stand By card (or the plain picture), never the last camera frame,
+  /// even if Dart is suspended before its own pause lands. Coming back is Dart's job (its "Camera Back In" count).
+  private func awayPause(_ why: String) {
+    guard !ended else { return }
+    stream.setPaused(true)
+    PhoneLog.write("go live: \(why); picture paused until the streamer is back")
+  }
+
   private func watch() {
     let center = NotificationCenter.default
     observers.append(
@@ -520,7 +529,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) {
         [weak self] _ in
         self?.awayMic.feeding = true
-        PhoneLog.write("go live: camera paused by iOS (app in the background); the last picture is held")
+        self?.awayPause("camera paused by iOS")
       })
     observers.append(
       center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) {
@@ -552,8 +561,10 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         self.awayMic.start { stream.sound($0) }
       })
     observers.append(
-      center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+      center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) {
+        [weak self] _ in
         PhoneLog.write("go live: app left the screen (camera stops until it's back)")
+        self?.awayPause("app left the screen")
       })
     observers.append(
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
