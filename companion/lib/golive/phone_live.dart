@@ -399,6 +399,9 @@ class PhoneLive extends ChangeNotifier {
   int seconds = 0, kbps = 0, targetKbps = 0, dropped = 0, battery = -1, startKbps = 0;
   double heatC = 0;
   String health = 'good';
+
+  /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), or '' (full quality).
+  String lighter = '';
   final Map<String, PlaceNow> places = {};
 
   /// A step-down note ("Upload is slow: quality lowered to 3.4 Mbps."), shown for a few seconds.
@@ -455,6 +458,10 @@ class PhoneLive extends ChangeNotifier {
         PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
         // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
         _say(up ? 'Network Better · Back Up To $label' : 'Network Slow · $label Until It Recovers');
+      case 'lighter':
+        final next = e['on'] == true ? '${e['why'] ?? 'saver'}' : '';
+        if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
+        lighter = next;
       case 'ended':
         endedWhy = e['why'] as String?;
         cancelled = e['cancelled'] == true;
@@ -573,6 +580,7 @@ class PhoneLive extends ChangeNotifier {
       WakelockPlus.enable().catchError((_) {});
       seconds = 0;
       dropped = 0;
+      lighter = '';
       startKbps = q.kbps;
       targetKbps = q.kbps;
       summary = null;

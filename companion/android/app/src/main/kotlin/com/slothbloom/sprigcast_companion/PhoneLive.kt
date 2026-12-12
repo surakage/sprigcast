@@ -340,10 +340,13 @@ object PhoneLive {
     }
 
     /** Battery Saver or heat (PhoneWatch): a lighter stream while it lasts. */
-    fun lighter(on: Boolean) {
+    fun lighter(on: Boolean, hot: Boolean = false) {
         if (!running) return
         lighterOn = on
         applyRung()
+        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, sending $kbps kbps")
+        // the live screen says why the quality is lower, for as long as it is (S26 log 2026-12-11)
+        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver"))
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
@@ -433,18 +436,20 @@ object PhoneLive {
      *  its bits on a softer picture, which looks far better than blocky 720p at the same rate. */
     private fun rungOf(r: Int): Pair<Float, Int> {
         val short = min(width, height).toFloat()
+        // Battery Saver or heat lowers the top first, and every rung below counts from that top, so each step
+        // down is a real cut (a 70% rung under a 60% cap sent the same rate: S26 log 2026-12-11)
+        val top = if (lighterOn) min(targetKbps, max(targetKbps * 6 / 10, 1200)) else targetKbps
         return when (r) {
-            0 -> 1f to targetKbps
-            1 -> 1f to targetKbps * 7 / 10
-            2 -> min(1f, 480f / short) to min(targetKbps * 7 / 10, 1500)
-            else -> min(1f, 360f / short) to min(targetKbps * 7 / 10, 800)
+            0 -> 1f to top
+            1 -> 1f to top * 7 / 10
+            2 -> min(1f, 480f / short) to min(top * 7 / 10, 1500)
+            else -> min(1f, 360f / short) to min(top * 7 / 10, 800)
         }
     }
 
     private fun applyRung() {
         val (scale, rate) = rungOf(rung)
-        // Battery Saver or heat caps the rate too (the lighter of the two wins)
-        setKbps(if (lighterOn) min(rate, max(targetKbps * 6 / 10, 1200)) else rate)
+        setKbps(rate)
         gl?.streamScale = scale
     }
 

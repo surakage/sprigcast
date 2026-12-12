@@ -9,6 +9,7 @@ import 'api/client.dart';
 import 'api/model.dart';
 import 'api/pairing.dart';
 import 'golive/live_screens.dart';
+import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
 import 'log.dart';
 import 'ui/guest_screen.dart';
@@ -169,14 +170,23 @@ class _RootState extends State<Root> {
       widget.store.save(Pairing(host: next.client.host, port: next.client.port, key: k, pcId: next.pcId));
     }
 
-    final client = SprigCastClient(
-      host: host,
-      port: port,
-      key: key,
-      code: code,
-      events: CompanionModel.wanted,
-      onKey: (_) => keep(),
-    )..usbFirst = defaultTargetPlatform == TargetPlatform.android; // iPhones have no adb reverse
+    final client =
+        SprigCastClient(
+            host: host,
+            port: port,
+            key: key,
+            code: code,
+            events: CompanionModel.wanted,
+            onKey: (_) => keep(),
+          )
+          ..usbFirst =
+              defaultTargetPlatform ==
+              TargetPlatform
+                  .android // iPhones have no adb reverse
+          ..homeNetwork = () async {
+            final kind = await connectionKind();
+            return kind != 'mobile' && kind != 'none';
+          };
     next = CompanionModel(client, pcId: pcId);
     next.onPcId = (_) => keep();
     final moved = client.onMoved;

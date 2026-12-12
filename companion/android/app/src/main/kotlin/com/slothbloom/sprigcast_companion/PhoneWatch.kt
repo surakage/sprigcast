@@ -39,7 +39,8 @@ object PhoneWatch {
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
     private var users = 0
-    private var hot = false
+    var hot = false
+        private set
     private var saver = false
     private var stepped = false
     private var thermalListener: Any? = null

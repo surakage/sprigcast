@@ -336,7 +336,7 @@ class ReadyCheckState extends State<ReadyCheck> {
               : _Mark.good,
           'Battery',
           st.saver
-              ? 'Battery Saver On'
+              ? 'Battery Saver On · Lowers Quality'
               : st.battery < 0
               ? (st.charging ? 'Charging' : 'Unknown')
               : '${st.battery}% · ${st.charging ? 'Charging' : 'Not Charging'}',
@@ -935,6 +935,28 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                 ],
               ),
             ),
+            // Battery Saver or heat lowers the quality: say so for as long as it lasts (S26 log 2026-12-11)
+            if (live.lighter.isNotEmpty)
+              _chip(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      live.lighter == 'hot' ? Icons.thermostat_rounded : Icons.battery_saver_rounded,
+                      size: 15,
+                      color: Colors.white,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      live.lighter == 'hot'
+                          ? (tight ? 'Warm' : 'Phone Warm · Lower Quality')
+                          : (tight ? 'Saver' : 'Battery Saver · Lower Quality'),
+                      key: const Key('lighterChip'),
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ],
+                ),
+              ),
             if (viewers != null)
               _chip(
                 Row(

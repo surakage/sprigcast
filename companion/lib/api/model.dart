@@ -184,6 +184,7 @@ class CompanionModel extends ChangeNotifier {
       return st != null && st != Sending.off && st != Sending.failed;
     });
     PhoneLog.away.addListener(_sightChanged);
+    client.note = PhoneLog.add;
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
