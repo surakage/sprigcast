@@ -6,7 +6,8 @@
 //   installs and reopens the app. Website/test APKs can't be updated by Play, so they never ask.
 // iPhone, App Store copy: the App Store's newest version for this app; "Update Now" opens its App Store page (Apple
 //   doesn't let an app install itself). TestFlight copies never ask: TestFlight updates its testers itself.
-// At most once a day (the day of the last check is kept), so Later stays quiet until tomorrow.
+// Looks on every open (Play's own check is cheap), so a build that came out an hour ago is offered on the next open.
+// Later keeps that one build quiet until tomorrow; a newer build is still offered. Menu > Updates always answers.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -46,10 +47,10 @@ class UpdateSources {
   final Future<UpdateOffer?> Function() ios;
 }
 
-/// The day of the last check, kept on the phone.
+/// The build Later was tapped on and that day ("Build 10313|2026-12-12"), kept on the phone.
 class UpdateDays {
   const UpdateDays();
-  static const _key = 'update.checkedOn';
+  static const _key = 'update.laterOn';
   Future<String?> read() => const FlutterSecureStorage().read(key: _key).catchError((_) => null);
   Future<void> write(String day) => const FlutterSecureStorage().write(key: _key, value: day).catchError((_) {});
 }
@@ -67,31 +68,24 @@ Future<void> checkForUpdate(
   String storeName = store,
   UpdateSources sources = const UpdateSources(),
   UpdateDays days = const UpdateDays(),
+  DateTime Function() now = DateTime.now,
 }) async {
   if (_checked) return;
   _checked = true;
-  final p = platform ?? defaultTargetPlatform;
-  final look = p == TargetPlatform.android && storeName == 'play'
-      ? sources.android
-      : p == TargetPlatform.iOS && storeName == 'appstore'
-      ? sources.ios
-      : null;
+  final look = _lookFor(platform, storeName, sources);
   if (look == null) {
     PhoneLog.add('update check: skipped (${storeName.isEmpty ? 'website or test copy' : storeName})');
     return;
   }
-  final today = DateTime.now().toIso8601String().substring(0, 10);
-  if (await days.read() == today) return;
-  await days.write(today);
-  UpdateOffer? offer;
-  try {
-    offer = await look();
-  } catch (e) {
-    PhoneLog.add('update check: could not look: $e');
+  final found = await _look(look);
+  final offer = found.offer;
+  if (offer == null) return;
+  final quiet = '${offer.version}|${now().toIso8601String().substring(0, 10)}';
+  if (await days.read() == quiet) {
+    PhoneLog.add('update check: Later was tapped on ${offer.version} today');
     return;
   }
-  PhoneLog.add('update check: ${offer == null ? 'up to date' : 'found ${offer.version}'}');
-  if (offer == null || !context.mounted) return;
+  if (!context.mounted) return;
   // never over a stream: wait until Go Live ends
   final live = phoneLive;
   if (live.live || live.starting) {
@@ -105,11 +99,59 @@ Future<void> checkForUpdate(
     live.removeListener(watch);
     if (!context.mounted) return;
   }
-  await showUpdateOffer(context, offer);
+  if (await showUpdateOffer(context, offer) == 'later') await days.write(quiet);
 }
 
-/// The brand pop-up: what's ready, Update Now (blue "use it now" job) and Later.
-Future<void> showUpdateOffer(BuildContext context, UpdateOffer offer) => showModalBottomSheet<void>(
+Future<UpdateOffer?> Function()? _lookFor(TargetPlatform? platform, String storeName, UpdateSources sources) {
+  final p = platform ?? defaultTargetPlatform;
+  return p == TargetPlatform.android && storeName == 'play'
+      ? sources.android
+      : p == TargetPlatform.iOS && storeName == 'appstore'
+      ? sources.ios
+      : null;
+}
+
+/// Looks once: ok false when the store couldn't be reached.
+Future<({bool ok, UpdateOffer? offer})> _look(Future<UpdateOffer?> Function() look) async {
+  UpdateOffer? offer;
+  try {
+    offer = await look();
+  } catch (e) {
+    PhoneLog.add('update check: could not look: $e');
+    return (ok: false, offer: null);
+  }
+  PhoneLog.add('update check: ${offer == null ? 'up to date' : 'found ${offer.version}'}');
+  return (ok: true, offer: offer);
+}
+
+/// Menu > Updates: looks right away and answers in words, or shows the pop-up (then answers null).
+Future<String?> checkForUpdateNow(
+  BuildContext context, {
+  TargetPlatform? platform,
+  String storeName = store,
+  UpdateSources sources = const UpdateSources(),
+}) async {
+  final p = platform ?? defaultTargetPlatform;
+  final look = _lookFor(p, storeName, sources);
+  if (look == null) {
+    PhoneLog.add('update check (menu): test copy');
+    return p == TargetPlatform.iOS
+        ? 'This Copy Is Updated By TestFlight Or Xcode, Not The App Store.'
+        : "This Is A Test Copy, So Google Play Can't Update It.";
+  }
+  final found = await _look(look);
+  if (!found.ok) {
+    return p == TargetPlatform.iOS
+        ? "Couldn't Reach The App Store. Try Again Later."
+        : "Couldn't Reach Google Play. Try Again Later.";
+  }
+  if (found.offer == null) return 'You Have The Newest Version.';
+  if (context.mounted) await showUpdateOffer(context, found.offer!);
+  return null;
+}
+
+/// The brand pop-up: what's ready, Update Now (blue "use it now" job) and Later (answers 'later').
+Future<String?> showUpdateOffer(BuildContext context, UpdateOffer offer) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
@@ -202,7 +244,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
             label: 'Later',
             onTap: () {
               PhoneLog.add('update check: Later');
-              Navigator.pop(context);
+              Navigator.pop(context, 'later');
             },
           ),
         ],
