@@ -206,3 +206,29 @@ def test_a_line_never_waits_on_the_handlers_lock():
         let_go.set()
         logger.removeHandler(handler)
         handler.close()
+
+
+def test_stream_report_counts_late_ticks_from_the_stream_and_the_computers_own_cpu(tmp_path, monkeypatch):
+    """Maple, Mac build 9: late ticks counted since the app started, and "CPU 6% of the PC, PC CPU 0%" (the whole
+    computer's use measured from whoever asked psutil last)."""
+    from collections import namedtuple
+
+    import psutil
+
+    from sprigcast.core.events import Stats
+
+    Times = namedtuple("Times", "user system idle")
+    times = iter([Times(10.0, 5.0, 85.0), Times(13.0, 7.0, 90.0)])  # 5 busy of 10: 50%
+    monkeypatch.setattr(psutil, "cpu_times", lambda: next(times))
+    monkeypatch.setattr(psutil, "cpu_percent", lambda *a, **k: 0.0)
+    now = [100.0]
+    st = _St("Twitch (horizontal)", "live_zzkey")
+    report = logbook.StreamReport(_Session([("horizontal", st)]), folder=tmp_path, clock=lambda: now[0],
+                                  now=datetime(2026, 12, 12, 10, 0, 0))
+    for second, late in ((1, 5000), (7, 5004)):  # 5000 late before the stream started
+        now[0] = 100.0 + second
+        report.tick(Stats(60.0, 3.2, late))
+    report.finish([])
+    text = report.path.read_text(encoding="utf-8")
+    assert "0 late ticks" in text and "4 late ticks" in text and "5000 late ticks" not in text
+    assert "computer CPU 50%" in text and "PC CPU" not in text

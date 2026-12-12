@@ -23,3 +23,26 @@ def test_a_cheer_line_carries_the_pictures_to_the_panel_overlays_and_phone():
         {"text": "100 great stream"}]
     plain = message_from_line(line.replace("@bits=100;", "@"))
     assert plain.emotes == []  # only a real cheer: "Cheer100" typed without bits stays words
+
+
+def test_plugins_share_one_chat_link_per_channel(monkeypatch):
+    """Maple, Mac build 9: each Twitch chat drop was logged twice: plugins (raid clips, raid picks) each had their
+    own link to the same chat. listen() shares one per channel; the last unlisten closes it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.chat import twitch
+
+    QApplication.instance() or QApplication([])
+    opened = []
+    monkeypatch.setattr(twitch.TwitchChat, "start", lambda self, channel: opened.append(channel))
+    monkeypatch.setattr(twitch.TwitchChat, "stop", lambda self: opened.append("stop"))
+    heard_a, heard_b = [], []
+    a = twitch.listen("#Streamer", heard_a.append)
+    b = twitch.listen("streamer", heard_b.append)
+    assert opened == ["streamer"]
+    twitch._listening["streamer"][0].message.emit("hi")
+    assert heard_a == heard_b == ["hi"]
+    twitch.unlisten(a)
+    assert opened == ["streamer"]
+    twitch.unlisten(b)
+    assert opened == ["streamer", "stop"] and "streamer" not in twitch._listening

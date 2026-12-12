@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QGuiApplication
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -79,7 +79,9 @@ class TwitchConnectDialog(CardDialog):
 
     def _open_browser(self) -> None:
         if self._code is not None:
-            QDesktopServices.openUrl(QUrl(self._code.verification_uri))
+            from sprigcast.core.open_url import open_url
+
+            open_url(self._code.verification_uri)  # (never waits on the Mac's Launch Services: core/open_url.py)
 
     def _come_back(self) -> None:
         """Approved: SprigCast to the front again, so nobody has to find their way back from the browser."""
