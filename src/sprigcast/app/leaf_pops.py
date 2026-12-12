@@ -314,34 +314,101 @@ class LookTile(_Tile):
 
 
 _CHAT_TILES: dict[str, QImage] = {}
+_CHAT_WAITING: list = []  # tiles to repaint once the pictures being drawn are back
+_chat_drawing = False
+_CHAT_BACKS: list = []
+
+
+def _chat_frame(key: str):
+    """A real little chat in the look (sources/chat.py draws it): two short lines. Pillow work: off the window's
+    thread (drawn in the first paint it held the window 317 ms on the PC, build 9, Dew 2026-12-12)."""
+    import time
+
+    from sprigcast.chat import ChatMessage
+    from sprigcast.chat.feed import Line
+    from sprigcast.sources.chat import ChatBox
+
+    now = time.monotonic()
+    lines = [Line(ChatMessage("twitch", "Moplet", "hi garden!", color="#c9a6ff"), now),
+             Line(ChatMessage("kick", "Hootlet", "LET'S GO", color="#ffd27f"), now)]
+    ticker = key == "ticker"
+    box = ChatBox({"chat_look": key, "width": 300 if ticker else 180, "height": 34 if ticker else 120,
+                   "size": 13, "hide_after": 0})
+    return box.draw(lines, now) if not ticker else box.frame(0.0) if box.draw(lines, 0.0) is not None else None
+
+
+def _to_image(frame) -> QImage:
+    h, w = frame.shape[:2]
+    return QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
 
 
 def _chat_tile_picture(key: str) -> QImage:
-    """A real little chat in the look (sources/chat.py draws it), made once a run: three short lines."""
+    """The look's little picture, made once a run (here and now: tests, or a tile drawn before the worker)."""
     if key not in _CHAT_TILES:
-        import time
-
-        from sprigcast.chat import ChatMessage
-        from sprigcast.chat.feed import Line
-        from sprigcast.sources.chat import ChatBox
-
-        now = time.monotonic()
-        lines = [Line(ChatMessage("twitch", "Moplet", "hi garden!", color="#c9a6ff"), now),
-                 Line(ChatMessage("kick", "Hootlet", "LET'S GO", color="#ffd27f"), now)]
-        ticker = key == "ticker"
-        box = ChatBox({"chat_look": key, "width": 300 if ticker else 180, "height": 34 if ticker else 120,
-                       "size": 13, "hide_after": 0})
-        frame = box.draw(lines, now) if not ticker else box.frame(0.0) if box.draw(lines, 0.0) is not None else None
-        h, w = frame.shape[:2]
-        _CHAT_TILES[key] = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+        _CHAT_TILES[key] = _to_image(_chat_frame(key))
     return _CHAT_TILES[key]
+
+
+def _want_chat_tiles(keys, tiles) -> None:
+    """Draw the looks' pictures not made yet on a worker; the tiles repaint as they come back."""
+    global _chat_drawing
+    _CHAT_WAITING.extend(tiles)
+    missing = [k for k in keys if k not in _CHAT_TILES]
+    if not missing:
+        _repaint_chat_tiles()
+        return
+    if _chat_drawing:
+        return
+    _chat_drawing = True
+    from PySide6.QtCore import QObject, Signal
+
+    from sprigcast.core import workers
+
+    class _Back(QObject):
+        done = Signal(object)
+
+    back = _Back()  # no parent: the worker may finish after the pop-up closed
+    _CHAT_BACKS.append(back)  # kept alive (one small object a run)
+
+    def landed(frames: dict) -> None:
+        global _chat_drawing
+        _chat_drawing = False
+        for key, frame in frames.items():
+            if frame is not None and key not in _CHAT_TILES:
+                _CHAT_TILES[key] = _to_image(frame)
+        _repaint_chat_tiles()
+
+    def job() -> None:
+        frames = {}
+        try:
+            for key in missing:
+                try:
+                    frames[key] = _chat_frame(key)
+                except Exception:  # noqa: BLE001 (that tile is drawn here when it paints, as it used to)
+                    log.exception("chat looks: couldn't draw the %s picture", key)
+        finally:
+            back.done.emit(frames)
+
+    back.done.connect(landed, Qt.ConnectionType.QueuedConnection)
+    workers.run(job, name="chat look pictures")
+
+
+def _repaint_chat_tiles() -> None:
+    import shiboken6
+
+    for tile in _CHAT_WAITING:
+        if isinstance(tile, QWidget) and shiboken6.isValid(tile):
+            tile.update()
+    _CHAT_WAITING.clear()
 
 
 def _draw_chat_look(key: str):
     """The little picture on each chat look tile: the look itself, shrunk to the tile."""
 
     def draw(p: QPainter, well: QRectF) -> None:
-        picture = _chat_tile_picture(key)
+        picture = _CHAT_TILES.get(key) if _chat_drawing else _chat_tile_picture(key)
+        if picture is None:
+            return  # being drawn on a worker: the dark well until it's back
         p.save()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.setClipRect(well)
@@ -506,6 +573,7 @@ class ChatBoxDialog(CardDialog):
             grid.addWidget(tile, i // 3, i % 3)
         if s["chat_look"] not in self.looks:
             self.look_tiles["card"].setChecked(True)
+        _want_chat_tiles(TILE_ORDER, list(self.look_tiles.values()))
         box.addLayout(grid)
         layout.addWidget(card)
 

@@ -520,7 +520,8 @@ class PluginStorePage(QWidget):
         self._rows_waiting = list(plugins[len(now):])
         self.details = None
         for plugin in now:
-            self._add_row(plugin)
+            self._add_row(plugin, lay=False)
+        self._apply_filter()
         if not plugins:
             sbox.addWidget(_hint(tr("Nothing in the store yet.")))
         hold_row, self.hold = pop_look.switch_row("Hold updates while live or recording", hold_on_air())
@@ -664,29 +665,29 @@ class PluginStorePage(QWidget):
         if parent is not None:
             parent.verticalScrollBar().setValue(0)
 
-    def _add_row(self, plugin) -> None:
+    def _add_row(self, plugin, lay: bool = True) -> None:
         versions = self._versions
         row = (StoreRow(self, plugin) if versions is None
                else StoreRow(self, plugin, versions.get(plugin.id), read=False))
         self.rows[plugin.id] = row
-        self._apply_filter()
+        if lay:  # (a batch lays the grid once: once per card re-laid every card, 359 ms on the PC, build 9)
+            self._apply_filter()
 
     def _more_rows(self) -> None:
         theme.ui_burst()  # Python's lock handed back quickly while they're made (the open's own burst has ended)
         for plugin in self._rows_waiting[:self.ROWS_PER_STEP]:
-            self._add_row(plugin)
+            self._add_row(plugin, lay=False)
         del self._rows_waiting[:self.ROWS_PER_STEP]
+        self._apply_filter()
         if self._rows_waiting:
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(self.ROW_GAP_MS, self, self._more_rows)
-        else:
-            self._apply_filter()
 
     def finish(self) -> None:
         """Make every card still waiting."""
         while self._rows_waiting:
-            self._add_row(self._rows_waiting.pop(0))
+            self._add_row(self._rows_waiting.pop(0), lay=False)
         self._apply_filter()
 
     def _store_files(self) -> set[str]:
