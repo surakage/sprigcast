@@ -111,15 +111,13 @@ def test_policy_all_pauses_cameras_and_off_wakes_everything():
 
 def test_live_cameras_stay_open_off_screen():
     """PC 2026-11-21: a camera reopened at each switch held the switch up to 2 s and came up in another format.
-    Live, cameras stay open (and one paused before is opened ready for its bloom); other sources still rest."""
+    Live, a camera that is open stays open; other sources still rest."""
     engine, col = _engine()
     fake = FakeCompositor()
-    col.active_scenes["h"] = "b"
     engine.sleep_policy = "all"
-    engine._tick(fake, 1.0)
-    engine._tick(fake, 1.0 + CAMERA_SLEEP_AFTER + 0.1)
-    assert engine._sources["cam"].asleep
+    engine._tick(fake, 1.0)  # on air: open
     engine.live = True
+    col.active_scenes["h"] = "b"
     engine._tick(fake, 20.0)
     assert not engine._sources["cam"].asleep and engine._sources["game"].asleep
     engine._tick(fake, 20.0 + CAMERA_SLEEP_AFTER + 0.1)
@@ -680,3 +678,41 @@ def test_the_off_switch_keeps_sources_on_an_untaken_canvas_awake(monkeypatch):
     engine._tick(fake, 1.0)
     engine._tick(fake, 1.0 + UNTAKEN_SLEEP_AFTER + 0.1)
     assert not engine._sources["game"].asleep
+
+
+def test_go_live_does_not_open_a_paused_camera():
+    """Maple, build 9 Mac, 2026-12-11: Go Live turned the FaceTime camera on with no camera on air. A paused
+    camera stays paused live until its bloom shows, then stays open."""
+    engine, col = _engine()
+    fake = FakeCompositor()
+    col.active_scenes["h"] = "b"
+    engine.sleep_policy = "all"
+    engine._tick(fake, 1.0)
+    engine._tick(fake, 1.0 + CAMERA_SLEEP_AFTER + 0.1)
+    assert engine._sources["cam"].asleep
+    engine.live = True
+    engine._tick(fake, 40.0)
+    assert engine._sources["cam"].asleep and engine._sources["cam"].log == ["sleep"]
+    col.active_scenes["h"] = "a"  # its bloom on air: it opens, and stays open after
+    engine._tick(fake, 41.0)
+    assert not engine._sources["cam"].asleep
+    col.active_scenes["h"] = "b"
+    engine._tick(fake, 41.0 + CAMERA_SLEEP_AFTER + 0.1)
+    assert not engine._sources["cam"].asleep
+
+
+def test_a_camera_added_live_off_screen_is_not_opened(monkeypatch):
+    from sprigcast.render import engine as module
+
+    engine, col = _engine()
+    engine._sources = {}
+    engine.live = True
+    col.active_scenes["h"] = "b"
+    def make(kind, sid, settings):
+        source = Sleeper(sid)
+        if sid == "cam":
+            source.kind = "camera"
+        return source
+    monkeypatch.setattr(module, "create_source", make)
+    engine._sync_sources(FakeCompositor())
+    assert engine._sources["cam"].log == ["sleep"] and engine._sources["cam"].asleep

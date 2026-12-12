@@ -32,7 +32,10 @@ class StreamDetails {
       category = raw['category'] is Map ? Map<String, dynamic>.from(raw['category'] as Map) : null,
       tags = [for (final t in (raw['tags'] as List? ?? const [])) '$t'],
       privacy = '${raw['privacy'] ?? 'public'}',
-      videoCategoryId = raw['videoCategoryId'] == null ? null : '${raw['videoCategoryId']}';
+      videoCategoryId = raw['videoCategoryId'] == null ? null : '${raw['videoCategoryId']}',
+      kids = raw['madeForKids'] as bool?,
+      latency = raw['latency'] as String?,
+      dvr = raw['dvr'] as bool?;
 
   final Map<String, dynamic> raw;
   final TextEditingController title, description;
@@ -40,6 +43,11 @@ class StreamDetails {
   List<String> tags;
   String privacy;
   String? videoCategoryId;
+
+  /// YouTube's audience, stream delay and rewind: only when the details carry them (the phone's own; the PC's
+  /// details.get doesn't), so null hides the row.
+  bool? kids, dvr;
+  String? latency;
 
   Map<String, dynamic> get limits => Map<String, dynamic>.from(raw['limits'] as Map? ?? const {});
   int get titleMax => (limits['title'] as num?)?.toInt() ?? 140;
@@ -64,6 +72,9 @@ class StreamDetails {
       if (privacy != '${raw['privacy'] ?? 'public'}') out['privacy'] = privacy;
       final oldVideo = raw['videoCategoryId'] == null ? null : '${raw['videoCategoryId']}';
       if (videoCategoryId != oldVideo && videoCategoryId != null) out['videoCategoryId'] = videoCategoryId;
+      if (kids != null && kids != raw['madeForKids']) out['madeForKids'] = kids;
+      if (latency != null && latency != raw['latency']) out['latency'] = latency;
+      if (dvr != null && dvr != raw['dvr']) out['dvr'] = dvr;
     }
     return out;
   }
@@ -75,16 +86,25 @@ class StreamDetails {
 }
 
 class DetailsSheet extends StatefulWidget {
-  const DetailsSheet({super.key, required this.ask, this.platform = 'twitch'});
+  const DetailsSheet({super.key, required this.ask, this.platform = 'twitch', this.platforms, this.onNext});
   final Ask ask;
   final String platform;
+
+  /// The places to show (default all three); Go Live On Phone shows only the signed-in ones.
+  final List<(String, String)>? platforms;
+
+  /// Go Live On Phone's step (user 2026-12-11): a Next button under Save (it saves what changed first), and no
+  /// handle or Close.
+  final VoidCallback? onNext;
 
   @override
   State<DetailsSheet> createState() => DetailsSheetState();
 }
 
 class DetailsSheetState extends State<DetailsSheet> {
-  late String platform = widget.platform;
+  late String platform = widget.platforms?.first.$1 ?? widget.platform;
+  List<(String, String)> get _platforms => widget.platforms ?? detailsPlatforms;
+  bool nexting = false;
   final Map<String, StreamDetails> loaded = {};
   final Map<String, String> problem = {};
   bool loading = false, saving = false;
@@ -126,6 +146,24 @@ class DetailsSheetState extends State<DetailsSheet> {
 
   String get _name => detailsPlatforms.firstWhere((p) => p.$1 == platform).$2;
 
+  /// Next: what changed on each loaded place is saved first; a place that didn't save stays on screen.
+  Future<void> _next() async {
+    setState(() => nexting = true);
+    for (final MapEntry(key: which, value: d) in loaded.entries.toList()) {
+      if (d.changes().isEmpty) continue;
+      if (which != platform) setState(() => platform = which);
+      await _save(d);
+      if (!mounted) return;
+      if (result?.ok != true) {
+        setState(() => nexting = false);
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => nexting = false);
+    widget.onNext!();
+  }
+
   Future<void> _load(String which, {bool again = false}) async {
     if (loaded.containsKey(which) && !again) return;
     setState(() {
@@ -140,6 +178,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     } catch (e) {
       if (!mounted) return;
       problem[which] = words(e, detailsPlatforms.firstWhere((p) => p.$1 == which).$2);
+      PhoneLog.add('details: $which not read: ${problem[which]}');
     }
     if (mounted) setState(() => loading = false);
   }
@@ -306,14 +345,16 @@ class DetailsSheetState extends State<DetailsSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 5,
-                  decoration: BoxDecoration(color: Canopy.edge, borderRadius: BorderRadius.circular(3)),
+              if (widget.onNext == null) ...[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 5,
+                    decoration: BoxDecoration(color: Canopy.edge, borderRadius: BorderRadius.circular(3)),
+                  ),
                 ),
-              ),
-              SizedBox(height: 10),
+                SizedBox(height: 10),
+              ],
               Row(
                 children: [
                   const HeaderDisc(fill: Canopy.edit, icon: Icons.edit_rounded, iconColor: Color(0xFF2B2405), size: 34),
@@ -324,16 +365,16 @@ class DetailsSheetState extends State<DetailsSheet> {
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: Canopy.text),
-                  ),
+                  if (widget.onNext == null)
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, color: Canopy.text),
+                    ),
                 ],
               ),
               gap,
-              GoPick(options: detailsPlatforms, value: platform, onChanged: _pick),
-              gap,
+              if (_platforms.length > 1) ...[GoPick(options: _platforms, value: platform, onChanged: _pick), gap],
               if (why != null) ...[
                 _note(why, bad: true, key: const Key('detailsProblem')),
                 SizedBox(height: 10),
@@ -345,6 +386,16 @@ class DetailsSheetState extends State<DetailsSheet> {
                 )
               else
                 ..._form(d, gap),
+              if (widget.onNext != null) ...[
+                gap,
+                CanopyButton.job(
+                  Canopy.apply,
+                  key: const Key('detailsNext'),
+                  icon: Icons.arrow_forward_rounded,
+                  label: nexting ? 'Saving…' : 'Next: Ready Check',
+                  onTap: nexting || saving ? null : _next,
+                ),
+              ],
             ],
           ),
         ),
@@ -552,6 +603,58 @@ class DetailsSheetState extends State<DetailsSheet> {
           result = null;
         }),
       ),
+      if (d.kids != null) ...[
+        gap,
+        _label('Made for Kids'),
+        GoPick(
+          key: const Key('detailsKids'),
+          options: const [('no', 'No'), ('yes', 'Yes')],
+          value: d.kids! ? 'yes' : 'no',
+          onChanged: (v) => setState(() {
+            d.kids = v == 'yes';
+            result = null;
+          }),
+        ),
+        if (d.kids!) ...[
+          SizedBox(height: 6),
+          Text(
+            'YouTube turns off chat and comments on streams made for kids.',
+            style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ],
+      if (d.latency != null) ...[
+        gap,
+        _label('Stream Delay'),
+        GoPick(
+          key: const Key('detailsLatency'),
+          options: const [('normal', 'Normal'), ('low', 'Low'), ('ultraLow', 'Ultra Low')],
+          value: d.latency!,
+          onChanged: (v) => setState(() {
+            d.latency = v;
+            result = null;
+          }),
+        ),
+        SizedBox(height: 6),
+        Text(switch (d.latency) {
+          'normal' => 'Best picture and fewest stalls. Chat sees you the latest.',
+          'low' => 'Chat sees you sooner, with a little more risk of stalls.',
+          _ => 'Talk with chat almost live. Most likely to stall on slow mobile data.',
+        }, style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700)),
+      ],
+      if (d.dvr != null) ...[
+        gap,
+        _label('Let Viewers Rewind'),
+        GoPick(
+          key: const Key('detailsDvr'),
+          options: const [('on', 'On'), ('off', 'Off')],
+          value: d.dvr! ? 'on' : 'off',
+          onChanged: (v) => setState(() {
+            d.dvr = v == 'on';
+            result = null;
+          }),
+        ),
+      ],
       if (d.raw['waiting'] == false) ...[
         SizedBox(height: 10),
         Text(

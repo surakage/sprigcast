@@ -59,6 +59,11 @@
             android:name=".ShareService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|camera|microphone" />
+        <!-- Keeps the app awake while the streamer signs in to Twitch/YouTube/Kick in the browser (SignInService.kt) -->
+        <service
+            android:name=".SignInService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
         <!-- Quick Settings tile "SprigCast Share" (ShareTile.kt) -->
         <service
             android:name=".ShareTile"

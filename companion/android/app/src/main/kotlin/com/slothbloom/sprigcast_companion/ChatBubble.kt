@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
@@ -48,6 +49,8 @@ import kotlin.math.abs
  *  - MediaProjection's onCapturedContentVisibilityChanged(false) only ever comes for a single app: that proves it too.
  *  - Safety net: if this app comes back in front and the capture still says "visible" a second later, it is the
  *    entire screen (a single app would be hidden behind us), so the bubble goes for the rest of that share.
+ *
+ * User 2026-12-11: a blur over it on an entire-screen stream would look odd, so it stays single-app only.
  */
 object ChatBubble {
     private const val TAG = "ChatBubble"
@@ -62,7 +65,13 @@ object ChatBubble {
     private var visible = true // MediaProjection's last word on the captured region
     private var shareId = 0
     /** A chat line: name, words, name colour, and emote pictures over the words (from, to, url). */
-    data class Line(val user: String, val text: String, val color: Int?, val emotes: List<Triple<Int, Int, String>>)
+    data class Line(
+        val user: String,
+        val text: String,
+        val color: Int?,
+        val emotes: List<Triple<Int, Int, String>>,
+        val platform: String = "",
+    )
 
     private var lines: List<Line> = emptyList()
 
@@ -70,6 +79,21 @@ object ChatBubble {
     private val pictures = LruCache<String, Bitmap>(80)
     private val loading = HashSet<String>()
     private val loader = Executors.newSingleThreadExecutor()
+
+    // the platform logos (assets/brand/<platform>.png, the same pictures the app shows), read once from the app's assets
+    private val logos = HashMap<String, Bitmap?>()
+
+    private fun logo(c: Context, platform: String): Bitmap? {
+        if (platform !in setOf("twitch", "youtube", "kick")) return null
+        return logos.getOrPut(platform) {
+            try {
+                val key = io.flutter.FlutterInjector.instance().flutterLoader().getLookupKeyForAsset("assets/brand/$platform.png")
+                c.assets.open(key).use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
     private fun picture(url: String): Bitmap? {
         pictures.get(url)?.let { return it }
@@ -181,12 +205,18 @@ object ChatBubble {
         }
     }
 
-    /** The last lines (name, words, name colour) and how many came since the last call. */
-    fun lines(next: List<Line>, added: Int) = main.post {
-        lines = next.takeLast(6)
+    /**
+     * The last lines (name, words, name colour) and how many came since the last call. [fresh]: a new list (another
+     * chat, e.g. the phone's own Twitch account after the PC's), so the count starts again.
+     */
+    fun lines(next: List<Line>, added: Int, fresh: Boolean = false) = main.post {
+        lines = next.takeLast(KEEP)
+        if (fresh) unread = 0
         if (card == null) unread += added
         draw()
     }
+
+    private const val KEEP = 40 // lines the card keeps (it scrolls, user 2026-12-11 "i cant scroll")
 
     private fun refresh() {
         val c = app ?: return
@@ -285,6 +315,7 @@ object ChatBubble {
             try { wm.removeView(open) } catch (_: Exception) {}
             card = null
             cardLines = null
+            scroll = null
             return
         }
         unread = 0
@@ -299,26 +330,41 @@ object ChatBubble {
             }
         }
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(list)
+        // scrolls back through the last lines (user 2026-12-11 "i cant scroll"); at most ~5 lines tall
+        val roll = CappedScroll(c, dp(c, 190f)).apply {
+            isVerticalScrollBarEnabled = true
+            addView(list)
+        }
+        box.addView(roll)
         box.addView(TextView(c).apply {
-            text = "Tap the Bubble to Close · Drag to Move"
+            text = "Swipe to Scroll · Tap the Bubble to Close"
             setTextColor(Color.parseColor("#B3E3EBE6"))
             textSize = 11.5f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(0, dp(c, 6f), 0, 0)
         })
+        // touchable so it scrolls; touches outside the card still go to the game (not focusable = not modal)
         val p = params(c, dp(c, 260f), WindowManager.LayoutParams.WRAP_CONTENT).apply {
             y = this@ChatBubble.y + dp(c, 62f)
-            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE // touches go to the game under it
         }
         try {
             wm.addView(box, p)
             card = box
             cardLines = list
+            scroll = roll
             draw()
         } catch (e: Exception) {
             AppLog.w(TAG, "can't show the chat card: $e")
+        }
+    }
+
+    private var scroll: ScrollView? = null
+
+    /** A ScrollView no taller than [most] px. */
+    private class CappedScroll(c: Context, private val most: Int) : ScrollView(c) {
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
         }
     }
 
@@ -328,6 +374,10 @@ object ChatBubble {
         badge.visibility = if (unread > 0 && card == null) View.VISIBLE else View.GONE
         val list = cardLines ?: return
         val c = list.context
+        // follows new lines only while it's at the bottom (scrolled up to read = it stays put)
+        val roll = scroll
+        val atBottom = roll == null || roll.getChildAt(0) == null ||
+            roll.scrollY + roll.height >= roll.getChildAt(0).height - dp(c, 24f)
         list.removeAllViews()
         if (lines.isEmpty()) {
             list.addView(TextView(c).apply {
@@ -337,12 +387,27 @@ object ChatBubble {
             })
         }
         val tall = dp(c, 20f)
-        for ((name, words, colour, emotes) in lines) {
+        for ((name, words, colour, emotes, platform) in lines) {
             val s = SpannableStringBuilder()
+            // which place the line came from, by its logo before the name (user 2026-12-11)
+            logo(c, platform)?.let { bmp ->
+                val d = BitmapDrawable(c.resources, bmp)
+                val size = dp(c, 15f)
+                d.setBounds(0, 0, size, size)
+                s.append("\u00A0")
+                s.setSpan(ImageSpan(d, ImageSpan.ALIGN_BASELINE), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                s.append(" ")
+            }
             if (name.isNotEmpty()) {
+                val nameAt = s.length
                 s.append(name)
-                s.setSpan(StyleSpan(Typeface.BOLD), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                s.setSpan(ForegroundColorSpan(colour ?: Color.parseColor("#C79BFF")), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                s.setSpan(StyleSpan(Typeface.BOLD), nameAt, nameAt + name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                s.setSpan(
+                    ForegroundColorSpan(colour ?: Color.parseColor("#C79BFF")),
+                    nameAt,
+                    nameAt + name.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
                 s.append("  ")
             }
             val at = s.length
@@ -363,6 +428,7 @@ object ChatBubble {
                 setPadding(0, dp(c, 2f), 0, dp(c, 2f))
             })
         }
+        if (atBottom) roll?.let { r -> r.post { r.fullScroll(View.FOCUS_DOWN) } }
     }
 
     private fun close() {
@@ -372,6 +438,7 @@ object ChatBubble {
         disc?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         card = null
         cardLines = null
+        scroll = null
         disc = null
         count = null
     }

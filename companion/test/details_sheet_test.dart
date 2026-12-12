@@ -8,6 +8,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/golive/live_screens.dart' show DetailsStep;
+import 'package:sprigcast_companion/golive/phone_details.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup;
+import 'package:sprigcast_companion/golive/sign_in.dart' show SignInProblem;
 import 'package:sprigcast_companion/ui/details_sheet.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -146,6 +150,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Gaming'), findsOneWidget);
         expect(find.text('Who Can Watch'), findsOneWidget);
+        expect(find.text('Made for Kids'), findsNothing, reason: "the PC's details carry no audience or delay");
         await shot(tester, 'details-youtube');
 
         // Kick, not signed in on the PC: says where to sign in
@@ -156,6 +161,115 @@ void main() {
         await shot(tester, 'details-kick');
         expect(tester.takeException(), isNull);
       });
+
+      testWidgets('Go Live step: only signed-in places, Next saves then goes on, $tag', (tester) async {
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        Canopy.use(dark);
+        final pc = FakePc();
+        var next = 0;
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: DetailsStep(ask: pc.ask, places: const ['twitch', 'youtube'], onNext: () => next++),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Stream Details'), findsWidgets);
+        expect(find.byKey(const Key('pick-kick')), findsNothing);
+        expect(find.byTooltip('Close'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'details-step');
+        await tester.enterText(find.byKey(const Key('detailsTitle')), 'Phone stream with chat');
+        await tester.ensureVisible(find.byKey(const Key('detailsNext')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('detailsNext')));
+        await tester.pumpAndSettle();
+        expect(pc.asked.lastWhere((a) => a['do'] == 'details.set')['title'], 'Phone stream with chat');
+        expect(next, 1);
+      });
+      testWidgets('Go Live step, YouTube on the phone: audience, delay and rewind, $tag', (tester) async {
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        Canopy.use(dark);
+        FlutterSecureStorage.setMockInitialValues({});
+        final setup = GoSetup()..setTitle('Testing SprigCast Mobile');
+        final phone = PhoneDetails(setup);
+        var next = 0;
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: DetailsStep(ask: phone.ask, places: const ['youtube'], onNext: () => next++),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final t in ['Description', 'Category', 'Who Can Watch', 'Made for Kids', 'Stream Delay']) {
+          expect(find.text(t), findsOneWidget, reason: t);
+        }
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'details-phone-youtube');
+        await tester.ensureVisible(find.byKey(const Key('detailsKids')));
+        await tester.tap(find.descendant(of: find.byKey(const Key('detailsKids')), matching: find.text('Yes')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('turns off chat and comments'), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('detailsLatency')));
+        await tester.tap(find.descendant(of: find.byKey(const Key('detailsLatency')), matching: find.text('Low')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('detailsDvr')));
+        await tester.tap(find.descendant(of: find.byKey(const Key('detailsDvr')), matching: find.text('Off')));
+        await tester.pumpAndSettle();
+        await shot(tester, 'details-phone-youtube-picked');
+        await tester.ensureVisible(find.byKey(const Key('detailsNext')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('detailsNext')));
+        await tester.pumpAndSettle();
+        expect((setup.ytKids, setup.ytLatency, setup.ytDvr), (true, 'low', false));
+        expect(setup.ytPrivacy, isNull, reason: 'Who Can Watch was not changed');
+        expect(next, 1);
+      });
     }
   }
+
+  test('phone details: YouTube waits on the phone, a place with no sign-in says where to sign in', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final setup = GoSetup();
+    final d = PhoneDetails(setup);
+    await d.ask('details.set', {
+      'platform': 'youtube',
+      'title': 'From my phone',
+      'description': 'hi',
+      'tags': ['cozy'],
+      'videoCategoryId': '22',
+    });
+    final got = await d.ask('details.get', {'platform': 'youtube'});
+    expect((got['title'], got['description'], got['videoCategoryId']), ('From my phone', 'hi', '22'));
+    expect(got['tags'], ['cozy']);
+    expect(setup.ytTags, ['cozy']);
+    expect((got['madeForKids'], got['latency'], got['dvr']), (false, 'normal', true));
+    expect((setup.ytKids, setup.ytLatency, setup.ytDvr), (null, null, null), reason: 'nothing picked yet');
+    await d.ask('details.set', {'platform': 'youtube', 'madeForKids': true, 'latency': 'low', 'dvr': false});
+    expect((setup.ytKids, setup.ytLatency, setup.ytDvr), (true, 'low', false));
+    final again = GoSetup();
+    await again.load();
+    expect((again.ytKids, again.ytLatency, again.ytDvr), (true, 'low', false));
+    expect(() => d.ask('details.get', {'platform': 'twitch'}), throwsA(isA<SignInProblem>()));
+    setup
+      ..saveKey('twitch', 'live_1', null)
+      ..keepSignIn('twitch', 'refresh');
+    expect(setup.detailsPlaces, ['twitch']);
+    setup.saveKey('twitch', 'live_2', null);
+    expect(setup.detailsPlaces, isEmpty, reason: 'a new key drops the old sign-in');
+  });
 }

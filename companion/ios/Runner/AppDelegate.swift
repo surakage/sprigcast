@@ -33,9 +33,79 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLogs") {
       LogsChannel.register(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastReadAloud") {
+      ReadAloud.shared.register(messenger: registrar.messenger())
+    }
   }
 }
 
+/// Read Chat Aloud, only into headphones (user 2026-12-12, Briar PR 1782). Channel "sprigcast/readAloud":
+///   headphones -> Bool        say {text} -> nil, then "done" when the line ends, fails or is stopped        stop
+///   phone -> Dart: "headphones" {on} on every route change.
+/// Speaks through the app's own audio session as it is (no switch to voice chat, so the mic is untouched), and goes
+/// quiet at once when headphones go. While the screen is being broadcast nothing is spoken: ReplayKit's app sound
+/// would carry our own voice into the stream.
+final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
+  static let shared = ReadAloud()
+  private var channel: FlutterMethodChannel?
+  private let synth = AVSpeechSynthesizer()
+  private var lastOn: Bool?
+
+  func register(messenger: FlutterBinaryMessenger) {
+    synth.delegate = self
+    synth.usesApplicationAudioSession = true
+    let channel = FlutterMethodChannel(name: "sprigcast/readAloud", binaryMessenger: messenger)
+    self.channel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return result(nil) }
+      switch call.method {
+      case "headphones":
+        result(Self.headphones())
+      case "say":
+        let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
+        result(nil)
+        guard !text.isEmpty, Self.headphones(), !UIScreen.main.isCaptured else {
+          self.done()
+          return
+        }
+        self.synth.speak(AVSpeechUtterance(string: text))
+      case "stop":
+        self.synth.stopSpeaking(at: .immediate)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+  }
+
+  /// Headphones of any kind: wired, Bluetooth (A2DP, hands-free, LE) or USB. Not the speaker, AirPlay or a car.
+  static func headphones() -> Bool {
+    let kinds: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .usbAudio]
+    return AVAudioSession.sharedInstance().currentRoute.outputs.contains { kinds.contains($0.portType) }
+  }
+
+  @objc private func routeChanged() {
+    let on = Self.headphones()
+    if !on { synth.stopSpeaking(at: .immediate) }
+    guard on != lastOn else { return }
+    lastOn = on
+    DispatchQueue.main.async { self.channel?.invokeMethod("headphones", arguments: ["on": on]) }
+  }
+
+  private func done() {
+    DispatchQueue.main.async { self.channel?.invokeMethod("done", arguments: nil) }
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { done() }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { done() }
+}
+
+/// "install" -> {from: "appstore"|"testflight"|"xcode", version, build, appId, storeUrl, testflightUrl}: where this
+/// copy came from, for the update check (user 2026-12-11). iOS apps can't update themselves: an App Store copy
+/// checks itunes.apple.com/lookup?bundleId=... (Dart) and the pop-up's Update opens [storeUrl] (the App Store
+/// page, Update button); a TestFlight copy is updated by the TestFlight app ([testflightUrl] opens it there).
 /// Tells the Dart side which App Store country the phone uses ("USA", "GBR", ...), or nil when
 /// unknown (simulator, no App Store account). Apple only allows an outside tip link on the
 /// United States storefront (App Review Guidelines 3.1.1(a) / 3.1.3), so the Tip button uses this.
@@ -43,6 +113,10 @@ enum StorefrontChannel {
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/storefront", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
+      if call.method == "install" {
+        result(install())
+        return
+      }
       guard call.method == "countryCode" else {
         result(FlutterMethodNotImplemented)
         return
@@ -52,6 +126,33 @@ enum StorefrontChannel {
         await MainActor.run { result(code) }
       }
     }
+  }
+
+  static let appId = "6845812958"
+
+  static func install() -> [String: Any] {
+    let info = Bundle.main.infoDictionary ?? [:]
+    #if DEBUG
+      let from = "xcode"
+    #else
+      // TestFlight copies carry a sandbox receipt; App Store copies a real one; a copy put on by Xcode has none
+      let receipt = Bundle.main.appStoreReceiptURL
+      // a copy put on from Xcode carries its provisioning profile (TestFlight/App Store copies don't), and its
+      // receipt URL also reads "sandboxReceipt", so check the profile first
+      let fromXcode = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil
+      let from =
+        fromXcode ? "xcode"
+        : receipt?.lastPathComponent == "sandboxReceipt" ? "testflight"
+        : receipt.map { FileManager.default.fileExists(atPath: $0.path) } == true ? "appstore" : "xcode"
+    #endif
+    return [
+      "from": from,
+      "version": info["CFBundleShortVersionString"] as? String ?? "",
+      "build": info["CFBundleVersion"] as? String ?? "",
+      "appId": appId,
+      "storeUrl": "itms-apps://apps.apple.com/app/id\(appId)",
+      "testflightUrl": "itms-beta://beta.itunes.apple.com/v1/app/\(appId)",
+    ]
   }
 }
 
@@ -226,6 +327,24 @@ enum ShareChannel {
 ///   read  -> the whole log as text ("" when there is none)
 ///   clear -> empties it
 enum LogsChannel {
+  private static var readBytes = 0
+
+  private static func dropFront(_ count: Int, of url: URL) {
+    let fd = open(url.path, O_RDWR)
+    guard fd >= 0 else { return }
+    defer { close(fd) }
+    flock(fd, LOCK_EX)
+    defer { flock(fd, LOCK_UN) }
+    guard let data = try? Data(contentsOf: url) else { return }
+    // If the extension trimmed the log since the read, the front no longer matches: keep everything (resending a
+    // few lines beats losing them).
+    guard count > 0, count <= data.count else { return }
+    let rest = data.suffix(from: data.startIndex + count)
+    ftruncate(fd, 0)
+    lseek(fd, 0, SEEK_SET)
+    _ = rest.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+  }
+
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/logs", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
@@ -235,9 +354,14 @@ enum LogsChannel {
       }
       switch call.method {
       case "read":
-        result((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+        let data = (try? Data(contentsOf: url)) ?? Data()
+        readBytes = data.count
+        result(String(decoding: data, as: UTF8.self))
       case "clear":
-        try? FileManager.default.removeItem(at: url)
+        // Drops only what the last "read" handed over. Lines the extension wrote after that read stay, so a send
+        // (which reads, sends, then clears) never throws away a stream's newest lines.
+        dropFront(readBytes, of: url)
+        readBytes = 0
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
@@ -259,13 +383,13 @@ enum PhoneLog {
     stamp.locale = Locale(identifier: "en_US_POSIX")
     stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
     let line = Data("\(stamp.string(from: Date())) app: \(text)\n".utf8)
-    if let handle = try? FileHandle(forWritingTo: url) {
-      handle.seekToEndOfFile()
-      handle.write(line)
-      try? handle.close()
-    } else {
-      try? line.write(to: url, options: .atomic)
-    }
+    // Same rule as the extension's appendShared(): flock + O_APPEND, never replace the file.
+    let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+    guard fd >= 0 else { return }
+    defer { close(fd) }
+    flock(fd, LOCK_EX)
+    _ = line.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+    flock(fd, LOCK_UN)
   }
 }
 

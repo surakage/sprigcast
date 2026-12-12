@@ -1,7 +1,7 @@
 // Go Live On Phone screens (Petal companion-ui-4): Ready Check, the live screen (upright and sideways), Hold to End,
 // and Stream Ended.
 import 'dart:async';
-import 'dart:math' show max, pi;
+import 'dart:math' show max, min, pi;
 
 import 'package:flutter/services.dart' show DeviceOrientation, HapticFeedback, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -11,17 +11,24 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../ui/chat_bubble.dart' show chatPieces;
+import '../ui/chat_tab.dart' show PlatformMark;
 import '../ui/menu_sheet.dart';
+import '../ui/action_disc.dart' show raisedFill;
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'net_check.dart';
+import '../ui/details_sheet.dart' show Ask, DetailsSheet, detailsPlatforms;
+import '../log.dart';
+import '../ui/event_look.dart';
 import 'own_chat.dart';
+import 'phone_details.dart';
 import 'phone_live.dart';
+import 'read_aloud.dart';
 import 'setup.dart';
 
 const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
 
-/// The bar at the top of a Go Live page: the logo, the page name and the Tip heart (Petal: same as the tabs').
+/// The bar at the top of a Go Live page: the logo, the page name and the violet menu (the Tip heart without a PC).
 /// Forget this PC (the menu's red Forget), set by Home so the Go Live pages' menus can do it too.
 VoidCallback? goForget;
 
@@ -56,7 +63,8 @@ class GoHeader extends StatelessWidget {
               ),
             ),
           ),
-          const TipButton(),
+          // the Tip heart is in the menu (overhaul); a phone with no PC linked has no menu, so it stays up here
+          if (model == null) const TipButton(),
           if (model != null)
             IconButton(
               tooltip: 'Menu',
@@ -103,11 +111,68 @@ class GoLivePage extends StatelessWidget {
   }
 }
 
-Future<void> openReadyCheck(BuildContext context, {CompanionModel? model}) => Navigator.of(context).push(
-  MaterialPageRoute(
+/// Next on the setup: the Stream Details step first when a picked place is signed in on the phone (user 2026-12-11:
+/// change the title, tags, description and category there), then the Ready Check.
+Future<void> openReadyCheck(BuildContext context, {CompanionModel? model, PhoneDetails? details}) {
+  final ready = MaterialPageRoute<void>(
     builder: (_) => ReadyCheck(setup: goSetup, live: phoneLive, model: model),
-  ),
-);
+  );
+  final places = goSetup.detailsPlaces;
+  final unsigned = [
+    for (final p in goSetup.picked)
+      if (needsSignIn(goSetup, p.id)) p.id,
+  ];
+  if (unsigned.isNotEmpty) PhoneLog.add('go live: no sign-in kept for ${unsigned.join(', ')}, so no details for them');
+  if (places.isEmpty) return Navigator.of(context).push(ready);
+  PhoneLog.add('go live: stream details for ${places.join(', ')}');
+  final phone = details ?? PhoneDetails(goSetup);
+  return Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (context) => DetailsStep(
+        ask: phone.ask,
+        places: places,
+        model: model,
+        onNext: () => Navigator.of(context).pushReplacement(ready),
+      ),
+    ),
+  );
+}
+
+/// The Stream Details step: the Live tab's sheet as a page, only the signed-in places, Next to the Ready Check.
+class DetailsStep extends StatelessWidget {
+  const DetailsStep({super.key, required this.ask, required this.places, required this.onNext, this.model});
+  final Ask ask;
+  final List<String> places;
+  final VoidCallback onNext;
+  final CompanionModel? model;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Column(
+        children: [
+          GoHeader('Go Live On Phone', model: model),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: DetailsSheet(
+                  ask: ask,
+                  platforms: [
+                    for (final p in detailsPlatforms)
+                      if (places.contains(p.$1)) p,
+                  ],
+                  onNext: onNext,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 String _places(List<GoPlace> places) => switch (places.length) {
   0 => '',
@@ -158,6 +223,7 @@ class ReadyCheckState extends State<ReadyCheck> {
   void initState() {
     super.initState();
     problem = widget.problem;
+    readAloud.addListener(_readChanged);
     SystemChrome.setPreferredOrientations(_anyWay);
     const FlutterSecureStorage().read(key: 'screen.hidePopups').then((v) {
       if (mounted) setState(() => hidePopups = v == 'on');
@@ -188,6 +254,7 @@ class ReadyCheckState extends State<ReadyCheck> {
 
   @override
   void dispose() {
+    readAloud.removeListener(_readChanged);
     if (!widget.live.live) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
@@ -208,7 +275,7 @@ class ReadyCheckState extends State<ReadyCheck> {
       await widget.live.start(
         widget.setup,
         upright: upright,
-        hidePopups: hidePopups && widget.setup.source != 'camera',
+        hidePopups: hidePopups && !GoSetup.camerasOnly(widget.setup.source),
       );
     } catch (e) {
       if (mounted) setState(() => problem = '$e');
@@ -219,11 +286,11 @@ class ReadyCheckState extends State<ReadyCheck> {
       ..clear()
       ..start(widget.setup.chatToRead);
     widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
-    // the live screen takes the stream's shape, so the stream and the screen agree
+    // the live screen takes the stream's shape, so the stream and the screen agree. iPhone Screen turns freely: iOS's
+    // own Start Broadcast sheet is still up here and a landscape lock squeezed it into a thin strip (Hawthorn
+    // 2026-12-11); the stream is one landscape box either way.
     SystemChrome.setPreferredOrientations(
-      widget.setup.source == 'camera'
-          ? const [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-          : const [DeviceOrientation.landscapeLeft],
+      GoSetup.camerasOnly(widget.setup.source) || GoSetup.iPhone ? _anyWay : const [DeviceOrientation.landscapeLeft],
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -275,14 +342,28 @@ class ReadyCheckState extends State<ReadyCheck> {
               : _Mark.good,
           'Battery',
           st.saver
-              ? 'Battery Saver On'
+              ? '$saverName On · Lowers Quality'
               : st.battery < 0
               ? (st.charging ? 'Charging' : 'Unknown')
               : '${st.battery}% · ${st.charging ? 'Charging' : 'Not Charging'}',
         ),
       ],
-      if (s.source != 'camera' && !GoSetup.iPhone)
+      if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
         (hidePopups ? _Mark.good : _Mark.warn, 'Pop-ups', hidePopups ? 'Hidden' : 'Shown'),
+      // Read Chat Aloud: only into headphones, never the speaker the mic would hear (user 2026-12-11)
+      (
+        !readAloud.on
+            ? _Mark.good
+            : readAloud.headphones
+            ? _Mark.good
+            : _Mark.warn,
+        'Read Chat Aloud',
+        !readAloud.on
+            ? 'Off'
+            : readAloud.headphones
+            ? 'On · Headphones'
+            : 'On · Connect Headphones',
+      ),
       // the iPhone's broadcast sheet starts with its Microphone off
       if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, 'Microphone', 'Turn On in the Sheet'),
     ];
@@ -308,7 +389,16 @@ class ReadyCheckState extends State<ReadyCheck> {
                       children: [
                         for (final (i, (mark, name, value)) in rows.indexed) ...[
                           if (i > 0) Divider(height: 1, color: Canopy.edge),
-                          _row(mark, name, value, onTap: name == 'Pop-ups' ? _togglePopups : null),
+                          _row(
+                            mark,
+                            name,
+                            value,
+                            onTap: switch (name) {
+                              'Pop-ups' => _togglePopups,
+                              'Read Chat Aloud' => readAloud.toggle,
+                              _ => null,
+                            },
+                          ),
                         ],
                       ],
                     ),
@@ -346,6 +436,10 @@ class ReadyCheckState extends State<ReadyCheck> {
         ),
       ),
     );
+  }
+
+  void _readChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _togglePopups() async {
@@ -527,10 +621,59 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
     ownChat.addListener(_own);
+    readAloud.addListener(_readChanged);
+    readAloud.start(_feed);
+    for (final l in _feed) {
+      if (l.isEvent) _seenEvents.add(_eventKey(l)); // only new events pop up
+    }
+  }
+
+  void _readChanged() {
+    if (mounted) setState(() {});
   }
 
   void _own() {
+    readAloud.feed(_feed);
+    _lookForEvents();
     if (mounted) setState(() {});
+  }
+
+  /// The chat on screen: the phone's own reading, else the linked PC's.
+  List<ChatLine> get _feed => ownChat.on ? ownChat.lines : (widget.model?.chat ?? const []);
+
+  // Event pop-up (user 2026-12-11: "a basic popup on screen showing that an event was triggered") -------------
+
+  final _seenEvents = <String>{};
+  final _waiting = <ChatLine>[];
+  ChatLine? popup;
+  Timer? _popTimer;
+
+  String _eventKey(ChatLine l) => '${l.platform}|${l.id}|${l.alert}|${l.user}|${l.amount}';
+
+  void _lookForEvents() {
+    final fresh = <ChatLine>[];
+    final feed = _feed;
+    for (var i = feed.length - 1; i >= max(0, feed.length - 20); i--) {
+      final l = feed[i];
+      if (l.isEvent && _seenEvents.add(_eventKey(l))) fresh.insert(0, l);
+    }
+    if (fresh.isEmpty) return;
+    _waiting.addAll(fresh);
+    if (_waiting.length > 5) _waiting.removeRange(0, _waiting.length - 5); // a flood shows its last few
+    if (popup == null) _nextPopup();
+  }
+
+  void _nextPopup() {
+    _popTimer?.cancel();
+    if (_waiting.isEmpty) {
+      popup = null;
+      return;
+    }
+    popup = _waiting.removeAt(0);
+    HapticFeedback.lightImpact();
+    _popTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(_nextPopup);
+    });
   }
 
   void _counts() {
@@ -539,12 +682,21 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     mostViewers = max(mostViewers, m.viewers ?? 0);
     if (m.chat.length > _chatSeen) chatLines += m.chat.length - _chatSeen;
     _chatSeen = m.chat.length;
+    if (!ownChat.on) {
+      readAloud.feed(_feed);
+      final had = popup;
+      _lookForEvents();
+      if (mounted && popup != had) setState(() {});
+    }
   }
 
   @override
   void dispose() {
     widget.model?.removeListener(_counts);
     ownChat.removeListener(_own);
+    readAloud.removeListener(_readChanged);
+    readAloud.stopReading();
+    _popTimer?.cancel();
     _endSub?.cancel();
     hold.dispose();
     super.dispose();
@@ -614,7 +766,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                   padding: EdgeInsets.all(sideways ? 8 : 10),
                   child: Stack(
                     children: [
-                      Positioned(left: 0, top: 0, right: sideways ? 90 : 70, child: _top()),
+                      Positioned(left: 0, top: 0, right: sideways ? 90 : 0, child: _top()),
                       // the phone still shows the camera while paused; only the stream gets the Stand By card
                       if (cameraPaused)
                         Positioned.fill(
@@ -632,14 +784,38 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                             ),
                           ),
                         ),
-                      Positioned(
-                        right: 0,
-                        top: sideways ? 0 : 54,
-                        bottom: sideways ? 0 : 150,
-                        child: _buttons(sideways),
-                      ),
+                      // upright (user 2026-12-12 overhaul): one row of round buttons above Hold To End; sideways:
+                      // a column down the right, so the picture keeps its width
+                      if (sideways)
+                        Positioned(right: 0, top: 0, bottom: 0, child: _buttons(sideways))
+                      else
+                        Positioned(left: 0, right: 0, bottom: 66, child: _buttons(sideways)),
                       if (chatOn && _hasChat)
-                        Positioned(left: 0, right: sideways ? 380 : 76, bottom: sideways ? 8 : 74, child: _chat()),
+                        Positioned(
+                          left: 0,
+                          right: sideways ? 380 : 0,
+                          bottom: sideways ? 8 : 160,
+                          child: _chat(sideways),
+                        ),
+                      Positioned(
+                        left: 0,
+                        right: sideways ? 90 : 70,
+                        top: sideways ? 48 : 96,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              transitionBuilder: (child, a) => FadeTransition(
+                                opacity: a,
+                                child: ScaleTransition(scale: Tween(begin: 0.9, end: 1.0).animate(a), child: child),
+                              ),
+                              child: popup == null
+                                  ? const SizedBox.shrink()
+                                  : KeyedSubtree(key: ValueKey(_eventKey(popup!)), child: _eventPopup(popup!)),
+                            ),
+                          ),
+                        ),
+                      ),
                       Positioned(
                         left: sideways ? null : 0,
                         right: sideways ? 90 : 0,
@@ -666,7 +842,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
       // screen it's locked to.
       final child = FittedBox(
-        fit: live.source == 'camera' ? BoxFit.contain : BoxFit.cover,
+        fit: GoSetup.camerasOnly(live.source) ? BoxFit.contain : BoxFit.cover,
         clipBehavior: Clip.hardEdge,
         child: SizedBox(width: 1920, height: 1080, child: Texture(textureId: live.textureId)),
       );
@@ -802,6 +978,56 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                 ],
               ),
             ),
+            // Read Chat Aloud on: whether it is reading (tap turns it off)
+            if (readAloud.on)
+              GestureDetector(
+                onTap: readAloud.toggle,
+                child: _chip(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        readAloud.headphones ? Icons.headphones_rounded : Icons.headset_off_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        !readAloud.headphones
+                            ? (tight ? 'Paused' : 'Reading Paused · Connect Headphones')
+                            : GoSetup.iPhone && widget.setup.source == 'screen'
+                            // ReplayKit's app sound would carry the voice to viewers (Hawthorn): iOS stays quiet
+                            ? (tight ? 'Paused' : 'Reading Paused While Sharing The Screen')
+                            : (tight ? 'Reading' : 'Reading Chat'),
+                        key: const Key('readAloudChip'),
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            // Battery Saver or heat lowers the quality: say so for as long as it lasts (S26 log 2026-12-11)
+            if (live.lighter.isNotEmpty)
+              _chip(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      live.lighter == 'hot' ? Icons.thermostat_rounded : Icons.battery_saver_rounded,
+                      size: 15,
+                      color: Colors.white,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      live.lighter == 'hot'
+                          ? (tight ? 'Warm' : 'Phone Warm · Lower Quality')
+                          : (tight ? 'Saver' : '$saverName · Lower Quality'),
+                      key: const Key('lighterChip'),
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ],
+                ),
+              ),
             if (viewers != null)
               _chip(
                 Row(
@@ -856,14 +1082,14 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       _LiveButton(
         key: const Key('liveMic'),
         label: live.muted ? 'Muted' : 'Mic',
-        icon: live.muted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
+        icon: live.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
         fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
         ink: live.muted ? Colors.white : Canopy.save.edge,
         onTap: () => live.setMuted(!live.muted),
         level: live.source == 'screen' && live.muted ? null : live.micLevel,
         small: sideways,
       ),
-      if (live.source == 'both')
+      if (live.source == 'both' || live.source == 'cameras')
         _LiveButton(
           key: const Key('liveBubble'),
           label: 'Bubble',
@@ -875,14 +1101,15 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
             live.tell(live.bubbleOn ? 'Bubble Shown' : 'Bubble Hidden');
           },
           small: sideways,
-        )
-      else if (camera)
+        ),
+      if (camera && live.source != 'both')
         _LiveButton(
           key: const Key('liveCamera'),
-          label: cameraPaused ? 'Paused' : 'Camera',
-          icon: cameraPaused ? Icons.videocam_off_outlined : Icons.videocam_outlined,
-          fill: cameraPaused ? Canopy.button : Canopy.camera,
-          ink: cameraPaused ? Canopy.bright : Colors.white,
+          // Stand By (amber): the stream shows the Stand By card; tap again to come back (green)
+          label: cameraPaused ? 'Resume' : 'Stand By',
+          icon: cameraPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          fill: cameraPaused ? Canopy.save.fill : Canopy.standBy,
+          ink: cameraPaused ? Canopy.save.ink : Colors.white,
           onTap: () {
             setState(() => cameraPaused = !cameraPaused);
             live.tell(cameraPaused ? 'Camera Paused' : 'Camera On');
@@ -893,10 +1120,11 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       if (camera)
         _LiveButton(
           key: const Key('liveFlip'),
-          label: 'Flip',
-          icon: Icons.cameraswitch_outlined,
-          fill: Canopy.button,
-          ink: Canopy.bright,
+          // Two Cameras: the bubble's camera and the big one change places
+          label: live.source == 'cameras' ? 'Swap' : 'Flip',
+          icon: Icons.cameraswitch_rounded,
+          fill: Canopy.camera,
+          ink: Colors.white,
           onTap: live.flip,
           small: sideways,
         ),
@@ -904,7 +1132,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
         _LiveButton(
           key: const Key('liveChat'),
           label: 'Chat',
-          icon: Icons.chat_bubble_outline_rounded,
+          icon: chatOn ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
           fill: chatOn ? Canopy.chat.fill : Canopy.button,
           ink: chatOn ? Canopy.chat.ink : Canopy.bright,
           onTap: () {
@@ -914,42 +1142,145 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           small: sideways,
         ),
     ];
+    if (!sideways) {
+      return Row(
+        key: const Key('liveButtonRow'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (final i in items) Expanded(child: Center(child: i))],
+      );
+    }
     return SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, children: items),
     );
   }
 
-  /// The last 3 chat lines: the phone's own reading, else the linked PC's.
-  Widget _chat() {
-    final lines = (ownChat.on ? ownChat.lines : widget.model!.chat).where((l) => !l.isEvent).toList();
-    final last = lines.length > 3 ? lines.sublist(lines.length - 3) : lines;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final l in last)
-          Padding(
-            padding: EdgeInsets.only(top: 5),
-            child: _chip(
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '${l.user} ',
-                      style: TextStyle(
-                        color: readable(l.color ?? Canopy.chat.fill, Colors.black),
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    ...chatPieces(l, size: 18),
-                  ],
-                ),
-                // the whole message (user 2026-12-10: long ones were cut with "…")
-                style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+  /// Chat over the picture, newest at the bottom; drag it to read back (user 2026-12-11: it couldn't scroll).
+  /// Stream events show as small coloured cards in it.
+  Widget _chat(bool sideways) {
+    final lines = _feed;
+    final count = min(lines.length, OwnChat.keep);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: sideways ? 150 : 220),
+      child: ShaderMask(
+        // the oldest lines fade out at the top instead of being cut
+        shaderCallback: (r) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.white],
+          stops: [0, 0.12],
+        ).createShader(r),
+        blendMode: BlendMode.dstIn,
+        child: ListView.builder(
+          key: const Key('liveChatList'),
+          reverse: true,
+          shrinkWrap: true,
+          padding: EdgeInsets.only(top: 18),
+          itemCount: count,
+          itemBuilder: (context, i) {
+            final l = lines[lines.length - 1 - i];
+            return Padding(
+              padding: EdgeInsets.only(top: 5),
+              child: Align(alignment: Alignment.centerLeft, child: l.isEvent ? _eventChip(l) : _chatChip(l)),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _chatChip(ChatLine l) => _chip(
+    Text.rich(
+      TextSpan(
+        children: [
+          // which place it came from, by its logo before the name (user 2026-12-11)
+          if (const {'twitch', 'youtube', 'kick'}.contains(l.platform))
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(right: 5),
+                child: PlatformMark(platform: l.platform, size: 15),
               ),
             ),
+          TextSpan(
+            text: '${l.user} ',
+            style: TextStyle(color: readable(l.color ?? Canopy.chat.fill, Colors.black), fontWeight: FontWeight.w800),
           ),
-      ],
+          ...chatPieces(l, size: 18),
+        ],
+      ),
+      // the whole message (user 2026-12-10: long ones were cut with "…")
+      style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+    ),
+  );
+
+  /// An event in the chat: its job colour, icon and one line.
+  Widget _eventChip(ChatLine l) {
+    final (:colours, :icon, :title, :more) = eventLook(l);
+    return _chip(
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (const {'twitch', 'youtube', 'kick'}.contains(l.platform)) ...[
+            PlatformMark(platform: l.platform, size: 15),
+            SizedBox(width: 5),
+          ],
+          Icon(icon, size: 16, color: Colors.white),
+          SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              more.isEmpty ? title : '$title · $more',
+              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+      fill: colours.$1.withValues(alpha: 0.85),
+    );
+  }
+
+  /// The pop-up for a new event: big enough to notice, gone after 4 s.
+  Widget _eventPopup(ChatLine l) {
+    final (:colours, :icon, :title, :more) = eventLook(l);
+    final (fill, edge) = colours;
+    return Container(
+      key: const Key('eventPopup'),
+      constraints: BoxConstraints(maxWidth: 340),
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: edge, width: 2),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 30, color: Colors.white),
+          SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
+                ),
+                Text(
+                  [if (more.isNotEmpty) more, 'on ${Canopy.platformName(l.platform)}'].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1015,9 +1346,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
 /// column of buttons, the chat glance and Hold to End. The first is the start spot (top-left, Petal golbothlive).
 List<Offset> bubbleCorners(Size box, {required bool sideways, required bool chat}) {
   final half = 0.30 * (box.width < box.height ? box.width : box.height) / 2; // LiveGl bubbleSize 0.30 of the short side
-  final left = 12 + half, right = box.width - (sideways ? 100 : 80) - half;
+  // upright: the buttons are a row above Hold To End, so the right side is clear and the bottom sits higher
+  final left = 12 + half, right = box.width - (sideways ? 100 : 12) - half;
   final top = (sideways ? 56 : (box.width < 360 ? 100 : 64)) + half; // small phones: the chips take 2 rows
-  final bottom = box.height - (sideways ? 76 : (chat ? 230 : 84)) - half;
+  final bottom = box.height - (sideways ? 76 : (chat ? 310 : 160)) - half;
   Offset at(double x, double y) => Offset(x / box.width, y / box.height);
   return [at(left, top), at(right, top), at(left, bottom), at(right, bottom)];
 }
@@ -1068,7 +1400,7 @@ class _LiveButtonState extends State<_LiveButton> {
 
   @override
   Widget build(BuildContext context) {
-    final size = widget.small ? 40.0 : 46.0;
+    final size = widget.small ? 40.0 : 52.0;
     final fill = down ? Color.lerp(widget.fill, Colors.black, 0.25)! : widget.fill;
     return Padding(
       padding: EdgeInsets.only(bottom: widget.small ? 6 : 10),
@@ -1085,7 +1417,7 @@ class _LiveButtonState extends State<_LiveButton> {
             widget.onTap();
           },
           child: SizedBox(
-            width: 64,
+            width: 76,
             child: Column(
               children: [
                 _ring(
@@ -1099,22 +1431,26 @@ class _LiveButtonState extends State<_LiveButton> {
                       width: size,
                       height: size,
                       decoration: BoxDecoration(
-                        color: fill,
+                        gradient: raisedFill(fill),
                         shape: BoxShape.circle,
                         border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 2))],
                       ),
                       child: Icon(widget.icon, size: size * 0.5, color: widget.ink),
                     ),
                   ),
                 ),
                 if (!widget.small) ...[
-                  SizedBox(height: 3),
+                  SizedBox(height: 5),
                   Text(
                     widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
-                      fontSize: 12,
+                      fontSize: 13,
                       shadows: [Shadow(color: Colors.black, blurRadius: 4)],
                     ),
                   ),
@@ -1303,3 +1639,6 @@ class StreamEnded extends StatelessWidget {
     ),
   );
 }
+
+/// What the phone calls its battery saver: Low Power Mode on iPhone, Battery Saver on Android.
+String get saverName => GoSetup.iPhone ? 'Low Power Mode' : 'Battery Saver';

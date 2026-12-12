@@ -377,6 +377,12 @@ void Core::open() {
     streams_ready = true;
 }
 
+// An option the encoder is about to be given ("" when it isn't).
+static const char *dict_value(AVDictionary *opts, const char *key) {
+    const AVDictionaryEntry *e = opts ? ff.av_dict_get(opts, key, nullptr, 0) : nullptr;
+    return e && e->value ? e->value : "";
+}
+
 // The video encoder: on the card (hw_frames) or taking pictures from memory, NV12 or else I420.
 void Core::open_video(const AVCodec *codec, bool global) {
     regions_ok = sc::regions_taken_by(codec->name);
@@ -405,6 +411,12 @@ void Core::open_video(const AVCodec *codec, bool global) {
         if (global) venc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         AVDictionary *opts = nullptr;
         if (!video_options.empty()) ff.av_dict_parse_string(&opts, video_options.c_str(), "=", "\n", 0);
+        if (regions_ok && !sc::regions_with(codec->name, dict_value(opts, "preset"), dict_value(opts, "aq-mode"))) {
+            // x264 without adaptive quantization skips regions of interest ("Adaptive quantization must be enabled
+            // to use ROI encoding, skipping ROI." on every stream: ultrafast turns it off; Mikedog151, build 9):
+            // the moved boxes aren't worked out for it at all.
+            regions_ok = false;
+        }
         const int r = ff.avcodec_open2(venc, codec, &opts);
         ff.av_dict_free(&opts);
         if (r >= 0) {

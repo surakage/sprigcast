@@ -4,9 +4,9 @@
 // - YouTube and Kick: a browser sign-in back to a one-shot server on this phone (127.0.0.1, like the PC's loopback)
 //   with PKCE; the code goes to SprigCast's sign-in helper (signin.slothbloom.com), which holds the secrets, for a
 //   token; then the key is read (YouTube: a reusable key, made when there is none; Kick: key and server).
-// Twitch and Kick keep only the key. YouTube also keeps its sign-in (the refresh token, in the Keychain / Keystore
-// with the keys) so Go Live can make the YouTube stream itself when nothing waits on the key, like the PC's Stream
-// Details (user 2026-12-10). The page opens inside the app (Custom Tab / Safari view), so the phone keeps listening.
+// Each place also keeps its sign-in (the refresh token, in the Keychain / Keystore with the keys): YouTube so Go Live
+// can make the YouTube stream itself when nothing waits on the key, like the PC's Stream Details (user 2026-12-10),
+// and all three for the Stream Details step before the Ready Check (title, category, tags; user 2026-12-11). The page opens inside the app (Custom Tab / Safari view), so the phone keeps listening.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -14,6 +14,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../log.dart';
@@ -25,6 +27,15 @@ const kickClientId = '01M7JQPKVG11WQPN9YZDNZV8KW';
 const signInHelper = 'https://signin.slothbloom.com/v1/token';
 const kickPort = 51587; // Kick matches the redirect exactly: http://localhost:51587/callback
 
+/// Calls [onResume] each time the app comes back to the front (null where there is no app, as in plain tests).
+AppLifecycleListener? _lifecycle(void Function() onResume) {
+  try {
+    return AppLifecycleListener(onResume: onResume);
+  } catch (_) {
+    return null;
+  }
+}
+
 class SignInProblem implements Exception {
   SignInProblem(this.message);
   final String message;
@@ -33,7 +44,7 @@ class SignInProblem implements Exception {
 }
 
 /// What a sign-in found: the key, and Kick's server when it has its own.
-/// refresh: YouTube's sign-in, kept for [KeySignIn.youtubeReady] (null for the others).
+/// refresh: the sign-in, kept for Stream Details and [KeySignIn.youtubeReady] (null when the place gave none).
 /// chat: the channel the phone reads chat from in a phone stream (Twitch login, Kick slug, 'channel/UC…').
 typedef Fetched = ({String key, String? server, String account, String? refresh, String? chat});
 
@@ -80,12 +91,47 @@ class KeySignIn {
     if (_got?.isCompleted == false) _got!.completeError(SignInProblem('Sign-in stopped.'));
   }
 
-  Future<Fetched> fetch(String place, {String? saved}) => switch (place) {
-    'twitch' => twitch(),
-    'youtube' => youtube(saved: saved),
-    'kick' => kick(),
-    _ => Future.error(SignInProblem('No sign-in for this place. Paste the key instead.')),
-  };
+  /// Signs in to [place] and fetches its key. While the browser is open the app is out of sight: on Android a short
+  /// "Signing In" service keeps it awake, or the phone freezes it and the sign-in never finishes (S25, 2026-12-11).
+  Future<Fetched> fetch(String place, {String? saved}) async {
+    final name = switch (place) {
+      'twitch' => 'Twitch',
+      'youtube' => 'YouTube',
+      'kick' => 'Kick',
+      _ => throw SignInProblem('No sign-in for this place. Paste the key instead.'),
+    };
+    PhoneLog.add('sign-in: $place started');
+    await _keepAwake(true, name);
+    try {
+      final got = await switch (place) {
+        'twitch' => twitch(),
+        'youtube' => youtube(saved: saved),
+        _ => kick(),
+      };
+      PhoneLog.add('sign-in: $place done');
+      await _toFront(name);
+      return got;
+    } catch (e) {
+      PhoneLog.add('sign-in: $place ended: $e');
+      rethrow;
+    } finally {
+      await _keepAwake(false, name);
+    }
+  }
+
+  static const _signInChannel = MethodChannel('sprigcast/signIn');
+
+  Future<void> _keepAwake(bool on, String name) async {
+    if (!Platform.isAndroid) return;
+    await _signInChannel.invokeMethod(on ? 'start' : 'stop', {'place': name}).catchError((_) => null);
+  }
+
+  /// Android: back over the sign-in page when it's done (a Custom Tab can't be closed from the app), and a "Signed In,
+  /// tap to go back" note for when Android won't let the app come forward by itself.
+  Future<void> _toFront(String place) async {
+    if (!Platform.isAndroid) return;
+    await _signInChannel.invokeMethod('front', {'place': place}).catchError((_) => null);
+  }
 
   // HTTP ---------------------------------------------------------------------------------------------------------
 
@@ -142,13 +188,17 @@ class KeySignIn {
   static String _said(Map<String, dynamic> r) {
     final e = r['error'];
     final m = r['message'] ?? r['error_description'] ?? (e is Map ? e['message'] : e);
-    return m == null ? 'error ${r['_status']}' : '$m';
+    // Google's reason says why (YouTube "Forbidden" alone didn't, iPhone 2026-12-11): e.g. insufficientPermissions
+    final why = e is Map ? ((e['errors'] as List?)?.whereType<Map>().firstOrNull?['reason']) : null;
+    if (m == null) return 'error ${r['_status']}';
+    return why != null && '$why'.toLowerCase() != '$m'.toLowerCase() ? '$m ($why)' : '$m';
   }
 
   // Twitch: device code -------------------------------------------------------------------------------------------
 
   Future<Fetched> twitch({Duration every = const Duration(seconds: 5)}) async {
-    const scopes = 'channel:read:stream_key';
+    // channel:manage:broadcast: the Stream Details step changes the title, category and tags (as on the PC)
+    const scopes = 'channel:read:stream_key channel:manage:broadcast';
     final start = await send(
       'POST',
       Uri.parse('https://id.twitch.tv/oauth2/device'),
@@ -165,31 +215,55 @@ class KeySignIn {
     final wait = Duration(seconds: (start['interval'] as num?)?.toInt() ?? every.inSeconds);
     final until = DateTime.now().add(Duration(seconds: (start['expires_in'] as num?)?.toInt() ?? 1800));
     await _open(Uri.parse(page));
-    String? token;
-    while (token == null) {
-      if (_cancelled) throw SignInProblem('Sign-in stopped.');
-      if (DateTime.now().isAfter(until)) throw SignInProblem('The Twitch code ran out. Try again.');
-      await Future<void>.delayed(wait < every ? wait : every);
-      if (_cancelled) throw SignInProblem('Sign-in stopped.');
-      final r = await send(
-        'POST',
-        Uri.parse('https://id.twitch.tv/oauth2/token'),
-        form: {
-          'client_id': twitchClientId,
-          'scopes': scopes,
-          'device_code': device,
-          'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
-        },
-        who: 'Twitch',
-      );
-      if (r['access_token'] is String) {
-        token = r['access_token'] as String;
-        break;
+    String? token, refresh;
+    var misses = 0;
+    PhoneLog.add('twitch sign-in: code made, waiting for the streamer (every ${wait.inSeconds} s)');
+    // Back from the browser: ask Twitch at once instead of waiting out the pause (Android may have cut the last ask)
+    Completer<void>? back;
+    final lifecycle = _lifecycle(() {
+      PhoneLog.add('twitch sign-in: back in the app, asking Twitch now');
+      if (back?.isCompleted == false) back!.complete();
+    });
+    try {
+      while (token == null) {
+        if (_cancelled) throw SignInProblem('Sign-in stopped.');
+        if (DateTime.now().isAfter(until)) throw SignInProblem('The Twitch code ran out. Try again.');
+        back = Completer<void>();
+        await Future.any([Future<void>.delayed(wait < every ? wait : every), back.future]);
+        if (_cancelled) throw SignInProblem('Sign-in stopped.');
+        // One slow or missed answer while the streamer is busy in the browser (the app is in the background, the
+        // phone may switch Wi-Fi/mobile) doesn't end the sign-in: keep asking until the code runs out.
+        final Map<String, dynamic> r;
+        try {
+          r = await send(
+            'POST',
+            Uri.parse('https://id.twitch.tv/oauth2/token'),
+            form: {
+              'client_id': twitchClientId,
+              'scopes': scopes,
+              'device_code': device,
+              'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
+            },
+            who: 'Twitch',
+          );
+        } on SignInProblem catch (e) {
+          misses++;
+          PhoneLog.add('twitch sign-in: no answer while waiting (${e.message}), asking again ($misses)');
+          continue;
+        }
+        if (r['access_token'] is String) {
+          token = r['access_token'] as String;
+          refresh = r['refresh_token'] is String ? r['refresh_token'] as String : null;
+          break;
+        }
+        final said = _said(r);
+        if (said == 'authorization_pending' || said == 'slow_down') continue;
+        PhoneLog.add('twitch sign-in: Twitch said $said');
+        if (said == 'access_denied') throw SignInProblem('Sign-in was declined on Twitch.');
+        throw SignInProblem('Twitch sign-in failed: $said.');
       }
-      final said = _said(r);
-      if (said == 'authorization_pending' || said == 'slow_down') continue;
-      if (said == 'access_denied') throw SignInProblem('Sign-in was declined on Twitch.');
-      throw SignInProblem('Twitch sign-in failed: $said.');
+    } finally {
+      lifecycle?.dispose();
     }
     await closeInApp();
     final h = {'Client-Id': twitchClientId};
@@ -215,7 +289,7 @@ class KeySignIn {
       key: key,
       server: null,
       account: '${me['display_name'] ?? me['login'] ?? 'Twitch'}',
-      refresh: null,
+      refresh: refresh,
       chat: me['login'] is String ? me['login'] as String : null,
     );
   }
@@ -302,7 +376,8 @@ class KeySignIn {
     final r = await send(
       'POST',
       Uri.parse(signInHelper),
-      form: {'service': service, 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect},
+      // keep: the helper hands back the refresh token too (Stream Details and YouTube's Go Live use it)
+      form: {'service': service, 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect, 'keep': '1'},
       who: "SprigCast's sign-in helper",
     );
     final token = r['access_token'];
@@ -401,13 +476,14 @@ class KeySignIn {
         'response_type': 'code',
         'client_id': kickClientId,
         'redirect_uri': redirect,
-        'scope': 'user:read channel:read streamkey:read',
+        'scope': 'user:read channel:read channel:write streamkey:read',
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
         'state': state,
       }),
     );
-    final token = (await _swap('kick', code, verifier, redirect, 'Kick')).access;
+    final signIn = await _swap('kick', code, verifier, redirect, 'Kick');
+    final token = signIn.access;
     final r = await send('GET', Uri.parse('https://api.kick.com/public/v1/channels'), token: token, who: 'Kick');
     final channel = (r['data'] as List?)?.whereType<Map>().firstOrNull;
     if (channel == null) throw SignInProblem("Kick didn't return your channel. Allow every permission Kick asks for.");
@@ -420,20 +496,58 @@ class KeySignIn {
       key: key,
       server: url.isEmpty ? null : url,
       account: slug.isEmpty ? 'Kick' : slug,
-      refresh: null,
+      refresh: signIn.refresh,
       chat: slug.isEmpty ? null : slug,
     );
+  }
+
+  /// A fresh access token from a kept sign-in. Twitch's public app refreshes straight with Twitch; YouTube and Kick go
+  /// through the sign-in helper (it holds their secrets). [rotated] gets a new refresh token when the place sends one.
+  Future<String> access(String place, String refresh, {void Function(String refresh)? rotated}) async {
+    final r = place == 'twitch'
+        ? await send(
+            'POST',
+            Uri.parse('https://id.twitch.tv/oauth2/token'),
+            form: {'client_id': twitchClientId, 'grant_type': 'refresh_token', 'refresh_token': refresh},
+            who: 'Twitch',
+          )
+        : await send(
+            'POST',
+            Uri.parse(signInHelper),
+            form: {'service': place, 'grant_type': 'refresh_token', 'refresh_token': refresh},
+            who: "SprigCast's sign-in helper",
+          );
+    final token = r['access_token'];
+    final name = place == 'twitch'
+        ? 'Twitch'
+        : place == 'kick'
+        ? 'Kick'
+        : 'YouTube';
+    if (token is! String || token.isEmpty) {
+      throw SignInProblem('The $name sign-in ran out. Sign in to $name again under Places.');
+    }
+    final next = r['refresh_token'];
+    if (next is String && next.isNotEmpty && next != refresh) rotated?.call(next);
+    return token;
   }
 
   /// Go Live, YouTube: makes sure a YouTube stream waits on [key], so YouTube goes live without Studio open. A live,
   /// upcoming or Stream-now broadcast already on the key: 'waiting'. Else, like the PC's Stream Details save
   /// (output/stream_details._youtube_save): a new broadcast (title: [title], else your last stream's, else "Live";
-  /// [privacy]; auto start and stop) bound to the key's stream: 'made'. Throws [SignInProblem].
+  /// [privacy]; auto start and stop) bound to the key's stream: 'made'. With [make] false (Stream Details Save) a
+  /// waiting stream takes the details and nothing is made: 'none'. Throws [SignInProblem].
   Future<String> youtubeReady({
     required String refresh,
     required String key,
     String title = '',
-    String privacy = 'public',
+    String? privacy,
+    String? description,
+    List<String> tags = const [],
+    String category = '',
+    bool? madeForKids,
+    String? latency,
+    bool? dvr,
+    bool make = true,
   }) async {
     final r = await send(
       'POST',
@@ -464,14 +578,107 @@ class KeySignIn {
       );
     }
     final id = '${stream['id']}';
+    // Stream Details set on the phone (user 2026-12-11): a waiting stream takes them too; never stops Go Live
+    final details = title.trim().isNotEmpty || description != null;
+    Future<void> video(String videoId) async {
+      if (tags.isEmpty && category.isEmpty && !details) return;
+      try {
+        final v = items(await yt('GET', 'videos?part=snippet&id=$videoId')).firstOrNull;
+        final old = (v?['snippet'] as Map?) ?? const {};
+        await yt('PUT', 'videos?part=snippet', {
+          'id': videoId,
+          'snippet': {
+            for (final k in const ['defaultLanguage', 'defaultAudioLanguage'])
+              if (old[k] != null) k: old[k],
+            'title': title.trim().isNotEmpty ? title.trim() : '${old['title'] ?? 'Live'}',
+            'description': description ?? '${old['description'] ?? ''}',
+            'categoryId': category.isNotEmpty ? category : '${old['categoryId'] ?? '20'}',
+            'tags': tags.isNotEmpty ? tags : (old['tags'] as List? ?? const []),
+          },
+        });
+      } catch (e) {
+        PhoneLog.add('go live: youtube category or tags not saved on video $videoId: $e');
+      }
+    }
+
+    final picked = const ['public', 'unlisted', 'private'].contains(privacy) ? privacy : null;
+    final lat = youtubeLatencies.contains(latency) ? latency : null;
+    // A waiting stream takes what was picked in Stream Details (Who Can Watch, Made for Kids, delay, rewind) and keeps
+    // the rest. YouTube keeps the delay and rewind once a stream is live, and some streams (Stream now) refuse
+    // changes: logged, never stops Go Live.
+    Future<void> settings(Map b) async {
+      final status = (b['status'] as Map?) ?? const {};
+      final kidsWas = status['selfDeclaredMadeForKids'] ?? status['madeForKids'];
+      final seenNow = picked ?? '${status['privacyStatus'] ?? 'public'}';
+      if ((picked != null && status['privacyStatus'] != picked) || (madeForKids != null && kidsWas != madeForKids)) {
+        try {
+          await yt('PUT', 'liveBroadcasts?part=status', {
+            'id': b['id'],
+            'status': {'privacyStatus': seenNow, 'selfDeclaredMadeForKids': madeForKids ?? kidsWas ?? false},
+          });
+        } on SignInProblem catch (e) {
+          PhoneLog.add('go live: youtube who can watch / made for kids not saved: $e');
+        }
+      }
+      final cd = (b['contentDetails'] as Map?) ?? const {};
+      final latNow = lat ?? cd['latencyPreference'] ?? 'normal';
+      final dvrNow = dvr ?? cd['enableDvr'] ?? true;
+      if (status['lifeCycleStatus'] == 'live' || (latNow == cd['latencyPreference'] && dvrNow == cd['enableDvr'])) {
+        return;
+      }
+      try {
+        final monitor = Map<String, dynamic>.from(cd['monitorStream'] as Map? ?? const {'enableMonitorStream': false});
+        await yt('PUT', 'liveBroadcasts?part=contentDetails', {
+          'id': b['id'],
+          'contentDetails': {
+            'monitorStream': monitor,
+            'enableAutoStart': cd['enableAutoStart'] ?? true,
+            'enableAutoStop': cd['enableAutoStop'] ?? true,
+            'enableDvr': dvrNow,
+            'latencyPreference': latNow,
+            if (cd['enableEmbed'] != null) 'enableEmbed': cd['enableEmbed'],
+            if (cd['recordFromStart'] != null) 'recordFromStart': cd['recordFromStart'],
+          },
+        });
+      } on SignInProblem catch (e) {
+        PhoneLog.add('go live: youtube delay / rewind not saved: $e');
+      }
+    }
+
     for (final q in [
       'broadcastStatus=active&broadcastType=all',
       'broadcastStatus=upcoming&broadcastType=all',
       'broadcastType=persistent&mine=true',
     ]) {
-      final bs = items(await yt('GET', 'liveBroadcasts?part=id,contentDetails&$q&maxResults=50'));
-      if (bs.any((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id)) return 'waiting';
+      final bs = items(await yt('GET', 'liveBroadcasts?part=id,snippet,status,contentDetails&$q&maxResults=50'));
+      final waiting = bs.where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id).firstOrNull;
+      if (waiting == null) continue;
+      if (details) {
+        final old = (waiting['snippet'] as Map?) ?? const {};
+        final snippet = {
+          'title': title.trim().isNotEmpty ? title.trim() : '${old['title'] ?? 'Live'}',
+          'description': description ?? '${old['description'] ?? ''}',
+          if (old['scheduledStartTime'] != null) 'scheduledStartTime': old['scheduledStartTime'],
+        };
+        try {
+          await yt('PUT', 'liveBroadcasts?part=snippet', {'id': waiting['id'], 'snippet': snippet});
+        } on SignInProblem {
+          // a stream that started, or whose start passed, takes no start time at all: send none
+          try {
+            await yt('PUT', 'liveBroadcasts?part=snippet', {
+              'id': waiting['id'],
+              'snippet': {...snippet}..remove('scheduledStartTime'),
+            });
+          } on SignInProblem catch (e) {
+            PhoneLog.add('go live: youtube title not saved on the waiting stream: $e');
+          }
+        }
+      }
+      await settings(waiting);
+      await video('${waiting['id']}');
+      return 'waiting';
     }
+    if (!make) return 'none'; // Stream Details Save: change a waiting stream only, never make one
     var name = title.trim();
     if (name.isEmpty) {
       try {
@@ -487,16 +694,82 @@ class KeySignIn {
     if (name.length > 100) name = name.substring(0, 100);
     final soon = DateTime.now().toUtc().add(const Duration(minutes: 1)).toIso8601String();
     final made = await yt('POST', 'liveBroadcasts?part=snippet,status,contentDetails', {
-      'snippet': {'title': name, 'scheduledStartTime': soon},
-      'status': {
-        'privacyStatus': const ['public', 'unlisted', 'private'].contains(privacy) ? privacy : 'public',
+      'snippet': {'title': name, 'scheduledStartTime': soon, 'description': ?description},
+      'status': {'privacyStatus': picked ?? 'public', 'selfDeclaredMadeForKids': madeForKids ?? false},
+      'contentDetails': {
+        'enableAutoStart': true,
+        'enableAutoStop': true,
+        'enableDvr': dvr ?? true,
+        'latencyPreference': lat ?? 'normal',
       },
-      'contentDetails': {'enableAutoStart': true, 'enableAutoStop': true},
     });
     final newId = '${made['id'] ?? ''}';
     if (newId.isEmpty) throw SignInProblem("YouTube didn't make the stream.");
     await yt('POST', 'liveBroadcasts/bind?id=$newId&part=id&streamId=$id');
+    await video(newId);
     return 'made';
+  }
+
+  /// Stream Details, YouTube: what the stream waiting on [key] has now (title, description, who can watch, made for
+  /// kids, delay, rewind, tags, category), so the page opens filled in (user 2026-12-11 "pull the last info"). No
+  /// stream waiting: your last stream's title, description, tags and category. Empty map when YouTube has nothing.
+  Future<Map<String, dynamic>> youtubeDetails({required String refresh, required String key}) async {
+    final token = await access('youtube', refresh);
+    const api = 'https://www.googleapis.com/youtube/v3';
+    Future<List<Map>> items(String path) async {
+      final a = await send('GET', Uri.parse('$api/$path'), token: token, who: 'YouTube');
+      if ((a['_status'] as int? ?? 0) >= 300) throw SignInProblem('YouTube said: ${_said(a)}.');
+      return (a['items'] as List? ?? const []).whereType<Map>().toList();
+    }
+
+    final stream = (await items('liveStreams?part=id,cdn&mine=true&maxResults=50'))
+        .where((s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}' == key)
+        .firstOrNull;
+    Map? found;
+    var waiting = false;
+    if (stream != null) {
+      for (final q in [
+        'broadcastStatus=active&broadcastType=all',
+        'broadcastStatus=upcoming&broadcastType=all',
+        'broadcastType=persistent&mine=true',
+      ]) {
+        found = (await items('liveBroadcasts?part=id,snippet,status,contentDetails&$q&maxResults=50'))
+            .where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == '${stream['id']}')
+            .firstOrNull;
+        if (found != null) {
+          waiting = true;
+          break;
+        }
+      }
+    }
+    if (found == null) {
+      final done =
+          await items('liveBroadcasts?part=id,snippet&broadcastStatus=completed&broadcastType=all&maxResults=10')
+            ..sort((a, b) => _ended(b).compareTo(_ended(a)));
+      found = done.firstOrNull;
+    }
+    if (found == null) return {};
+    final snippet = (found['snippet'] as Map?) ?? const {};
+    final status = (found['status'] as Map?) ?? const {};
+    final cd = (found['contentDetails'] as Map?) ?? const {};
+    Map video = const {};
+    try {
+      video = ((await items('videos?part=snippet&id=${found['id']}')).firstOrNull?['snippet'] as Map?) ?? const {};
+    } on SignInProblem {
+      // tags and category are extras: the page still opens with the rest
+    }
+    final kids = status['selfDeclaredMadeForKids'] ?? status['madeForKids'];
+    return {
+      'waiting': waiting,
+      'title': '${snippet['title'] ?? ''}',
+      'description': '${snippet['description'] ?? ''}',
+      if (waiting && status['privacyStatus'] != null) 'privacy': '${status['privacyStatus']}',
+      if (waiting && kids is bool) 'madeForKids': kids,
+      if (waiting && youtubeLatencies.contains(cd['latencyPreference'])) 'latency': cd['latencyPreference'],
+      if (waiting && cd['enableDvr'] is bool) 'dvr': cd['enableDvr'],
+      if (video['categoryId'] != null) 'videoCategoryId': '${video['categoryId']}',
+      'tags': [for (final t in (video['tags'] as List? ?? const [])) '$t'],
+    };
   }
 
   static String _ended(Map b) {
@@ -504,6 +777,9 @@ class KeySignIn {
     return '${s['actualEndTime'] ?? s['scheduledStartTime'] ?? ''}';
   }
 }
+
+/// YouTube's stream delay picks (liveBroadcast contentDetails.latencyPreference).
+const youtubeLatencies = ['normal', 'low', 'ultraLow'];
 
 /// Which of the channel's YouTube stream keys to send to (the PC's pick_youtube_key): the saved key while a stream
 /// waits on it; else the first key a stream waits on ([waiting]: bound stream ids, live and soonest first); else the

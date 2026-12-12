@@ -38,11 +38,17 @@ class _DeckTabState extends State<DeckTab> {
 
   CompanionModel get m => widget.model;
 
+  /// Decks on screen that keep the app sideways.
+  static int _turned = 0;
+
   @override
   void initState() {
     super.initState();
     pager.addListener(_title);
     if (widget.turn) {
+      // counted: turning sideways moves the Deck beside the tab rail, so a new Deck starts before the old one is
+      // disposed; only the last Deck to go turns the app back upright (313 bug: it flipped back and stayed upright)
+      _turned++;
       SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
     widget.keeper.load().then((saved) async {
@@ -74,7 +80,7 @@ class _DeckTabState extends State<DeckTab> {
     // leave the top bar's title to the next tab (after this frame, not while the tree is being torn down)
     WidgetsBinding.instance.addPostFrameCallback((_) => deckTitle.value = null);
     // back to upright: every other screen stays portrait (user 2026-12-10)
-    if (widget.turn) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    if (widget.turn && --_turned == 0) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
 
@@ -420,42 +426,56 @@ class _DeckTabState extends State<DeckTab> {
           : LayoutBuilder(
               builder: (context, box) {
                 const gap = 8.0;
-                final rows = keysPerPage ~/ keysAcross;
-                final w = (box.maxWidth - gap * (keysAcross - 1)) / keysAcross;
-                final h = (box.maxHeight - gap * (rows - 1)) / rows;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (var i = 0; i < keysPerPage; i++)
-                      SizedBox(
-                        width: w,
-                        height: h,
-                        child: Container(
-                          // the slot being set up is outlined green
-                          foregroundDecoration: panel?.page == p && panel?.slot == i
-                              ? BoxDecoration(
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: Canopy.save.fill, width: 3),
-                                )
-                              : null,
-                          child: pages[p].slots[i] == null
-                              ? _EmptySlot(onTap: () => _open(p, i, add: true))
-                              : _Key(
-                                  model: m,
-                                  deckKey: pages[p].slots[i]!,
-                                  onTap: () => _press(pages[p].slots[i]!),
-                                  onLongPress: () => _open(p, i, add: false),
-                                ),
-                        ),
-                      ),
-                  ],
+                // user 2026-12-11: a real portrait layout, 3 across x 5 down (5 across in portrait made tall, thin
+                // "warped" keys); 5 x 3 in landscape. Same keys in the same order, they just wrap differently.
+                final across = deckAcross(box.maxWidth, box.maxHeight);
+                final rows = keysPerPage ~/ across;
+                var w = (box.maxWidth - gap * (across - 1)) / across;
+                var h = (box.maxHeight - gap * (rows - 1)) / rows;
+                // never far from square: a key at most a little taller than wide, or 1.6x as wide as tall
+                h = min(h, w * 1.1);
+                w = min(w, h * 1.6);
+                return Center(
+                  child: SizedBox(
+                    width: w * across + gap * (across - 1),
+                    child: Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (var i = 0; i < keysPerPage; i++)
+                          SizedBox(
+                            width: w,
+                            height: h,
+                            child: Container(
+                              // the slot being set up is outlined green
+                              foregroundDecoration: panel?.page == p && panel?.slot == i
+                                  ? BoxDecoration(
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(color: Canopy.save.fill, width: 3),
+                                    )
+                                  : null,
+                              child: pages[p].slots[i] == null
+                                  ? _EmptySlot(onTap: () => _open(p, i, add: true))
+                                  : _Key(
+                                      model: m,
+                                      deckKey: pages[p].slots[i]!,
+                                      onTap: () => _press(pages[p].slots[i]!),
+                                      onLongPress: () => _open(p, i, add: false),
+                                    ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
     ),
   );
 }
+
+/// Keys across a Deck page [w] x [h]: 5 when it's wider than tall, 3 when it's taller (15 keys = 5 x 3 or 3 x 5).
+int deckAcross(double w, double h) => w >= h ? keysAcross : keysPerPage ~/ keysAcross;
 
 /// The top bar's words on the Deck: the page name (or "Main → Sounds" mid-swipe) and its dots.
 class DeckTitle {

@@ -298,7 +298,10 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
       connection.videoOrientation = way
       ShareLog.write("the phone turned: camera pictures now \(way == .portrait || way == .portraitUpsideDown ? "portrait" : "landscape")")
     }
-    if connection.isVideoMirroringSupported { connection.isVideoMirrored = false }  // viewers see the real way
+    if connection.isVideoMirroringSupported {
+      connection.automaticallyAdjustsVideoMirroring = false  // setting it by hand needs this off
+      connection.isVideoMirrored = false
+    }  // viewers see the real way
   }
 
   // MARK: Pictures and sound

@@ -212,6 +212,9 @@ int main() {
         }
         CHECK(sc::region_boxes(many.data(), 40, 1920, 1080).size() == 32);
         CHECK(sc::regions_taken_by("libx264") && sc::regions_taken_by("h264_nvenc") && !sc::regions_taken_by("h264_amf"));
+        CHECK(!sc::regions_with("libx264", "ultrafast", "") && sc::regions_with("libx264", "ultrafast", "1"));
+        CHECK(sc::regions_with("libx264", "veryfast", "") && !sc::regions_with("libx264", "veryfast", "0"));
+        CHECK(sc::regions_with("h264_nvenc", "p1", ""));
     }
     {  // A keyframe a player can start at (Mikedog151's smeared stream, 2026-12-04): an H.264 IDR or an HEVC
        // IDR/CRA, in Annex B or with 4-byte lengths; a P picture isn't one; another codec's bytes say nothing.

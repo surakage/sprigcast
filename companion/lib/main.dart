@@ -9,12 +9,14 @@ import 'api/client.dart';
 import 'api/model.dart';
 import 'api/pairing.dart';
 import 'golive/live_screens.dart';
+import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
 import 'log.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
+import 'update_check.dart';
 import 'whats_new.dart' show buildLabel;
 
 void main() {
@@ -148,6 +150,10 @@ class _RootState extends State<Root> {
   @override
   void initState() {
     super.initState();
+    // once each time the app opens (at most once a day): a newer copy in Google Play / the App Store gets a pop-up
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) checkForUpdate(context);
+    });
     widget.store.load().then((saved) {
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
@@ -164,14 +170,23 @@ class _RootState extends State<Root> {
       widget.store.save(Pairing(host: next.client.host, port: next.client.port, key: k, pcId: next.pcId));
     }
 
-    final client = SprigCastClient(
-      host: host,
-      port: port,
-      key: key,
-      code: code,
-      events: CompanionModel.wanted,
-      onKey: (_) => keep(),
-    )..usbFirst = defaultTargetPlatform == TargetPlatform.android; // iPhones have no adb reverse
+    final client =
+        SprigCastClient(
+            host: host,
+            port: port,
+            key: key,
+            code: code,
+            events: CompanionModel.wanted,
+            onKey: (_) => keep(),
+          )
+          ..usbFirst =
+              defaultTargetPlatform ==
+              TargetPlatform
+                  .android // iPhones have no adb reverse
+          ..homeNetwork = () async {
+            final kind = await connectionKind();
+            return kind != 'mobile' && kind != 'none';
+          };
     next = CompanionModel(client, pcId: pcId);
     next.onPcId = (_) => keep();
     final moved = client.onMoved;

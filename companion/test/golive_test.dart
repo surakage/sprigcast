@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
+import 'package:sprigcast_companion/ui/action_disc.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fake_sprigcast.dart';
@@ -70,6 +71,9 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    // the network test sits behind the violet Quality tile (user 2026-12-12 overhaul: one-page setup)
+    await tester.tap(find.byKey(const Key('goQuality')));
     await tester.pumpAndSettle();
     expect(find.text('Mobile Data'), findsOneWidget);
     expect(find.text('12.0 Mbps up'), findsOneWidget);
@@ -153,6 +157,19 @@ void main() {
     live.onEvent({'type': 'ended', 'why': 'Android stopped the screen share.', 'seconds': 770});
     expect(live.live, isFalse);
     expect(live.endedWhy, 'Android stopped the screen share.');
+    live.dispose();
+  });
+
+  test('a place that never went live ends as failed, not "cleanly"', () {
+    final live = PhoneLive();
+    live.live = true;
+    live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'retrying', 'words': 'Reconnecting in 4 s'});
+    live.onEvent({'type': 'place', 'name': 'YouTube', 'state': 'live', 'words': 'Live'});
+    live.onEvent({'type': 'place', 'name': 'YouTube', 'state': 'retrying', 'words': 'Reconnecting in 2 s'});
+    live.onEvent({'type': 'ended', 'seconds': 16});
+    expect(live.places['Twitch']!.state, 'failed');
+    expect(live.places['Twitch']!.words, 'Never Went Live: Reconnecting in 4 s');
+    expect(live.places['YouTube']!.state, 'stopped');
     live.dispose();
   });
 
@@ -285,10 +302,13 @@ void main() {
                       children: [
                         ListenableBuilder(
                           listenable: s!,
-                          builder: (context, _) => GoPick(
-                            options: const [('pc', 'With My PC'), ('phone', 'Phone Only')],
+                          builder: (context, _) => IconPick<String>(
+                            items: const [
+                              ('pc', Icons.desktop_windows_rounded, 'My PC'),
+                              ('phone', Icons.smartphone_rounded, 'This Phone'),
+                            ],
                             value: s.mode,
-                            onChanged: s.setMode,
+                            onPick: s.setMode,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -303,8 +323,9 @@ void main() {
         );
         await tester.pump();
         expect(find.text('Both'), findsOneWidget);
-        expect(find.text('Add Key'), findsNWidgets(2));
-        expect(find.text('4,500 kbps · Needs 6 Mbps Upload'), findsOneWidget);
+        expect(find.byKey(const Key('add-youtube')), findsOneWidget);
+        expect(find.byKey(const Key('add-kick')), findsOneWidget);
+        expect(find.text('720p · 60 fps · 4.5 Mbps'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golsetup');
 
@@ -315,7 +336,7 @@ void main() {
         expect(s.source, 'both');
         await shot(tester, 'golboth');
         await tester.tap(find.byKey(const Key('source-camera')));
-        await tester.pump(); // Camera adds the Stand By card above Next
+        await tester.pump(); // Camera adds the Stand By card in the Quality sheet
 
         await tester.ensureVisible(find.byKey(const Key('goNext')));
         await tester.pump();
@@ -333,7 +354,13 @@ void main() {
         await tester.tap(find.byKey(const Key('saveKey')));
         await tester.pumpAndSettle();
         expect(s.picked.map((p) => p.id), ['twitch', 'youtube']);
+        // the Quality sheet: the upload two places need
+        await tester.ensureVisible(find.byKey(const Key('goQuality')));
+        await tester.tap(find.byKey(const Key('goQuality')));
+        await tester.pumpAndSettle();
         expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golquality');
       });
 
       testWidgets('keys from my PC, $name', (tester) async {
@@ -408,6 +435,11 @@ void main() {
           ),
         );
         expect(find.byKey(const Key('keysFromPc')), findsNothing);
+        // a pasted Twitch key has no sign-in: the row says how to get Stream Details
+        expect(find.byKey(const Key('signInHint-twitch')), findsOneWidget);
+        s.keepSignIn('twitch', 'refresh-token');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('signInHint-twitch')), findsNothing);
       });
 
       testWidgets('Ready Check, $name', (tester) async {
@@ -466,7 +498,15 @@ void main() {
             ..muted = weak;
           live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
           live.onEvent({'type': 'stats', 'seconds': 768, 'kbps': weak ? 1800 : 4400, 'health': weak ? 'weak' : 'good'});
-          if (weak) live.onEvent({'type': 'stepdown', 'kbps': 1800, 'words': 'Lowered to 1.8 Mbps Until It Recovers'});
+          if (weak) {
+            live.onEvent({
+              'type': 'stepdown',
+              'kbps': 1500,
+              'up': false,
+              'label': '480p 1.5 Mbps',
+              'why': 'upload 900 ms behind',
+            });
+          }
           await show(
             tester,
             LiveScreen(
@@ -527,6 +567,20 @@ void main() {
             if (source == 'screen') expect(find.text('Flip'), findsNothing);
             expect(tester.takeException(), isNull);
             await shot(tester, what);
+            if (what == 'gollive') {
+              // a new event: a card in the chat and a pop-up for 4 s (user 2026-12-11)
+              pc.event('alert.raid', {'platform': 'twitch', 'id': 'r1', 'user': 'big_raider', 'amount': 42});
+              for (var i = 0; i < 40 && find.byKey(const Key('eventPopup')).evaluate().isEmpty; i++) {
+                await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+                await tester.pump(const Duration(milliseconds: 20));
+              }
+              await tester.pump(const Duration(milliseconds: 300));
+              expect(find.byKey(const Key('eventPopup')), findsOneWidget);
+              expect(find.text('big_raider raided with 42'), findsNWidgets(2), reason: 'pop-up and chat card');
+              expect(find.byKey(const Key('liveChatList')), findsOneWidget);
+              expect(tester.takeException(), isNull);
+              await shot(tester, 'golpopup');
+            }
           }
           live.dispose();
           model.dispose();

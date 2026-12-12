@@ -16,6 +16,7 @@ import '../camera/camera_sender.dart';
 import '../camera/camera_slot.dart';
 import 'scanner_error.dart';
 import 'chat_bubble.dart';
+import 'action_disc.dart';
 import 'theme.dart';
 
 class CameraTab extends StatefulWidget {
@@ -178,7 +179,8 @@ class _CameraTabState extends State<CameraTab> {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
       children: [
         AspectRatio(
-          aspectRatio: 9 / 13,
+          // shorter than the old 9:13, so the buttons stay in sight without scrolling (overhaul)
+          aspectRatio: 4 / 3,
           child: Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
@@ -262,37 +264,71 @@ class _CameraTabState extends State<CameraTab> {
           ),
         ),
         const SizedBox(height: 10),
-        Wrap(
-          runSpacing: 7,
-          children: [
-            if (!screen) ...[
-              Chip2(label: s.back ? 'Back' : 'Front', on: true, onTap: s.flip),
-              const SizedBox(width: 7),
-              Chip2(
-                label: s.mic ? 'Mic On' : 'Mic Off',
-                on: s.mic,
-                onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
+        // one row of round icon buttons, one colour per job (user 2026-12-12 overhaul): Start/Stop green/red, Flip
+        // teal, Mic or Phone Sound pearl, Hide Pop-ups blue when on, Quality violet, Pause blue
+        Section(
+          child: DiscRow(
+            children: [
+              ActionDisc(
+                key: const Key('shareGo'),
+                icon: sending
+                    ? Icons.stop_rounded
+                    : (s.state == Sending.failed ? Icons.replay_rounded : Icons.play_arrow_rounded),
+                // after a share that ended on its own (Wi-Fi, PC gone, Android stopped it): one tap starts it again
+                label: sending ? 'Stop' : (s.state == Sending.failed ? 'Again' : (screen ? 'Share' : 'Start')),
+                color: sending ? Canopy.remove.fill : Canopy.save.fill,
+                iconColor: sending ? Canopy.remove.ink : Canopy.save.ink,
+                size: 62,
+                onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
               ),
-              const SizedBox(width: 7),
+              if (!screen)
+                ActionDisc(
+                  key: const Key('shareFlip'),
+                  icon: Icons.cameraswitch_rounded,
+                  label: s.back ? 'Back' : 'Front',
+                  color: Canopy.camera,
+                  onTap: s.flip,
+                ),
+              if (!screen || !s.iPhone)
+                ActionDisc.pearl(
+                  key: const Key('shareMic'),
+                  icon: screen
+                      ? (s.mic ? Icons.volume_up_rounded : Icons.volume_off_rounded)
+                      : (s.mic ? Icons.mic_rounded : Icons.mic_off_rounded),
+                  label: screen ? (s.mic ? 'Sound On' : 'Sound Off') : (s.mic ? 'Mic On' : 'Mic Off'),
+                  iconColor: s.mic ? Canopy.save.edge : Canopy.remove.fill,
+                  // picked before the share starts (mute while sharing is on the sound meter)
+                  onTap: sending ? null : () => setState(() => s.mic = !s.mic),
+                ),
+              if (screen && !s.iPhone)
+                ActionDisc(
+                  key: const Key('shareQuiet'),
+                  icon: slot.hidePopups ? Icons.notifications_off_rounded : Icons.notifications_rounded,
+                  label: slot.hidePopups ? 'Pop-ups Off' : 'Pop-ups On',
+                  color: slot.hidePopups ? Canopy.apply.fill : Canopy.button,
+                  iconColor: slot.hidePopups ? Canopy.apply.ink : Canopy.bright,
+                  onTap: () => slot.setHidePopups(!slot.hidePopups),
+                ),
+              if (sending && s.canPause)
+                // Privacy Pause: one tap hides the phone from SprigCast without ending the share
+                ActionDisc(
+                  key: const Key('sharePause'),
+                  icon: s.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  label: s.paused ? 'Resume' : 'Pause',
+                  color: s.paused ? Canopy.save.fill : Canopy.standBy,
+                  iconColor: s.paused ? Canopy.save.ink : Colors.white,
+                  onTap: () => s.pause(!s.paused),
+                )
+              else
+                ActionDisc(
+                  key: const Key('shareQuality'),
+                  icon: Icons.tune_rounded,
+                  label: s.height >= 1080 ? '1080p' : '720p',
+                  color: Canopy.menu,
+                  onTap: sending ? null : () => setState(() => s.height = s.height >= 1080 ? 720 : 1080),
+                ),
             ],
-            if (screen && !s.iPhone) ...[
-              Chip2(
-                label: s.mic ? 'Phone Sound On' : 'Phone Sound Off',
-                on: s.mic,
-                onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
-              ),
-              const SizedBox(width: 7),
-            ],
-            if (screen && !s.iPhone) ...[
-              Chip2(label: 'Hide Pop-ups', on: slot.hidePopups, onTap: () => slot.setHidePopups(!slot.hidePopups)),
-              const SizedBox(width: 7),
-            ],
-            Chip2(
-              label: s.height >= 1080 ? '1080p' : '720p',
-              on: true,
-              onTap: sending ? () {} : () => setState(() => s.height = s.height >= 1080 ? 720 : 1080),
-            ),
-          ],
+          ),
         ),
         ValueListenableBuilder<double?>(
           valueListenable: s.level,
@@ -355,25 +391,6 @@ class _CameraTabState extends State<CameraTab> {
             style: TextStyle(color: Canopy.bright, fontSize: 14.5, fontWeight: FontWeight.w700),
           ),
         ],
-        if (sending && s.canPause) ...[
-          const SizedBox(height: 10),
-          // Privacy Pause: one tap hides the phone from SprigCast without ending the share
-          CanopyButton.job(
-            s.paused ? Canopy.save : Canopy.apply,
-            label: s.paused ? 'Resume' : 'Privacy Pause',
-            onTap: () => s.pause(!s.paused),
-          ),
-        ],
-        const SizedBox(height: 10),
-        CanopyButton.job(
-          sending ? Canopy.remove : Canopy.save,
-          big: true,
-          // after a share that ended on its own (Wi-Fi, PC gone, Android stopped it): one tap starts it again
-          label: screen
-              ? (sending ? 'Stop Sharing' : (s.state == Sending.failed ? 'Share Again' : 'Share My Screen'))
-              : (sending ? 'Stop Sending' : (s.state == Sending.failed ? 'Send Again' : 'Start Sending')),
-          onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
-        ),
         const SizedBox(height: 8),
         if (screen) ...[
           const SizedBox(height: 8),

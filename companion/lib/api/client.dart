@@ -74,6 +74,25 @@ class SprigCastClient {
 
   static const usbHost = '127.0.0.1';
 
+  /// The app is out of sight (Android cuts a background app's network a few seconds after it leaves the screen, so
+  /// trying again then only fails) ...
+  bool Function() outOfSight = () => false;
+
+  /// ... unless something still needs the link while away (a screen or camera share runs in a foreground service,
+  /// which keeps the network).
+  bool Function() keepTrying = () => false;
+
+  /// A lost link waits for the app to come back instead of trying again in the background.
+  bool held = false;
+
+  /// Whether the phone is on a network the PC can be on (not mobile data, not none). Null: always try. A home PC
+  /// can't be reached over mobile data, so trying there only fails (S26 log 2026-12-11: 236 tries while live outside).
+  Future<bool> Function()? homeNetwork;
+
+  /// A line for the phone's log (no secrets: only what the link is doing).
+  void Function(String line)? note;
+  bool _offHome = false;
+
   /// Event groups and single events to get (API 1 names).
   final List<String> events;
 
@@ -102,6 +121,7 @@ class SprigCastClient {
 
   void connect() {
     if (_closed) return;
+    held = false;
     _again?.cancel();
     if ((key == null || key!.isEmpty) && code == null) {
       _set(Link.unpaired);
@@ -111,6 +131,8 @@ class SprigCastClient {
     _up = false;
     final channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
     _channel = channel;
+    // a failed connect also fails `ready`; nobody else listens to it, so without this every miss is an uncaught error
+    channel.ready.then((_) {}, onError: (_) {});
     // a connect that hangs (phone just woke, Wi-Fi changing) would never call onDone: give up after 10 s and retry
     // (2 s for the cable: over USB the PC answers at once or not at all)
     _again = Timer(Duration(seconds: _tryingUsb ? 2 : 10), () {
@@ -222,10 +244,12 @@ class SprigCastClient {
       _set(Link.codeExpired);
       return;
     }
+    held = outOfSight() && !keepTrying(); // back in sight tries at once (backInSight)
     _set(Link.reconnecting);
+    if (held) return;
     final wait = Duration(seconds: [1, 2, 4, 8, 15][_retry.clamp(0, 4)]);
     _retry++;
-    _again = Timer(wait, connect);
+    _again = Timer(wait, _tryAgain);
     // the saved address failed twice: maybe the router gave the PC a new one; look for it by its id
     final look = refind;
     if (_retry >= 2 && look != null && !_finding) {
@@ -264,6 +288,39 @@ class SprigCastClient {
         throw ApiError('failed', 'SprigCast took too long to answer.');
       },
     );
+  }
+
+  /// A retry: first a cheap look at the network (no socket); off the home network it looks again every 20 s.
+  void _tryAgain() {
+    final check = homeNetwork;
+    if (check == null) return connect();
+    check().then(
+      (home) {
+        if (_closed || held || state == Link.connected) return;
+        if (home) {
+          if (_offHome) note?.call('link: back on a home network, trying now');
+          _offHome = false;
+          connect();
+          return;
+        }
+        if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
+        _offHome = true;
+        _again?.cancel();
+        _again = Timer(const Duration(seconds: 20), _tryAgain);
+      },
+      onError: (_) {
+        if (!_closed && !held && state != Link.connected) connect();
+      },
+    );
+  }
+
+  /// The app is on screen again: a link held while away tries at once, cable first.
+  void backInSight() {
+    if (!held || _closed) return;
+    held = false;
+    _retry = 0;
+    _usbNow = true;
+    connect();
   }
 
   void close() {

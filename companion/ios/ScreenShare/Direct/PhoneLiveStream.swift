@@ -74,6 +74,8 @@ struct PhoneLivePlan {
 final class PhoneLiveStream {
   /// Events for Dart: {type: "place"|"stats"|"stepdown"|"ended"|"level", ...} (shapes in companion/lib/golive/phone_live.dart).
   var onEvent: (([String: Any]) -> Void)?
+  /// Screen: the mic level (0-1) about 10 times a second, for the live screen's meter.
+  var onLevel: ((Float) -> Void)?
 
   let plan: PhoneLivePlan
   private let kind: String  // "camera" or "screen"
@@ -230,6 +232,8 @@ final class PhoneLiveStream {
         self.video.previewOnly(pixels, orientation: orientation)
         return
       }
+      // Screen: the first second is iOS's Start Broadcast sheet closing; viewers don't need to see it
+      if self.kind == "screen", Date().timeIntervalSince(self.startedAt) < 1.0 { return }
       self.lastVideo = ProcessInfo.processInfo.systemUptime
       self.lastTime = time
       if self.kind == "screen", !self.metaShaped {
@@ -390,12 +394,19 @@ final class PhoneLiveStream {
     }
     tick += 1
     if tick % 20 == 0 { stats() }
-    // Camera: the mic meter, 10 times a second (loudest sample since the last report, 0-1; 0 while muted).
-    // Screen leaves it out: its events cross to the app through files, too slow and busy for a meter.
-    if kind == "camera", tick % 2 == 0 {
-      let level = muted ? 0 : audio.meter
-      audio.meter = 0
-      onEvent?(["type": "level", "level": Double(level)])
+    // The mic meter, 10 times a second (loudest sample since the last report, 0-1; 0 while muted).
+    // Screen: the mic mixed in only, through [onLevel] (an App Group value + a Darwin note: the event files are too
+    // slow and busy for a meter).
+    if tick % 2 == 0 {
+      if kind == "camera" {
+        let level = muted ? 0 : audio.meter
+        audio.meter = 0
+        onEvent?(["type": "level", "level": Double(level)])
+      } else {
+        let level = muted ? 0 : audio.micMeter
+        audio.micMeter = 0
+        onLevel?(level)
+      }
     }
   }
 
@@ -432,20 +443,33 @@ final class PhoneLiveStream {
     let behindMs = kbps > 0 ? waiting * 8 / kbps : 0
     let heat = Self.heatC()
     let hot = heat >= 41
+    let lighterWhy = hot ? "hot" : ProcessInfo.processInfo.isLowPowerModeEnabled ? "saver" : ""
+    if lighterWhy != lastLighter {
+      lastLighter = lighterWhy
+      onEvent?(["type": "lighter", "on": lighterWhy != "", "why": lighterWhy])
+    }
     if dropped > lastDropped {
       calmSince = now
-      if now - lastStep > 4, kbps > plan.kbps * 4 / 10 {
-        setKbps(max(kbps * 3 / 4, plan.kbps * 4 / 10), now: now, words: "Upload is slow")
+      if now - lastStep > 4, kbps > floorKbps {
+        setKbps(max(kbps * 3 / 4, floorKbps), now: now, words: "Upload is slow")
       }
-    } else if hot, !hotStepped {
+    } else if lighterWhy != "", !hotStepped {
+      // hot or Low Power Mode: one step to 60%, told as "lighter" (the live screen's chip), not as a slow network
       hotStepped = true
-      if kbps > plan.kbps * 6 / 10 { setKbps(plan.kbps * 6 / 10, now: now, words: "Your phone is hot") }
-    } else if !hot, kbps < plan.kbps, now - calmSince > 30, now - lastStep > 30 {
+      if kbps > plan.kbps * 6 / 10 {
+        kbps = plan.kbps * 6 / 10
+        lastStep = now
+        video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: kbps * 1000)
+        ShareLog.write("go live: \(lighterWhy == "hot" ? "phone is hot" : "Low Power Mode"): quality lowered to \(kbps) kbps")
+      }
+    } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > 30, now - lastStep > 30 {
       hotStepped = false
-      kbps = min(plan.kbps, kbps * 11 / 10)
+      let up = min(plan.kbps, kbps * 11 / 10)
+      kbps = up
       lastStep = now
-      video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: kbps * 1000)
-      ShareLog.write("go live: calm 30 s, quality back up to \(kbps) kbps")
+      video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: up * 1000)
+      ShareLog.write("go live: calm 30 s, quality back up to \(up) kbps")
+      onEvent?(["type": "stepdown", "kbps": up, "up": true, "label": Self.label(up), "why": "calm"])
     }
     let weak = now - calmSince < 10 || behindMs > 1000
     lastDropped = dropped
@@ -473,8 +497,21 @@ final class PhoneLiveStream {
         "go live: \(placeKbps) kbps each (aim \(kbps)), \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
           + String(format: "memory %.0f MB", DirectStream.footprintMB())
           + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
-          + (paused ? ", paused" : ""))
+          + (paused ? ", paused" : "")
+          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time, \(m.taps) taps cut, \(m.rubs) rubs cut" }() : ""))
     }
+  }
+
+  /// How low "Upload is slow" may go: 40% of the plan, and on mobile data down to 1.5 Mbps (user 2026-12-11: a weak
+  /// mobile network should step down toward 480p-like quality, never stop). The picture keeps its size (players
+  /// don't follow a mid-stream size change), so only the bitrate drops.
+  private var floorKbps: Int {
+    lastNet.hasPrefix("mobile") ? min(plan.kbps * 4 / 10, 1500) : plan.kbps * 4 / 10
+  }
+
+  /// Ask for a keyframe on the next picture (the camera came back).
+  func keyframeNext() {
+    work.async { [weak self] in self?.video.keyframeNext() }
   }
 
   private func setKbps(_ next: Int, now: TimeInterval, words: String) {
@@ -483,8 +520,11 @@ final class PhoneLiveStream {
     video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: next * 1000)
     let text = "\(words): quality lowered to \(String(format: "%.1f", Double(next) / 1000)) Mbps."
     ShareLog.write("go live: \(text)")
-    onEvent?(["type": "stepdown", "kbps": next, "words": text])
+    onEvent?(["type": "stepdown", "kbps": next, "up": false, "label": Self.label(next), "why": words, "words": text])
   }
+
+  /// "1.5 Mbps" for the live screen's Network Slow / Network Better line (the picture size never changes on iPhone).
+  static func label(_ kbps: Int) -> String { String(format: "%.1f Mbps", Double(kbps) / 1000) }
 
   private func readBattery() {
     DispatchQueue.main.async {
@@ -510,6 +550,7 @@ final class PhoneLiveStream {
   // The network under the stream: a switch (Wi-Fi <-> mobile, or lost) is logged as it happens.
   private var path: NWPathMonitor?
   private var lastNet = ""
+  private var lastLighter = ""  // "hot", "saver" or "" as last told to the app ("lighter" event, Briar PR 1779)
 
   private func watchNetwork() {
     let monitor = NWPathMonitor()

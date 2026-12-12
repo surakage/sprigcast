@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/phone_details.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/sign_in.dart';
@@ -81,7 +82,14 @@ void main() {
           'items': [
             for (final b in bound)
               {
-                'contentDetails': {'boundStreamId': b},
+                'id': 'w1',
+                'status': {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': false, 'lifeCycleStatus': 'ready'},
+                'contentDetails': {
+                  'boundStreamId': b,
+                  'latencyPreference': 'normal',
+                  'enableDvr': true,
+                  'monitorStream': {'enableMonitorStream': true, 'broadcastStreamDelayMs': 0},
+                },
               },
           ],
         };
@@ -103,9 +111,89 @@ void main() {
       final made = yt.sent[yt.asked.indexWhere((a) => a.startsWith('POST liveBroadcasts?part'))] as Map;
       expect((made['snippet'] as Map)['title'], 'Cozy Sloth Night');
       expect((made['status'] as Map)['privacyStatus'], 'public');
-      expect(made['contentDetails'], {'enableAutoStart': true, 'enableAutoStop': true});
+      expect((made['status'] as Map)['selfDeclaredMadeForKids'], false);
+      expect(made['contentDetails'], {
+        'enableAutoStart': true,
+        'enableAutoStop': true,
+        'enableDvr': true,
+        'latencyPreference': 'normal',
+      });
       expect(yt.asked.last, 'POST bind?id=b9&part=id&streamId=s1');
       expect((yt.sent.first as Map)['grant_type'], 'refresh_token');
+    });
+
+    test('a waiting stream keeps its own settings unless picked in Stream Details', () async {
+      final yt = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s1']));
+      await yt.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd');
+      expect(yt.asked.where((a) => a.startsWith('PUT liveBroadcasts')), isEmpty, reason: 'unlisted stays unlisted');
+      final picked = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s1']));
+      await picked.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd', madeForKids: true, latency: 'ultraLow');
+      final status = picked.sent[picked.asked.indexOf('PUT liveBroadcasts?part=status')] as Map;
+      expect(status['status'], {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': true});
+      final cd = picked.sent[picked.asked.indexOf('PUT liveBroadcasts?part=contentDetails')] as Map;
+      expect((cd['contentDetails'] as Map)['latencyPreference'], 'ultraLow');
+      expect((cd['contentDetails'] as Map)['enableDvr'], true);
+      expect((cd['contentDetails'] as Map)['monitorStream'], {
+        'enableMonitorStream': true,
+        'broadcastStreamDelayMs': 0,
+      });
+    });
+
+    test('a new stream takes the picked audience, delay and rewind', () async {
+      final yt = FakeYoutube(channel);
+      await yt.youtubeReady(
+        refresh: 'r',
+        key: 'aaaa-bbbb-cccc-dddd',
+        privacy: 'unlisted',
+        madeForKids: true,
+        latency: 'low',
+        dvr: false,
+      );
+      final made = yt.sent[yt.asked.indexWhere((a) => a.startsWith('POST liveBroadcasts?part'))] as Map;
+      expect(made['status'], {'privacyStatus': 'unlisted', 'selfDeclaredMadeForKids': true});
+      expect((made['contentDetails'] as Map)['latencyPreference'], 'low');
+      expect((made['contentDetails'] as Map)['enableDvr'], false);
+    });
+
+    test('Stream Details: opens with what YouTube has, Save goes to YouTube at once', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      for (final bound in [
+        ['s1'],
+        <String>[],
+      ]) {
+        final yt = FakeYoutube((m, u, j) {
+          if (u.contains('videos?part=snippet') && m == 'GET') {
+            return {
+              'items': [
+                {
+                  'snippet': {
+                    'categoryId': '22',
+                    'tags': ['cozy'],
+                  },
+                },
+              ],
+            };
+          }
+          return channel(m, u, j, bound: bound);
+        });
+        final setup = GoSetup()..saveKey('youtube', 'aaaa-bbbb-cccc-dddd', null);
+        setup.keepYoutubeSignIn('r');
+        final d = PhoneDetails(setup, signIn: () => yt);
+        final got = await d.ask('details.get', {'platform': 'youtube'});
+        expect(got['waiting'], bound.isNotEmpty);
+        expect(got['videoCategoryId'], '22');
+        expect(got['tags'], ['cozy']);
+        if (bound.isEmpty) expect(got['title'], 'Cozy Sloth Night', reason: 'nothing waiting: the last stream');
+        if (bound.isNotEmpty) expect(got['privacy'], 'unlisted', reason: "the waiting stream's own");
+        await d.ask('details.set', {'platform': 'youtube', 'title': 'From my phone'});
+        expect(
+          yt.asked.any(
+            (a) => a.startsWith(bound.isEmpty ? 'POST liveBroadcasts?part' : 'PUT liveBroadcasts?part=snippet'),
+          ),
+          isTrue,
+          reason: bound.isEmpty ? 'Save makes the stream, like the PC' : 'Save changes the waiting stream',
+        );
+      }
     });
 
     test('a typed title wins', () async {
@@ -239,7 +327,8 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Key Added From cozysloth. Tap Save.'), findsOneWidget);
+      expect(find.text('Signed In As cozysloth. Key Saved.'), findsOneWidget);
+      expect(s.keys['kick'], 'sk_us-west-2_AbC123xyz', reason: 'saved at once, even if the sheet is never saved');
       expect(tester.widget<TextField>(find.byKey(const Key('chatName'))).controller!.text, 'cozysloth');
       final field = tester.widget<TextField>(find.byKey(const Key('keyField')));
       expect(field.controller!.text, 'sk_us-west-2_AbC123xyz');

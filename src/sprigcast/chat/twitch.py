@@ -77,6 +77,33 @@ def _emotes(tag: str) -> list[tuple[int, int, str]]:
     return sorted(found)
 
 
+# Cheermotes (user 2026-12-11 "bits icons in chat"): Twitch's own cheer words, drawn as its pictures, the amount
+# after them as words ("[icon]100"), as Twitch shows them. The global ones; a channel's own stay words.
+CHEER_PREFIXES = frozenset(p.lower() for p in (
+    "Cheer", "DoodleCheer", "BibleThump", "cheerwhal", "Corgo", "Scoops", "uni", "ShowLove", "Party", "SeemsGood",
+    "Pride", "Kappa", "FrankerZ", "HeyGuys", "DansGame", "EleGiggle", "TriHard", "Kreygasm", "4Head", "SwiftRage",
+    "NotLikeThis", "FailFish", "VoHiYo", "PJSalt", "MrDestructoid", "bday", "RIPCheer", "Shamrock", "BitBoss",
+    "Streamlabs", "Muxy", "HolidayCheer", "Goal", "Anon", "Charity"))
+CHEER_TIERS = (10000, 5000, 1000, 100, 1)
+CHEER_URL = "https://d3aqoihi2n8ty8.cloudfront.net/actions/{prefix}/dark/animated/{tier}/2.gif"
+_CHEER = re.compile(r"(?<!\S)([A-Za-z][A-Za-z0-9]*?)(\d+)(?!\S)")
+
+
+def cheer_emotes(text: str) -> tuple[list[tuple[int, int, str]], dict[str, str]]:
+    """'Cheer100 hype' -> ([(0, 4, 'cheer-cheer-100')], {'cheer-cheer-100': url}): the word becomes the picture of its
+    tier and the number stays."""
+    emotes, images = [], {}
+    for m in _CHEER.finditer(text):
+        prefix, amount = m.group(1).lower(), int(m.group(2))
+        if prefix not in CHEER_PREFIXES or amount < 1:
+            continue
+        tier = next(t for t in CHEER_TIERS if amount >= t)
+        key = f"cheer-{prefix}-{tier}"  # (the Chat panel takes letters, digits, _ and - only)
+        emotes.append((m.start(1), m.end(1) - 1, key))
+        images[key] = CHEER_URL.format(prefix=prefix, tier=tier)
+    return emotes, images
+
+
 # Twitch's USERNOTICE msg-id -> the Activity tab's title for it.
 TWITCH_KINDS = {"sub": "Sub", "resub": "Sub", "subgift": "Gift Subs", "submysterygift": "Gift Subs",
                 "anonsubgift": "Gift Subs", "anonsubmysterygift": "Gift Subs", "giftpaidupgrade": "Sub",
@@ -121,6 +148,12 @@ def message_from_line(line: str) -> ChatMessage | None:
         message.kind = "Cheer"
         message.amount = f"{bits} bit{'s' if bits != 1 else ''}"
         message.count = bits
+        cheers, images = cheer_emotes(message.text)
+        if cheers:
+            taken = {i for start, end, _ in message.emotes for i in range(start, end + 1)}
+            cheers = [c for c in cheers if not taken & set(range(c[0], c[1] + 1))]
+            message.emotes = sorted([*message.emotes, *cheers])
+            message.images.update(images)
     return message
 
 

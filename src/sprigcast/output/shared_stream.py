@@ -82,7 +82,8 @@ def _closed(name: str, url: str, began: float, how: str) -> None:
     as the connection closes). Twitch kept a tester's stream showing live after Stop, and a start 85 s later
     never connected (2026-11-22)."""
     _ended_at[url] = time.monotonic()
-    log.info("stream %s: connection closed (%s) after %.1f s", name, how, time.perf_counter() - began)
+    # "after 0.0 s" read as the stream's length (Maple, build 9 Mac, 2026-12-11): it is the goodbye's
+    log.info("stream %s: connection closed (%s); saying goodbye took %.1f s", name, how, time.perf_counter() - began)
 
 
 SHARE_WITHIN = 0.4  # destinations whose bitrates are this close (of the higher one) share one encoder

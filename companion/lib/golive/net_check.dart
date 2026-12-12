@@ -36,12 +36,16 @@ Future<String> connectionKind() async {
 double gbPerHour(int kbps, int places) => kbps * (places < 1 ? 1 : places) * 3600 / 8 / 1e6;
 
 class NetCheck extends ChangeNotifier {
-  NetCheck({Future<double?> Function()? measure, Future<String> Function()? kind})
+  NetCheck({Future<double?> Function()? measure, Future<String> Function()? kind, bool Function()? onAir})
     : _measure = measure ?? uploadMbps,
-      _kind = kind ?? connectionKind;
+      _kind = kind ?? connectionKind,
+      _onAir = onAir ?? (() => phoneLive.live);
 
   final Future<double?> Function() _measure;
   final Future<String> Function() _kind;
+
+  /// A test while live would race the stream's own upload (S26 log 2026-12-11: 11 tests during a stream).
+  final bool Function() _onAir;
 
   String network = '';
   double? mbps;
@@ -54,6 +58,7 @@ class NetCheck extends ChangeNotifier {
   /// Tests unless one finished in the last 2 minutes (or [force]).
   Future<void> run({bool force = false}) async {
     if (running) return;
+    if (_onAir()) return;
     if (!force && at != null && DateTime.now().difference(at!) < const Duration(minutes: 2)) return;
     running = true;
     notifyListeners();

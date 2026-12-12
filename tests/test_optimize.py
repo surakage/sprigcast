@@ -970,3 +970,15 @@ def test_an_over_its_limit_pc_with_nothing_to_lower_is_not_told_it_fits(monkeypa
     said = " ".join(r.text() for r in rows if isinstance(r, QLabel))
     assert "already fits" not in said and "Nothing left for Optimize to lower" in said
     w.reject()
+
+
+def test_a_light_stream_proves_only_what_it_carried():
+    from types import SimpleNamespace as NS
+
+    def st(**kw):
+        return NS(**{"frames": 12409, "dropped": 0, "reconnects": 0, "autopilot": None, "bitrate_kbps": 6000, **kw})
+
+    # 3.5 minutes of a still "Starting soon" bloom: 204 kbps of a 6000 set (Maple, build 9 Mac, 2026-12-11)
+    assert optimize.proven_kbps([st(bytes_out=204 * 1000 // 8 * 210)], 160, 210) == 204
+    # close to what was set: it proves the set bitrate
+    assert optimize.proven_kbps([st(bytes_out=5900 * 1000 // 8 * 210)], 160, 210) == 6160

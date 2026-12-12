@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioAttributes
@@ -33,6 +34,7 @@ import io.flutter.view.TextureRegistry
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Go Live On Phone (user 2026-12-09/10): the phone streams by itself to up to 3 places (Twitch, YouTube, Kick, or a
@@ -63,6 +65,11 @@ object PhoneLive {
     private var virtualDisplay: VirtualDisplay? = null
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+
+    /** Two Cameras (user 2026-12-11 "show the front and back camera at the same time"): the bubble's camera. */
+    private val camerasOnly get() = source == "camera" || source == "cameras"
+    private var secondCamera: CameraDevice? = null
+    private var secondSession: CameraCaptureSession? = null
     private var cameraThread: HandlerThread? = null
     private var preview: TextureRegistry.SurfaceProducer? = null
     private var mic: AudioRecord? = null
@@ -91,6 +98,7 @@ object PhoneLive {
     private var lastSent = 0L
     private var lastFrames = 0L
     private var hottest = 0.0
+    private var lastMinuteLog = 0
 
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
@@ -126,6 +134,10 @@ object PhoneLive {
         calmSinceNs = baseNs
         lastDropped = 0
         weak = false
+        rung = 0
+        lighterOn = false
+        slowTicks = 0
+        wasLive = false
         mostKbps = 0
         sumKbps = 0
         kbpsSamples = 0
@@ -139,11 +151,15 @@ object PhoneLive {
             standByCard?.let { try { drawing.standBy(it) } catch (_: Exception) {} }
             outs = places.map { p ->
                 RtmpOut(p["name"] ?: "Place", p["server"] ?: "", p["key"] ?: "") { o, state, words ->
+                    // a place that just connected waits for a keyframe: ask for one now, not at the next 2 s mark
+                    if (state == "live") try {
+                        video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+                    } catch (_: Exception) {}
                     main.post { onEvent?.invoke("place", mapOf("name" to o.name, "state" to state, "words" to words)) }
                 }
             }
             openVideo()
-            if (source != "camera") openScreen(app)
+            if (!camerasOnly) openScreen(app)
             // Both: the face bubble floats over every app where the streamer can see and drag it
             faceOverlay = source == "both" && FaceBubble.show(app, drawing, drawing.bubbleX, drawing.bubbleY)
             if (faceOverlay) drawing.bubbleInStream = { ChatBubble.singleApp }
@@ -160,7 +176,7 @@ object PhoneLive {
                 drawing.preview(p.surface, pw, ph)
                 textureId = p.id()
             }
-            if (source == "camera") followTurns(app)
+            if (source == "camera" || source == "cameras") followTurns(app)
             openSound(app)
             for (o in outs) {
                 o.header(18, Flv.metadata(this.width, this.height, fps, kbps, 128))
@@ -181,17 +197,18 @@ object PhoneLive {
     fun stop(): Map<String, Any?> {
         val summary = summary()
         if (!running && gl == null) return summary
-        running = false
         statsTimer?.let { main.removeCallbacks(it) }
         statsTimer = null
-        // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread
+        // stop drawing into the encoder first: a swap into a codec that already stopped can hang the GL thread. The
+        // video reader keeps emptying the encoder until then (S25 2026-12-11: with running off first, the last swap
+        // waited on a full encoder and Hold to End took 3 s)
         try { gl?.encoder(null) } catch (e: Exception) { AppLog.w(TAG, "encoder surface not let go: $e") }
+        running = false
         for (o in outs) o.stop()
+        // the summary's places as they ended (it was read while they were still live)
+        val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
         outs = emptyList()
-        try { session?.close() } catch (_: Exception) {}
-        session = null
-        try { camera?.close() } catch (_: Exception) {}
-        camera = null
+        closeCameras()
         cameraThread?.quitSafely()
         cameraThread = null
         displayListener?.let { l ->
@@ -199,7 +216,7 @@ object PhoneLive {
         }
         displayListener = null
         contentSize = null
-        if (source != "camera") ChatBubble.ended()
+        if (!camerasOnly) ChatBubble.ended()
         if (faceOverlay) FaceBubble.hide()
         faceOverlay = false
         try { virtualDisplay?.release() } catch (_: Exception) {}
@@ -232,7 +249,7 @@ object PhoneLive {
         preview = null
         appContext?.let { PhoneWatch.sharing(it, false) }
         AppLog.i(TAG, "stopped")
-        return summary
+        return ended
     }
 
     fun summary(): Map<String, Any?> = mapOf(
@@ -278,24 +295,56 @@ object PhoneLive {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (_: Exception) {}
         AppLog.i(TAG, "live: camera ${if (on) "paused" else "back"}")
+        if (on) {
+            pausedAt = System.currentTimeMillis()
+        } else if (source != "screen") {
+            // user 2026-12-11: after a long pause with the app in the background the camera came back frozen until
+            // a flip. Android takes the camera away from background apps (often with no callback we can trust), so
+            // a pause that lasted a while, or a camera we know is gone, opens it again (the same as a flip, same side).
+            val away = System.currentTimeMillis() - pausedAt
+            if (camerasGone() || away > 5_000) {
+                AppLog.i(TAG, "live: camera opened again after ${away / 1000} s paused (had camera ${camera != null}, session ${session != null})")
+                reopenCamera()
+            }
+        }
+    }
+
+    private var pausedAt = 0L
+
+    /** The app came back to the front: a camera that Android closed while we were away opens again. */
+    fun resumed() {
+        if (!running || source == "screen" || gl?.paused == true) return
+        if (camerasGone()) {
+            AppLog.i(TAG, "live: camera was closed while the app was away, opening it again")
+            reopenCamera()
+        }
+    }
+
+    @Synchronized
+    private fun reopenCamera() {
+        val app = appContext ?: return
+        if (!running) return
+        closeCameras()
+        try { openCamera(app) } catch (e: Exception) { AppLog.w(TAG, "live: camera not opened again: $e") }
     }
 
     @Synchronized
     fun flip() {
         val app = appContext ?: return
         if (!running || source == "screen") return
-        front = !front
-        try { session?.close() } catch (_: Exception) {}
-        session = null
-        try { camera?.close() } catch (_: Exception) {}
-        camera = null
+        front = !front // Two Cameras: the other camera fills the picture, this one goes in the bubble
+        closeCameras()
         openCamera(app)
     }
 
     /** Battery Saver or heat (PhoneWatch): a lighter stream while it lasts. */
-    fun lighter(on: Boolean) {
+    fun lighter(on: Boolean, hot: Boolean = false) {
         if (!running) return
-        setKbps(if (on) max(targetKbps * 6 / 10, 1200) else targetKbps)
+        lighterOn = on
+        applyRung()
+        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, sending $kbps kbps")
+        // the live screen says why the quality is lower, for as long as it is (S26 log 2026-12-11)
+        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver"))
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
@@ -371,6 +420,51 @@ object PhoneLive {
 
     private fun ms(us: Long): Int = max(0L, (us * 1000 - baseNs) / 1_000_000).toInt()
 
+    // Network rungs --------------------------------------------------------------------------------------------
+
+    private const val RUNGS = 4
+    private var rung = 0
+    private var lighterOn = false
+    private var slowTicks = 0
+    private var wasLive = false
+
+    /** A rung's (picture scale, kbps): the chosen quality, 70% of it, 480p at 1.5 Mbps, 360p at 0.8 Mbps (each
+     *  never above the rung before it). The picture scale draws the stream smaller and fills the encoder from that,
+     *  so the places keep one size (no new stream header, nothing for a player to trip on) while the encoder spends
+     *  its bits on a softer picture, which looks far better than blocky 720p at the same rate. */
+    private fun rungOf(r: Int): Pair<Float, Int> {
+        val short = min(width, height).toFloat()
+        // Battery Saver or heat lowers the top first, and every rung below counts from that top, so each step
+        // down is a real cut (a 70% rung under a 60% cap sent the same rate: S26 log 2026-12-11)
+        val top = if (lighterOn) min(targetKbps, max(targetKbps * 6 / 10, 1200)) else targetKbps
+        return when (r) {
+            0 -> 1f to top
+            1 -> 1f to top * 7 / 10
+            2 -> min(1f, 480f / short) to min(top * 7 / 10, 1500)
+            else -> min(1f, 360f / short) to min(top * 7 / 10, 800)
+        }
+    }
+
+    private fun applyRung() {
+        val (scale, rate) = rungOf(rung)
+        setKbps(rate)
+        gl?.streamScale = scale
+    }
+
+    private fun rungLabel(r: Int): String {
+        val (scale, rate) = rungOf(r)
+        return "${(min(width, height) * scale).roundToInt()}p ${"%.1f".format(rate / 1000.0)} Mbps"
+    }
+
+    private fun stepTo(next: Int, now: Long, why: String, behind: Long) {
+        val up = next < rung
+        rung = next
+        lastStepNs = now
+        applyRung()
+        AppLog.i(TAG, "live: network rung $next of ${RUNGS - 1}: ${rungLabel(next)} ($why, behind $behind ms, sending $kbps kbps)")
+        onEvent?.invoke("stepdown", mapOf("kbps" to kbps, "up" to up, "label" to rungLabel(next), "why" to why))
+    }
+
     private fun setKbps(next: Int) {
         kbps = next
         try {
@@ -425,7 +519,10 @@ object PhoneLive {
             override fun onDisplayAdded(id: Int) {}
             override fun onDisplayRemoved(id: Int) {}
             override fun onDisplayChanged(id: Int) {
-                if (!running || contentSize != null || id != android.view.Display.DEFAULT_DISPLAY) return
+                if (!running || id != android.view.Display.DEFAULT_DISPLAY) return
+                // Both: the face bubble stays upright as the phone turns (S25 2026-12-11: it stayed sideways)
+                if (source == "both") gl?.cameraTurn = rotation(context) * 90
+                if (contentSize != null) return
                 val (w, h) = screenNow(context)
                 refit(w, h)
             }
@@ -479,10 +576,8 @@ object PhoneLive {
         gl?.screenSize(next.first, next.second)
         try {
             vd.resize(next.first, next.second, screenDpi)
-            // a still app sends nothing new after a resize: unhook and rehook the surface so it draws again
-            val s = vd.surface
-            vd.surface = null
-            vd.surface = s
+            // no unhook/rehook of the surface here: on the S25 it stopped the screen's first frames for good (Screen
+            // streams sent ~0.2 Mbps and Twitch hung up); LiveGl's keepUp re-sends the last picture while it is still
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (e: Exception) {
             AppLog.w(TAG, "live: resize failed: $e")
@@ -492,15 +587,61 @@ object PhoneLive {
     // Camera ---------------------------------------------------------------------------------------------------
 
     @SuppressLint("MissingPermission")
+    private fun closeCameras() {
+        for (x in listOf(session, secondSession)) try { x?.close() } catch (_: Exception) {}
+        session = null
+        secondSession = null
+        for (x in listOf(camera, secondCamera)) try { x?.close() } catch (_: Exception) {}
+        camera = null
+        secondCamera = null
+    }
+
+    private fun camerasGone(): Boolean =
+        camera == null || session == null || (source == "cameras" && (secondCamera == null || secondSession == null))
+
+    /** A back and a front camera this phone can run at the same time (Android 11+), or null. */
+    fun twoCameras(context: Context): Pair<String, String>? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return try {
+            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            fun facing(id: String) = manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)
+            manager.concurrentCameraIds.firstNotNullOfOrNull { set ->
+                val back = set.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_BACK }
+                val frontId = set.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_FRONT }
+                if (back != null && frontId != null) back to frontId else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun openCamera(context: Context) {
+        if (source == "cameras") {
+            val pair = twoCameras(context) ?: throw IllegalStateException("This phone can't run two cameras at once.")
+            val (back, frontId) = pair
+            openCamera(context, if (front) frontId else back, bubble = false)
+            openCamera(context, if (front) back else frontId, bubble = true)
+            return
+        }
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
             ?: manager.cameraIdList.firstOrNull() ?: throw IllegalStateException("No camera found.")
+        openCamera(context, id, bubble = false)
+    }
+
+    private fun openCamera(context: Context, id: String, bubble: Boolean) {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val info = manager.getCameraCharacteristics(id)
         val sensor = info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        // Both: a small bubble needs only a small picture (lighter, cooler); Camera: up to the stream's size
-        val maxLong = if (source == "both") 640 else max(width, height)
+        val isFront = info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        // Both / a bubble: a small picture is enough (lighter, cooler); Two Cameras' main one stays at 720p (two
+        // cameras at once only promise smaller sizes, and heat); Camera: up to the stream's size
+        val maxLong = when {
+            source == "both" || bubble -> 640
+            source == "cameras" -> min(1280, max(width, height))
+            else -> max(width, height)
+        }
         val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
         fun long(s: Size) = max(s.width, s.height)
@@ -513,10 +654,16 @@ object PhoneLive {
         val range: Range<Int>? = ranges.firstOrNull { it.lower == camFps && it.upper == camFps }
             ?: ranges.filter { it.upper == camFps }.maxByOrNull { it.lower }
         val drawing = gl ?: return
-        drawing.cameraSensorSideways = sensor % 180 != 0
-        drawing.cameraTurn = rotation(context) * 90
-        drawing.cameraMirror = front
-        val target = drawing.cameraSurface(size.width, size.height)
+        val target = if (bubble) {
+            drawing.secondSensorSideways = sensor % 180 != 0
+            drawing.secondMirror = isFront
+            drawing.secondSurface(size.width, size.height)
+        } else {
+            drawing.cameraSensorSideways = sensor % 180 != 0
+            drawing.cameraTurn = rotation(context) * 90
+            drawing.cameraMirror = isFront
+            drawing.cameraSurface(size.width, size.height)
+        }
         val thread = cameraThread ?: HandlerThread("SprigCastLiveCamera").apply { start() }.also { cameraThread = it }
         val handler = Handler(thread.looper)
         manager.openCamera(id, object : CameraDevice.StateCallback() {
@@ -525,19 +672,28 @@ object PhoneLive {
                     device.close()
                     return
                 }
-                camera = device
+                if (bubble) secondCamera = device else camera = device
                 @Suppress("DEPRECATION")
                 device.createCaptureSession(listOf(target), object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(s: CameraCaptureSession) {
-                        if (camera !== device) return
-                        session = s
+                        if ((if (bubble) secondCamera else camera) !== device) return
+                        if (bubble) secondSession = s else session = s
                         try {
                             val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                                 addTarget(target)
                                 range?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                             }
-                            s.setRepeatingRequest(request.build(), null, handler)
+                            val what = if (bubble) "bubble camera" else "camera"
+                            AppLog.i(TAG, "live: $what $id opened, ${size.width}x${size.height}, ${range ?: "auto"} fps")
+                            var seen = false
+                            s.setRepeatingRequest(request.build(), object : CameraCaptureSession.CaptureCallback() {
+                                override fun onCaptureCompleted(cs: CameraCaptureSession, r: CaptureRequest, t: TotalCaptureResult) {
+                                    if (seen) return
+                                    seen = true
+                                    AppLog.i(TAG, "live: $what $id first picture")
+                                }
+                            }, handler)
                         } catch (e: Exception) {
                             AppLog.w(TAG, "camera request failed: $e")
                         }
@@ -550,14 +706,17 @@ object PhoneLive {
             }
 
             override fun onDisconnected(device: CameraDevice) {
+                AppLog.i(TAG, "live: ${if (bubble) "bubble " else ""}camera taken away (app in the background or another app wants it)")
                 device.close()
                 if (camera === device) camera = null
+                if (secondCamera === device) secondCamera = null
             }
 
             override fun onError(device: CameraDevice, error: Int) {
-                AppLog.w(TAG, "camera error $error")
+                AppLog.w(TAG, "${if (bubble) "bubble " else ""}camera error $error")
                 device.close()
                 if (camera === device) camera = null
+                if (secondCamera === device) secondCamera = null
             }
         }, handler)
     }
@@ -572,15 +731,31 @@ object PhoneLive {
     private const val BLOCK = 1024 // AAC frame size
     private const val MIC_GAIN = 2.0 // +6 dB: the camcorder mic comes in quiet next to the phone's own sound
     private const val GAME_BASE = 0.5 // -6 dB: all phone sound (game, music, videos) sits under the voice
-    private const val GAME_DUCKED = 0.15 // about -16 dB while talking
-    private const val TALK_RMS = 900.0 // about -31 dBFS after the boost: talking, not room noise
-    private const val TALK_HOLD_NS = 400_000_000L // stays ducked 0.4 s after the last word
+    // user 2026-12-11 "ducking isnt working when i speak the game should be lower": 18 dB of ducking (was 10),
+    // set off by softer speech, and the game waits longer before coming back up
+    private const val GAME_DUCKED = 0.063 // about -24 dB while talking (18 dB under GAME_BASE)
+    private const val TALK_RMS = 500.0 // about -36 dBFS after the boost: talking, not room noise
+    private const val TALK_HOLD_NS = 800_000_000L // stays ducked 0.8 s after the last word
     private const val DUCK_DOWN = 0.004 // per sample at 48 kHz: ~5 ms to duck
-    private const val DUCK_UP = 0.00008 // ~250 ms to come back
+    private const val DUCK_UP = 0.00003 // ~700 ms to come back
+    // Tap filter (user 2026-12-11 "it hears every tap i make or shuffle with my fingers"): the phone's mic sits
+    // under the fingers. A short hop that jumps well over the mic's running level all at once is a tap or rub,
+    // not speech (a voice builds up over tens of ms), so it's turned down 18 dB for ~20 ms, even mid-sentence.
+    // Build 283 lesson (S25 2026-12-11): jumps alone also caught the start of words (up to 36 a 30 s while talking,
+    // "slight cut off when talking"). A tap is also SHORT: it falls ~6 dB within the next two hops; a word keeps going.
+    private const val TAP_HOP = 128 // ~2.7 ms
+    private const val TAP_JUMP = 31.6 // energy over the running level: ~15 dB
+    private const val TAP_ONSET = 10.0 // energy over the hop before: ~10 dB in 2.7 ms
+    private const val TAP_FALL = 0.25 // the next two hops are both ~6 dB under it
+    private const val TAP_GAIN = 0.125 // -18 dB
+    private const val TAP_HOPS = 5 // ~13 ms
     private const val GATE_OPEN_RMS = 300.0 // about -41 dBFS after the boost: even a soft voice opens the gate
     private const val GATE_CLOSED = 0.1 // -20 dB between words, not dead silence
+    // with the phone's voice processing: only -10 dB between words (user 2026-12-11 "a lot of background noise"; a
+    // full gate there ate soft words on the iPhone)
+    private const val GATE_SOFT = 0.32
     private const val CLICK_CREST = 9.0 // peak / average above this = a click or tap, not speech
-    private const val GATE_HOLD_NS = 500_000_000L // stays open 0.5 s after the voice (word endings, soft syllables)
+    private const val GATE_HOLD_NS = 700_000_000L // stays open 0.7 s after the voice (word endings, soft syllables)
     private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
     private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
@@ -646,6 +821,7 @@ object PhoneLive {
         lowCut = LowCut(RATE, 100.0)
         gateGain = 0.0
         gateOpenNs = 0L
+        tapLevel = 1e4; tapPrev = 1e4; tapLeft = 0; tapGain = 1.0; taps = 0
         mic?.startRecording()
         phoneSound?.startRecording()
         soundThread = Thread({ soundLoop(codec) }, "SprigCastLiveSound").apply { start() }
@@ -682,6 +858,59 @@ object PhoneLive {
         }
     }
     private var talkHoldNs = 0L
+    private var tapLevel = 1e4 // the mic's running energy per sample (after the boost), taps left out
+    private var tapPrev = 1e4 // the hop before's energy
+    private var tapLeft = 0 // hops still turned down
+    private var tapGain = 1.0
+    private var taps = 0
+    private var lastTapLogNs = 0L
+
+    private val hopEnergy = DoubleArray(16)
+
+    /** Turns down taps and finger rubs in [x] (the first [n] samples, already boosted by [boost]) in place. */
+    private fun cutTaps(x: DoubleArray, n: Int, boost: Double) {
+        // each hop's energy first: a tap is judged by what comes after it too (the whole block is here)
+        val hops = (n + TAP_HOP - 1) / TAP_HOP
+        for (k in 0 until hops) {
+            val from = k * TAP_HOP
+            val end = min(n, from + TAP_HOP)
+            var e = 0.0
+            for (i in from until end) e += x[i] * x[i]
+            hopEnergy[k] = e * boost * boost / (end - from)
+        }
+        var h = 0
+        var k = 0
+        while (h < n) {
+            val end = min(n, h + TAP_HOP)
+            val e = hopEnergy[k]
+            // short: the two hops after it are both well down (at the block's end there's nothing to see: not a tap)
+            val short = k + 2 < hops && hopEnergy[k + 1] < e * TAP_FALL && hopEnergy[k + 2] < e * TAP_FALL
+            val tap = short && e > tapLevel * TAP_JUMP && e > tapPrev * TAP_ONSET && e > GATE_OPEN_RMS * GATE_OPEN_RMS
+            if (tap) {
+                if (tapLeft == 0) taps++
+                tapLeft = TAP_HOPS
+            } else {
+                // the running level follows speech and the room, never the taps (~100 ms)
+                tapLevel += (e - tapLevel) * 0.03
+            }
+            tapPrev = e
+            val to = if (tapLeft > 0) TAP_GAIN else 1.0
+            if (tapLeft > 0) tapLeft--
+            for (i in h until end) {
+                // ~0.3 ms down (the tap's first hop is already caught: the whole block is here), ~3 ms back up
+                tapGain += (to - tapGain) * (if (to < tapGain) 0.07 else 0.007)
+                x[i] *= tapGain
+            }
+            h = end
+            k++
+        }
+        val now = System.nanoTime()
+        if (taps > 0 && now - lastTapLogNs > 30_000_000_000L) {
+            AppLog.i(TAG, "live: turned down $taps taps or finger noises on the mic")
+            taps = 0
+            lastTapLogNs = now
+        }
+    }
 
     /** Rounds off peaks above about -3 dB instead of hard clipping (the mic boost and the mix). */
     private fun soft(x: Double): Int {
@@ -733,6 +962,16 @@ object PhoneLive {
                 sum += x * x
                 if (Math.abs(x) > top) top = Math.abs(x)
             }
+            // taps first, so they neither open the gate nor duck the game
+            if (n > 0) {
+                cutTaps(micClean, n, MIC_GAIN)
+                sum = 0.0
+                top = 0.0
+                for (i in 0 until n) {
+                    sum += micClean[i] * micClean[i]
+                    if (Math.abs(micClean[i]) > top) top = Math.abs(micClean[i])
+                }
+            }
             val rms = if (n > 0) Math.sqrt(sum / n) * MIC_GAIN else 0.0
             val nowBlock = System.nanoTime()
             // The gate opens for speech, not for every sound: louder than the room by ~10 dB, steady rather than a
@@ -748,9 +987,9 @@ object PhoneLive {
             if (n > 0 && !voiced) noiseFloor = if (rms < noiseFloor) noiseFloor * 0.8 + rms * 0.2 else noiseFloor * 0.995 + rms * 0.005
             // with the phone's voice processing on, it already took the room down: a gate on top eats soft words
             // (iPhone build 7 lesson), so the gate only works on the plain camcorder mic
-            val gateTo = if (voiceProcessed || nowBlock < gateOpenNs) 1.0 else GATE_CLOSED
+            val gateTo = if (nowBlock < gateOpenNs) 1.0 else if (voiceProcessed) GATE_SOFT else GATE_CLOSED
             // Ducking (user 2026-12-10 "the mic is always dominant"): is the streamer talking in this block?
-            if (rms > TALK_RMS) talkHoldNs = nowBlock + TALK_HOLD_NS
+            if (rms > TALK_RMS && crest < CLICK_CREST) talkHoldNs = nowBlock + TALK_HOLD_NS
             val duckTo = if (nowBlock < talkHoldNs) GAME_DUCKED else GAME_BASE
             for (i in 0 until BLOCK) {
                 val raw = if (i < n) micBuf[i].toInt() else 0
@@ -823,20 +1062,22 @@ object PhoneLive {
                 lastFrames = frames
                 val dropped = outs.sumOf { it.dropped }
                 val behind = outs.maxOfOrNull { it.behindMs() } ?: 0
-                if (dropped > lastDropped) {
-                    calmSinceNs = now
-                    if (now - lastStepNs > 4_000_000_000L && kbps > targetKbps * 4 / 10) {
-                        val next = max(kbps * 3 / 4, targetKbps * 4 / 10)
-                        setKbps(next)
-                        lastStepNs = now
-                        onEvent?.invoke("stepdown", mapOf(
-                            "kbps" to next,
-                            "words" to "Upload is slow: quality lowered to ${"%.1f".format(next / 1000.0)} Mbps.",
-                        ))
-                    }
-                } else if (kbps < targetKbps && now - calmSinceNs > 30_000_000_000L && now - lastStepNs > 30_000_000_000L) {
-                    setKbps(min(targetKbps, kbps * 11 / 10))
-                    lastStepNs = now
+                // user 2026-12-11 (mobile data, dead zones): step down a rung as soon as the upload backs up (not
+                // only once frames are lost), in rungs that also lower the picture (720p -> 480p -> 360p), and climb
+                // back one rung at a time once the network has been calm for 15 s
+                val placesDown = outs.any { it.state == "retrying" || it.state == "connecting" }
+                if (outs.any { it.state == "live" }) wasLive = true
+                slowTicks = if (behind > 700) slowTicks + 1 else 0
+                val struggling = dropped > lastDropped || slowTicks >= 2
+                if (struggling || (placesDown && wasLive)) calmSinceNs = now
+                if (placesDown && wasLive && rung < RUNGS - 1) {
+                    // the signal dropped out: come back on the lightest rung, then climb
+                    stepTo(RUNGS - 1, now, "lost the connection", behind)
+                } else if (struggling && rung < RUNGS - 1 && now - lastStepNs > 3_000_000_000L) {
+                    stepTo(rung + 1, now, if (dropped > lastDropped) "frames dropped" else "upload ${behind} ms behind", behind)
+                } else if (!struggling && !placesDown && rung > 0 && behind < 300 &&
+                    now - calmSinceNs > 15_000_000_000L && now - lastStepNs > 15_000_000_000L) {
+                    stepTo(rung - 1, now, "network calm", behind)
                 }
                 weak = now - calmSinceNs < 10_000_000_000L || behind > 1000
                 lastDropped = dropped
@@ -847,6 +1088,11 @@ object PhoneLive {
                 }
                 val heat = batteryTemp()
                 if (heat > hottest) hottest = heat
+                val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
+                if (secs > 0 && secs % 60 == 0 && secs != lastMinuteLog) {
+                    lastMinuteLog = secs
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $shownFps fps, sending $placeKbps of $kbps kbps, dropped $dropped")
+                }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
                     "fps" to shownFps,

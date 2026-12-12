@@ -17,6 +17,28 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppLog.attach(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/appLog"))
+        ReadAloud.attach(applicationContext, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/readAloud"))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/signIn").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> { SignInService.start(applicationContext, call.argument<String>("place") ?: "Your Account"); result.success(true) }
+                "stop" -> { SignInService.stop(applicationContext); result.success(true) }
+                // done: the app back over the sign-in page (CLEAR_TOP drops the Custom Tab above it in this task)
+                "front" -> {
+                    SignInService.done(applicationContext, call.argument<String>("place") ?: SignInService.place)
+                    try {
+                        startActivity(
+                            Intent(this, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                        AppLog.i("SprigCastSignIn", "back to the app")
+                    } catch (e: Exception) {
+                        AppLog.w("SprigCastSignIn", "couldn't come back to the front: ${e.message}")
+                    }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         PopupQuiet.restore(applicationContext) // closed mid-share last time: the streamer's pop-ups come back
         // The phone's own sound with a shared screen (ScreenSound.kt): start after the screen share is running.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/screen_sound").setMethodCallHandler { call, result ->
@@ -65,7 +87,7 @@ class MainActivity : FlutterActivity() {
         PhoneWatch.onStepDown = { on, why ->
             DirectScreen.lighter(on, why)
             DirectCamera.lighter(on, why)
-            PhoneLive.lighter(on)
+            PhoneLive.lighter(on, PhoneWatch.hot)
         }
         PhoneWatch.onLeftWifi = {
             DirectScreen.leftWifi()
@@ -170,9 +192,10 @@ class MainActivity : FlutterActivity() {
                                 val url = m["url"] as? String ?: return@mapNotNull null
                                 Triple(from, to, url)
                             },
+                            l["platform"] as? String ?: "",
                         )
                     }
-                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt())
+                    ChatBubble.lines(lines, (call.argument<Number>("added") ?: 0).toInt(), call.argument<Boolean>("fresh") == true)
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -243,6 +266,28 @@ class MainActivity : FlutterActivity() {
                         requestPermissions(missing.toTypedArray(), ASK_LIVE)
                     }
                 }
+                // Screen/Both: the service with the camera and mic BEFORE Android's share picker, while the app is in
+                // front. "A single app" jumps to that app at once, and Android refuses a camera or mic service
+                // started from behind (S25 2026-12-11: "Starting FGS with type microphone ... requires ...").
+                "prestart" -> {
+                    val source = call.argument<String>("source") ?: "camera"
+                    val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    val cam = source != "screen" && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (!mic && !cam) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    ShareService.withScreen = false
+                    ShareService.withCamera = cam
+                    ShareService.withMic = mic
+                    ShareService.title = "Live From Your Phone"
+                    ShareService.line = "Starting…"
+                    ShareService.sound = false
+                    ShareService.start(applicationContext) { ok ->
+                        AppLog.i("SprigCastLive", "live: service ready before the share picker: $ok")
+                        result.success(ok)
+                    }
+                }
                 "start" -> {
                     val source = call.argument<String>("source") ?: "camera"
                     val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -250,7 +295,7 @@ class MainActivity : FlutterActivity() {
                         result.error("camera", "The camera isn't allowed for SprigCast Companion.", null)
                         return@setMethodCallHandler
                     }
-                    ShareService.withScreen = source != "camera"
+                    ShareService.withScreen = source != "camera" && source != "cameras"
                     ShareService.withCamera = source != "screen"
                     ShareService.withMic = mic
                     ShareService.title = "Live From Your Phone"
@@ -308,6 +353,8 @@ class MainActivity : FlutterActivity() {
                     if (rgba != null) PhoneLive.standBy(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
                     result.success(null)
                 }
+                // Two Cameras is offered only on phones that can run a back and a front camera at once
+                "twoCameras" -> result.success(PhoneLive.twoCameras(applicationContext) != null)
                 "network" -> {
                     // Go Live setup's network test: Wi-Fi, mobile data or cable (mobile gets gentler settings)
                     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
@@ -392,7 +439,9 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         DirectCamera.resume()
+        PhoneLive.resumed()
         ChatBubble.front(true)
+        SignInService.clearDone(applicationContext)
     }
 
     override fun onPause() {

@@ -50,6 +50,7 @@ class RtmpOut(
 
     fun stop() {
         running = false
+        state = "stopped" // Hold to End: closed now, whatever the worker was doing
         try { socket?.close() } catch (_: Exception) {}
         worker?.interrupt()
     }
@@ -67,7 +68,9 @@ class RtmpOut(
         if (!live) return
         if (type == 9) {
             if (waitKey && !key) {
-                dropped++
+                // not a loss: the place (just connected, or after a drop that was already counted) waits for a
+                // keyframe. Counting these made every stream "drop" ~80 frames a place at the start and step down
+                // to 720p (S25 2026-12-11)
                 return
             }
             if (key) waitKey = false

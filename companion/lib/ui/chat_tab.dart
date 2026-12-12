@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_look.dart';
+import 'event_look.dart';
 import 'theme.dart';
 
 class ChatTab extends StatefulWidget {
@@ -185,7 +186,7 @@ class _ChatTabState extends State<ChatTab> {
             ListTile(
               leading: p == 'all'
                   ? Icon(Icons.forum_outlined, color: Canopy.bright)
-                  : _PlatformMark(platform: p, size: 22),
+                  : PlatformMark(platform: p, size: 22),
               title: Text(
                 Canopy.platformName(p),
                 style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
@@ -504,7 +505,7 @@ class _ChatTabState extends State<ChatTab> {
                             alignment: PlaceholderAlignment.middle,
                             child: Padding(
                               padding: const EdgeInsets.only(right: 5),
-                              child: _PlatformMark(platform: p, size: 18),
+                              child: PlatformMark(platform: p, size: 18),
                             ),
                           ),
                       ],
@@ -626,7 +627,7 @@ class _ChatTabState extends State<ChatTab> {
                               children: [
                                 sendTo == 'all'
                                     ? Icon(Icons.forum_outlined, size: 22, color: Canopy.bright)
-                                    : _PlatformMark(platform: sendTo, size: 22),
+                                    : PlatformMark(platform: sendTo, size: 22),
                                 Icon(Icons.expand_more_rounded, size: 18, color: Canopy.muted),
                               ],
                             ),
@@ -801,7 +802,7 @@ class _PlaceChip extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.pickText),
                 )
               else
-                _PlatformMark(platform: show, size: 18),
+                PlatformMark(platform: show, size: 18),
               Icon(Icons.expand_more_rounded, size: 17, color: Canopy.pickText),
             ],
           ),
@@ -909,7 +910,7 @@ class _Line extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.only(top: size * 0.15),
-          child: _PlatformMark(platform: line.platform, size: size * 1.15),
+          child: PlatformMark(platform: line.platform, size: size * 1.15),
         ),
         SizedBox(width: 7),
         Expanded(child: words),
@@ -997,35 +998,7 @@ class _EventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final who = line.user.isEmpty ? 'Someone' : _short(line.user);
-    final n = line.amount;
-    final whole = n == n.roundToDouble() ? '${n.round()}' : '$n';
-    final tier = line.tier.isEmpty ? '' : ' · ${line.tier.startsWith('Tier') ? line.tier : 'Tier ${line.tier}'}';
-    final (colours, icon, title, more) = switch (line.alert) {
-      'follow' => (Canopy.follow, Icons.favorite_rounded, '$who followed', ''),
-      'sub' => (Canopy.sub, Icons.star_rounded, '$who subscribed$tier', line.text),
-      'resub' => (
-        Canopy.sub,
-        Icons.star_rounded,
-        '$who subscribed$tier',
-        [if (n > 0) '$whole months', if (line.text.isNotEmpty) '"${line.text}"'].join(' · '),
-      ),
-      'gift' => (Canopy.sub, Icons.redeem_rounded, '$who gifted ${n > 0 ? whole : 'a'} sub${n == 1 ? '' : 's'}', ''),
-      'raid' => (Canopy.raid, Icons.groups_rounded, '$who raided with $whole', ''),
-      'redeem' => (
-        Canopy.cheer,
-        Icons.auto_awesome_rounded,
-        '$who redeemed ${line.reward.isEmpty ? 'a reward' : line.reward}',
-        line.text,
-      ),
-      _ when line.money.isNotEmpty => (Canopy.tip, Icons.card_giftcard_rounded, '$who tipped ${line.money}', line.text),
-      _ => (
-        Canopy.cheer,
-        Icons.diamond_outlined,
-        '$who cheered $whole ${line.platform == 'kick' ? 'Kicks' : 'bits'}',
-        line.text,
-      ),
-    };
+    final (:colours, :icon, :title, :more) = eventLook(line);
     final (fill, edge) = colours;
     return Semantics(
       label: [title, if (more.isNotEmpty) more, 'on ${Canopy.platformName(line.platform)}'].join(', '),
@@ -1068,7 +1041,7 @@ class _EventCard extends StatelessWidget {
               ),
             ),
             SizedBox(width: 6),
-            _PlatformMark(platform: line.platform, size: 16),
+            PlatformMark(platform: line.platform, size: 16),
           ],
         ),
       ),
@@ -1140,8 +1113,8 @@ class _Pinned extends StatelessWidget {
   }
 }
 
-class _PlatformMark extends StatelessWidget {
-  const _PlatformMark({required this.platform, this.size = 20});
+class PlatformMark extends StatelessWidget {
+  const PlatformMark({super.key, required this.platform, this.size = 20});
   final String platform;
   final double size;
 

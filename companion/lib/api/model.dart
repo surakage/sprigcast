@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
+import '../golive/extra_emotes.dart' show withExtras;
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
@@ -71,7 +72,8 @@ class ChatLine {
       action: d['action'] == true,
       notice: d['notice'] == true,
       first: d['first'] == true || names.contains('first'),
-      parts: ((d['parts'] as List?) ?? const []).map(ChatPart.from).whereType<ChatPart>().toList(),
+      // a Twitch cheer from the PC: "Cheer100" gets its animated cheer picture (the PC sends the word only)
+      parts: _cheerParts(d, ((d['parts'] as List?) ?? const []).map(ChatPart.from).whereType<ChatPart>().toList()),
       badges: info.isNotEmpty
           ? [for (final b in info) ChatBadge('${b['id'] ?? ''}', '${b['title'] ?? b['id'] ?? ''}', '${b['url'] ?? ''}')]
           : [for (final n in names) ChatBadge(n, n)],
@@ -109,6 +111,31 @@ class ChatLine {
   final String tier, money, reward;
 
   bool get isEvent => alert != null;
+
+  /// The same line with other pieces (extra emotes and cheer pictures marked).
+  ChatLine withParts(List<ChatPart> next) => ChatLine(
+    platform: platform,
+    id: id,
+    user: user,
+    userId: userId,
+    text: text,
+    color: color,
+    action: action,
+    notice: notice,
+    first: first,
+    parts: next,
+    badges: badges,
+    alert: alert,
+    amount: amount,
+    tier: tier,
+    money: money,
+    reward: reward,
+  );
+
+  static List<ChatPart> _cheerParts(Map<String, dynamic> d, List<ChatPart> parts) {
+    if (d['platform'] != 'twitch' || '${d['kind'] ?? ''}'.toLowerCase() != 'cheer') return parts;
+    return withExtras(d['text'] as String? ?? '', parts, const {}, bits: true);
+  }
 
   static Color? _color(Object? hex) {
     if (hex is! String) return null;
@@ -151,6 +178,13 @@ class CompanionModel extends ChangeNotifier {
     _subs.add(client.links.listen(_onLink));
     _subs.add(client.stream.listen(_onEvent));
     client.onMoved = _moved;
+    client.outOfSight = () => PhoneLog.away.value;
+    client.keepTrying = () => _slots.values.any((s) {
+      final st = s.sender?.state;
+      return st != null && st != Sending.off && st != Sending.failed;
+    });
+    PhoneLog.away.addListener(_sightChanged);
+    client.note = PhoneLog.add;
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
@@ -221,7 +255,9 @@ class CompanionModel extends ChangeNotifier {
   bool get recording => recordSince != null;
 
   void _onLink(Link next) {
-    if (next != link) PhoneLog.add('link: ${next.name}');
+    if (next != link) {
+      PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
+    }
     link = next;
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
@@ -611,8 +647,15 @@ class CompanionModel extends ChangeNotifier {
     return from.isEmpty ? const ['twitch', 'youtube', 'kick'] : from;
   }
 
+  void _sightChanged() {
+    if (PhoneLog.away.value) return;
+    if (client.held) PhoneLog.add('link: back in sight, trying now');
+    client.backInSight();
+  }
+
   @override
   void dispose() {
+    PhoneLog.away.removeListener(_sightChanged);
     _healthTimer?.cancel();
     _pinTimer?.cancel();
     _checkAgain?.cancel();

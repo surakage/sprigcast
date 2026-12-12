@@ -9,6 +9,75 @@ import 'fake_sprigcast.dart';
 Future<void> settle() => Future.delayed(const Duration(milliseconds: 20));
 
 void main() {
+  test('off the home network (mobile data) a lost link looks at the network instead of dialling the PC', () async {
+    final pc = FakeSprigCast();
+    var tries = 0;
+    var home = true;
+    final notes = <String>[];
+    final client =
+        SprigCastClient(
+            host: 'pc',
+            port: 4455,
+            key: 'k',
+            events: const [],
+            socket: (uri) {
+              tries++;
+              return pc.connect(uri);
+            },
+          )
+          ..homeNetwork = (() async => home)
+          ..note = notes.add;
+    client.connect();
+    await settle();
+    home = false;
+    pc.last!.hangUp(1001);
+    await Future.delayed(const Duration(milliseconds: 1300));
+    expect(tries, 1);
+    expect(notes.single, contains('not on Wi-Fi'));
+    client.close();
+  });
+
+  test('a link lost while the app is out of sight waits for it to come back, unless a share runs', () async {
+    final pc = FakeSprigCast();
+    var tries = 0;
+    var away = true;
+    var sharing = false;
+    final client = SprigCastClient(
+      host: 'pc',
+      port: 4455,
+      key: 'k',
+      events: const [],
+      socket: (uri) {
+        tries++;
+        return pc.connect(uri);
+      },
+    )..outOfSight = (() => away);
+    client.keepTrying = () => sharing;
+    client.connect();
+    await settle();
+    expect(client.state, Link.connected);
+
+    pc.last!.hangUp(1001);
+    await settle();
+    expect(client.state, Link.reconnecting);
+    expect(client.held, isTrue);
+    await Future.delayed(const Duration(milliseconds: 1200));
+    expect(tries, 1); // no tries in the background
+
+    away = false;
+    client.backInSight();
+    await settle();
+    expect(client.state, Link.connected);
+    expect(tries, 2);
+
+    away = true;
+    sharing = true;
+    pc.last!.hangUp(1001);
+    await settle();
+    expect(client.held, isFalse); // a share keeps the network, so it tries as before
+    client.close();
+  });
+
   test('pairs once with the code, keeps the key, and asks in API 1', () async {
     final pc = FakeSprigCast();
     String? kept;

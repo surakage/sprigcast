@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../log.dart';
 import 'sign_in.dart';
@@ -65,6 +66,72 @@ class GoSetup extends ChangeNotifier {
   /// The title a YouTube stream made at Go Live gets ('' = your last stream's).
   String title = '';
 
+  /// Twitch's and Kick's kept sign-ins (refresh tokens): the Stream Details step reads and changes the channel's
+  /// title, category and tags with them (user 2026-12-11). YouTube's is [youtubeSignIn].
+  final Map<String, String> signIns = {};
+
+  /// YouTube's details from the Stream Details step, sent when Go Live sets up the YouTube stream. Null description:
+  /// leave YouTube's as it is.
+  String? ytDescription;
+
+  /// Null until picked in Stream Details: a new YouTube stream is Public, a waiting one keeps YouTube's own.
+  String? ytPrivacy;
+  String ytCategory = '';
+  List<String> ytTags = [];
+
+  /// YouTube's audience, stream delay and rewind (YouTube Studio's Details and Customization, user 2026-12-11).
+  /// Made for kids turns off YouTube chat and comments for the stream. Null until picked: a new stream gets not for
+  /// kids, normal delay and rewind on; a waiting one keeps what it has.
+  bool? ytKids;
+  String? ytLatency;
+  bool? ytDvr;
+
+  /// The kept sign-in for [place], or null.
+  String? signInFor(String place) => place == 'youtube' ? youtubeSignIn : signIns[place];
+
+  /// Picked places that are signed in on the phone: the ones the Stream Details step shows.
+  List<String> get detailsPlaces => [
+    for (final p in picked)
+      if (signInFor(p.id) != null) p.id,
+  ];
+
+  /// Keep (or with null forget) a place's sign-in.
+  void keepSignIn(String place, String? refresh) {
+    if (place == 'youtube') return keepYoutubeSignIn(refresh);
+    if (refresh == null) {
+      signIns.remove(place);
+    } else {
+      signIns[place] = refresh;
+    }
+    _keep('golive.signin.$place', refresh);
+    notifyListeners();
+  }
+
+  void setYoutubeDetails({
+    required String title,
+    String? description,
+    String? privacy,
+    String? category,
+    List<String>? tags,
+    bool? kids,
+    String? latency,
+    bool? dvr,
+  }) {
+    setTitle(title);
+    ytDescription = description;
+    _keep('golive.yt.description', description);
+    if (privacy != null) _keep('golive.yt.privacy', ytPrivacy = privacy);
+    if (category != null) _keep('golive.yt.category', ytCategory = category);
+    if (tags != null) {
+      ytTags = tags;
+      _keep('golive.yt.tags', tags.isEmpty ? null : tags.join('\n'));
+    }
+    if (kids != null) _keep('golive.yt.kids', (ytKids = kids) ? 'yes' : 'no');
+    if (latency != null && youtubeLatencies.contains(latency)) _keep('golive.yt.latency', ytLatency = latency);
+    if (dvr != null) _keep('golive.yt.dvr', (ytDvr = dvr) ? 'on' : 'off');
+    notifyListeners();
+  }
+
   /// The Stand By card a camera pause shows (stand_by.dart): a style id or Surprise Me, and its bottom line:
   /// 'joke' (a new joke each pause), 'own' ([standByOwn]) or 'none'.
   String standByStyle = surprise;
@@ -76,6 +143,22 @@ class GoSetup extends ChangeNotifier {
 
   /// Both (screen with a face bubble) is Android only: an iPhone screen share can't open the camera.
   static bool get bothAllowed => testAndroid ?? (!kIsWeb && Platform.isAndroid);
+
+  /// Two Cameras (user 2026-12-11): the back camera with the front one in the bubble, offered only where the phone
+  /// says it can run both at once (Android 11+ concurrent cameras). Set by [checkTwoCameras].
+  static bool twoCameras = false;
+
+  static Future<void> checkTwoCameras() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      twoCameras = await const MethodChannel('sprigcast/phoneLive').invokeMethod<bool>('twoCameras') ?? false;
+    } catch (_) {
+      twoCameras = false;
+    }
+  }
+
+  /// A source drawn from the cameras only (no screen share).
+  static bool camerasOnly(String source) => source == 'camera' || source == 'cameras';
 
   /// Tests: act as an Android phone (true) or an iPhone (false).
   @visibleForTesting
@@ -93,6 +176,8 @@ class GoSetup extends ChangeNotifier {
       mode = all['golive.mode'] ?? 'pc';
       source = all['golive.source'] ?? 'camera';
       if (source == 'both' && !bothAllowed) source = 'camera';
+      await checkTwoCameras();
+      if (source == 'cameras' && !twoCameras) source = 'camera';
       quality = all['golive.quality'] ?? '720p60';
       for (final p in goPlaces) {
         final k = all['golive.key.${p.id}'];
@@ -104,6 +189,18 @@ class GoSetup extends ChangeNotifier {
         if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
       youtubeSignIn = all['golive.youtube.signin'];
+      for (final p in const ['twitch', 'kick']) {
+        final r = all['golive.signin.$p'];
+        if (r != null && r.isNotEmpty && keys.containsKey(p)) signIns[p] = r;
+      }
+      ytDescription = all['golive.yt.description'];
+      ytPrivacy = all['golive.yt.privacy'];
+      ytCategory = all['golive.yt.category'] ?? '';
+      ytTags = (all['golive.yt.tags'] ?? '').split('\n').where((t) => t.isNotEmpty).toList();
+      final kids = all['golive.yt.kids'], dvr = all['golive.yt.dvr'], latency = all['golive.yt.latency'];
+      ytKids = kids == null ? null : kids == 'yes';
+      ytLatency = youtubeLatencies.contains(latency) ? latency : null;
+      ytDvr = dvr == null ? null : dvr == 'on';
       title = all['golive.title'] ?? '';
       final style = all['golive.standby.style'] ?? surprise;
       standByStyle = style == surprise || standByStyles.contains(style) ? style : surprise;
@@ -185,12 +282,14 @@ class GoSetup extends ChangeNotifier {
   void keepYoutubeSignIn(String? refresh) {
     youtubeSignIn = refresh;
     _keep('golive.youtube.signin', refresh);
+    notifyListeners();
   }
 
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
   void saveKey(String place, String key, String? server) {
     final k = key.trim();
-    if (place == 'youtube' && k != keys[place]) keepYoutubeSignIn(null); // another key: the sign-in went with the old
+    // another key: the sign-in went with the old one
+    if (k != keys[place] && signInFor(place) != null) keepSignIn(place, null);
     if (k.isEmpty) {
       keys.remove(place);
       on.remove(place);
@@ -252,6 +351,9 @@ class PlaceNow {
   String state; // connecting | live | retrying | failed | stopped
   String words;
   int dropped = 0;
+
+  /// It was live at some point in this stream (the end screen says "Ended Cleanly" only then).
+  bool wasLive = false;
 }
 
 /// The phone's own battery, heat and saver, for the Ready Check.
@@ -315,6 +417,9 @@ class PhoneLive extends ChangeNotifier {
   int seconds = 0, kbps = 0, targetKbps = 0, dropped = 0, battery = -1, startKbps = 0;
   double heatC = 0;
   String health = 'good';
+
+  /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), or '' (full quality).
+  String lighter = '';
   final Map<String, PlaceNow> places = {};
 
   /// A step-down note ("Upload is slow: quality lowered to 3.4 Mbps."), shown for a few seconds.
@@ -350,6 +455,7 @@ class PhoneLive extends ChangeNotifier {
         if (p.state != '${e['state']}') PhoneLog.add('go live: $name ${e['state']} (${e['words'] ?? ''})');
         p.state = '${e['state']}';
         p.words = '${e['words'] ?? p.state}';
+        if (p.state == 'live') p.wasLive = true;
       case 'stats':
         seconds = (e['seconds'] as num?)?.toInt() ?? seconds;
         kbps = (e['kbps'] as num?)?.toInt() ?? kbps;
@@ -365,8 +471,15 @@ class PhoneLive extends ChangeNotifier {
         }
       case 'stepdown':
         targetKbps = (e['kbps'] as num?)?.toInt() ?? targetKbps;
-        PhoneLog.add('go live: stepped down to $targetKbps kbps (${e['why'] ?? 'slow upload'})');
-        _say('Lowered to ${(targetKbps / 1000).toStringAsFixed(1)} Mbps Until It Recovers');
+        final up = e['up'] == true;
+        final label = '${e['label'] ?? '${(targetKbps / 1000).toStringAsFixed(1)} Mbps'}';
+        PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
+        // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
+        _say(up ? 'Network Better · Back Up To $label' : 'Network Slow · $label Until It Recovers');
+      case 'lighter':
+        final next = e['on'] == true ? '${e['why'] ?? 'saver'}' : '';
+        if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
+        lighter = next;
       case 'ended':
         endedWhy = e['why'] as String?;
         cancelled = e['cancelled'] == true;
@@ -440,7 +553,10 @@ class PhoneLive extends ChangeNotifier {
           throw 'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.';
         }
       }
-      if (source != 'camera' && !GoSetup.iPhone) {
+      if (!GoSetup.camerasOnly(source) && !GoSetup.iPhone) {
+        // the camera/mic part of the stream's service first, while the app is in front: "A single app" leaves the
+        // app at once, and Android refuses a mic service started from behind
+        await _ch.invokeMethod('prestart', {'source': source}).catchError((_) => null);
         // Android's own "Start now" for the screen; the phone's sound comes with it
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
         if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
@@ -478,8 +594,11 @@ class PhoneLive extends ChangeNotifier {
       unawaited(readyStandBy());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
+      // the phone never sleeps while live (user 2026-12-11: "The phone sleeps when live")
+      WakelockPlus.enable().catchError((_) {});
       seconds = 0;
       dropped = 0;
+      lighter = '';
       startKbps = q.kbps;
       targetKbps = q.kbps;
       summary = null;
@@ -506,7 +625,18 @@ class PhoneLive extends ChangeNotifier {
     if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
     try {
       final did = await _signIn()
-          .youtubeReady(refresh: signIn, key: key, title: setup.title)
+          .youtubeReady(
+            refresh: signIn,
+            key: key,
+            title: setup.title,
+            privacy: setup.ytPrivacy,
+            description: setup.ytDescription,
+            tags: setup.ytTags,
+            category: setup.ytCategory,
+            madeForKids: setup.ytKids,
+            latency: setup.ytLatency,
+            dvr: setup.ytDvr,
+          )
           .timeout(const Duration(seconds: 20));
       PhoneLog.add('go live: youtube $did');
       return did == 'made' ? 'YouTube Stream Set Up' : null;
@@ -531,6 +661,21 @@ class PhoneLive extends ChangeNotifier {
     if (!live) return;
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
+    // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so
+    // none is left showing live (iPhone + S25 2026-12-11: places still said live after Hold to End)
+    for (final p in places.values) {
+      if (p.state == 'stopped' || p.state == 'failed') continue;
+      if (p.wasLive) {
+        p.state = 'stopped';
+        p.words = 'stopped';
+      } else {
+        // never reached live (iPhone build 19: Twitch retried the whole stream, yet ended "cleanly")
+        PhoneLog.add('go live: ${p.name} never went live (${p.words})');
+        p.words = 'Never Went Live: ${p.words}';
+        p.state = 'failed';
+      }
+    }
+    WakelockPlus.disable().catchError((_) {});
     paused = false;
     textureId = -1;
     summary = {'seconds': seconds, ...s};
