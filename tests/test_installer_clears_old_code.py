@@ -48,10 +48,11 @@ def test_an_update_deletes_what_the_last_version_had_and_this_one_doesnt(tmp_pat
 
 def test_both_builds_compile_every_python_file_ahead():
     """The Windows build compiled nothing ahead, so the first start after every update compiled SprigCast while
-    the window waited (5.8 s frozen, Dew's row 42). Hash-checked, so the files' times never matter."""
+    the window waited (5.8 s frozen, Dew's row 42). Hash-based, so the files' times never matter; unchecked, so an
+    import opens only the compiled file, not its source too (cold starts, 2026-12-12)."""
     windows = (ROOT / "packaging" / "build_windows.ps1").read_text(encoding="utf-8")
     unix = (ROOT / "packaging" / "build_unix.sh").read_text(encoding="utf-8")
     line = next(l for l in windows.splitlines() if "-m compileall" in l and not l.lstrip().startswith("#"))
-    assert "--invalidation-mode checked-hash" in line and " -f " in line
+    assert "--invalidation-mode unchecked-hash" in line and " -f " in line
     assert windows.index("-m compileall") > windows.index("prune.py\") $py")  # after pruning: only what ships
     assert "-m compileall" in unix and "--invalidation-mode" in unix
