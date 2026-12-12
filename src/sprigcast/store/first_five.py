@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 17, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 18, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Names under the pictures shrink to fit (never cut), and pictures of places taken before SprigCast was reopened show too."}
+          "new": "Its claim rewards stay under First Five's control when you pick blooms for rewards in Tools > Rewards."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -145,6 +145,8 @@ class Board:
 
 BOARD = Board(community.data_file("first_five.json"))
 REWARDS = [community.OwnReward(CLAIM_TITLE.format(place=p), 100, "Be one of the first five!") for p in PLACES]
+for _reward in REWARDS:
+    _reward.manages_on = True  # one place shows at a time: Tools → Rewards → Show In leaves these to First Five
 _SETTINGS: dict[str, Any] = {}
 _LIVE = [None]  # what the rewards were last set for: True live, False offline, None not yet
 _COUNT = [None]  # how many places the rewards were last set for
