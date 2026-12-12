@@ -54,12 +54,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 18, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 19, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Its rewards show on Twitch only while a bloom on air holds it. Rows you add keep their full height, Reset Totals Each Month says what starts again, the bloom box says "
-                 "what empty does, and Just Numbers is gone from Looks."}
+          "new": "A reward with its own blooms picked in Tools → Rewards → Show In follows those instead of where the "
+                 "leaf is."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
