@@ -1672,6 +1672,40 @@ def test_a_frame_stuck_for_good_hands_drawing_back_to_python(monkeypatch):
     assert bridge.failed
 
 
+def test_one_of_the_first_frames_is_waited_on_longer(monkeypatch, caplog):
+    """Build 10's Mac runners (Apple Software Renderer): the first bloom took over 5 s while the driver readied its
+    shaders; the engine called that expected, but Python gave up at 3 s with an ERROR. A first frame gets 30 s."""
+
+    class Starting(FakeEngine):
+        ticks = 1
+
+        def stats(self):
+            return {"rebuilds": 0, "faulted": 0, "hung": self.hung, "ticks": self.ticks}
+
+    monkeypatch.setattr(sprigcore, "Engine", Starting)
+    bridge = native_bridge.NativeCanvases(_collection())
+    bridge.check(10.0)
+    bridge.engine.hung = 1
+    with caplog.at_level("INFO", logger="sprigcast.render.native_bridge"):
+        for second in range(11, 40):
+            bridge.check(float(second))
+    assert not bridge.failed
+    assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
+    assert sum("first frames" in r.getMessage() for r in caplog.records) == 1
+    bridge.engine.ticks = 2  # it finished: the next stuck frame is one of the first still
+    bridge.engine.hung = 0
+    bridge.check(40.0)
+    bridge.engine.ticks = 50
+    bridge.check(41.0)
+    bridge.engine.hung = 1  # a later frame: the usual 3 s
+    for second in range(42, 45):
+        bridge.check(float(second))
+    assert not bridge.failed
+    bridge.check(45.0)
+    assert bridge.failed
+    bridge.close()
+
+
 # ---- resting ticks -------------------------------------------------------------------------------------------
 
 class Linking(FakeNative):
