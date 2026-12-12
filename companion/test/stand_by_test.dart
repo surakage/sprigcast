@@ -140,8 +140,15 @@ void main() {
       }
     });
     await tester.pump();
+    // the Stand By card sits in the Quality sheet (user 2026-12-12 overhaul: one-page setup)
+    await tester.tap(find.byKey(const Key('goQuality')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('standByStyles')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('standBy-bars')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('standBy-bars')));
+    await tester.ensureVisible(find.byKey(const Key('standByLine-own')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('standByLine-own')));
     await tester.pumpAndSettle();
     expect((s.standByStyle, s.standByLine), ('bars', 'own'));

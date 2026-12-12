@@ -126,6 +126,12 @@ class Canopy {
   static const add = Color(0xFF2FAE6B); // Add: green
   static const menu = Color(0xFF8A55D6); // menus and More: violet
   static const camera = Color(0xFF2AA596); // cameras and capture: teal
+  static const details = Color(0xFF3F7FD9); // Details and Help (info): blue
+  static const standBy = Color(0xFFD99A1E); // Stand By / pause: amber
+  static const logs = Color(0xFF5560E8); // Send Logs: indigo
+
+  /// The ring round a picked round button: silver on Dark, charcoal on Light (the main app's picks).
+  static Color get pickRing => dark ? const Color(0xFFE3EBE6) : const Color(0xFF3C4A44);
 
   // stream event cards in chat (Petal companion-ui-3): follow teal, sub Twitch purple, raid Settings orange,
   // cheer Search indigo, tip gold; the second colour is the icon tile's edge
@@ -224,8 +230,10 @@ bool snug(BuildContext context) {
 }
 
 class Section extends StatelessWidget {
-  const Section({super.key, required this.title, this.note, this.actions = const [], required this.child});
-  final String title;
+  const Section({super.key, this.title, this.note, this.actions = const [], required this.child});
+
+  /// No title: a plain card (a row of buttons, the health line).
+  final String? title;
   final String? note;
   final List<Widget> actions; // small tiles in the title row (Edit, Add), like V1's card headers
   final Widget child;
@@ -244,26 +252,28 @@ class Section extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // the title wraps instead of running off the card on small phones or with bigger text
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 19, color: Canopy.bright),
+          if (title != null) ...[
+            Row(
+              crossAxisAlignment: actions.isEmpty ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    title!,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 19, color: Canopy.bright),
+                  ),
                 ),
-              ),
-              if (note != null) ...[
-                SizedBox(width: 8),
-                Text(
-                  note!,
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
-                ),
+                if (note != null) ...[
+                  SizedBox(width: 8),
+                  Text(
+                    note!,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
+                  ),
+                ],
+                for (final a in actions) ...[const SizedBox(width: 8), a],
               ],
-              for (final a in actions) ...[const SizedBox(width: 8), a],
-            ],
-          ),
-          SizedBox(height: tight ? 6 : 10),
+            ),
+            SizedBox(height: tight ? 6 : 10),
+          ],
           child,
         ],
       ),

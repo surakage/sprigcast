@@ -1,4 +1,5 @@
-// The five tabs (phones get tabs, never one long page): Live, Chat, Deck, Camera, Screen. The top bar shows the LIVE timer
+// The four tabs (user 2026-12-12 overhaul; phones get tabs, never one long page): Home, Chat, Deck, Share (Camera
+// and Screen in one tab, with a Camera / Screen pick at its top). The top bar shows the LIVE timer
 // (pink) or a REC pill (pink outline) on every tab, and the connection when it isn't steady.
 //
 // Wider screens (a Fold or Flip opened wide, a Surface Duo across both screens, tablets, phones turned sideways at
@@ -25,7 +26,7 @@ import '../whats_new.dart';
 import 'menu_sheet.dart';
 import '../golive/live_screens.dart' show goForget;
 import 'theme.dart';
-import 'tip.dart';
+import 'action_disc.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.model, required this.onForget, this.startTab = 0});
@@ -41,13 +42,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   late int tab = widget.startTab;
   Timer? tick;
 
+  // index 3 (the old Screen tab) is kept free so saved tab numbers still mean the same tab; Share holds both
   static const tabs = [
-    ('Live', Icons.sensors_rounded),
-    ('Chat', Icons.chat_bubble_outline_rounded),
-    ('Camera', Icons.videocam_outlined),
-    ('Screen', Icons.smartphone_rounded),
-    ('Deck', Icons.grid_view_rounded), // shown third, after Chat (index 4 keeps Camera 2 and Screen 3)
+    ('Home', Icons.home_rounded),
+    ('Chat', Icons.chat_bubble_rounded),
+    ('Share', Icons.cast_rounded),
+    ('Share', Icons.cast_rounded),
+    ('Deck', Icons.grid_view_rounded), // shown third, after Chat
   ];
+
+  /// What Share sends: the camera or the phone's screen.
+  late bool shareScreen = widget.startTab == 3;
 
   /// The chat bubble over games (Android 14+), fed from chat while it's on.
   late final ChatBubbleFeed bubble;
@@ -103,7 +108,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   static const _openChannel = MethodChannel('sprigcast/open');
 
   void _open(String which) {
-    if (which == 'screen' && mounted) setState(() => tab = 3);
+    if (which == 'screen' && mounted) {
+      setState(() {
+        tab = 2;
+        shareScreen = true;
+      });
+    }
   }
 
   /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:
@@ -162,10 +172,35 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget _page(CompanionModel m, int tab) => switch (tab) {
     0 => LiveTab(model: m),
     1 => ChatTab(model: m),
-    2 => CameraTab(key: const ValueKey('camera'), model: m),
-    3 => CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble),
+    2 || 3 => _share(m),
     _ => DeckTab(model: m),
   };
+
+  /// Share: Camera or Screen picked by icon at the top, then that share's own page.
+  Widget _share(CompanionModel m) => Column(
+    children: [
+      Padding(
+        padding: snug(context) ? const EdgeInsets.fromLTRB(10, 10, 10, 0) : const EdgeInsets.fromLTRB(14, 12, 14, 0),
+        child: IconPick<bool>(
+          key: const Key('sharePick'),
+          items: const [
+            (false, Icons.videocam_rounded, 'Camera'),
+            (true, Icons.stay_current_portrait_rounded, 'Screen'),
+          ],
+          value: shareScreen,
+          onPick: (v) {
+            HapticFeedback.selectionClick();
+            setState(() => shareScreen = v);
+          },
+        ),
+      ),
+      Expanded(
+        child: shareScreen
+            ? CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble)
+            : CameraTab(key: const ValueKey('camera'), model: m),
+      ),
+    ],
+  );
 
   /// The tabs down the left side, for the sideways Deck.
   Widget _rail(List<int> shown, int at) {
@@ -300,10 +335,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
     final shown = [
-      for (final i in const [0, 1, 4, 2, 3])
+      for (final i in const [0, 1, 4, 2])
         if (!wide || i != 1) i,
     ];
-    final at = shown.contains(tab) ? tab : 0;
+    final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
     // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height
     final rail = !wide && at == 4 && media.size.width > media.size.height;
     return ListenableBuilder(
@@ -360,7 +395,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       ),
                     ),
                     _pill(m),
-                    const TipButton(),
+                    // the Tip heart lives in the menu now (overhaul): one button up here, one job
                     IconButton(
                       tooltip: 'Menu',
                       padding: EdgeInsets.symmetric(horizontal: 4),

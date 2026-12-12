@@ -87,13 +87,10 @@ const sideways = <Phone>[
   ),
 ];
 
-const tabs = ['Live', 'Chat', 'Camera', 'Screen'];
-const tabIcons = [
-  Icons.sensors_rounded,
-  Icons.chat_bubble_outline_rounded,
-  Icons.videocam_outlined,
-  Icons.smartphone_rounded,
-];
+// Share holds Camera and Screen (user 2026-12-12 overhaul): its tab, then the pick at its top
+const tabs = ['Home', 'Chat', 'Camera', 'Screen'];
+const tabIcons = [Icons.home_rounded, Icons.chat_bubble_rounded, Icons.cast_rounded, Icons.cast_rounded];
+const sharePicks = {'Camera': Icons.videocam_rounded, 'Screen': Icons.stay_current_portrait_rounded};
 
 Future<void> loadFonts() async {
   final nunito = FontLoader('Nunito');
@@ -256,6 +253,12 @@ void main() {
             await tester.tap(find.byIcon(tabIcons[i]).last);
             for (var j = 0; j < 4; j++) {
               await tester.pump(const Duration(milliseconds: 50));
+            }
+            if (sharePicks[tab] case final pick?) {
+              await tester.tap(find.descendant(of: find.byKey(const Key('sharePick')), matching: find.byIcon(pick)));
+              for (var j = 0; j < 4; j++) {
+                await tester.pump(const Duration(milliseconds: 50));
+              }
             }
             if (shots != null) {
               await shot(
