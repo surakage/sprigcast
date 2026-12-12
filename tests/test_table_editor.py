@@ -41,3 +41,31 @@ def test_the_form_saves_the_table_as_the_plugins_text(app):
     values = dialog.values()
     assert values["effects"] == cls.defaults["effects"] and values["exercises"] == cls.defaults["exercises"]
     dialog.close()
+
+
+def test_rows_added_while_open_keep_their_height(app):
+    """(user 2026-12-12) Screen Effects squeezed with each row added: the names ran over the boxes and the Add tile
+    shrank to a sliver. Every row keeps its own height; past what fits, the rows scroll inside the table."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from sprigcast.app.table_editor import SHOW_ROWS, TableEditor
+    from sprigcast.store.punishments import PunishmentsSource
+
+    holder = QWidget()
+    editor = TableEditor("Blackout | blackout | Game | 10 | 500", PunishmentsSource.tables["effects"])
+    QVBoxLayout(holder).addWidget(editor)
+    holder.resize(520, 360)  # room for about two rows
+    holder.show()
+    for _ in range(4):
+        editor.add.click()
+        app.processEvents()
+    for _ in range(5):
+        app.processEvents()
+    tall = editor.rows[0].sizeHint().height()
+    assert len(editor.rows) == 5
+    assert all(row.height() == tall for row in editor.rows)
+    assert editor.add.height() == editor.add.sizeHint().height()
+    assert editor.scroll.verticalScrollBar().maximum() > 0  # the rest scroll
+    assert editor.scroll.sizeHint().height() < tall * (SHOW_ROWS + 1)  # asks for SHOW_ROWS rows, not all five
+    editor.setText("")  # a fresh list: the scroll counts the new rows, not the old ones
+    assert len(editor.rows) == 1 and editor.scroll.minimumSizeHint().height() == tall
