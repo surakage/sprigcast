@@ -48,4 +48,17 @@ void main() {
     r2.feed([line('x', 'hi')]);
     expect(said, isEmpty);
   });
+
+  test('a line the phone never finishes does not stop reading for good', () async {
+    phones = true;
+    ReadAloud.stuckAfter = const Duration(milliseconds: 50);
+    final r = ReadAloud(channel: ch);
+    await r.load();
+    r.start(const []);
+    r.feed([line('s1', 'first'), line('s2', 'second')]);
+    expect(said, ['viewer: first']);
+    await Future<void>.delayed(const Duration(milliseconds: 120)); // no "done" came back
+    expect(said, ['viewer: first', 'viewer: second']);
+    ReadAloud.stuckAfter = const Duration(seconds: 20);
+  });
 }

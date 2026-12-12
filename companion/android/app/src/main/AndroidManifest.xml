@@ -87,6 +87,11 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <!-- Read Chat Aloud: Android 11+ hides the phone's speech engine (Samsung/Google TTS) unless it's listed
+             here, so TextToSpeech never started and nothing was read (user 2026-12-12) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

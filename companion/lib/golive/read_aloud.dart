@@ -121,11 +121,24 @@ class ReadAloud extends ChangeNotifier {
   void _next() {
     if (_speaking || waiting.isEmpty || !active) return;
     _speaking = true;
-    if (_read++ == 0) PhoneLog.add('read aloud: first line spoken');
+    if (_read++ == 0) PhoneLog.add('read aloud: first line handed to the speech engine');
+    final mine = ++_line;
     _ch.invokeMethod('say', {'text': waiting.removeAt(0)}).catchError((_) {
       _speaking = false;
     });
+    // never stuck on a line the phone never finished (a speech engine that didn't start kept reading off for good)
+    Future<void>.delayed(stuckAfter, () {
+      if (_speaking && mine == _line) {
+        PhoneLog.add('read aloud: no "done" after ${stuckAfter.inSeconds} s, moving on');
+        _speaking = false;
+        _next();
+      }
+    });
   }
+
+  int _line = 0;
+  @visibleForTesting
+  static Duration stuckAfter = const Duration(seconds: 20);
 
   /// What is said for [l], or null to skip it: events, commands, links and emote-only lines are skipped; long ones
   /// are cut.

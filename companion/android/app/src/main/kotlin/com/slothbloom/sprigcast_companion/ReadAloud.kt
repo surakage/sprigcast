@@ -82,17 +82,25 @@ object ReadAloud {
         channel?.invokeMethod("headphones", mapOf("on" to now))
     }
 
+    /** When the speech engine last failed to start: tried again on a later line, at most every 30 s. */
+    private var failedAt = 0L
+
     private fun say(text: String) {
         if (text.isBlank()) return done()
         if (!headphones()) return done()
         val t = tts
         if (t == null) {
+            if (System.currentTimeMillis() - failedAt < 30_000) return done()
             pending = text
             tts = TextToSpeech(app) { status ->
                 main.post {
                     ready = status == TextToSpeech.SUCCESS
                     if (!ready) {
+                        // was stuck here for good: tts stayed set and not ready, so later lines waited forever
                         AppLog.i(TAG, "speech engine didn't start ($status)")
+                        try { tts?.shutdown() } catch (_: Exception) {}
+                        tts = null
+                        failedAt = System.currentTimeMillis()
                         pending = null
                         done()
                         return@post
@@ -104,7 +112,9 @@ object ReadAloud {
                             .build(),
                     )
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(id: String?) {}
+                        override fun onStart(id: String?) {
+                            if (!spokeOnce) { spokeOnce = true; AppLog.i(TAG, "first line heard (speech started)") }
+                        }
                         override fun onDone(id: String?) = main.post { done() }.let {}
                         @Deprecated("old API") override fun onError(id: String?) = main.post { done() }.let {}
                         override fun onStop(id: String?, interrupted: Boolean) = main.post { done() }.let {}
@@ -121,8 +131,14 @@ object ReadAloud {
 
     private var n = 0
 
+    private var spokeOnce = false
+
     private fun speak(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "line${++n}")
+        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "line${++n}") ?: TextToSpeech.ERROR
+        if (r != TextToSpeech.SUCCESS) {
+            AppLog.i(TAG, "line not spoken ($r)")
+            done()
+        }
     }
 
     private fun done() {
