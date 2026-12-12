@@ -22,6 +22,7 @@ import '../ui/event_look.dart';
 import 'own_chat.dart';
 import 'phone_details.dart';
 import 'phone_live.dart';
+import 'read_aloud.dart';
 import 'setup.dart';
 
 const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
@@ -220,6 +221,7 @@ class ReadyCheckState extends State<ReadyCheck> {
   void initState() {
     super.initState();
     problem = widget.problem;
+    readAloud.addListener(_readChanged);
     SystemChrome.setPreferredOrientations(_anyWay);
     const FlutterSecureStorage().read(key: 'screen.hidePopups').then((v) {
       if (mounted) setState(() => hidePopups = v == 'on');
@@ -250,6 +252,7 @@ class ReadyCheckState extends State<ReadyCheck> {
 
   @override
   void dispose() {
+    readAloud.removeListener(_readChanged);
     if (!widget.live.live) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
@@ -345,6 +348,20 @@ class ReadyCheckState extends State<ReadyCheck> {
       ],
       if (s.source != 'camera' && !GoSetup.iPhone)
         (hidePopups ? _Mark.good : _Mark.warn, 'Pop-ups', hidePopups ? 'Hidden' : 'Shown'),
+      // Read Chat Aloud: only into headphones, never the speaker the mic would hear (user 2026-12-11)
+      (
+        !readAloud.on
+            ? _Mark.good
+            : readAloud.headphones
+            ? _Mark.good
+            : _Mark.warn,
+        'Read Chat Aloud',
+        !readAloud.on
+            ? 'Off'
+            : readAloud.headphones
+            ? 'On · Headphones'
+            : 'On · Connect Headphones',
+      ),
       // the iPhone's broadcast sheet starts with its Microphone off
       if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, 'Microphone', 'Turn On in the Sheet'),
     ];
@@ -370,7 +387,16 @@ class ReadyCheckState extends State<ReadyCheck> {
                       children: [
                         for (final (i, (mark, name, value)) in rows.indexed) ...[
                           if (i > 0) Divider(height: 1, color: Canopy.edge),
-                          _row(mark, name, value, onTap: name == 'Pop-ups' ? _togglePopups : null),
+                          _row(
+                            mark,
+                            name,
+                            value,
+                            onTap: switch (name) {
+                              'Pop-ups' => _togglePopups,
+                              'Read Chat Aloud' => readAloud.toggle,
+                              _ => null,
+                            },
+                          ),
                         ],
                       ],
                     ),
@@ -408,6 +434,10 @@ class ReadyCheckState extends State<ReadyCheck> {
         ),
       ),
     );
+  }
+
+  void _readChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _togglePopups() async {
@@ -589,12 +619,19 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
     ownChat.addListener(_own);
+    readAloud.addListener(_readChanged);
+    readAloud.start(_feed);
     for (final l in _feed) {
       if (l.isEvent) _seenEvents.add(_eventKey(l)); // only new events pop up
     }
   }
 
+  void _readChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _own() {
+    readAloud.feed(_feed);
     _lookForEvents();
     if (mounted) setState(() {});
   }
@@ -644,6 +681,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     if (m.chat.length > _chatSeen) chatLines += m.chat.length - _chatSeen;
     _chatSeen = m.chat.length;
     if (!ownChat.on) {
+      readAloud.feed(_feed);
       final had = popup;
       _lookForEvents();
       if (mounted && popup != had) setState(() {});
@@ -654,6 +692,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
   void dispose() {
     widget.model?.removeListener(_counts);
     ownChat.removeListener(_own);
+    readAloud.removeListener(_readChanged);
+    readAloud.stopReading();
     _popTimer?.cancel();
     _endSub?.cancel();
     hold.dispose();
@@ -936,6 +976,31 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                 ],
               ),
             ),
+            // Read Chat Aloud on: whether it is reading (tap turns it off)
+            if (readAloud.on)
+              GestureDetector(
+                onTap: readAloud.toggle,
+                child: _chip(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        readAloud.headphones ? Icons.headphones_rounded : Icons.headset_off_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        readAloud.headphones
+                            ? (tight ? 'Reading' : 'Reading Chat')
+                            : (tight ? 'Paused' : 'Reading Paused · Connect Headphones'),
+                        key: const Key('readAloudChip'),
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             // Battery Saver or heat lowers the quality: say so for as long as it lasts (S26 log 2026-12-11)
             if (live.lighter.isNotEmpty)
               _chip(
