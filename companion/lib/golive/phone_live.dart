@@ -144,6 +144,22 @@ class GoSetup extends ChangeNotifier {
   /// Both (screen with a face bubble) is Android only: an iPhone screen share can't open the camera.
   static bool get bothAllowed => testAndroid ?? (!kIsWeb && Platform.isAndroid);
 
+  /// Two Cameras (user 2026-12-11): the back camera with the front one in the bubble, offered only where the phone
+  /// says it can run both at once (Android 11+ concurrent cameras). Set by [checkTwoCameras].
+  static bool twoCameras = false;
+
+  static Future<void> checkTwoCameras() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      twoCameras = await const MethodChannel('sprigcast/phoneLive').invokeMethod<bool>('twoCameras') ?? false;
+    } catch (_) {
+      twoCameras = false;
+    }
+  }
+
+  /// A source drawn from the cameras only (no screen share).
+  static bool camerasOnly(String source) => source == 'camera' || source == 'cameras';
+
   /// Tests: act as an Android phone (true) or an iPhone (false).
   @visibleForTesting
   static bool? testAndroid;
@@ -160,6 +176,8 @@ class GoSetup extends ChangeNotifier {
       mode = all['golive.mode'] ?? 'pc';
       source = all['golive.source'] ?? 'camera';
       if (source == 'both' && !bothAllowed) source = 'camera';
+      await checkTwoCameras();
+      if (source == 'cameras' && !twoCameras) source = 'camera';
       quality = all['golive.quality'] ?? '720p60';
       for (final p in goPlaces) {
         final k = all['golive.key.${p.id}'];
@@ -535,7 +553,7 @@ class PhoneLive extends ChangeNotifier {
           throw 'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.';
         }
       }
-      if (source != 'camera' && !GoSetup.iPhone) {
+      if (!GoSetup.camerasOnly(source) && !GoSetup.iPhone) {
         // the camera/mic part of the stream's service first, while the app is in front: "A single app" leaves the
         // app at once, and Android refuses a mic service started from behind
         await _ch.invokeMethod('prestart', {'source': source}).catchError((_) => null);

@@ -273,7 +273,7 @@ class ReadyCheckState extends State<ReadyCheck> {
       await widget.live.start(
         widget.setup,
         upright: upright,
-        hidePopups: hidePopups && widget.setup.source != 'camera',
+        hidePopups: hidePopups && !GoSetup.camerasOnly(widget.setup.source),
       );
     } catch (e) {
       if (mounted) setState(() => problem = '$e');
@@ -288,7 +288,7 @@ class ReadyCheckState extends State<ReadyCheck> {
     // own Start Broadcast sheet is still up here and a landscape lock squeezed it into a thin strip (Hawthorn
     // 2026-12-11); the stream is one landscape box either way.
     SystemChrome.setPreferredOrientations(
-      widget.setup.source == 'camera' || GoSetup.iPhone ? _anyWay : const [DeviceOrientation.landscapeLeft],
+      GoSetup.camerasOnly(widget.setup.source) || GoSetup.iPhone ? _anyWay : const [DeviceOrientation.landscapeLeft],
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -346,7 +346,7 @@ class ReadyCheckState extends State<ReadyCheck> {
               : '${st.battery}% · ${st.charging ? 'Charging' : 'Not Charging'}',
         ),
       ],
-      if (s.source != 'camera' && !GoSetup.iPhone)
+      if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
         (hidePopups ? _Mark.good : _Mark.warn, 'Pop-ups', hidePopups ? 'Hidden' : 'Shown'),
       // Read Chat Aloud: only into headphones, never the speaker the mic would hear (user 2026-12-11)
       (
@@ -840,7 +840,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       // held sideways). Camera shows the whole box, as on stream (blurred sides included); Both fills the landscape
       // screen it's locked to.
       final child = FittedBox(
-        fit: live.source == 'camera' ? BoxFit.contain : BoxFit.cover,
+        fit: GoSetup.camerasOnly(live.source) ? BoxFit.contain : BoxFit.cover,
         clipBehavior: Clip.hardEdge,
         child: SizedBox(width: 1920, height: 1080, child: Texture(textureId: live.textureId)),
       );
@@ -1087,7 +1087,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
         level: live.source == 'screen' && live.muted ? null : live.micLevel,
         small: sideways,
       ),
-      if (live.source == 'both')
+      if (live.source == 'both' || live.source == 'cameras')
         _LiveButton(
           key: const Key('liveBubble'),
           label: 'Bubble',
@@ -1099,8 +1099,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
             live.tell(live.bubbleOn ? 'Bubble Shown' : 'Bubble Hidden');
           },
           small: sideways,
-        )
-      else if (camera)
+        ),
+      if (camera && live.source != 'both')
         _LiveButton(
           key: const Key('liveCamera'),
           label: cameraPaused ? 'Paused' : 'Camera',
@@ -1117,7 +1117,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       if (camera)
         _LiveButton(
           key: const Key('liveFlip'),
-          label: 'Flip',
+          // Two Cameras: the bubble's camera and the big one change places
+          label: live.source == 'cameras' ? 'Swap' : 'Flip',
           icon: Icons.cameraswitch_outlined,
           fill: Canopy.button,
           ink: Canopy.bright,

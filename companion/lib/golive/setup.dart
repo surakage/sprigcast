@@ -227,7 +227,7 @@ class GoLiveSetup extends StatelessWidget {
             _places(context, tight),
             SizedBox(height: gap),
             _stream(context, tight),
-            if (setup.source == 'camera') ...[
+            if (GoSetup.camerasOnly(setup.source)) ...[
               SizedBox(height: gap),
               _card(context, tight, 'Stand By Card', StandByPicker(setup: setup)),
             ],
@@ -360,6 +360,7 @@ class GoLiveSetup extends StatelessWidget {
       ('camera', 'Camera', Icons.videocam_outlined),
       ('screen', 'Screen', Icons.smartphone_rounded),
       if (GoSetup.bothAllowed) ('both', 'Both', Icons.picture_in_picture_alt_rounded),
+      if (GoSetup.twoCameras) ('cameras', 'Two Cams', Icons.switch_camera_outlined),
     ];
     return _card(
       context,

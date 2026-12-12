@@ -64,6 +64,11 @@ object PhoneLive {
     private var virtualDisplay: VirtualDisplay? = null
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+
+    /** Two Cameras (user 2026-12-11 "show the front and back camera at the same time"): the bubble's camera. */
+    private val camerasOnly get() = source == "camera" || source == "cameras"
+    private var secondCamera: CameraDevice? = null
+    private var secondSession: CameraCaptureSession? = null
     private var cameraThread: HandlerThread? = null
     private var preview: TextureRegistry.SurfaceProducer? = null
     private var mic: AudioRecord? = null
@@ -152,7 +157,7 @@ object PhoneLive {
                 }
             }
             openVideo()
-            if (source != "camera") openScreen(app)
+            if (!camerasOnly) openScreen(app)
             // Both: the face bubble floats over every app where the streamer can see and drag it
             faceOverlay = source == "both" && FaceBubble.show(app, drawing, drawing.bubbleX, drawing.bubbleY)
             if (faceOverlay) drawing.bubbleInStream = { ChatBubble.singleApp }
@@ -169,7 +174,7 @@ object PhoneLive {
                 drawing.preview(p.surface, pw, ph)
                 textureId = p.id()
             }
-            if (source == "camera") followTurns(app)
+            if (source == "camera" || source == "cameras") followTurns(app)
             openSound(app)
             for (o in outs) {
                 o.header(18, Flv.metadata(this.width, this.height, fps, kbps, 128))
@@ -201,10 +206,7 @@ object PhoneLive {
         // the summary's places as they ended (it was read while they were still live)
         val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
         outs = emptyList()
-        try { session?.close() } catch (_: Exception) {}
-        session = null
-        try { camera?.close() } catch (_: Exception) {}
-        camera = null
+        closeCameras()
         cameraThread?.quitSafely()
         cameraThread = null
         displayListener?.let { l ->
@@ -212,7 +214,7 @@ object PhoneLive {
         }
         displayListener = null
         contentSize = null
-        if (source != "camera") ChatBubble.ended()
+        if (!camerasOnly) ChatBubble.ended()
         if (faceOverlay) FaceBubble.hide()
         faceOverlay = false
         try { virtualDisplay?.release() } catch (_: Exception) {}
@@ -298,7 +300,7 @@ object PhoneLive {
             // a flip. Android takes the camera away from background apps (often with no callback we can trust), so
             // a pause that lasted a while, or a camera we know is gone, opens it again (the same as a flip, same side).
             val away = System.currentTimeMillis() - pausedAt
-            if (camera == null || session == null || away > 5_000) {
+            if (camerasGone() || away > 5_000) {
                 AppLog.i(TAG, "live: camera opened again after ${away / 1000} s paused (had camera ${camera != null}, session ${session != null})")
                 reopenCamera()
             }
@@ -310,7 +312,7 @@ object PhoneLive {
     /** The app came back to the front: a camera that Android closed while we were away opens again. */
     fun resumed() {
         if (!running || source == "screen" || gl?.paused == true) return
-        if (camera == null || session == null) {
+        if (camerasGone()) {
             AppLog.i(TAG, "live: camera was closed while the app was away, opening it again")
             reopenCamera()
         }
@@ -320,10 +322,7 @@ object PhoneLive {
     private fun reopenCamera() {
         val app = appContext ?: return
         if (!running) return
-        try { session?.close() } catch (_: Exception) {}
-        session = null
-        try { camera?.close() } catch (_: Exception) {}
-        camera = null
+        closeCameras()
         try { openCamera(app) } catch (e: Exception) { AppLog.w(TAG, "live: camera not opened again: $e") }
     }
 
@@ -331,11 +330,8 @@ object PhoneLive {
     fun flip() {
         val app = appContext ?: return
         if (!running || source == "screen") return
-        front = !front
-        try { session?.close() } catch (_: Exception) {}
-        session = null
-        try { camera?.close() } catch (_: Exception) {}
-        camera = null
+        front = !front // Two Cameras: the other camera fills the picture, this one goes in the bubble
+        closeCameras()
         openCamera(app)
     }
 
@@ -589,15 +585,61 @@ object PhoneLive {
     // Camera ---------------------------------------------------------------------------------------------------
 
     @SuppressLint("MissingPermission")
+    private fun closeCameras() {
+        for (x in listOf(session, secondSession)) try { x?.close() } catch (_: Exception) {}
+        session = null
+        secondSession = null
+        for (x in listOf(camera, secondCamera)) try { x?.close() } catch (_: Exception) {}
+        camera = null
+        secondCamera = null
+    }
+
+    private fun camerasGone(): Boolean =
+        camera == null || session == null || (source == "cameras" && (secondCamera == null || secondSession == null))
+
+    /** A back and a front camera this phone can run at the same time (Android 11+), or null. */
+    fun twoCameras(context: Context): Pair<String, String>? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return try {
+            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            fun facing(id: String) = manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)
+            manager.concurrentCameraIds.firstNotNullOfOrNull { set ->
+                val back = set.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_BACK }
+                val frontId = set.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_FRONT }
+                if (back != null && frontId != null) back to frontId else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun openCamera(context: Context) {
+        if (source == "cameras") {
+            val pair = twoCameras(context) ?: throw IllegalStateException("This phone can't run two cameras at once.")
+            val (back, frontId) = pair
+            openCamera(context, if (front) frontId else back, bubble = false)
+            openCamera(context, if (front) back else frontId, bubble = true)
+            return
+        }
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
             ?: manager.cameraIdList.firstOrNull() ?: throw IllegalStateException("No camera found.")
+        openCamera(context, id, bubble = false)
+    }
+
+    private fun openCamera(context: Context, id: String, bubble: Boolean) {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val info = manager.getCameraCharacteristics(id)
         val sensor = info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        // Both: a small bubble needs only a small picture (lighter, cooler); Camera: up to the stream's size
-        val maxLong = if (source == "both") 640 else max(width, height)
+        val isFront = info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        // Both / a bubble: a small picture is enough (lighter, cooler); Two Cameras' main one stays at 720p (two
+        // cameras at once only promise smaller sizes, and heat); Camera: up to the stream's size
+        val maxLong = when {
+            source == "both" || bubble -> 640
+            source == "cameras" -> min(1280, max(width, height))
+            else -> max(width, height)
+        }
         val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
         fun long(s: Size) = max(s.width, s.height)
@@ -610,10 +652,16 @@ object PhoneLive {
         val range: Range<Int>? = ranges.firstOrNull { it.lower == camFps && it.upper == camFps }
             ?: ranges.filter { it.upper == camFps }.maxByOrNull { it.lower }
         val drawing = gl ?: return
-        drawing.cameraSensorSideways = sensor % 180 != 0
-        drawing.cameraTurn = rotation(context) * 90
-        drawing.cameraMirror = front
-        val target = drawing.cameraSurface(size.width, size.height)
+        val target = if (bubble) {
+            drawing.secondSensorSideways = sensor % 180 != 0
+            drawing.secondMirror = isFront
+            drawing.secondSurface(size.width, size.height)
+        } else {
+            drawing.cameraSensorSideways = sensor % 180 != 0
+            drawing.cameraTurn = rotation(context) * 90
+            drawing.cameraMirror = isFront
+            drawing.cameraSurface(size.width, size.height)
+        }
         val thread = cameraThread ?: HandlerThread("SprigCastLiveCamera").apply { start() }.also { cameraThread = it }
         val handler = Handler(thread.looper)
         manager.openCamera(id, object : CameraDevice.StateCallback() {
@@ -622,12 +670,12 @@ object PhoneLive {
                     device.close()
                     return
                 }
-                camera = device
+                if (bubble) secondCamera = device else camera = device
                 @Suppress("DEPRECATION")
                 device.createCaptureSession(listOf(target), object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(s: CameraCaptureSession) {
-                        if (camera !== device) return
-                        session = s
+                        if ((if (bubble) secondCamera else camera) !== device) return
+                        if (bubble) secondSession = s else session = s
                         try {
                             val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                                 addTarget(target)
@@ -647,15 +695,17 @@ object PhoneLive {
             }
 
             override fun onDisconnected(device: CameraDevice) {
-                AppLog.i(TAG, "live: camera taken away (app in the background or another app wants it)")
+                AppLog.i(TAG, "live: ${if (bubble) "bubble " else ""}camera taken away (app in the background or another app wants it)")
                 device.close()
                 if (camera === device) camera = null
+                if (secondCamera === device) secondCamera = null
             }
 
             override fun onError(device: CameraDevice, error: Int) {
-                AppLog.w(TAG, "camera error $error")
+                AppLog.w(TAG, "${if (bubble) "bubble " else ""}camera error $error")
                 device.close()
                 if (camera === device) camera = null
+                if (secondCamera === device) secondCamera = null
             }
         }, handler)
     }
