@@ -288,10 +288,15 @@ final class PhoneLiveStream {
   /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
   private var card: CIImage?
 
-  func setCard(_ image: CIImage) {
+  func setCard(_ image: CIImage?) {
     work.async { [weak self] in
-      self?.card = image
-      ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+      guard let self, self.card !== image else { return }
+      self.card = image
+      if let image {
+        ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+      }
+      // already paused: the new card goes out now
+      if self.paused, let image { _ = self.video.encodeCard(image, time: self.nextStillTime()) }
     }
   }
 
@@ -390,7 +395,12 @@ final class PhoneLiveStream {
     let now = ProcessInfo.processInfo.systemUptime
     if lastVideo > 0, now - lastVideo >= 0.5 {
       let time = nextStillTime()
-      _ = paused ? video.cover(text: " ", turns: 0, time: time) : video.repeatLast(time: time)
+      if paused, let card {
+        // no camera frames (app in the background): the Stand By card keeps going, not a dark picture
+        _ = video.encodeCard(card, time: time)
+      } else {
+        _ = paused ? video.cover(text: " ", turns: 0, time: time) : video.repeatLast(time: time)
+      }
     }
     tick += 1
     if tick % 20 == 0 { stats() }
