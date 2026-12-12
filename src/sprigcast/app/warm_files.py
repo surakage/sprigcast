@@ -28,6 +28,12 @@ SOONEST = ("app/projector", "app/health_word", "app/garden_check", "app/stats_pa
 OTHERS = ("PIL",)
 
 
+def compiled_only(files: list[Path]) -> list[Path]:
+    """Leaves out each source whose compiled file (in __pycache__ beside it) is in the list too."""
+    compiled = {(p.parent.parent, p.name.split(".")[0]) for p in files if p.suffix == ".pyc"}
+    return [p for p in files if p.suffix != ".py" or (p.parent, p.stem) not in compiled]
+
+
 def other_files(names: tuple[str, ...] = OTHERS) -> list[Path]:
     """The code files of these other packages (wherever they are installed), for warm()."""
     import importlib.util
@@ -42,7 +48,7 @@ def other_files(names: tuple[str, ...] = OTHERS) -> list[Path]:
             continue
         for place in spec.submodule_search_locations:
             out += sorted(p for p in Path(place).rglob("*") if p.suffix in (".py", ".pyc", ".pyd", ".so"))
-    return out
+    return compiled_only(out)
 
 
 def files_to_warm(package: Path, loaded: set[str]) -> list[Path]:
@@ -57,6 +63,10 @@ def files_to_warm(package: Path, loaded: set[str]) -> list[Path]:
         return ".".join(parts)
 
     found = [p for p in package.rglob("*") if p.suffix in (".py", ".pyc") and module_of(p) not in loaded]
+    # A source whose compiled file is there is never opened by an import (the builds compile unchecked, and PySide's
+    # own source read is skipped: core/pyside_reads.py), so only the compiled file is read ahead: half the files the
+    # PC's virus scanner looks at on a cold start.
+    found = compiled_only(found)
     rank = {name: i for i, name in enumerate(FIRST)}
 
     def order(path: Path) -> tuple:

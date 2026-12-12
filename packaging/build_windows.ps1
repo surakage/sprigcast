@@ -179,9 +179,12 @@ uv run --no-project --with pefile python (Join-Path $PSScriptRoot "prune.py") $p
 # Every Python file compiled ahead. Nothing did this on Windows: only what the build's own start check happened
 # to load had a compiled file, and an update clears SprigCast's own, so the first start after every update
 # compiled the rest while the window waited (5.8 s frozen on the user's PC, 5.6 s of it CPU, 2026-11-28).
-# checked-hash: a compiled file is used when its source's contents match, whatever times Setup gives the files,
-# and a file replaced later (a store plugin's update) is still compiled afresh.
-& $python -m compileall -q -f -j 0 --invalidation-mode checked-hash (Join-Path $py "Lib") | Out-Null
+# unchecked-hash: a compiled file is used whatever times Setup gives the files, without opening its source as well
+# (checked-hash read every source to compare: twice the files for the PC's virus scanner on a cold start, 5-11 s
+# starts on the user's PC, 2026-12-12). Setup replaces the whole folder on update, and store plugins run from the
+# user's own Plugins folder, compiled there, so nothing here changes without its compiled file. Linux and macOS
+# have compiled this way since their first builds.
+& $python -m compileall -q -f -j 0 --invalidation-mode unchecked-hash (Join-Path $py "Lib") | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "compileall: some files did not compile (they compile on first use)" }
 # A test build (any build that isn't from a v* tag) says so, with its run number and commit, in the version
 # SprigCast shows and logs (sprigcast.build_label), so reports and logs can tell builds apart.
