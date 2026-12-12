@@ -50,9 +50,10 @@ def test_the_label_shows_only_while_the_warning_holds(monkeypatch):
         "Engine paused: the graphics card fell behind. The old engine draws until you restart SprigCast")
 
 
-def test_mac_and_linux_draw_with_the_engine_on_a_software_renderer(monkeypatch, tmp_path):
-    """llvmpipe and Apple's software renderer: the engine is lighter there than the Python engine (Hemlock
-    2026-12-10); Windows' Basic Render Driver still goes to Python; the off switch goes back to Python."""
+def test_linux_draws_with_the_engine_on_a_software_renderer(monkeypatch, tmp_path):
+    """llvmpipe: the engine is lighter there than the Python engine (Hemlock 2026-12-10); Windows' Basic Render
+    Driver and Apple's software renderer (first frames stuck 3 s on the Mac CI runners, build 10) still go to
+    Python; the off switch goes back to Python on Linux."""
     lib = tmp_path / "libsprigcore.so"
     lib.write_bytes(b"")
     monkeypatch.setenv("SPRIGCAST_MEDIA_LIB", str(lib))
@@ -66,4 +67,6 @@ def test_mac_and_linux_draw_with_the_engine_on_a_software_renderer(monkeypatch, 
     assert sprigcore.why_python() == "no graphics driver here, only a software renderer"
     monkeypatch.delenv("SPRIGCAST_PYTHON_ON_SOFTWARE_GL")
     monkeypatch.setattr(sprigcore.sys, "platform", "win32")
+    assert sprigcore.engine_choice() == "python"
+    monkeypatch.setattr(sprigcore.sys, "platform", "darwin")
     assert sprigcore.engine_choice() == "python"
