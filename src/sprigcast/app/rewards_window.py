@@ -1067,7 +1067,7 @@ class RewardsWindow(CardDialog):
                 self._list_at = None
 
         put_back(False)
-        QTimer.singleShot(0, lambda: put_back(True))
+        QTimer.singleShot(0, self, lambda: put_back(True))  # (with the window: closed first, it never fires)
 
     def _add_folder(self, name: str, inside: list[rewards.Reward], own: bool) -> None:
         open_ = name not in self.folders.shut
