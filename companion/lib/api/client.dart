@@ -85,6 +85,14 @@ class SprigCastClient {
   /// A lost link waits for the app to come back instead of trying again in the background.
   bool held = false;
 
+  /// Whether the phone is on a network the PC can be on (not mobile data, not none). Null: always try. A home PC
+  /// can't be reached over mobile data, so trying there only fails (S26 log 2026-12-11: 236 tries while live outside).
+  Future<bool> Function()? homeNetwork;
+
+  /// A line for the phone's log (no secrets: only what the link is doing).
+  void Function(String line)? note;
+  bool _offHome = false;
+
   /// Event groups and single events to get (API 1 names).
   final List<String> events;
 
@@ -241,7 +249,7 @@ class SprigCastClient {
     if (held) return;
     final wait = Duration(seconds: [1, 2, 4, 8, 15][_retry.clamp(0, 4)]);
     _retry++;
-    _again = Timer(wait, connect);
+    _again = Timer(wait, _tryAgain);
     // the saved address failed twice: maybe the router gave the PC a new one; look for it by its id
     final look = refind;
     if (_retry >= 2 && look != null && !_finding) {
@@ -278,6 +286,30 @@ class SprigCastClient {
       onTimeout: () {
         _waiting.remove(id);
         throw ApiError('failed', 'SprigCast took too long to answer.');
+      },
+    );
+  }
+
+  /// A retry: first a cheap look at the network (no socket); off the home network it looks again every 20 s.
+  void _tryAgain() {
+    final check = homeNetwork;
+    if (check == null) return connect();
+    check().then(
+      (home) {
+        if (_closed || held || state == Link.connected) return;
+        if (home) {
+          if (_offHome) note?.call('link: back on a home network, trying now');
+          _offHome = false;
+          connect();
+          return;
+        }
+        if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
+        _offHome = true;
+        _again?.cancel();
+        _again = Timer(const Duration(seconds: 20), _tryAgain);
+      },
+      onError: (_) {
+        if (!_closed && !held && state != Link.connected) connect();
       },
     );
   }

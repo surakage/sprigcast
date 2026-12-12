@@ -86,7 +86,7 @@ class MainActivity : FlutterActivity() {
         PhoneWatch.onStepDown = { on, why ->
             DirectScreen.lighter(on, why)
             DirectCamera.lighter(on, why)
-            PhoneLive.lighter(on)
+            PhoneLive.lighter(on, PhoneWatch.hot)
         }
         PhoneWatch.onLeftWifi = {
             DirectScreen.leftWifi()
