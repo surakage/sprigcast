@@ -1,6 +1,7 @@
 """Tester row 104: with nothing picked in Build, the inspector kept the last leaf's size line ("1920x96")."""
 
 import os
+import time
 
 import keyring
 import pytest
@@ -85,6 +86,34 @@ def test_the_screen_share_question_is_said_once(qapp, tmp_path, monkeypatch):
         w._say_share_question({"s": "ok"})
         w._say_share_question(asking)  # asked again later: said again
         assert len(notes) == 2
+    finally:
+        w.close()
+
+
+def test_the_share_note_goes_when_the_question_is_answered_or_canceled(qapp, tmp_path, monkeypatch):
+    """Canceled, the "asking which screen" note stayed its full 20 s with no question open (Ubuntu, 0.6 build 10)."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    w = MainWindow(SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                                   scenes=[Scene(id="a", name="A", canvas="horizontal")],
+                                   active_scenes={"horizontal": "a"}), tmp_path / "scenes.json")
+    try:
+        w.show()
+        w._say_share_question({"s": "waiting for your answer to the system's screen-share question"})
+        note = w.saved_note
+        assert note.isVisible() and note._timer.isActive()
+        w._say_share_question({"s": "The screen share was canceled. Double-click the leaf to pick again."})
+        assert not note._timer.isActive()  # fading out now, not after 20 s
+        deadline = time.monotonic() + 3
+        while note.isVisible() and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        assert not note.isVisible()
+        w._saved_note("Saved", kind="done")  # another note is never taken down by it
+        w._say_share_question({})
+        assert note._timer.isActive()
     finally:
         w.close()
 
