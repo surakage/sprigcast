@@ -1,0 +1,26 @@
+name: Diag Looks list on Windows (one-off)
+on:
+  push:
+    branches: [claude/diag-looks-win]
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - name: Looks list
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: python tools/diag/looks_win.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-looks
+          path: diag
