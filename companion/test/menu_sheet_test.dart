@@ -57,8 +57,11 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expect(find.text('Dark Mode'), findsOneWidget);
-        expect(find.text('Forget This PC'), findsOneWidget);
+        expect(find.byKey(const Key('darkMode')), findsOneWidget);
+        expect(find.text('Forget PC'), findsOneWidget);
+        for (final k in ['menuGuest', 'menuSendLogs', 'menuWhatsNew', 'menuHelp']) {
+          expect(find.byKey(Key(k)), findsOneWidget);
+        }
         expect(tester.takeException(), isNull);
         final shots = Platform.environment['SHOTS'];
         if (shots != null) {
@@ -69,9 +72,9 @@ void main() {
           });
         }
         // Send Logs Now answers in the sheet itself (a SnackBar would hide behind it)
-        await tester.ensureVisible(find.text('Send Logs Now'));
+        await tester.ensureVisible(find.byKey(const Key('menuSendLogs')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Send Logs Now'));
+        await tester.tap(find.byKey(const Key('menuSendLogs')));
         await tester.pump();
         await tester.pump();
         expect(find.byKey(const Key('logSendResult')), findsOneWidget);
@@ -83,9 +86,9 @@ void main() {
             await File('$shots/menu-logs-$name-${dark ? 'dark' : 'light'}.png').writeAsBytes(png!.buffer.asUint8List());
           });
         }
-        await tester.ensureVisible(find.text('Dark Mode'));
+        await tester.ensureVisible(find.byKey(const Key('darkMode')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Dark Mode'));
+        await tester.tap(find.byKey(const Key('darkMode')));
         await tester.pump();
         expect(look.value, dark ? 'light' : 'dark');
       });

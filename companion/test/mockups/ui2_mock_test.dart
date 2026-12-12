@@ -126,8 +126,10 @@ Widget card({String? title, List<Widget> actions = const [], required Widget chi
   ),
 );
 
-Widget logo(String p, {double size = 26}) =>
-    ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.asset('assets/brand/$p.png', width: size, height: size));
+Widget logo(String p, {double size = 26}) => ClipRRect(
+  borderRadius: BorderRadius.circular(6),
+  child: Image.asset('assets/brand/$p.png', width: size, height: size),
+);
 
 Widget dot(Color c) => Container(
   width: 9,
@@ -167,7 +169,12 @@ Widget home() => page('Home', 0, [
     child: DiscRow(
       children: [
         ActionDisc.pearl(icon: Icons.sensors_rounded, label: 'Live', iconColor: Canopy.live, on: true, onTap: () {}),
-        ActionDisc.pearl(icon: Icons.fiber_manual_record_rounded, label: 'Record', iconColor: Canopy.remove.fill, onTap: () {}),
+        ActionDisc.pearl(
+          icon: Icons.fiber_manual_record_rounded,
+          label: 'Record',
+          iconColor: Canopy.remove.fill,
+          onTap: () {},
+        ),
         ActionDisc(icon: Icons.content_cut_rounded, label: 'Clip', color: Canopy.clip.fill, onTap: () {}),
         ActionDisc.pearl(icon: Icons.flag_rounded, label: 'Mark', onTap: () {}),
         ActionDisc(icon: Icons.info_outline_rounded, label: 'Details', color: const Color(0xFF3F7FD9), onTap: () {}),
@@ -242,9 +249,28 @@ Widget home() => page('Home', 0, [
     child: DiscRow(
       children: [
         ActionDisc.pearl(icon: Icons.mic_rounded, label: 'Mic', iconColor: Canopy.accent, size: 50, onTap: () {}),
-        ActionDisc.pearl(icon: Icons.headphones_rounded, label: 'Desktop', iconColor: Canopy.accent, size: 50, onTap: () {}),
-        ActionDisc.pearl(icon: Icons.volume_off_rounded, label: 'Music', iconColor: Canopy.remove.fill, size: 50, onTap: () {}),
-        ActionDisc(icon: Icons.bolt_rounded, label: 'Scene FX', color: Canopy.button, iconColor: Canopy.bright, size: 50, onTap: () {}),
+        ActionDisc.pearl(
+          icon: Icons.headphones_rounded,
+          label: 'Desktop',
+          iconColor: Canopy.accent,
+          size: 50,
+          onTap: () {},
+        ),
+        ActionDisc.pearl(
+          icon: Icons.volume_off_rounded,
+          label: 'Music',
+          iconColor: Canopy.remove.fill,
+          size: 50,
+          onTap: () {},
+        ),
+        ActionDisc(
+          icon: Icons.bolt_rounded,
+          label: 'Scene FX',
+          color: Canopy.button,
+          iconColor: Canopy.bright,
+          size: 50,
+          onTap: () {},
+        ),
       ],
     ),
   ),
@@ -268,7 +294,11 @@ Widget bloomTile(String name, {bool onAir = false}) => Container(
         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: onAir ? Canopy.pickText : Canopy.bright),
       ),
       const Spacer(),
-      if (onAir) const Align(alignment: Alignment.centerRight, child: OnAirPill(label: 'On Air', filled: true, small: true)),
+      if (onAir)
+        const Align(
+          alignment: Alignment.centerRight,
+          child: OnAirPill(label: 'On Air', filled: true, small: true),
+        ),
     ],
   ),
 );
@@ -304,7 +334,14 @@ Widget share() => page('Share', 3, [
   card(
     child: DiscRow(
       children: [
-        ActionDisc(icon: Icons.play_arrow_rounded, label: 'Start', color: Canopy.save.fill, iconColor: Canopy.save.ink, size: 64, onTap: () {}),
+        ActionDisc(
+          icon: Icons.play_arrow_rounded,
+          label: 'Start',
+          color: Canopy.save.fill,
+          iconColor: Canopy.save.ink,
+          size: 64,
+          onTap: () {},
+        ),
         ActionDisc(icon: Icons.cameraswitch_rounded, label: 'Flip', color: Canopy.camera, onTap: () {}),
         ActionDisc.pearl(icon: Icons.mic_rounded, label: 'Mic', iconColor: Canopy.accent, onTap: () {}),
         ActionDisc(icon: Icons.tune_rounded, label: 'Quality', color: Canopy.menu, onTap: () {}),
@@ -335,7 +372,11 @@ Widget leafRow(String name, String where, {bool picked = false}) => Container(
           children: [
             Text(
               name,
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: picked ? Canopy.pickText : Canopy.bright),
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15.5,
+                color: picked ? Canopy.pickText : Canopy.bright,
+              ),
             ),
             Text(
               where,
@@ -402,7 +443,12 @@ Widget menu() => Stack(
               runSpacing: 10,
               children: [
                 ActionDisc(icon: Icons.group_add_rounded, label: 'Guest', color: Canopy.save.edge, onTap: () {}),
-                ActionDisc(icon: Icons.description_rounded, label: 'Send Logs', color: const Color(0xFF5560E8), onTap: () {}),
+                ActionDisc(
+                  icon: Icons.description_rounded,
+                  label: 'Send Logs',
+                  color: const Color(0xFF5560E8),
+                  onTap: () {},
+                ),
                 ActionDisc(icon: Icons.auto_awesome_rounded, label: "What's New", color: Canopy.menu, onTap: () {}),
                 ActionDisc(icon: Icons.favorite_rounded, label: 'Tip', color: Canopy.tip.$1, onTap: () {}),
                 ActionDisc(icon: Icons.help_rounded, label: 'Help', color: const Color(0xFF3F7FD9), onTap: () {}),
@@ -589,11 +635,47 @@ Widget onAir() => Container(
           data: ThemeData(),
           child: DiscRow(
             children: [
-              ActionDisc.pearl(icon: Icons.mic_rounded, label: 'Mic', iconColor: Canopy.accent, size: 54, labelColor: Colors.white, onTap: () {}),
-              ActionDisc(icon: Icons.cameraswitch_rounded, label: 'Flip', color: Canopy.camera, size: 54, labelColor: Colors.white, onTap: () {}),
-              ActionDisc(icon: Icons.pause_rounded, label: 'Stand By', color: const Color(0xFFD99A1E), size: 54, labelColor: Colors.white, onTap: () {}),
-              ActionDisc(icon: Icons.chat_rounded, label: 'Chat', color: Canopy.chat.fill, iconColor: Canopy.chat.ink, size: 54, labelColor: Colors.white, onTap: () {}),
-              ActionDisc(icon: Icons.more_horiz_rounded, label: 'More', color: Canopy.menu, size: 54, labelColor: Colors.white, onTap: () {}),
+              ActionDisc.pearl(
+                icon: Icons.mic_rounded,
+                label: 'Mic',
+                iconColor: Canopy.accent,
+                size: 54,
+                labelColor: Colors.white,
+                onTap: () {},
+              ),
+              ActionDisc(
+                icon: Icons.cameraswitch_rounded,
+                label: 'Flip',
+                color: Canopy.camera,
+                size: 54,
+                labelColor: Colors.white,
+                onTap: () {},
+              ),
+              ActionDisc(
+                icon: Icons.pause_rounded,
+                label: 'Stand By',
+                color: const Color(0xFFD99A1E),
+                size: 54,
+                labelColor: Colors.white,
+                onTap: () {},
+              ),
+              ActionDisc(
+                icon: Icons.chat_rounded,
+                label: 'Chat',
+                color: Canopy.chat.fill,
+                iconColor: Canopy.chat.ink,
+                size: 54,
+                labelColor: Colors.white,
+                onTap: () {},
+              ),
+              ActionDisc(
+                icon: Icons.more_horiz_rounded,
+                label: 'More',
+                color: Canopy.menu,
+                size: 54,
+                labelColor: Colors.white,
+                onTap: () {},
+              ),
             ],
           ),
         ),

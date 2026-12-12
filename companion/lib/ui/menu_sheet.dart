@@ -1,14 +1,24 @@
-// The violet Menu button's sheet, in the SprigCast V1 look: titled cards with visible edges, one colour per job
-// (green for on, blue for "do it now", red for Forget), Title Case words, and a plain Dark Mode toggle.
+// The violet Menu button's sheet (user 2026-12-12 overhaul): which PC and the Dark Mode toggle, then one round icon
+// button per job (Guest green, Send Logs indigo, What's New violet, Tip gold, Help blue), the Send Logs to My PC
+// toggle, and Forget PC on its own in red.
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
+import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../log.dart';
 import '../main.dart' show look;
 import '../whats_new.dart';
+
+import 'package:url_launcher/url_launcher.dart';
+
+import 'action_disc.dart';
 import 'guest_screen.dart';
 import 'theme.dart';
+import 'tip.dart';
+
+/// Help: the phone app's page on the SprigCast website.
+final helpUrl = Uri.parse('https://sprigcast.slothbloom.com/companion');
 
 /// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes.
 Future<void> showMenuSheet(BuildContext context, CompanionModel model, VoidCallback onForget) async {
@@ -72,10 +82,26 @@ class _MenuSheetState extends State<MenuSheet> {
     });
   }
 
+  Future<bool>? tip;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    tip ??= tipAllowed(Theme.of(context).platform);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tight = snug(context);
-    final gap = SizedBox(height: tight ? 10 : 12);
+    final gap = SizedBox(height: tight ? 10 : 14);
+    final link = widget.model.link;
+    final linkWords = switch (link) {
+      Link.connected => 'My PC · Connected',
+      Link.connecting => 'My PC · Connecting…',
+      Link.reconnecting => 'My PC · Trying Again…',
+      _ => 'No PC Paired',
+    };
+    final disc = tight ? 50.0 : 56.0;
     return SafeArea(
       top: false,
       child: Container(
@@ -99,105 +125,159 @@ class _MenuSheetState extends State<MenuSheet> {
                   decoration: BoxDecoration(color: Canopy.edge, borderRadius: BorderRadius.circular(3)),
                 ),
               ),
-              SizedBox(height: 10),
+              SizedBox(height: 12),
+              // which PC, and the Dark Mode toggle beside it
               Row(
                 children: [
-                  const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white, size: 34),
-                  SizedBox(width: 10),
+                  Icon(
+                    Icons.desktop_windows_rounded,
+                    size: 22,
+                    color: link == Link.connected ? Canopy.accent : Canopy.muted,
+                  ),
+                  SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Menu',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+                      linkWords,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: Canopy.text),
+                  Semantics(
+                    toggled: _dark,
+                    label: 'Dark Mode',
+                    excludeSemantics: true,
+                    child: Tooltip(
+                      message: 'Dark Mode',
+                      child: InkWell(
+                        key: const Key('darkMode'),
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => _setDark(!_dark),
+                        child: Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                                color: Canopy.bright,
+                                size: 22,
+                              ),
+                              SizedBox(width: 8),
+                              CanopyToggle(value: _dark),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
               gap,
-              Section(
-                title: 'Look',
-                child: _ToggleRow(
-                  icon: _dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                  label: 'Dark Mode',
-                  note: _dark ? 'Night Canopy' : 'Morning Canopy',
-                  value: _dark,
-                  onChanged: _setDark,
-                ),
-              ),
-              gap,
-              Section(
-                title: 'Logs',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              // one round button per job (user 2026-12-12: icons instead of text, SprigCast colour code)
+              FutureBuilder<bool>(
+                future: tip,
+                builder: (context, snap) => Wrap(
+                  alignment: WrapAlignment.spaceEvenly,
+                  runSpacing: 8,
                   children: [
-                    _ToggleRow(
-                      icon: Icons.upload_file_rounded,
-                      label: 'Send Logs to My PC',
-                      note: 'Helps fix problems. Off unless you turn it on.',
-                      value: PhoneLog.sendToPc.value,
-                      onChanged: _setSendLogs,
+                    ActionDisc(
+                      key: const Key('menuGuest'),
+                      icon: Icons.group_add_rounded,
+                      label: 'Guest',
+                      color: Canopy.save.edge,
+                      size: disc,
+                      onTap: () {
+                        final nav = Navigator.of(context);
+                        nav.pop();
+                        nav.push(MaterialPageRoute(builder: (_) => const GuestScreen()));
+                      },
                     ),
-                    SizedBox(height: 10),
-                    CanopyButton.job(
-                      Canopy.apply,
-                      label: sending ? 'Sending…' : 'Send Logs Now',
+                    ActionDisc(
+                      key: const Key('menuSendLogs'),
+                      icon: sending ? Icons.hourglass_top_rounded : Icons.description_rounded,
+                      label: sending ? 'Sending…' : 'Send Logs',
+                      color: Canopy.logs,
+                      size: disc,
                       onTap: sending ? null : _sendNow,
                     ),
-                    if (sent case final r?) ...[
-                      SizedBox(height: 8),
-                      Row(
-                        key: const Key('logSendResult'),
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            r.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-                            size: 18,
-                            color: r.ok ? Canopy.add : Canopy.remove.fill,
-                          ),
-                          SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              r.words,
-                              style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ],
+                    ActionDisc(
+                      key: const Key('menuWhatsNew'),
+                      icon: Icons.auto_awesome_rounded,
+                      label: "What's New",
+                      color: Canopy.menu,
+                      size: disc,
+                      onTap: () => showWhatsNew(context),
+                    ),
+                    if (snap.data == true)
+                      ActionDisc(
+                        key: const Key('menuTip'),
+                        icon: Icons.favorite_rounded,
+                        label: 'Tip',
+                        color: Canopy.tip.$1,
+                        size: disc,
+                        onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
                       ),
-                    ],
+                    ActionDisc(
+                      key: const Key('menuHelp'),
+                      icon: Icons.help_rounded,
+                      label: 'Help',
+                      color: Canopy.details,
+                      size: disc,
+                      onTap: () => launchUrl(helpUrl, mode: LaunchMode.externalApplication),
+                    ),
                   ],
                 ),
               ),
+              if (sent case final r?) ...[
+                SizedBox(height: 8),
+                Row(
+                  key: const Key('logSendResult'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      r.ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                      size: 18,
+                      color: r.ok ? Canopy.add : Canopy.remove.fill,
+                    ),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        r.words,
+                        style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               gap,
               Section(
-                title: 'About',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      buildLabel,
-                      style: TextStyle(color: Canopy.text, fontSize: 14.5, fontWeight: FontWeight.w700),
-                    ),
-                    SizedBox(height: 10),
-                    CanopyButton.job(Canopy.apply, label: "What's New", onTap: () => showWhatsNew(context)),
-                  ],
+                child: _ToggleRow(
+                  icon: Icons.upload_file_rounded,
+                  label: 'Send Logs to My PC',
+                  note: 'Helps fix problems. Off unless you turn it on.',
+                  value: PhoneLog.sendToPc.value,
+                  onChanged: _setSendLogs,
                 ),
               ),
               gap,
-              CanopyButton.job(
-                Canopy.apply,
-                label: 'Join A Stream As A Guest',
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  nav.push(MaterialPageRoute(builder: (_) => const GuestScreen()));
-                },
+              // Forget sits on its own, in red, so it is never hit by mistake
+              Center(
+                child: ActionDisc(
+                  key: const Key('menuForget'),
+                  icon: Icons.link_off_rounded,
+                  label: 'Forget PC',
+                  color: Canopy.remove.fill,
+                  size: disc,
+                  onTap: () => Navigator.pop(context, true),
+                ),
               ),
-              gap,
-              CanopyButton.job(Canopy.remove, label: 'Forget This PC', onTap: () => Navigator.pop(context, true)),
+              SizedBox(height: 8),
+              Text(
+                buildLabel,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
             ],
           ),
         ),

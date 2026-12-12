@@ -1,4 +1,6 @@
-// Live: Go Live / End Stream and Record, how each place is doing, which bloom is on air, and quick buttons.
+// Home (user 2026-12-12 overhaul): My PC / This Phone at the top. My PC: one row of round icon buttons (Live,
+// Record, Clip, Mark, Details: one colour per job), health in one line, Blooms with an icon shape pick, My Buttons.
+// This Phone: the one-page Go Live setup.
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,7 @@ import '../golive/phone_details.dart';
 import '../log.dart';
 import '../golive/phone_live.dart';
 import '../golive/setup.dart';
+import 'action_disc.dart';
 import 'my_buttons.dart';
 import 'details_sheet.dart';
 import 'theme.dart';
@@ -133,10 +136,17 @@ class _LiveTabState extends State<LiveTab> {
           padding: snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(16, 14, 16, 20),
           children: [
             if (GoSetup.supported) ...[
-              GoPick(
-                options: const [('pc', 'With My PC'), ('phone', 'Phone Only')],
+              IconPick<String>(
+                key: const Key('modePick'),
+                items: const [
+                  ('pc', Icons.desktop_windows_rounded, 'My PC'),
+                  ('phone', Icons.smartphone_rounded, 'This Phone'),
+                ],
                 value: goSetup.mode,
-                onChanged: goSetup.setMode,
+                onPick: (v) {
+                  HapticFeedback.selectionClick();
+                  goSetup.setMode(v);
+                },
               ),
               SizedBox(height: gap),
             ],
@@ -156,122 +166,110 @@ class _LiveTabState extends State<LiveTab> {
     );
   }
 
-  List<Widget> _pcLive(bool connected, double gap) => [
-    Row(
-      children: [
-        // V1's header buttons, phone sized: always "Go Live" and "Record" (fixed labels); only the colour says
-        // it's on. Waves turn pink with a pink edge while live; the dot turns red while recording.
-        Expanded(
-          child: _OnAirButton(
-            label: 'Go Live',
-            icon: Icons.sensors_rounded,
-            on: m.live,
-            onColor: Canopy.live,
-            onTap: connected && !busy ? _streamButton : null,
-          ),
-        ),
-        SizedBox(width: 12),
-        Expanded(
-          child: _OnAirButton(
-            label: m.recordPaused ? 'Paused' : 'Record',
-            icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
-            on: m.recording,
-            onColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
-            onTap: connected && !busy ? _recordButton : null,
-          ),
-        ),
-      ],
-    ),
-    SizedBox(height: gap),
-    _health(),
-    SizedBox(height: gap),
-    _blooms(connected),
-    SizedBox(height: gap),
-    MyButtons(model: m),
-    SizedBox(height: gap),
-    Section(
-      title: 'Quick',
-      child: Row(
-        children: [
-          Expanded(
-            child: CanopyButton.job(
-              Canopy.clip,
+  void _clip() => m.client.ask('clip.save').then((r) {
+    _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
+  }, onError: (Object e) => _say('$e'));
+
+  /// Title, category and tags for Twitch, YouTube and Kick (user 2026-12-11: any time, not only in Go Live On Phone):
+  /// through the PC's own sign-ins when it can (Linden: details.*), else the phone's own Places sign-ins.
+  void _details(bool connected) {
+    final viaPc = connected && m.features.contains('details.edit');
+    PhoneLog.add('details: opened (${viaPc ? 'through the PC' : "with the phone's sign-ins"})');
+    showDetailsSheet(context, viaPc ? m.client.ask : PhoneDetails(goSetup).ask);
+  }
+
+  List<Widget> _pcLive(bool connected, double gap) {
+    final ready = connected && !busy;
+    // Mark: a Twitch stream marker and a recording chapter in one tap (Root PR 1636, stream.marker); older PCs only
+    // mark the recording.
+    final canMark = connected && (m.recording || (m.live && m.features.contains('stream.marker')));
+    return [
+      Section(
+        child: DiscRow(
+          children: [
+            // the main app's header bubbles, phone sized: fixed words; only the colour says it's on (pink ring and
+            // waves while live, red dot and ring while recording, amber bars while paused)
+            ActionDisc.pearl(
+              key: const Key('discLive'),
+              icon: Icons.sensors_rounded,
+              label: 'Live',
+              iconColor: m.live ? Canopy.live : Canopy.pearlText,
+              on: m.live,
+              onTap: ready ? _streamButton : null,
+            ),
+            ActionDisc.pearl(
+              key: const Key('discRecord'),
+              icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
+              label: m.recordPaused ? 'Paused' : 'Record',
+              iconColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
+              on: m.recording,
+              onTap: ready ? _recordButton : null,
+            ),
+            ActionDisc(
+              key: const Key('discClip'),
               icon: Icons.content_cut_rounded,
               label: 'Clip',
-              onTap: connected
-                  ? () => m.client.ask('clip.save').then((r) {
-                      _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
-                    }, onError: (Object e) => _say('$e'))
-                  : null,
+              color: Canopy.clip.fill,
+              onTap: connected ? _clip : null,
             ),
-          ),
-          SizedBox(width: 9),
-          Expanded(
-            // Mark: a Twitch stream marker and a recording chapter in one tap (Root PR 1636,
-            // stream.marker); older PCs only mark the recording. Neutral like other actions.
-            child: CanopyButton(
+            ActionDisc.pearl(
+              key: const Key('discMark'),
               icon: Icons.flag_rounded,
               label: 'Mark',
-              onTap: connected && (m.recording || (m.live && m.features.contains('stream.marker'))) ? _mark : null,
+              onTap: canMark ? _mark : null,
             ),
-          ),
-        ],
+            ActionDisc(
+              key: const Key('openDetails'),
+              icon: Icons.info_outline_rounded,
+              label: 'Details',
+              color: Canopy.details,
+              onTap: () => _details(connected),
+            ),
+          ],
+        ),
       ),
-    ),
-    // Title, category and tags for Twitch, YouTube and Kick (user 2026-12-11: any time, not only in Go Live On
-    // Phone): through the PC's own sign-ins when it can (Linden: details.*), else the phone's own Places sign-ins.
-    SizedBox(height: gap),
-    CanopyButton(
-      key: const Key('openDetails'),
-      icon: Icons.edit_rounded,
-      label: 'Stream Details',
-      onTap: () {
-        final viaPc = connected && m.features.contains('details.edit');
-        PhoneLog.add('details: opened (${viaPc ? 'through the PC' : "with the phone's sign-ins"})');
-        showDetailsSheet(context, viaPc ? m.client.ask : PhoneDetails(goSetup).ask);
-      },
-    ),
-  ];
+      SizedBox(height: gap),
+      _health(),
+      SizedBox(height: gap),
+      _blooms(connected),
+      SizedBox(height: gap),
+      MyButtons(model: m),
+    ];
+  }
 
+  /// Health in one line: each place's logo with its state dot, then dropped frames (or Not Live).
   Widget _health() {
     final places = m.health.places;
-    Widget row(String left, String right, {Color? color}) => Padding(
-      padding: EdgeInsets.symmetric(vertical: 2),
+    final dropped = m.health.droppedPercent;
+    final words = TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.text);
+    return Section(
       child: Row(
+        key: const Key('healthLine'),
         children: [
           Expanded(
-            child: Text(
-              left,
-              style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w700),
+            child: !m.live || places.isEmpty
+                ? Row(
+                    children: [
+                      Icon(Icons.sensors_off_rounded, size: 20, color: Canopy.muted),
+                      SizedBox(width: 8),
+                      Text('Not Live', style: words),
+                    ],
+                  )
+                : Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: [for (final p in places) _PlaceState(place: p, word: _stateWord('${p['state']}'))],
+                  ),
+          ),
+          if (m.live) ...[
+            SizedBox(width: 8),
+            Icon(Icons.speed_rounded, size: 20, color: dropped >= 1 ? Canopy.warn : Canopy.muted),
+            SizedBox(width: 4),
+            Text(
+              '${dropped.toStringAsFixed(1)}% dropped',
+              style: words.copyWith(color: dropped >= 1 ? Canopy.warn : Canopy.bright),
             ),
-          ),
-          Text(
-            right,
-            style: TextStyle(color: color ?? Canopy.bright, fontWeight: FontWeight.w800, fontSize: 16),
-          ),
-        ],
-      ),
-    );
-    if (!m.live) {
-      return Section(
-        title: 'Health',
-        child: row('Stream', 'Not Live', color: Canopy.text),
-      );
-    }
-    final dropped = m.health.droppedPercent;
-    return Section(
-      title: 'Health',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Each place: its official logo with a state dot (green live, amber otherwise), like V1's chat bar.
-          Wrap(
-            spacing: 14,
-            runSpacing: 8,
-            children: [for (final p in places) _PlaceState(place: p, word: _stateWord('${p['state']}'))],
-          ),
-          SizedBox(height: 8),
-          row('Dropped Frames', '${dropped.toStringAsFixed(1)}%', color: dropped >= 1 ? Canopy.warn : Canopy.bright),
+          ],
         ],
       ),
     );
@@ -290,13 +288,26 @@ class _LiveTabState extends State<LiveTab> {
     final shown = m.blooms.where((b) => shape == 'both' || b.shapes.contains(shape)).toList();
     return Section(
       title: 'Blooms',
+      actions: [
+        if (hasBoth)
+          SizedBox(
+            width: 144,
+            child: IconPick<String>(
+              key: const Key('shapePick'),
+              words: false,
+              items: const [
+                ('both', Icons.dashboard_rounded, 'Both'),
+                ('horizontal', Icons.crop_landscape_rounded, 'Horizontal'),
+                ('vertical', Icons.crop_portrait_rounded, 'Vertical'),
+              ],
+              value: shape,
+              onPick: (s) => setState(() => shape = s),
+            ),
+          ),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (hasBoth) ...[
-            _ShapePicker(value: shape, onChanged: (s) => setState(() => shape = s)),
-            SizedBox(height: 12),
-          ],
           if (shown.isEmpty)
             Text('No blooms yet.', style: TextStyle(color: Canopy.muted))
           else
@@ -325,61 +336,6 @@ class _LiveTabState extends State<LiveTab> {
                     onTap: connected ? () => _run('bloom.show', data: {'bloom': b.id, 'shape': shape}) : null,
                   ),
               ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ShapePicker extends StatelessWidget {
-  const _ShapePicker({required this.value, required this.onChanged});
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    const options = [('both', 'Both'), ('horizontal', 'Horizontal'), ('vertical', 'Vertical')];
-    return Container(
-      padding: EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Canopy.chrome,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
-      child: Row(
-        children: [
-          for (final (id, label) in options)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: value == id,
-                child: GestureDetector(
-                  onTap: () => onChanged(id),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(vertical: 7),
-                    decoration: BoxDecoration(
-                      color: value == id ? Canopy.pick : Colors.transparent,
-                      borderRadius: BorderRadius.circular(9),
-                      border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
-                    ),
-                    // one line: shrinks a little on the smallest phones with bigger text instead of "Horizont / al"
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14.5,
-                          color: value == id ? Canopy.pickText : Canopy.bright,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             ),
         ],
       ),
@@ -506,56 +462,6 @@ class _Badge extends StatelessWidget {
         softWrap: false,
         overflow: TextOverflow.fade,
         style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: ink),
-      ),
-    );
-  }
-}
-
-/// Go Live / Record: a pearl button in both looks with a dark icon over its fixed label. While on, the icon and
-/// edge take the on colour (pink for live, red for recording) and the label stays.
-class _OnAirButton extends StatelessWidget {
-  const _OnAirButton({
-    required this.label,
-    required this.icon,
-    required this.on,
-    required this.onColor,
-    required this.onTap,
-  });
-  final String label;
-  final IconData icon;
-  final bool on;
-  final Color onColor;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: onTap == null ? 0.55 : 1,
-      child: Material(
-        color: Canopy.pearl,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: on ? onColor : Canopy.buttonEdge, width: on ? 3 : 1.5),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 30, color: on ? onColor : Canopy.pearlText),
-                SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.pearlText),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

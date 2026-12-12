@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
+import 'package:sprigcast_companion/ui/action_disc.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fake_sprigcast.dart';
@@ -70,6 +71,9 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    // the network test sits behind the violet Quality tile (user 2026-12-12 overhaul: one-page setup)
+    await tester.tap(find.byKey(const Key('goQuality')));
     await tester.pumpAndSettle();
     expect(find.text('Mobile Data'), findsOneWidget);
     expect(find.text('12.0 Mbps up'), findsOneWidget);
@@ -298,10 +302,13 @@ void main() {
                       children: [
                         ListenableBuilder(
                           listenable: s!,
-                          builder: (context, _) => GoPick(
-                            options: const [('pc', 'With My PC'), ('phone', 'Phone Only')],
+                          builder: (context, _) => IconPick<String>(
+                            items: const [
+                              ('pc', Icons.desktop_windows_rounded, 'My PC'),
+                              ('phone', Icons.smartphone_rounded, 'This Phone'),
+                            ],
                             value: s.mode,
-                            onChanged: s.setMode,
+                            onPick: s.setMode,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -316,8 +323,9 @@ void main() {
         );
         await tester.pump();
         expect(find.text('Both'), findsOneWidget);
-        expect(find.text('Add Key'), findsNWidgets(2));
-        expect(find.text('4,500 kbps · Needs 6 Mbps Upload'), findsOneWidget);
+        expect(find.byKey(const Key('add-youtube')), findsOneWidget);
+        expect(find.byKey(const Key('add-kick')), findsOneWidget);
+        expect(find.text('720p · 60 fps · 4.5 Mbps'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golsetup');
 
@@ -328,7 +336,7 @@ void main() {
         expect(s.source, 'both');
         await shot(tester, 'golboth');
         await tester.tap(find.byKey(const Key('source-camera')));
-        await tester.pump(); // Camera adds the Stand By card above Next
+        await tester.pump(); // Camera adds the Stand By card in the Quality sheet
 
         await tester.ensureVisible(find.byKey(const Key('goNext')));
         await tester.pump();
@@ -346,7 +354,13 @@ void main() {
         await tester.tap(find.byKey(const Key('saveKey')));
         await tester.pumpAndSettle();
         expect(s.picked.map((p) => p.id), ['twitch', 'youtube']);
+        // the Quality sheet: the upload two places need
+        await tester.ensureVisible(find.byKey(const Key('goQuality')));
+        await tester.tap(find.byKey(const Key('goQuality')));
+        await tester.pumpAndSettle();
         expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golquality');
       });
 
       testWidgets('keys from my PC, $name', (tester) async {

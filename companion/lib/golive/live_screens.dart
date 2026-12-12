@@ -13,6 +13,7 @@ import '../api/model.dart';
 import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/chat_tab.dart' show PlatformMark;
 import '../ui/menu_sheet.dart';
+import '../ui/action_disc.dart' show raisedFill;
 import '../ui/theme.dart';
 import '../ui/tip.dart';
 import 'net_check.dart';
@@ -27,7 +28,7 @@ import 'setup.dart';
 
 const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
 
-/// The bar at the top of a Go Live page: the logo, the page name and the Tip heart (Petal: same as the tabs').
+/// The bar at the top of a Go Live page: the logo, the page name and the violet menu (the Tip heart without a PC).
 /// Forget this PC (the menu's red Forget), set by Home so the Go Live pages' menus can do it too.
 VoidCallback? goForget;
 
@@ -62,7 +63,8 @@ class GoHeader extends StatelessWidget {
               ),
             ),
           ),
-          const TipButton(),
+          // the Tip heart is in the menu (overhaul); a phone with no PC linked has no menu, so it stays up here
+          if (model == null) const TipButton(),
           if (model != null)
             IconButton(
               tooltip: 'Menu',
@@ -764,7 +766,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                   padding: EdgeInsets.all(sideways ? 8 : 10),
                   child: Stack(
                     children: [
-                      Positioned(left: 0, top: 0, right: sideways ? 90 : 70, child: _top()),
+                      Positioned(left: 0, top: 0, right: sideways ? 90 : 0, child: _top()),
                       // the phone still shows the camera while paused; only the stream gets the Stand By card
                       if (cameraPaused)
                         Positioned.fill(
@@ -782,17 +784,17 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                             ),
                           ),
                         ),
-                      Positioned(
-                        right: 0,
-                        top: sideways ? 0 : 54,
-                        bottom: sideways ? 0 : 150,
-                        child: _buttons(sideways),
-                      ),
+                      // upright (user 2026-12-12 overhaul): one row of round buttons above Hold To End; sideways:
+                      // a column down the right, so the picture keeps its width
+                      if (sideways)
+                        Positioned(right: 0, top: 0, bottom: 0, child: _buttons(sideways))
+                      else
+                        Positioned(left: 0, right: 0, bottom: 66, child: _buttons(sideways)),
                       if (chatOn && _hasChat)
                         Positioned(
                           left: 0,
-                          right: sideways ? 380 : 76,
-                          bottom: sideways ? 8 : 74,
+                          right: sideways ? 380 : 0,
+                          bottom: sideways ? 8 : 160,
                           child: _chat(sideways),
                         ),
                       Positioned(
@@ -1080,7 +1082,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       _LiveButton(
         key: const Key('liveMic'),
         label: live.muted ? 'Muted' : 'Mic',
-        icon: live.muted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
+        icon: live.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
         fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
         ink: live.muted ? Colors.white : Canopy.save.edge,
         onTap: () => live.setMuted(!live.muted),
@@ -1103,10 +1105,11 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       if (camera && live.source != 'both')
         _LiveButton(
           key: const Key('liveCamera'),
-          label: cameraPaused ? 'Paused' : 'Camera',
-          icon: cameraPaused ? Icons.videocam_off_outlined : Icons.videocam_outlined,
-          fill: cameraPaused ? Canopy.button : Canopy.camera,
-          ink: cameraPaused ? Canopy.bright : Colors.white,
+          // Stand By (amber): the stream shows the Stand By card; tap again to come back (green)
+          label: cameraPaused ? 'Resume' : 'Stand By',
+          icon: cameraPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          fill: cameraPaused ? Canopy.save.fill : Canopy.standBy,
+          ink: cameraPaused ? Canopy.save.ink : Colors.white,
           onTap: () {
             setState(() => cameraPaused = !cameraPaused);
             live.tell(cameraPaused ? 'Camera Paused' : 'Camera On');
@@ -1119,9 +1122,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           key: const Key('liveFlip'),
           // Two Cameras: the bubble's camera and the big one change places
           label: live.source == 'cameras' ? 'Swap' : 'Flip',
-          icon: Icons.cameraswitch_outlined,
-          fill: Canopy.button,
-          ink: Canopy.bright,
+          icon: Icons.cameraswitch_rounded,
+          fill: Canopy.camera,
+          ink: Colors.white,
           onTap: live.flip,
           small: sideways,
         ),
@@ -1129,7 +1132,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
         _LiveButton(
           key: const Key('liveChat'),
           label: 'Chat',
-          icon: Icons.chat_bubble_outline_rounded,
+          icon: chatOn ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
           fill: chatOn ? Canopy.chat.fill : Canopy.button,
           ink: chatOn ? Canopy.chat.ink : Canopy.bright,
           onTap: () {
@@ -1139,6 +1142,13 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           small: sideways,
         ),
     ];
+    if (!sideways) {
+      return Row(
+        key: const Key('liveButtonRow'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (final i in items) Expanded(child: Center(child: i))],
+      );
+    }
     return SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, children: items),
     );
@@ -1336,9 +1346,10 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
 /// column of buttons, the chat glance and Hold to End. The first is the start spot (top-left, Petal golbothlive).
 List<Offset> bubbleCorners(Size box, {required bool sideways, required bool chat}) {
   final half = 0.30 * (box.width < box.height ? box.width : box.height) / 2; // LiveGl bubbleSize 0.30 of the short side
-  final left = 12 + half, right = box.width - (sideways ? 100 : 80) - half;
+  // upright: the buttons are a row above Hold To End, so the right side is clear and the bottom sits higher
+  final left = 12 + half, right = box.width - (sideways ? 100 : 12) - half;
   final top = (sideways ? 56 : (box.width < 360 ? 100 : 64)) + half; // small phones: the chips take 2 rows
-  final bottom = box.height - (sideways ? 76 : (chat ? 230 : 84)) - half;
+  final bottom = box.height - (sideways ? 76 : (chat ? 310 : 160)) - half;
   Offset at(double x, double y) => Offset(x / box.width, y / box.height);
   return [at(left, top), at(right, top), at(left, bottom), at(right, bottom)];
 }
@@ -1389,7 +1400,7 @@ class _LiveButtonState extends State<_LiveButton> {
 
   @override
   Widget build(BuildContext context) {
-    final size = widget.small ? 40.0 : 46.0;
+    final size = widget.small ? 40.0 : 52.0;
     final fill = down ? Color.lerp(widget.fill, Colors.black, 0.25)! : widget.fill;
     return Padding(
       padding: EdgeInsets.only(bottom: widget.small ? 6 : 10),
@@ -1406,7 +1417,7 @@ class _LiveButtonState extends State<_LiveButton> {
             widget.onTap();
           },
           child: SizedBox(
-            width: 64,
+            width: 76,
             child: Column(
               children: [
                 _ring(
@@ -1420,22 +1431,26 @@ class _LiveButtonState extends State<_LiveButton> {
                       width: size,
                       height: size,
                       decoration: BoxDecoration(
-                        color: fill,
+                        gradient: raisedFill(fill),
                         shape: BoxShape.circle,
                         border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
+                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 2))],
                       ),
                       child: Icon(widget.icon, size: size * 0.5, color: widget.ink),
                     ),
                   ),
                 ),
                 if (!widget.small) ...[
-                  SizedBox(height: 3),
+                  SizedBox(height: 5),
                   Text(
                     widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
-                      fontSize: 12,
+                      fontSize: 13,
                       shadows: [Shadow(color: Colors.black, blurRadius: 4)],
                     ),
                   ),

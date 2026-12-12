@@ -25,6 +25,7 @@ class ActionDisc extends StatelessWidget {
     this.iconColor,
     this.size = 58,
     this.on = false,
+    this.picked = false,
     this.showLabel = true,
     this.labelColor,
   });
@@ -38,6 +39,7 @@ class ActionDisc extends StatelessWidget {
     this.iconColor = Canopy.pearlText,
     this.size = 58,
     this.on = false,
+    this.picked = false,
     this.showLabel = true,
     this.labelColor,
   }) : color = Canopy.pearl;
@@ -51,6 +53,9 @@ class ActionDisc extends StatelessWidget {
 
   /// On air / switched on: a pink ring (only On Air is pink).
   final bool on;
+
+  /// Picked from a set (what the stream shows): the silver "where you are" ring, never pink.
+  final bool picked;
   final bool showLabel;
 
   /// Words under the disc (white over a camera picture; else the look's text colour).
@@ -66,7 +71,14 @@ class ActionDisc extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: raisedFill(color),
-        border: Border.all(color: on ? Canopy.live : Color.lerp(color, Colors.black, 0.32)!, width: on ? 3 : 1.5),
+        border: Border.all(
+          color: on
+              ? Canopy.live
+              : picked
+              ? Canopy.pickRing
+              : Color.lerp(color, Colors.black, 0.32)!,
+          width: on || picked ? 3.5 : 1.5,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: Canopy.dark ? 0.45 : 0.22),
@@ -79,6 +91,7 @@ class ActionDisc extends StatelessWidget {
     );
     return Semantics(
       button: true,
+      selected: picked,
       enabled: !off,
       label: label,
       excludeSemantics: true,
