@@ -19,6 +19,10 @@ from dataclasses import dataclass
 
 WINDOW_S = 10  # seconds the word is judged over
 CLEAR_S = 5  # seconds in a row that must be fine before Struggling lets go
+# The first seconds after start-up or a wake: the drawing alone says Busy at most. The Mac said "Struggling (drawing
+# 49 of 60 frames a second)" 37 times, 33 just after a wake and 4 at start (Maple, build 9, 2026-12-12).
+SETTLE_S = 8.0
+WAKE_GAP_S = 5.0  # no second fed this long: the computer slept (or the app stood still)
 LEAST_S = 3  # seconds needed before the drawing alone can say Struggling (a start-up second never does)
 
 SLOW, VERY_SLOW = 0.95, 0.85  # frames drawn a second, as a share of the canvas's rate: Busy, Struggling
@@ -59,7 +63,7 @@ class Second:
 
 
 def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
-           struggling: bool = False) -> tuple[int, str]:
+           struggling: bool = False, settling: bool = False) -> tuple[int, str]:
     """(0 fine, 1 busy, 2 struggling) and the cause, for these seconds taken together."""
     target = max(1.0, seconds[-1].target)
     due = sum(max(1.0, s.target) for s in seconds)
@@ -107,7 +111,8 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
     # While live or recording, only what viewers or the file lose says Struggling (user 2026-12-03, accurate
     # information): the drawing alone is Busy at most. Mikedog151's build 39 said Struggling with 0 of 46,525 stream
     # frames dropped, from late-drawn frames.
-    worst_drawing = 1 if any(s.live or s.recording for s in seconds) else 2
+    # Settling (the first SETTLE_S after start or a wake): the drawing alone is Busy at most too.
+    worst_drawing = 1 if settling or any(s.live or s.recording for s in seconds) else 2
     if fps < target * (VERY_SLOW_CLEAR if struggling else VERY_SLOW) and enough:
         causes.append((worst_drawing, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     elif fps < target * (SLOW_CLEAR if holding else SLOW):
@@ -122,8 +127,9 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
         # 2026-12-05); the user wants the cause named accurately.
         used = [s.gpu for s in seconds if s.gpu is not None]
         if used and render <= budget * HEAVY_CLEAR and max(used) < LIGHT_GPU:
-            causes.append((1, f"{late} frames waited on the graphics card in the last {span}; it's only "
-                              f"{max(used):.0f}% used, so another app's work may be going first"))
+            # What was measured, not a guess at whose work went first (said ~200 times on the Mac; Maple, build 9)
+            causes.append((1, f"{late} frames waited on the graphics card in the last {span}, while it was only "
+                              f"{max(used):.0f}% used"))
         else:
             causes.append((1, f"{late} frames drawn late in the last {span}"))
     if render > budget * (HEAVY_CLEAR if holding else HEAVY):
@@ -139,10 +145,16 @@ class HealthJudge:
 
     WORDS = ("Smooth", "Busy", "Struggling")
 
-    def __init__(self) -> None:
+    def __init__(self, clock=None, settle_s: float = SETTLE_S) -> None:
+        import time
+
+        self.clock = clock or time.monotonic
         self.seconds: deque[Second] = deque(maxlen=WINDOW_S)
         self.word = "Smooth"
         self.cause = ""
+        self._fed = self.clock()
+        self.settle_s = settle_s
+        self._settle_until = self._fed + settle_s
 
     def drawing(self) -> tuple[float, float] | None:
         """(frames drawn a second, ms a frame takes) averaged over the window, or None before LEAST_S seconds. The
@@ -153,14 +165,21 @@ class HealthJudge:
         return (sum(s.fps for s in seconds) / len(seconds), sum(s.render_ms for s in seconds) / len(seconds))
 
     def feed(self, second: Second) -> tuple[str, str]:
+        now = self.clock()
+        if now - self._fed > WAKE_GAP_S:  # asleep, or the app stood still: start the window over and settle
+            self.seconds.clear()
+            self.word, self.cause = "Smooth", ""  # judged anew: a word from before the sleep no longer holds
+            self._settle_until = now + self.settle_s
+        self._fed = now
+        settling = now < self._settle_until
         self.seconds.append(second)
-        level, cause = _level(list(self.seconds))
+        level, cause = _level(list(self.seconds), settling=settling)
         if self.word == "Busy" and level == 0:
             held, why = _level(list(self.seconds), holding=True)
             if held:
                 return self.word, why  # still more than a hitch: Busy holds, with today's why
         if self.word == "Struggling" and level < 2:
-            held, why = _level(list(self.seconds), struggling=True)
+            held, why = _level(list(self.seconds), struggling=True, settling=settling)
             if held == 2:
                 return self.word, why  # still drawing too few: holds until it's clearly better
             recent = list(self.seconds)[-CLEAR_S:]

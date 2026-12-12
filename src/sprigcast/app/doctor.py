@@ -550,10 +550,25 @@ def mac_card_loads(ioreg_text: str) -> list[tuple[str, int]]:
         name = block.split(None, 1)[0] if block.strip() else "?"
         found = _mac_chip_busy(block)
         if found:
-            out.append((name.removesuffix("Accelerator") or name, min(100, max(found))))
+            out.append((_mac_chip_name(name.removesuffix("Accelerator") or name), min(100, max(found))))
     if not out:  # not ioreg's tree shape: just the figures
         out = [("graphics", min(100, v)) for v in _mac_chip_busy(ioreg_text)]
-    return out
+    # One chip can have more than one accelerator: the AMD card was listed twice under its driver's name, "by card:
+    # AMDRadeonX4000_AMDBaffinGraphics 81%, AMDRadeonX4000_AMDBaffinGraphics 100%, Intel 0%" (Maple, build 9).
+    merged: dict[str, int] = {}
+    for chip, pct in out:
+        merged[chip] = max(pct, merged.get(chip, 0))
+    return list(merged.items())
+
+
+def _mac_chip_name(driver: str) -> str:
+    """A graphics chip's plain name from its driver's ("AMDRadeonX4000_AMDBaffinGraphics" -> "AMD Radeon")."""
+    low = driver.lower()
+    for key, plain in (("amd", "AMD Radeon"), ("intel", "Intel"), ("nvidia", "NVIDIA"), ("agx", "Apple"),
+                       ("apple", "Apple")):
+        if low.startswith(key) or f"_{key}" in low:
+            return plain
+    return driver
 
 
 def linux_gpu_load(drm: Path = Path("/sys/class/drm")) -> float | None:
