@@ -7,7 +7,9 @@ Each driver's inputs are offered as microphones, one by one and in pairs ("ASIO:
 a source saves; :func:`engine_device` turns it into the engine's "asio" device text.
 
 ASIO usually lets one app at a time use an interface, so drivers are only opened to read their channel names
-(once per driver, kept for the session) and while something plays or records through them.
+and while something plays or records through them. The names are kept between runs (settings "asio/channels"),
+so a driver is opened for them once, not at every start: some drivers take the computer's own sound devices
+over while open (Realtek ASIO: "Speakers (UG-08S) went away, retrying" at 9 of 10 starts on the PC, build 9).
 Off: SPRIGCAST_NO_ASIO=1 lists none.
 """
 
@@ -29,6 +31,43 @@ RETRY_S = 60.0  # a driver that wouldn't open (another app holds it) is asked ag
 _lock = threading.Lock()
 _channels: dict[str, tuple[list[str], list[str]]] = {}
 _failed: dict[str, float] = {}
+_loaded = False  # the names kept from earlier runs read in
+SETTING = "asio/channels"
+
+
+def _read_saved() -> dict[str, tuple[list[str], list[str]]]:
+    """Channel names kept from earlier runs, by driver."""
+    import json
+
+    from PySide6.QtCore import QSettings
+
+    try:
+        raw = json.loads(str(QSettings().value(SETTING, "") or "{}"))
+        return {str(k): ([str(n) for n in v[0]], [str(n) for n in v[1]]) for k, v in raw.items()}
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return {}
+
+
+def _write_saved(channels: dict[str, tuple[list[str], list[str]]]) -> None:
+    import json
+
+    from PySide6.QtCore import QSettings
+
+    QSettings().setValue(SETTING, json.dumps({k: [list(v[0]), list(v[1])] for k, v in channels.items()}))
+
+
+def forget_kept(driver: str | None = None) -> None:
+    """Read a driver's channel names afresh next time (all drivers' with None): its interface changed."""
+    with _lock:
+        if driver is None:
+            _channels.clear()
+        else:
+            _channels.pop(driver, None)
+        kept = dict(_channels)
+    try:
+        _write_saved(kept)
+    except Exception:  # noqa: BLE001 (no settings: kept for this run only)
+        log.debug("ASIO: channel names not saved", exc_info=True)
 
 
 def available() -> bool:
@@ -51,7 +90,15 @@ def engine_device(label: str) -> str:
 
 
 def _driver_channels(driver: str) -> tuple[list[str], list[str]] | None:
+    global _loaded
     with _lock:
+        if not _loaded:
+            _loaded = True
+            try:
+                for name, found in _read_saved().items():
+                    _channels.setdefault(name, found)
+            except Exception:  # noqa: BLE001 (no settings: read from the drivers)
+                log.debug("ASIO: kept channel names not read", exc_info=True)
         if driver in _channels:
             return _channels[driver]
         if time.monotonic() - _failed.get(driver, -1e9) < RETRY_S:
@@ -67,7 +114,12 @@ def _driver_channels(driver: str) -> tuple[list[str], list[str]] | None:
         return None
     with _lock:
         _channels[driver] = found
-    log.info("ASIO %s: %d inputs, %d outputs", driver, len(found[0]), len(found[1]))
+        kept = dict(_channels)
+    try:
+        _write_saved(kept)
+    except Exception:  # noqa: BLE001 (no settings: kept for this run only)
+        log.debug("ASIO: channel names not saved", exc_info=True)
+    log.info("ASIO %s: %d inputs, %d outputs (names kept for later runs)", driver, len(found[0]), len(found[1]))
     return found
 
 

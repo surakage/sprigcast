@@ -553,6 +553,21 @@ class _FitScroll(QScrollArea):
         return QSize(self.widget().minimumSizeHint().width(), 160)
 
 
+def _stay_menu(parent: QWidget):
+    """A V1 menu whose ticks don't close it: pick several blooms in one go."""
+    from sprigcast.app.menu_look import V1Menu
+
+    class _Stays(V1Menu):
+        def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+            action = self.activeAction()
+            if action is not None and action.isCheckable() and action.isEnabled():
+                action.trigger()  # ticks it; the menu stays open for the next one
+                return
+            super().mouseReleaseEvent(event)
+
+    return _Stays("", parent)
+
+
 class RewardsWindow(CardDialog):
     """Tools → Rewards."""
 
@@ -781,6 +796,26 @@ class RewardsWindow(CardDialog):
         for switch in made:
             switch.toggled.connect(self._changed)
         fields.addLayout(grid)
+        # (user 2026-12-12 "turns off rewards in certain scenes and show them in the ones you want in the rewards
+        # area") Show In: the blooms this reward is on in; off, hidden from viewers, in every other bloom
+        blooms_row = QHBoxLayout()
+        blooms_row.setSpacing(10)
+        blooms_row.addWidget(field_label("Show In"))
+        self.blooms_button = QPushButton(tt("Every Bloom"))
+        self.blooms_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
+        self.blooms_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.blooms_button.setAutoDefault(False)
+        self.blooms_menu = _stay_menu(self)
+        self.blooms_menu.aboutToShow.connect(self._fill_blooms_menu)
+        self.blooms_button.setMenu(self.blooms_menu)
+        blooms_row.addWidget(self.blooms_button)
+        blooms_row.addStretch(1)
+        fields.addLayout(blooms_row)
+        self.blooms_note = QLabel()
+        self.blooms_note.setWordWrap(True)
+        self.blooms_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
+        self.blooms_note.hide()
+        fields.addWidget(self.blooms_note)
         self.limits = QWidget()
         self.limits.setStyleSheet("background: transparent;")
         # (Dew's sweep 26) Twitch's Limits keep their room on the other places, so the window keeps one height
@@ -1032,7 +1067,7 @@ class RewardsWindow(CardDialog):
                 self._list_at = None
 
         put_back(False)
-        QTimer.singleShot(0, lambda: put_back(True))
+        QTimer.singleShot(0, self, lambda: put_back(True))  # (with the window: closed first, it never fires)
 
     def _add_folder(self, name: str, inside: list[rewards.Reward], own: bool) -> None:
         open_ = name not in self.folders.shut
@@ -1137,9 +1172,92 @@ class RewardsWindow(CardDialog):
                 number.setValue(value if value > 0 else (60 if key == "cooldown_s" else 1))
             self.delete_button.setVisible(reward.ours and bool(reward.id))
             self.save_button.setVisible(reward.ours)
+            self._show_blooms(reward)
         finally:
             self._filling = False
         self._changed()
+
+    # Show In ----------------------------------------------------------------------------------------------
+
+    def _bloom_names(self) -> list[str]:
+        """The garden's blooms, by name, in list order (a linked twin once: it switches with its partner)."""
+        col = getattr(self.parent(), "collection", None)
+        if col is None:
+            return []
+        seen, out = set(), []
+        for bloom in col.bloom_choices():
+            if bloom.name not in seen:
+                seen.add(bloom.name)
+                out.append(bloom.name)
+        return out
+
+    def _show_blooms(self, reward: rewards.Reward) -> None:
+        """The Show In pill's words and whether it can be used for this reward."""
+        from sprigcast import community, reward_blooms
+
+        names = reward_blooms.blooms_of(reward.platform, reward.id)
+        managed = community.managed_by_plugin(reward.platform, reward.id)
+        self.blooms_button.setEnabled(reward.ours and bool(reward.id) and not managed)
+        if not names or managed:
+            words = tt("Every Bloom")
+        elif len(names) == 1:
+            words = names[0]
+        else:
+            words = tr("{count} Blooms", count=len(names))
+        self.blooms_button.setText(QFontMetrics(self.blooms_button.font()).elidedText(
+            words, Qt.TextElideMode.ElideRight, 220))
+        self.blooms_button.setToolTip(", ".join(names) if names and not managed else "")
+        if managed:
+            note = tr("Its plugin turns this reward on and off itself.")
+        elif reward.ours and not reward.id:
+            note = tr("Apply first, then pick the blooms it shows in.")
+        elif names:
+            note = tr("On while one of these blooms is on air, hidden in the rest.")
+        else:
+            note = ""
+        self.blooms_note.setText(note)
+        self.blooms_note.setVisible(bool(note))
+
+    def _fill_blooms_menu(self) -> None:
+        """The garden's blooms with ticks; a click ticks or unticks and the menu stays open. Saved at once."""
+        from sprigcast import reward_blooms
+
+        menu = self.blooms_menu
+        menu.clear()
+        reward = self.picked
+        if reward is None or not reward.id:
+            return
+        picked = set(reward_blooms.blooms_of(reward.platform, reward.id))
+        names = self._bloom_names()
+        gone = sorted(picked - set(names), key=str.lower)  # picked in another garden, or renamed since
+        every = menu.addAction(tt("Every Bloom"))
+        every.setCheckable(True)
+        every.setChecked(not picked)
+        every.setToolTip(tr("Always on, whatever bloom is on air"))
+        menu.addSeparator()
+        actions = {}
+        for name in names + gone:
+            action = menu.addAction(name if name in names else tr("{name} (not in this garden)", name=name))
+            action.setCheckable(True)
+            action.setChecked(name in picked)
+            actions[name] = action
+
+        def save() -> None:
+            chosen = [n for n, a in actions.items() if a.isChecked()]
+            every.setChecked(not chosen)
+            reward_blooms.set_blooms(reward.platform, reward.id, chosen)
+            self._show_blooms(reward)
+            self._say(tr("“{name}” now shows in {where}.", name=reward.title,
+                         where=", ".join(chosen) if chosen else tr("every bloom")))
+
+        def all_blooms() -> None:
+            for action in actions.values():
+                action.setChecked(False)
+            save()
+
+        every.triggered.connect(all_blooms)
+        for action in actions.values():
+            action.triggered.connect(save)
 
     # Editing ----------------------------------------------------------------------------------------------
 
@@ -1229,6 +1347,9 @@ class RewardsWindow(CardDialog):
                 self._say(_words(error), warn=True)
                 return
             self.lists[reward.platform] = [r for r in self.lists.get(reward.platform, []) if r.id != reward.id]
+            from sprigcast import reward_blooms
+
+            reward_blooms.forget(reward.platform, reward.id)
             self._say(tr("Deleted “{name}”.", name=reward.title))
             self.picked = None
             if reward.platform == self.place:

@@ -235,7 +235,13 @@ class StyleExtras:
         self.picker.clear()
         self.looks = every_look()
         # (user 2026-12-09 "the looks dropdown organize them by category") a heading above each group
+        # a plugin's `unlooks`: looks that make no sense on its card (Punishments' words with Just Numbers, user
+        # 2026-12-12 "make sure the entire plugin is up to standard")
+        skip = set(getattr(getattr(self.form, "_cls", None), "unlooks", None) or ())
         for group, names in style.LOOK_GROUPS.items():
+            names = [n for n in names if n not in skip]
+            if not names:
+                continue
             self._heading(tr(group))
             for name in names:
                 self.picker.addItem(tr(name), name)

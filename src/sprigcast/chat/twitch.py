@@ -211,11 +211,12 @@ class TwitchChat(QObject):
         if not self._wanted:
             return
         self.status.emit("connecting")
-        self.socket = QWebSocket()
-        self.socket.connected.connect(self._on_connected)
-        self.socket.disconnected.connect(lambda: self._dropped("disconnected"))
-        self.socket.textMessageReceived.connect(self._on_text)
-        self.socket.open(QUrl(URL))
+        self.socket = socket = QWebSocket()
+        socket.connected.connect(self._on_connected)
+        # Only the link open now: an old one's late "disconnected" closed the new link too
+        socket.disconnected.connect(lambda s=socket: self._dropped("disconnected") if s is self.socket else None)
+        socket.textMessageReceived.connect(self._on_text)
+        socket.open(QUrl(URL))
 
     def _on_connected(self) -> None:
         nick = f"justinfan{random.randint(10000, 99999)}"
@@ -272,3 +273,40 @@ class TwitchChat(QObject):
             message = message_from_line(line)
             if message is not None:
                 self.message.emit(message)
+
+
+# One reader per channel for plugins (Random clip player's raid clips, Break & End Guard's raid picks): each had
+# its own link to the same chat, so a wake dropped and logged every link (Maple, Mac build 9: each drop twice).
+_listening: dict[str, tuple[TwitchChat, list]] = {}
+
+
+class Listening:
+    """What listen() hands back: give it to unlisten() when done."""
+
+    def __init__(self, channel: str, slot) -> None:
+        self.channel, self.slot = channel, slot
+
+
+def listen(channel: str, slot) -> Listening:
+    """Call `slot(message)` for each message in `channel`'s chat, sharing one link with other plugins."""
+    channel = channel.lower().lstrip("#")
+    reader, slots = _listening.get(channel) or (None, [])
+    if reader is None:
+        reader = TwitchChat()
+        reader.message.connect(lambda m, c=channel: [s(m) for s in list(_listening.get(c, (None, []))[1])])
+        _listening[channel] = (reader, slots)
+        reader.start(channel)
+    slots.append(slot)
+    return Listening(channel, slot)
+
+
+def unlisten(handle: Listening | None) -> None:
+    if handle is None:
+        return
+    reader, slots = _listening.get(handle.channel) or (None, [])
+    if handle.slot in slots:
+        slots.remove(handle.slot)
+    if reader is not None and not slots:
+        reader.stop()
+        reader.deleteLater()
+        _listening.pop(handle.channel, None)

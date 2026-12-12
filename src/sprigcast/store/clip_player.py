@@ -52,7 +52,7 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 17, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 18, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
@@ -1068,15 +1068,16 @@ class RaidWatch:
             except Exception:  # noqa: BLE001
                 login = ""
         if login and login != self.login:
-            from sprigcast.chat.twitch import TwitchChat
+            from sprigcast.chat import twitch
 
-            if self.reader is None:
-                self.reader = TwitchChat()
-                self.reader.message.connect(lambda m: heard(_window_api(), m))
-            self.reader.start(login)
+            twitch.unlisten(self.reader)  # (one shared link per channel: twitch.listen)
+            self.reader = twitch.listen(login, lambda m: heard(_window_api(), m))
             self.login = login
         elif not login and self.login:
-            self.reader.stop()
+            from sprigcast.chat import twitch
+
+            twitch.unlisten(self.reader)
+            self.reader = None
             self.login = ""
 
 

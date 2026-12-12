@@ -18,8 +18,10 @@ it switches back (Switch back when done, unless you've moved on). !punish next s
 puts the one in progress back on the list, !punish clear clears the list, and anyone may type !punishments for this
 month's totals and what's owed. Most exercises per stream (5, all exercises together; 0 for no limit): more are
 refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
-The totals start again each month (Reset Each Month, on; off, they keep adding up); right-click the leaf → Reset
-This Month (or its hotkey) starts them again by hand.
+The totals start again each month (Reset Totals Each Month, on; off, they keep adding up); right-click the leaf →
+Reset This Month (or its hotkey) starts them again by hand. Its rewards show on Twitch only while the bloom on air
+holds a Punishments leaf (inside a sprig too, eye on); switch to a bloom without it and they hide. A reward with its
+own blooms picked in Tools → Rewards → Show In follows those instead.
 
 Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
 read from the Chat panel's own reader, Twitch calls on a helper thread.
@@ -52,12 +54,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 16, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 19, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A new card starts at the same base size as the others. Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
-                 "the ones it made before stay picked."}
+          "new": "A reward with its own blooms picked in Tools → Rewards → Show In follows those instead of where the "
+                 "leaf is."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -161,6 +163,33 @@ class Tracker:
 TRACK = Tracker(community.data_file("punishments.json"))
 REWARDS: dict[str, community.OwnReward] = {}  # reward title -> its reward
 _SETTINGS: dict[str, Any] = {}
+_OPEN: dict[str, bool] = {}  # reward title -> shown to viewers, as last told to Twitch
+
+
+def shows_on_air(col) -> bool:
+    """A Punishments leaf shows in a bloom on air on any canvas, inside sprigs too (its eye on all the way down)."""
+    from sprigcast.plugin_hooks import on_air_sources
+
+    ids = {s.id for s in col.sources if s.kind == KIND}
+    return bool(ids & on_air_sources(col))
+
+
+def open_rewards(api) -> None:
+    """(user 2026-12-12 "rewards should only be visible in scenes its actively in") the picked rewards show on
+    Twitch only while the bloom on air holds a Punishments leaf; any other bloom hides them (not just paused). Twitch
+    is told only when that changes: a bloom switch, or the leaf's eye."""
+    col = getattr(api, "col", None)
+    if getattr(col, "canvases", None) is None:
+        return  # no garden to look in: leave them as they are
+    want = shows_on_air(col)
+    from sprigcast import reward_blooms
+
+    for name, reward in REWARDS.items():
+        if reward_blooms.picked("twitch", reward.id):
+            continue  # its own blooms picked in Tools → Rewards → Show In: those decide, not this leaf
+        if reward.id and _OPEN.get(name) != want:
+            _OPEN[name] = want
+            reward.change(paused=False, enabled=want)
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 _API = [None]
 
@@ -296,6 +325,7 @@ def _run_effect(api, effect: Effect) -> str:
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(output_since("stream") is not None, settings)
+    open_rewards(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
@@ -400,6 +430,7 @@ def look_now(api) -> None:
     settings = community.settings_of(api, KIND, PunishmentsSource.defaults)
     _SETTINGS.clear()
     if settings is None:
+        open_rewards(api)  # its last leaf removed: its rewards hide too
         return
     _SETTINGS.update(settings)
     picked = settings.get("reward_ids")  # {effect or exercise name: the reward picked for it}; None: the ones made before
@@ -501,7 +532,11 @@ class PunishmentsSource(Source):
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
               "effect_gap": (0, 60, 1, "s"), **community.WAIT_RANGES}
-    labels = dict(community.WAIT_LABELS)
+    # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
+    # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month"}
+    placeholders = {"exercise_bloom": "Stay on the bloom you're on"}
+    unlooks = ("Just Numbers",)
     choices = {community.QUEUE_KEY: community.queue_choices}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a

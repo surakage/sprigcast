@@ -218,3 +218,37 @@ def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
     source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800"}
     pu.look_now(api)
     assert ("change_reward", ("r1", None, 800, None)) in pu.calls  # changed here: Twitch follows
+
+
+def test_rewards_show_only_while_a_bloom_on_air_holds_it(pu):
+    """(user 2026-12-12) Starting Soon without Punishments: its rewards hidden on Twitch; Gameplay, with it inside a
+    sprig: shown. Twitch is told only on a change."""
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        sources=[SourceConfig(id="pun", kind="punishments", name="Punishments"),
+                 SourceConfig(id="sprig-src", kind=PART_KIND, name="Plugins", settings={"scene": "plugins"})],
+        scenes=[Scene(id="start", name="Starting", canvas="horizontal", kind="show"),
+                Scene(id="game", name="Gameplay", canvas="horizontal", kind="show",
+                      items=[SceneItem(source="sprig-src")]),
+                Scene(id="plugins", name="Plugins", canvas="horizontal", kind="part", items=[SceneItem(source="pun")])],
+        active_scenes={"horizontal": "start"})
+    api = Api()
+    api.col = col
+
+    def told():
+        out = [c[1] for c in pu.calls if c[0] == "change_reward"]
+        pu.calls.clear()
+        return out
+
+    pu.open_rewards(api)
+    assert {(a[0], a[-1]) for a in told()} == {(t, False) for t in pu.REWARDS}  # hidden, not just paused
+    pu.open_rewards(api)
+    assert told() == []  # no change, no call
+    col.active_scenes["horizontal"] = "game"
+    pu.open_rewards(api)
+    assert {(a[0], a[-1]) for a in told()} == {(t, True) for t in pu.REWARDS}
+    col.scenes[2].items[0].visible = False  # its eye off: not active
+    pu.open_rewards(api)
+    assert {a[-1] for a in told()} == {False}

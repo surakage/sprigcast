@@ -16,6 +16,10 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication
 
+from sprigcast.core import pyside_reads
+
+pyside_reads.skip()  # before the rest is imported: one file read per module, not two
+
 from sprigcast import __version__
 from sprigcast.app.restart import relaunch, restart_command  # noqa: F401 (restart_command: tests)
 from sprigcast.core.scene import SceneCollection

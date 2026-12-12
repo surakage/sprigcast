@@ -644,21 +644,39 @@ class StreamReport:
                         + (f" (sending {stats['sending_pct']:.0f}%)" if "sending_pct" in stats else ""))
         extra = []
         if render_stats is not None:
+            # Since this stream started: the engine counts from the app's start, so the report said thousands of
+            # late ticks for a 3-minute stream (Maple, Mac build 9).
+            late = int(render_stats.dropped_ticks)
+            base = self.__dict__.setdefault("_late_base", late)
             extra.append(f"render {render_stats.fps:.0f} fps, {render_stats.render_ms:.1f} ms, "
-                         f"{render_stats.dropped_ticks} late ticks")
+                         f"{max(0, late - base)} late ticks")
         try:
             import psutil
 
             from sprigcast.app.resources import memory_text
 
             proc = self._process
+            whole = self._computer_cpu(psutil)
             extra.append(f"SprigCast {memory_text(proc)}, "
-                         f"CPU {proc.cpu_percent() / (os.cpu_count() or 1):.0f}% of the PC, "
-                         f"PC CPU {psutil.cpu_percent():.0f}%")
+                         f"CPU {proc.cpu_percent() / (os.cpu_count() or 1):.0f}% of the computer"
+                         + (f", computer CPU {whole:.0f}%" if whole is not None else ""))
         except Exception:
             pass
         if extra:
             self._write(f"{stamp}  " + "; ".join(extra))
+
+    def _computer_cpu(self, psutil) -> float | None:
+        """The whole computer's CPU use since the last line, from its own times: psutil.cpu_percent() measures from
+        whoever called it last (the meter, a second ago or less), and said "PC CPU 0%" next to "CPU 6%" for
+        SprigCast alone (Maple, Mac build 9)."""
+        now = psutil.cpu_times()
+        then, self._cpu_then = getattr(self, "_cpu_then", None), now
+        if then is None:
+            return None  # (the first line: nothing to measure from yet)
+        total = sum(now) - sum(then)
+        idle = (getattr(now, "idle", 0.0) + getattr(now, "iowait", 0.0)) - \
+            (getattr(then, "idle", 0.0) + getattr(then, "iowait", 0.0))
+        return max(0.0, min(100.0, 100.0 * (1.0 - idle / total))) if total > 0 else 0.0
 
     def finish(self, summaries: list[str]) -> None:
         self._write("")

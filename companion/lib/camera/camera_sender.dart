@@ -249,7 +249,11 @@ class CameraSender extends ChangeNotifier {
     try {
       final status = ((await _share.invokeMethod<Map>('status')) ?? const {}).cast<String, dynamic>();
       final sharing = status['sharing'] == true;
-      if (sharing) {
+      if (status['state'] == 'waiting') {
+        // SprigCast isn't showing this leaf (503, Hawthorn PR 1797): the extension waits, not a lost or ended share
+        final note = '${status['note'] ?? ''}';
+        if (state != Sending.waiting || this.note != note) await _set(Sending.waiting, note);
+      } else if (sharing) {
         _wasSharing = true;
         if (state != Sending.live) await _set(Sending.live, 'Live in SprigCast');
       } else if (status['state'] == 'ended' || _wasSharing) {
@@ -334,6 +338,9 @@ class CameraSender extends ChangeNotifier {
         await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
+      case 'waiting':
+        // SprigCast isn't showing this leaf (503): nothing is sent until it is; not a lost link
+        await _set(Sending.waiting, note);
       case 'paused':
         // the phone stopped the camera in the background; SprigCast keeps the last picture until it's back
         await _set(Sending.waiting, note.isEmpty ? 'The camera paused while the app is in the background.' : note);
@@ -411,6 +418,9 @@ class CameraSender extends ChangeNotifier {
         await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
+      case 'waiting':
+        // SprigCast isn't showing this leaf (503): nothing is sent until it is; not a lost link
+        await _set(Sending.waiting, note);
       case 'ended':
         androidDirect = false;
         _running = false;

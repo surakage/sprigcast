@@ -4662,5 +4662,17 @@
  "Under Construction": "En Construction",
  "Game Paused": "Jeu en Pause",
  "Coffee Break": "Pause Café",
- "A different card each time Stand By goes on": "Une carte différente à chaque mise en attente"
+ "A different card each time Stand By goes on": "Une carte différente à chaque mise en attente",
+ "Reset Totals Each Month": "Remettre les totaux à zéro chaque mois",
+ "Stay on the bloom you're on": "Rester sur le bloom actuel",
+ "Show In": "Afficher dans",
+ "Every Bloom": "Tous les blooms",
+ "{count} Blooms": "{count} blooms",
+ "Its plugin turns this reward on and off itself.": "Son plugin active et désactive cette récompense lui-même.",
+ "Apply first, then pick the blooms it shows in.": "Appliquez d'abord, puis choisissez les blooms où elle s'affiche.",
+ "On while one of these blooms is on air, hidden in the rest.": "Active quand un de ces blooms est à l'antenne, cachée dans les autres.",
+ "Always on, whatever bloom is on air": "Toujours active, quel que soit le bloom à l'antenne",
+ "{name} (not in this garden)": "{name} (pas dans ce garden)",
+ "“{name}” now shows in {where}.": "« {name} » s'affiche maintenant dans {where}.",
+ "every bloom": "tous les blooms"
 }

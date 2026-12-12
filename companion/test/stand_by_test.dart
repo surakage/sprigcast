@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/log.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/stand_by.dart';
@@ -102,6 +103,93 @@ void main() {
     await live.readyStandBy();
     expect(calls.map((c) => c.method), containsAllInOrder(['pause', 'standBy']));
     expect(live.cardStyle, isNot(firstStyle)); // Surprise Me: a different one next time
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
+  });
+
+  // user 2026-12-12: "when you leave pause it and show the technical difficulty" (a delivery app's receipt scan)
+  test('leaving the app shows the Technical Difficulties card; coming back resumes', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+    final s = GoSetup();
+    await s.load();
+    s.setStandBy(style: 'coffee', line: 'none');
+    final calls = <MethodCall>[];
+    final ch = const MethodChannel('sprigcast/phoneLive');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
+      calls.add(call);
+      return call.method == 'start' ? {'textureId': 7} : null;
+    });
+    final live = PhoneLive();
+    await live.start(s, upright: false);
+    await live.readyStandBy();
+    expect(live.cardStyle, 'coffee');
+    calls.clear();
+
+    // the notification shade: only "inactive", nothing happens
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await Future<void>.delayed(Duration.zero);
+    expect(live.paused, isFalse);
+
+    // left the app: a Technical Difficulties card first, then the pause
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    for (var i = 0; i < 50 && !live.paused; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(live.paused, isTrue);
+    expect(live.awayPaused, isTrue);
+    expect(
+      PhoneLive.technicalCards,
+      contains(live.cardStyle),
+      reason: PhoneLog.recent.where((l) => l.contains('go live')).join('\n'),
+    );
+    expect(calls.map((c) => c.method), containsAllInOrder(['standBy', 'pause']));
+    expect((calls.lastWhere((c) => c.method == 'pause').arguments as Map)['on'], isTrue);
+
+    // back: a short countdown (time to move a receipt out of view), then the camera
+    PhoneLive.backInSeconds = const Duration(seconds: 1);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect((live.paused, live.backIn), (true, 1));
+    for (var i = 0; i < 100 && live.paused; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect((live.paused, live.backIn), (false, 0));
+
+    // Stay Paused during the countdown keeps the card on
+    await live.appAway(true);
+    final back = live.appAway(false);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    live.stayPaused();
+    await back;
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    expect((live.paused, live.awayPaused), (true, false));
+    await live.pause(false);
+
+    // a Stand By the streamer tapped stays on when they come back
+    await live.pause(true);
+    await live.appAway(true);
+    await live.appAway(false);
+    expect(live.paused, isTrue);
+    await live.pause(false);
+
+    // iPhone: the away card goes to the phone at start too
+    GoSetup.testAndroid = false;
+    calls.clear();
+    await live.stop();
+    await live.start(s, upright: false);
+    for (var i = 0; i < 50 && !calls.any((c) => c.method == 'standByAway'); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(calls.any((c) => c.method == 'standByAway'), isTrue);
+    GoSetup.testAndroid = null;
+
+    // Screen streams show other apps on purpose: never paused
+    live.source = 'screen';
+    await live.appAway(true);
+    expect(live.paused, isFalse);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
   });
 
