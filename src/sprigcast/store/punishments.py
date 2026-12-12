@@ -18,8 +18,9 @@ it switches back (Switch back when done, unless you've moved on). !punish next s
 puts the one in progress back on the list, !punish clear clears the list, and anyone may type !punishments for this
 month's totals and what's owed. Most exercises per stream (5, all exercises together; 0 for no limit): more are
 refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
-The totals start again each month (Reset Each Month, on; off, they keep adding up); right-click the leaf → Reset
-This Month (or its hotkey) starts them again by hand.
+The totals start again each month (Reset Totals Each Month, on; off, they keep adding up); right-click the leaf →
+Reset This Month (or its hotkey) starts them again by hand. Its rewards show on Twitch only while the bloom on air
+holds a Punishments leaf (inside a sprig too, eye on); switch to a bloom without it and they hide.
 
 Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
 read from the Chat panel's own reader, Twitch calls on a helper thread.
@@ -52,11 +53,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 17, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 18, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Rows you add keep their full height, Reset Totals Each Month says what starts again, the bloom box says "
+          "new": "Its rewards show on Twitch only while a bloom on air holds it. Rows you add keep their full height, Reset Totals Each Month says what starts again, the bloom box says "
                  "what empty does, and Just Numbers is gone from Looks."}
 
 KIND = "punishments"
@@ -161,6 +162,45 @@ class Tracker:
 TRACK = Tracker(community.data_file("punishments.json"))
 REWARDS: dict[str, community.OwnReward] = {}  # reward title -> its reward
 _SETTINGS: dict[str, Any] = {}
+_OPEN: dict[str, bool] = {}  # reward title -> shown to viewers, as last told to Twitch
+
+
+def shows_on_air(col) -> bool:
+    """A Punishments leaf shows in a bloom on air on any canvas, inside sprigs too (its eye on all the way down)."""
+    configs = {s.id: s for s in col.sources}
+
+    def holds(scene, path: tuple[str, ...]) -> bool:
+        for placed in scene.items:
+            config = configs.get(placed.source)
+            if config is None or not placed.visible:
+                continue
+            if config.kind == KIND:
+                return True
+            part = col.part_of(config)
+            if part is not None and part.id not in path and len(path) < 16 \
+                    and holds(col.shape_for(part, scene.canvas), (*path, part.id)):
+                return True
+        return False
+
+    for canvas in col.canvases:
+        bloom = col.active_scene(canvas.id) if canvas.enabled else None
+        if bloom is not None and holds(bloom, (bloom.id,)):
+            return True
+    return False
+
+
+def open_rewards(api) -> None:
+    """(user 2026-12-12 "rewards should only be visible in scenes its actively in") the picked rewards show on
+    Twitch only while the bloom on air holds a Punishments leaf; any other bloom hides them (not just paused). Twitch
+    is told only when that changes: a bloom switch, or the leaf's eye."""
+    col = getattr(api, "col", None)
+    if getattr(col, "canvases", None) is None:
+        return  # no garden to look in: leave them as they are
+    want = shows_on_air(col)
+    for name, reward in REWARDS.items():
+        if reward.id and _OPEN.get(name) != want:
+            _OPEN[name] = want
+            reward.change(paused=False, enabled=want)
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 _API = [None]
 
@@ -296,6 +336,7 @@ def _run_effect(api, effect: Effect) -> str:
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(output_since("stream") is not None, settings)
+    open_rewards(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
@@ -400,6 +441,7 @@ def look_now(api) -> None:
     settings = community.settings_of(api, KIND, PunishmentsSource.defaults)
     _SETTINGS.clear()
     if settings is None:
+        open_rewards(api)  # its last leaf removed: its rewards hide too
         return
     _SETTINGS.update(settings)
     picked = settings.get("reward_ids")  # {effect or exercise name: the reward picked for it}; None: the ones made before
