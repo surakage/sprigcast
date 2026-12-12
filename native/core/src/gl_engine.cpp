@@ -1789,6 +1789,8 @@ void frame_main(sc_engine *engine) {
         int num = 60, den = 1;
         int64_t start = qpc(), n = 0;
         bool restart = true;
+        int64_t screens_looked = 0;
+        bool screens_off = false;
         while (!e.stop.load()) {
             {
                 std::lock_guard<std::mutex> lock(e.state);
@@ -1801,6 +1803,19 @@ void frame_main(sc_engine *engine) {
             }
             if (idle(e)) {
                 nap(e, qpc() + qpf() / 2);
+                restart = true;
+                continue;
+            }
+            if (qpc() >= screens_looked) {  // (power.h: a Mac's screens all asleep; asked twice a second)
+                screens_looked = qpc() + qpf() / 2;
+                const bool asleep = sc::screens_asleep();
+                if (asleep != screens_off)
+                    log_line(SC_LOG_INFO, asleep ? "engine: every screen is asleep; nothing is drawn until one wakes"
+                                                 : "engine: a screen woke; drawing again");
+                screens_off = asleep;
+            }
+            if (screens_off) {
+                nap(e, screens_looked);
                 restart = true;
                 continue;
             }

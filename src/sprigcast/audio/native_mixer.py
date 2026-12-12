@@ -1021,8 +1021,13 @@ class NativeMixer:
         elif said == "recovered":
             log.info("sound %s: %s delivers its full rate again", sid, device)
         elif said == "paused":
-            log.info("sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
-                     watch.paused_s)
+            from sprigcast.core import awake
+
+            # A warning while live or recording: those seconds of silence went out (Maple's Mac, build 9: 10 of
+            # 655 during a test stream, said only as INFO)
+            (log.warning if awake.held() else log.info)(
+                "sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
+                watch.paused_s)
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)
