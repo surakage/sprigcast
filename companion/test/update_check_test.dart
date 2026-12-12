@@ -1,4 +1,4 @@
-// The update check: only Play / App Store copies look, at most once a day, never over a live stream; the pop-up's
+// The update check: only Play / App Store copies look, on every open (Later quiets that build for the day), never over a live stream; the pop-up's
 // Update Now hands over and Later closes. To also save pictures: SHOTS=/some/folder flutter test test/update_check_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -72,9 +72,8 @@ void main() {
     expect(looked, 0);
   });
 
-  testWidgets('Play copy: pop-up, Update Now hands over, once a day', (tester) async {
+  testWidgets('Play copy: pop-up, Update Now hands over, looks every open', (tester) async {
     var went = 0, looked = 0;
-    final days = _Days();
     final ctx = await app(tester);
     final src = UpdateSources(
       android: () async {
@@ -88,7 +87,7 @@ void main() {
         );
       },
     );
-    final first = checkForUpdate(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src, days: days);
+    final first = checkForUpdate(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src, days: _Days());
     await tester.pumpAndSettle();
     expect(find.text('Update Ready'), findsOneWidget);
     expect(find.textContaining('Build 10240'), findsOneWidget);
@@ -97,9 +96,97 @@ void main() {
     expect(went, 1);
     expect(find.byKey(const Key('updateSheet')), findsNothing);
     await first;
-    resetUpdateCheck(); // the app opened again the same day
-    await checkForUpdate(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src, days: days);
-    expect(looked, 1, reason: 'at most once a day');
+    resetUpdateCheck(); // the app opened again the same day: looks again (Dec 11: 292 came out after the morning check)
+    final again = checkForUpdate(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src, days: _Days());
+    await tester.pumpAndSettle();
+    expect(looked, 2);
+    expect(find.byKey(const Key('updateSheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('updateLater')));
+    await tester.pumpAndSettle();
+    await again;
+  });
+
+  testWidgets('Later quiets that build until tomorrow, a newer build still asks', (tester) async {
+    final days = _Days();
+    var build = 'Build 10240';
+    final ctx = await app(tester);
+    final src = UpdateSources(
+      android: () async => UpdateOffer(version: build, go: () async => null),
+    );
+    Future<void> open({DateTime? at}) async {
+      resetUpdateCheck();
+      final c = checkForUpdate(
+        ctx,
+        platform: TargetPlatform.android,
+        storeName: 'play',
+        sources: src,
+        days: days,
+        now: () => at ?? DateTime.now(),
+      );
+      await tester.pumpAndSettle();
+      if (find.byKey(const Key('updateSheet')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const Key('updateLater')));
+        await tester.pumpAndSettle();
+      }
+      await c;
+    }
+
+    await open();
+    expect(days.day, startsWith('Build 10240|'));
+    final kept = days.day;
+    await open(); // same day, same build: quiet
+    expect(days.day, kept);
+    build = 'Build 10250';
+    await open(); // newer build: asks again
+    expect(days.day, startsWith('Build 10250|'));
+    await open(at: DateTime.now().add(const Duration(days: 1))); // tomorrow: asks again
+    expect(
+      days.day,
+      startsWith('Build 10250|${DateTime.now().add(const Duration(days: 1)).toIso8601String().substring(0, 10)}'),
+    );
+  });
+
+  testWidgets('a failed look shows nothing and the next open tries again', (tester) async {
+    var looked = 0;
+    final ctx = await app(tester);
+    final src = UpdateSources(
+      android: () async {
+        looked++;
+        throw Exception('no internet');
+      },
+    );
+    await checkForUpdate(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src, days: _Days());
+    resetUpdateCheck();
+    await checkForUpdate(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src, days: _Days());
+    expect(looked, 2);
+    expect(find.byKey(const Key('updateSheet')), findsNothing);
+  });
+
+  testWidgets('Menu > Updates always answers', (tester) async {
+    final ctx = await app(tester);
+    final none = UpdateSources(android: () async => null);
+    expect(
+      await checkForUpdateNow(ctx, platform: TargetPlatform.android, storeName: '', sources: none),
+      "This Is A Test Copy, So Google Play Can't Update It.",
+    );
+    expect(
+      await checkForUpdateNow(ctx, platform: TargetPlatform.android, storeName: 'play', sources: none),
+      'You Have The Newest Version.',
+    );
+    final broken = UpdateSources(android: () async => throw Exception('offline'));
+    expect(
+      await checkForUpdateNow(ctx, platform: TargetPlatform.android, storeName: 'play', sources: broken),
+      "Couldn't Reach Google Play. Try Again Later.",
+    );
+    final newer = UpdateSources(
+      android: () async => UpdateOffer(version: 'Build 10320', go: () async => null),
+    );
+    final asked = checkForUpdateNow(ctx, platform: TargetPlatform.android, storeName: 'play', sources: newer);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('updateSheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('updateLater')));
+    await tester.pumpAndSettle();
+    expect(await asked, isNull);
   });
 
   testWidgets('a failed update says why and stays open; Later closes', (tester) async {

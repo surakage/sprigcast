@@ -1,5 +1,5 @@
 // The violet Menu button's sheet (user 2026-12-12 overhaul): which PC and the Dark Mode toggle, then one round icon
-// button per job (Guest green, Send Logs indigo, What's New violet, Tip gold, Help blue), the Send Logs to My PC
+// button per job (Guest green, Send Logs indigo, What's New violet, Updates sky blue, Tip gold, Help blue), the Send Logs to My PC
 // toggle, and Forget PC on its own in red.
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../log.dart';
+import '../update_check.dart' show checkForUpdateNow;
 import '../main.dart' show look;
 import '../whats_new.dart';
 
@@ -79,6 +80,23 @@ class _MenuSheetState extends State<MenuSheet> {
     setState(() {
       sending = false;
       sent = said;
+    });
+  }
+
+  bool looking = false;
+
+  /// Menu > Updates: looks right away; a newer copy opens the pop-up, anything else answers here.
+  Future<void> _checkUpdates() async {
+    HapticFeedback.lightImpact();
+    setState(() {
+      looking = true;
+      sent = null;
+    });
+    final words = await checkForUpdateNow(context, platform: Theme.of(context).platform);
+    if (!mounted) return;
+    setState(() {
+      looking = false;
+      if (words != null) sent = (ok: words.startsWith('You Have'), words: words);
     });
   }
 
@@ -208,6 +226,14 @@ class _MenuSheetState extends State<MenuSheet> {
                       color: Canopy.menu,
                       size: disc,
                       onTap: () => showWhatsNew(context),
+                    ),
+                    ActionDisc(
+                      key: const Key('menuUpdates'),
+                      icon: looking ? Icons.hourglass_top_rounded : Icons.system_update_rounded,
+                      label: looking ? 'Looking…' : 'Updates',
+                      color: Canopy.apply.fill,
+                      size: disc,
+                      onTap: looking ? null : _checkUpdates,
                     ),
                     if (snap.data == true)
                       ActionDisc(
