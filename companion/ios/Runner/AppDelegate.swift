@@ -50,6 +50,7 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   private var channel: FlutterMethodChannel?
   private let synth = AVSpeechSynthesizer()
   private var lastOn: Bool?
+  private var ownSession = false  // we set the sound session for reading (not Go Live's): hand it back after
 
   func register(messenger: FlutterBinaryMessenger) {
     synth.delegate = self
@@ -65,9 +66,14 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
         let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
         result(nil)
         guard !text.isEmpty, Self.headphones(), !UIScreen.main.isCaptured else {
+          if !text.isEmpty {
+            PhoneLog.write(
+              "read aloud: skipped (\(UIScreen.main.isCaptured ? "the screen is being shared" : "no headphones"))")
+          }
           self.done()
           return
         }
+        self.prepareSession()
         self.synth.speak(AVSpeechUtterance(string: text))
       case "stop":
         self.synth.stopSpeaking(at: .immediate)
@@ -94,7 +100,31 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     DispatchQueue.main.async { self.channel?.invokeMethod("headphones", arguments: ["on": on]) }
   }
 
+  /// The app's default sound session is "solo ambient", which the silent switch mutes (user 2026-12-12: "I did
+  /// not hear any message read"). Reading uses "playback" (spoken audio, other sound ducked) unless Go Live's
+  /// record session is up, which already plays to headphones. Also what lets a line finish with the app away.
+  private func prepareSession() {
+    let session = AVAudioSession.sharedInstance()
+    if session.category == .playAndRecord { return }  // Go Live owns it
+    do {
+      if session.category != .playback || session.mode != .spokenAudio {
+        try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+      }
+      try session.setActive(true)
+      ownSession = true
+    } catch {
+      PhoneLog.write("read aloud: sound session refused (\((error as NSError).code))")
+    }
+  }
+
   private func done() {
+    // nothing left to read: give other apps their full sound back
+    if ownSession, !synth.isSpeaking, AVAudioSession.sharedInstance().category != .playAndRecord {
+      ownSession = false
+      DispatchQueue.global(qos: .utility).async {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      }
+    }
     DispatchQueue.main.async { self.channel?.invokeMethod("done", arguments: nil) }
   }
 
