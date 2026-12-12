@@ -604,7 +604,10 @@ class LiveScreen extends StatefulWidget {
 class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMixin {
   late final hold = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
   StreamSubscription<void>? _endSub;
-  bool chatOn = true, cameraPaused = false, _placed = false;
+  bool chatOn = true, _placed = false;
+
+  /// Follows the stream (Stand By tapped here, or set by itself while the streamer is in another app).
+  bool get cameraPaused => live.paused;
   Offset? _drag;
   int mostViewers = 0, chatLines = 0, _chatSeen = 0;
 
@@ -768,13 +771,53 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                     children: [
                       Positioned(left: 0, top: 0, right: sideways ? 90 : 0, child: _top()),
                       // the phone still shows the camera while paused; only the stream gets the Stand By card
-                      if (cameraPaused)
+                      if (cameraPaused && live.backIn > 0)
+                        Positioned.fill(
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.7),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Column(
+                                key: const Key('backInNote'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Camera Back In ${live.backIn}',
+                                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Move anything private out of view',
+                                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  FilledButton(
+                                    key: const Key('stayPaused'),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Canopy.standBy,
+                                      foregroundColor: Colors.white,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    onPressed: live.stayPaused,
+                                    child: const Text('Stay Paused', style: TextStyle(fontWeight: FontWeight.w800)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (cameraPaused)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Center(
                               child: _chip(
                                 Text(
-                                  live.muted
+                                  live.awayPaused
+                                      ? 'Viewers See Technical Difficulties'
+                                      : live.muted
                                       ? 'Paused · Viewers See Your Stand By Card'
                                       : 'Paused · Stand By Card On · Mic Still On',
                                   key: const Key('pausedNote'),
@@ -1111,9 +1154,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           fill: cameraPaused ? Canopy.save.fill : Canopy.standBy,
           ink: cameraPaused ? Canopy.save.ink : Colors.white,
           onTap: () {
-            setState(() => cameraPaused = !cameraPaused);
-            live.tell(cameraPaused ? 'Camera Paused' : 'Camera On');
-            live.pause(cameraPaused);
+            final on = !cameraPaused;
+            live.tell(on ? 'Camera Paused' : 'Camera On');
+            live.pause(on);
           },
           small: sideways,
         ),
