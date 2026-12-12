@@ -173,6 +173,17 @@ void main() {
     expect(live.paused, isTrue);
     await live.pause(false);
 
+    // iPhone: the away card goes to the phone at start too
+    GoSetup.testAndroid = false;
+    calls.clear();
+    await live.stop();
+    await live.start(s, upright: false);
+    for (var i = 0; i < 50 && !calls.any((c) => c.method == 'standByAway'); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(calls.any((c) => c.method == 'standByAway'), isTrue);
+    GoSetup.testAndroid = null;
+
     // Screen streams show other apps on purpose: never paused
     live.source = 'screen';
     await live.appAway(true);

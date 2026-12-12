@@ -593,6 +593,7 @@ class PhoneLive extends ChangeNotifier {
       _cardW = (w * scale).round();
       _cardH = (h * scale).round();
       unawaited(readyStandBy());
+      if (GoSetup.iPhone && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
       awayPaused = false;
@@ -761,6 +762,19 @@ class PhoneLive extends ChangeNotifier {
   /// technical difficulty"), so coming back resumes it; a Stand By they tapped themselves stays on.
   bool awayPaused = false;
   AppLifecycleListener? _away;
+
+  /// iPhone: the Technical Difficulties card is handed over at start too ("standByAway"), so the phone's own
+  /// leave-the-app pause (Hawthorn PR 1792) shows it even when iOS suspends this side before [appAway] runs.
+  Future<void> _readyAwayCard() async {
+    final style = technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars';
+    try {
+      final card = await standByRgba(style, '', _cardW, _cardH);
+      await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+      PhoneLog.add('go live: away card ready ($style)');
+    } catch (e) {
+      PhoneLog.add('go live: away card not handed over: $e');
+    }
+  }
 
   /// Cards that say PLEASE STAND BY / Technical Difficulties.
   static const technicalCards = ['bars', 'dark', 'light', 'static'];
