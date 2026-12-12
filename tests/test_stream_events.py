@@ -154,3 +154,26 @@ def test_a_reconnect_keeps_the_subscriptions(link, monkeypatch):
     link.socket = new
     link.handle({"metadata": {"message_type": "session_welcome"}, "payload": {"session": {"id": "S2"}}}, new)
     assert link.asked == [] and closed == [old] and link._old is None  # no new subscriptions
+
+
+def test_a_lost_sign_in_backs_off_instead_of_retrying_every_12_seconds(link, monkeypatch):
+    """Dew's PC, 2026-12-10: with the sign-in lost, every welcome reset the back-off, nothing subscribed, Twitch
+    closed the link ~10 s later, and it retried every 12 s all night (2,230 times)."""
+    from sprigcast.chat import twitch_events as te
+
+    monkeypatch.setattr(te, "_subscribe", lambda session, done: done([], "Twitch sign-in expired"))
+    waits = []
+    monkeypatch.setattr(link._retry, "start", lambda ms: waits.append(ms // 1000))
+    monkeypatch.setattr(link, "_close", lambda s: None)
+    monkeypatch.setattr(link, "_dropped", lambda why, real=link._dropped: (setattr(link, "socket", None), real(why)))
+    for _ in range(5):
+        link.socket = object()
+        link.handle({"metadata": {"message_type": "session_welcome"}, "payload": {"session": {"id": "S"}}},
+                    link.socket)
+        link._on_subscribed([], "Twitch sign-in expired")  # (the thread's answer, delivered here directly)
+        link._dropped("disconnected")
+    assert waits == list(te.BACKOFF[:5])
+    link.socket = object()
+    link._on_subscribed([], "")  # subscribed at last: a later drop starts over
+    link._dropped("disconnected")
+    assert waits[-1] == te.BACKOFF[0]

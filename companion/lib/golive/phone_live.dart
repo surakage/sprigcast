@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -592,8 +593,12 @@ class PhoneLive extends ChangeNotifier {
       _cardW = (w * scale).round();
       _cardH = (h * scale).round();
       unawaited(readyStandBy());
+      if (GoSetup.iPhone && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
+      awayPaused = false;
+      _away?.dispose();
+      _away = AppLifecycleListener(onHide: () => appAway(true), onShow: () => appAway(false));
       // the phone never sleeps while live (user 2026-12-11: "The phone sleeps when live")
       WakelockPlus.enable().catchError((_) {});
       seconds = 0;
@@ -677,6 +682,9 @@ class PhoneLive extends ChangeNotifier {
     }
     WakelockPlus.disable().catchError((_) {});
     paused = false;
+    awayPaused = false;
+    _away?.dispose();
+    _away = null;
     textureId = -1;
     summary = {'seconds': seconds, ...s};
     if (popupsHidden) {
@@ -699,6 +707,12 @@ class PhoneLive extends ChangeNotifier {
   /// camera so they do not show something private but still can talk"). Coming back draws the next card ahead.
   Future<void> pause(bool on) async {
     paused = on;
+    if (!on) {
+      awayPaused = false;
+      backIn = 0;
+      _backRun++;
+    }
+    notifyListeners();
     PhoneLog.add(
       on
           ? 'go live: camera paused, stand by card shown (${cardStyle.isEmpty ? 'not drawn yet' : cardStyle})'
@@ -720,6 +734,10 @@ class PhoneLive extends ChangeNotifier {
       'none' => '',
       _ => nextStandByJoke(last: cardLine),
     };
+    return _drawCard(style, line);
+  }
+
+  Future<void> _drawCard(String style, String line) {
     Future<void> go() async {
       try {
         final card = await standByRgba(style, line, _cardW, _cardH);
@@ -738,6 +756,81 @@ class PhoneLive extends ChangeNotifier {
       if (identical(_carding, next)) _carding = null;
     });
     return next;
+  }
+
+  /// Set by itself because the streamer left the app (user 2026-12-12: "when you leave pause it and show the
+  /// technical difficulty"), so coming back resumes it; a Stand By they tapped themselves stays on.
+  bool awayPaused = false;
+  AppLifecycleListener? _away;
+
+  /// iPhone: the Technical Difficulties card is handed over at start too ("standByAway"), so the phone's own
+  /// leave-the-app pause (Hawthorn PR 1792) shows it even when iOS suspends this side before [appAway] runs.
+  Future<void> _readyAwayCard() async {
+    final style = technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars';
+    try {
+      final card = await standByRgba(style, '', _cardW, _cardH);
+      await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+      PhoneLog.add('go live: away card ready ($style)');
+    } catch (e) {
+      PhoneLog.add('go live: away card not handed over: $e');
+    }
+  }
+
+  /// Cards that say PLEASE STAND BY / Technical Difficulties.
+  static const technicalCards = ['bars', 'dark', 'light', 'static'];
+
+  /// Camera streams only: leaving the app (another app takes the camera, like a delivery app's receipt scan)
+  /// shows the Technical Difficulties card with the mic still on. Screen streams show other apps on purpose, so
+  /// they never pause. The notification shade only makes the app "inactive", which doesn't count.
+  @visibleForTesting
+  Future<void> appAway(bool away) async {
+    if (!live || !GoSetup.camerasOnly(source)) return;
+    if (away) {
+      _backRun++; // left again mid-countdown: stays paused
+      if (backIn > 0) {
+        backIn = 0;
+        notifyListeners();
+      }
+      if (paused) return; // already on the card (the streamer's own Stand By stays theirs)
+      awayPaused = true;
+      PhoneLog.add('go live: left the app, technical difficulties card shown');
+      if (!technicalCards.contains(cardStyle) || _carding != null) {
+        await _drawCard(technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars', cardLine);
+      }
+      if (!awayPaused || !live) return; // came back while it was drawing
+      await pause(true);
+    } else if (awayPaused) {
+      // a few seconds to move a receipt or an address out of view first (or tap Stay Paused)
+      PhoneLog.add('go live: back in the app, camera on in ${backInSeconds.inSeconds} s');
+      final mine = ++_backRun;
+      for (var n = backInSeconds.inSeconds; n > 0; n--) {
+        backIn = n;
+        notifyListeners();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (mine != _backRun || !awayPaused || !live) return; // Stay Paused, Resume, left again, or ended
+      }
+      backIn = 0;
+      PhoneLog.add('go live: camera on again');
+      await pause(false);
+    }
+  }
+
+  /// How long the card stays after coming back.
+  static Duration backInSeconds = const Duration(seconds: 3);
+
+  /// Seconds left before the camera comes back (0: no countdown).
+  int backIn = 0;
+  int _backRun = 0;
+
+  /// Keeps the card on after coming back: it becomes the streamer's own Stand By (Resume brings the camera back).
+  void stayPaused() {
+    if (!awayPaused) return;
+    awayPaused = false;
+    backIn = 0;
+    _backRun++;
+    PhoneLog.add('go live: Stay Paused');
+    tell('Still Paused');
+    notifyListeners();
   }
 
   Future<void> flip() async {
@@ -760,6 +853,7 @@ class PhoneLive extends ChangeNotifier {
   void dispose() {
     _toastTimer?.cancel();
     _noteTimer?.cancel();
+    _away?.dispose();
     micLevel.dispose();
     _ended.close();
     super.dispose();

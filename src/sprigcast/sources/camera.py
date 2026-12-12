@@ -1032,14 +1032,19 @@ class _Feed:
             # A line a minute with the rate the camera really gave, as the engine's own camera reader logs: the
             # Mac's built-in camera, read here, had none (Mac build 36, row 214).
             minute_at, came, shown = time.monotonic(), 0, 0
+            said_rate, said_at = -100.0, 0.0  # the rate last said, and when
             for packet in avfoundation.packets(container, stream, stopped):
                 if stopped():
                     break
                 now = time.monotonic()
                 came += 1
                 if now - minute_at >= MINUTE_LINE_S:
-                    log.info("%s: the camera's last %.0f s, read by Python: %.1f pictures a second came, %.1f used",
-                             self.id, now - minute_at, came / (now - minute_at), shown / (now - minute_at))
+                    rate = came / (now - minute_at)
+                    # Said when the rate moved, else every 10 minutes (1,302 same lines; Dew 2026-12-12)
+                    if abs(rate - said_rate) > max(1.0, said_rate * 0.1) or now - said_at >= 10 * MINUTE_LINE_S:
+                        log.info("%s: the camera's last %.0f s, read by Python: %.1f pictures a second came, %.1f "
+                                 "used", self.id, now - minute_at, rate, shown / (now - minute_at))
+                        said_rate, said_at = rate, now
                     minute_at, came, shown = now, 0, 0
                 if skippable and packet.size:
                     if now - last < gap:

@@ -11,8 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from sprigcast.app import theme
@@ -47,8 +46,11 @@ def _work(finish, cancel: threading.Event, job: Job) -> None:
 
 
 def open_in_browser(url: str) -> bool:
-    """Open the sign-in page. On the UI thread: Windows' ShellExecute wants a thread set up for COM."""
-    return QDesktopServices.openUrl(QUrl.fromEncoded(url.encode()))
+    """Open the sign-in page. On the UI thread: Windows' ShellExecute wants a thread set up for COM (Mac and Linux
+    hand it to a separate program: core/open_url.py)."""
+    from sprigcast.core.open_url import open_url
+
+    return open_url(url)
 
 
 class SignInDialog(CardDialog):

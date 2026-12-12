@@ -70,7 +70,7 @@ def test_a_macs_gpu_reading_is_its_busiest_graphics_chip():
     from sprigcast.app import doctor
 
     # Maple's 2018 MacBook Pro (0.6 build 3): "graphics card at 100% ... by card: unknown". Each chip is named now.
-    assert doctor.mac_cards == [("Intel", 12), ("AMDRadeonX4000_AMDAccelDevice", 31)]
+    assert doctor.mac_cards == [("Intel", 12), ("AMD Radeon", 31)]
     assert mac_gpu_load("+-o nothing here") is None
 
 
@@ -86,7 +86,22 @@ def test_a_macs_flickering_gpu_activity_isnt_read_when_device_utilization_is_the
     assert mac_gpu_load(text) == 17.0
     from sprigcast.app import doctor
 
-    assert doctor.mac_cards == [("AMDRadeonX4000_AMDAccelDevice", 17), ("Intel", 4)]
+    assert doctor.mac_cards == [("AMD Radeon", 17), ("Intel", 4)]
+
+
+def test_a_mac_chip_with_two_accelerators_is_named_once():
+    """Maple, build 9: "by card: AMDRadeonX4000_AMDBaffinGraphics 81%, AMDRadeonX4000_AMDBaffinGraphics 100%,
+    Intel 0%"."""
+    from sprigcast.app import doctor
+
+    text = ('+-o AMDRadeonX4000_AMDBaffinGraphicsAccelerator  <class AMDRadeonX4000>\n'
+            '    "PerformanceStatistics" = {"Device Utilization %"=81}\n'
+            '+-o AMDRadeonX4000_AMDBaffinGraphicsAccelerator  <class AMDRadeonX4000>\n'
+            '    "PerformanceStatistics" = {"Device Utilization %"=100}\n'
+            '+-o IntelAccelerator  <class IntelAccelerator>\n'
+            '    "PerformanceStatistics" = {"Device Utilization %"=0}\n')
+    doctor.mac_gpu_load(text)
+    assert doctor.mac_cards == [("AMD Radeon", 100), ("Intel", 0)]
 
 
 def test_linux_amd_graphics_say_how_busy_they_are(tmp_path):

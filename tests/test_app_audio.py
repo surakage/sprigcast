@@ -292,3 +292,20 @@ def test_the_activation_handler_lives_for_good_and_a_late_completion_is_harmless
     finally:
         app_audio._activation_types.cache_clear()
         app_audio._callbacks.cache_clear()
+
+
+def test_rows_sharing_one_process_list_work_its_names_out_once(monkeypatch):
+    """Dew's PC, 2026-12-10: six App sound rows each lower-cased all ~450 names of the same shared list at the same
+    moment, and the window waited 413 and 663 ms right after."""
+    from sprigcast.sources import app_audio
+
+    procs = [(n, 1, f"App{n}.exe") for n in range(2, 450)] + [(10_000, 1, "Discord.exe")]
+    calls = []
+    real = app_audio.plain_app
+    monkeypatch.setattr(app_audio, "plain_app", lambda name: (calls.append(name), real(name))[1])
+    first = app_audio.root_processes(procs, wanted_apps({"preset": "voice"}))
+    looked = len(calls)
+    for _ in range(5):  # five more rows asking about the same list
+        assert app_audio.root_processes(procs, wanted_apps({"preset": "voice"})) == first == {10_000: "Discord.exe"}
+    assert len(calls) - looked < 5 * 60  # only the wanted names again (the preset's ~30), never the 450
+    assert app_audio.root_processes(list(procs), {"App7.exe"}) == {7: "App7.exe"}  # a new list is looked at anew

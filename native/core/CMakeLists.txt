@@ -37,7 +37,7 @@ if(NOT WIN32)
     target_sources(sprigcore PRIVATE src/camera_reader_mac.mm src/power_mac.mm)
     set_source_files_properties(src/camera_reader_mac.mm src/power_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(sprigcore PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
-                          "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation" "-framework IOKit")
+                          "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation" "-framework IOKit" "-framework CoreGraphics")
   else()
     target_link_options(sprigcore PRIVATE -static-libstdc++ -static-libgcc)
   endif()

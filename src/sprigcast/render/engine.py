@@ -110,6 +110,7 @@ SHOT_KINDS = frozenset({"bloom", "grab", "clean"})  # set_view(shot=True): views
 NATIVE_PICTURE_WAIT_S = 0.5  # how long a picture waits for the engine to take its view before Python draws it
 CLEAN_VIEW = "~clean:"  # + canvas id: the engine's view of the bloom on air without Source record's left-out sources
 LATE_CARRIED = "late tick, no frame lost: the engine drew and handed on every frame itself"
+LATE_CARRIED_SAY_S = 0.25  # a carried late tick is said (not just in the debug log) when Python woke this late
 WAITED_S = 0.05  # a frame this long in which the render thread ran under half the time: it waited (_waited)
 PREVIEW_FPS = 30  # the UI draws previews about 30 times a second; copying more is wasted
 EXACT_PREVIEWS = sys.platform != "win32"  # previews copied at exactly their on-screen size (Engine._preview_size)
@@ -1030,7 +1031,10 @@ class Engine:
                             late_logged = now
                             # No frame lost and Python woke under a frame late: nothing to see (Maple's Mac log, 0.6
                             # build 3: 188 such lines, 67 under 10 ms), kept for a debug log.
-                            log.log(logging.INFO if not carried or woke_late >= interval else logging.DEBUG,
+                            # Carried ticks under LATE_CARRIED_SAY_S stay in the debug log too: a frame late was still
+                            # 1,431 lines on Maple's Mac (build 9), none of them a frame lost.
+                            log.log(logging.INFO if not carried or woke_late >= max(interval, LATE_CARRIED_SAY_S)
+                                    else logging.DEBUG,
                                     "%s (%d missed): woke %.1f ms late, %scommands %.1f ms, frame %.1f ms%s%s%s%s",
                                     LATE_CARRIED if carried else "late frame",
                                     missed, 1000 * woke_late,

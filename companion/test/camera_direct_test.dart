@@ -75,6 +75,11 @@ void main() {
     await event({'state': 'paused', 'note': ''});
     expect(sender.state, Sending.waiting);
     expect(sender.liveSince, since); // the share timer runs on through a pause
+    // SprigCast isn't showing the leaf (503 + Retry-After): waiting, not lost
+    await event({'state': 'waiting', 'note': "SprigCast isn't showing this leaf right now. Waiting…"});
+    expect(sender.state, Sending.waiting);
+    expect(sender.note, contains("isn't showing this leaf"));
+    expect(sender.lost, isFalse);
 
     await sender.pause(true);
     expect(calls.last.method, 'pause');

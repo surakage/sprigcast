@@ -83,7 +83,7 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 17, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 18, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
           "new": "The TikTok tab is gone and the guard no longer stops or starts TikTok."}
@@ -958,12 +958,10 @@ class RaidPicks:
             self.stop()
 
     def start(self, api, login: str, cost: int) -> None:
-        from sprigcast.chat.twitch import TwitchChat
+        from sprigcast.chat import twitch
 
-        if self.reader is None:
-            self.reader = TwitchChat()
-            self.reader.message.connect(lambda m: self.heard(api, m))
-        self.reader.start(login)
+        twitch.unlisten(self.reader)  # (one shared link per channel: twitch.listen)
+        self.reader = twitch.listen(login, lambda m: self.heard(api, m))
         self.login, self.cost = login, cost
         if self.asking:
             return
@@ -989,8 +987,10 @@ class RaidPicks:
         _off_thread(job, "picks")
 
     def stop(self) -> None:
-        if self.reader is not None:
-            self.reader.stop()
+        from sprigcast.chat import twitch
+
+        twitch.unlisten(self.reader)
+        self.reader = None
         self.login = ""
         reward = self.reward
         if reward:

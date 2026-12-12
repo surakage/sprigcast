@@ -13,7 +13,7 @@ def _feed(judge, seconds):
 
 def test_a_few_late_frames_while_the_stream_drops_none_is_not_struggling():
     """Mac build 38 (SC-6L7MSM): 56-60 fps with 1-2 late a second, 0 of 69,955 dropped, yet "Struggling"."""
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     calm = [Second(fps=60, target=60, late=1, render_ms=4, live=True, stream_frames=60)] * 8
     burst = [Second(fps=52, target=60, late=9, render_ms=9, live=True, stream_frames=60)]  # a move switch
     word, cause = _feed(judge, calm + burst + calm[:2])
@@ -22,30 +22,30 @@ def test_a_few_late_frames_while_the_stream_drops_none_is_not_struggling():
 
 def test_a_pc_that_keeps_drawing_slow_is_struggling_and_says_why():
     """Ubuntu test PC: 21 of 30 frames a second, for real."""
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     word, cause = _feed(judge, [Second(fps=21, target=30, late=9, render_ms=40)] * 5)
     assert word == "Struggling" and "drawing 21 of 30 frames a second" in cause
     word, _ = judge.feed(Second(fps=21, target=30))  # the start-up second alone never decides
-    first = HealthJudge().feed(Second(fps=10, target=30))
+    first = HealthJudge(settle_s=0).feed(Second(fps=10, target=30))
     assert first[0] != "Struggling"
 
 
 def test_a_stream_dropping_frames_comes_first():
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     word, cause = _feed(judge, [Second(fps=60, target=60, live=True, stream_frames=55, stream_dropped=5)] * 3)
     assert word == "Struggling" and "the stream dropped 15 frames" in cause
-    word, cause = HealthJudge().feed(Second(fps=60, target=60, live=True, reconnecting=True))
+    word, cause = HealthJudge(settle_s=0).feed(Second(fps=60, target=60, live=True, reconnecting=True))
     assert word == "Struggling" and "reconnecting" in cause
 
 
 def test_a_recording_missing_frames_says_so():
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     word, cause = _feed(judge, [Second(fps=60, target=60, recording=True, record_due=60, record_lost=6)] * 3)
     assert word == "Struggling" and "the recording is missing 10%" in cause
 
 
 def test_struggling_holds_until_five_fine_seconds_in_a_row():
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     _feed(judge, [Second(fps=60, target=60, live=True, stream_frames=50, stream_dropped=10)] * 2)
     assert judge.word == "Struggling"
     fine = Second(fps=60, target=60, live=True, stream_frames=60)
@@ -61,7 +61,7 @@ def test_late_drawing_while_live_is_busy_not_struggling():
     or recording only lost frames say Struggling; off air the drawing still can."""
     from sprigcast.app.health_word import HealthJudge, Second
 
-    live, idle = HealthJudge(), HealthJudge()
+    live, idle = HealthJudge(settle_s=0), HealthJudge(settle_s=0)
     for _ in range(12):
         word, cause = live.feed(Second(fps=18, target=30, late=10, live=True, stream_frames=30))
         idle_word, _ = idle.feed(Second(fps=18, target=30, late=10))
@@ -75,7 +75,7 @@ def test_late_drawing_while_live_is_busy_not_struggling():
 def test_late_frames_alone_are_busy_not_struggling_when_idle():
     """The user's 2018 MacBook, idle at 60 fps: 42 late in 10 s (7%) from start-up and opening Settings said
     Struggling though it drew 57 of 60 a second and nothing was live (2026-12-04)."""
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     word, cause = _feed(judge, [Second(fps=57, target=60, late=5, render_ms=12)] * 10)
     assert word == "Busy" and "late" in cause
 
@@ -83,7 +83,7 @@ def test_late_frames_alone_are_busy_not_struggling_when_idle():
 def test_a_recordings_first_seconds_are_busy_at_most():
     """PC, build 40 (2026-12-04): Struggling for 1-2 s as a recording started, 4 frames not drawn in time while its
     encoder started and 0 dropped over 124 s."""
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     _feed(judge, [Second(fps=60, target=60)] * 5)
     word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=36, record_lost=8,
                                     record_start=True))
@@ -151,7 +151,7 @@ def test_one_frame_missed_as_a_recording_starts_is_named_by_count_not_a_big_shar
     """PC, build 42: 1 frame not drawn a third of a second into a recording said "Busy (missing 6%)"."""
     from sprigcast.app.health_word import HealthJudge, Second
 
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     for _ in range(5):
         judge.feed(Second(fps=60, target=60))
     word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=16, record_lost=1))
@@ -160,7 +160,7 @@ def test_one_frame_missed_as_a_recording_starts_is_named_by_count_not_a_big_shar
 
 def test_busy_does_not_flap_on_a_steady_trickle_of_late_frames():
     """V1 build 7 on the 2018 MacBook, idle: 4-12 late a 10 s flipped Busy/Smooth ~40 times in 5 minutes."""
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     words = []
     import random
 
@@ -173,19 +173,20 @@ def test_busy_does_not_flap_on_a_steady_trickle_of_late_frames():
 
 
 def test_busy_lets_go_once_the_late_frames_really_stop():
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     assert _feed(judge, [Second(fps=60, target=60, late=2, render_ms=4)] * 10)[0] == "Busy"
     assert _feed(judge, [Second(fps=60, target=60, late=0, render_ms=4)] * 10)[0] == "Smooth"
 
 
-def test_late_frames_on_a_barely_used_card_name_another_app():
-    """PC, 2026-12-05: "graphics card is behind" at about 12% card use once Streamer.bot's pages started."""
-    word, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3, gpu=12)] * 10)
-    assert word == "Busy" and "only 12% used" in cause and "another app" in cause
+def test_late_frames_on_a_barely_used_card_say_what_was_measured():
+    """PC, 2026-12-05: "graphics card is behind" at about 12% card use once Streamer.bot's pages started. Said as
+    measured, not a guess at whose work went first (Maple, Mac build 9: the guess ~200 times)."""
+    word, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=12)] * 10)
+    assert word == "Busy" and cause == "50 frames waited on the graphics card in the last 10 s, while it was only 12% used"
     # a card that's really busy, or no reading at all, keeps the plain words
-    _, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3, gpu=90)] * 10)
+    _, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=90)] * 10)
     assert cause == "50 frames drawn late in the last 10 s"
-    _, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3)] * 10)
+    _, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3)] * 10)
     assert "another app" not in cause
 
 
@@ -193,7 +194,7 @@ def test_struggling_from_drawing_holds_until_clearly_better():
     """An Ubuntu VM drawing about 25 of 30 a second flipped Busy/Struggling every 20-30 s (Lichen, 0.6 build 5)."""
     from sprigcast.app.health_word import HealthJudge, Second
 
-    judge = HealthJudge()
+    judge = HealthJudge(settle_s=0)
     for _ in range(10):
         word, _ = judge.feed(Second(fps=24.0, target=30.0))
     assert word == "Struggling"
@@ -203,3 +204,22 @@ def test_struggling_from_drawing_holds_until_clearly_better():
     for _ in range(12):
         word, _ = judge.feed(Second(fps=28.0, target=30.0))
     assert word == "Busy"
+
+
+def test_the_first_seconds_after_a_wake_or_start_say_busy_at_most():
+    """Maple, Mac build 9: "Struggling (drawing 49 of 60 frames a second)" 37 times, 33 just after a wake and 4 at
+    start. The drawing alone says Busy at most for SETTLE_S, then Struggling if it still can't keep up."""
+    from sprigcast.app import health_word
+
+    now = [0.0]
+    judge = HealthJudge(clock=lambda: now[0])
+    slow = Second(fps=40, target=60)
+    words = []
+    for _ in range(12):
+        now[0] += 1.0
+        words.append(judge.feed(slow)[0])
+    assert words[:7] == ["Busy"] * 7 and words[-1] == "Struggling"  # settled at 8 s: still slow
+    now[0] += 120.0  # the Mac slept
+    word, cause = judge.feed(slow)
+    assert word != "Struggling" and len(judge.seconds) == 1  # the window starts over after the wake
+    assert health_word.SETTLE_S >= 5

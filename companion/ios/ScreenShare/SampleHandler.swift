@@ -146,6 +146,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
     if let link = DirectLink.load(group: appGroup) {
       let stream = DirectStream(link: link)
       stream.onEnd = { [weak self] why, forget in self?.finish(why, forget: forget) }
+      stream.onWaiting = { [weak self] on in
+        on ? self?.report("waiting", DirectStream.waitingNote) : self?.report("live")
+      }
       // the phone's sound level for the app's meter: App Group value + a Darwin note (the app passes it to Dart)
       stream.onLevel = { level in
         UserDefaults(suiteName: appGroup)?.set(level, forKey: "screenLevel")

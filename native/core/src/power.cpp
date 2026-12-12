@@ -48,4 +48,8 @@ int power_now() {
 }
 #endif
 
+#if !defined(__APPLE__)
+bool screens_asleep() { return false; }  // (a Mac's is in power_mac.mm)
+#endif
+
 }  // namespace sc

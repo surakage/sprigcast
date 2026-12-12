@@ -1170,3 +1170,28 @@ def test_test_phone_checks_picture_sound_sync_and_turning(tmp_path, monkeypatch)
         dialog.accept()
     finally:
         srv.stop()
+
+
+def test_a_stream_nobody_reads_is_stopped_and_the_phone_tries_again_later(server, monkeypatch, caplog):
+    """Dew's PC, build 9: a phone sent 79 MB to nobody for 13 minutes after SprigCast restarted. With nothing in
+    the engine reading, the stream ends with 503 + Retry-After, and new ones are turned away until a reader comes."""
+    caplog.set_level(logging.INFO, "sprigcast.app.phone_server")
+    key = _pair(server)
+    monkeypatch.setattr(phone_server, "NO_READER_STOP_S", 0.2)
+
+    def wait():
+        time.sleep(0.3)
+
+    reply = _stream_to(server, key, [b"\x47" * 188, wait, b"\x47" * 188])
+    assert reply.split(b"\r\n")[0].endswith(b"503 Service Unavailable") and b"Retry-After: 15" in reply
+    assert "nothing has read the phone's picture" in caplog.text
+    again = _stream_to(server, key, [b"\x47" * 188])  # still nobody: turned away at once
+    assert b" 503 " in again.split(b"\r\n")[0]
+    engine = socket.create_connection(("127.0.0.1", server.stream_port("code1")), timeout=5)
+    for _ in range(50):  # the engine reads now: the next try streams
+        if server.relays["code1"].unread_s() == 0:
+            break
+        time.sleep(0.02)
+    ok = _stream_to(server, key, [b"\x47" * 188])
+    assert b" 200 " in ok.split(b"\r\n")[0]
+    engine.close()

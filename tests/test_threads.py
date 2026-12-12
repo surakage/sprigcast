@@ -329,7 +329,7 @@ def test_housekeeping_waits_for_the_end_of_a_frame_and_says_when_it_was_slow(mon
         time.sleep(0.03)
         order.clear()
         with caplog.at_level(logging.INFO, logger="sprigcast.core.pacing"):
-            pacing.housekeeping("tidy", lambda: (order.append("work"), time.sleep(0.006)))
+            pacing.housekeeping("tidy", lambda: (order.append("work"), time.sleep(0.02)))
     finally:
         stop.set()
         thread.join(1)

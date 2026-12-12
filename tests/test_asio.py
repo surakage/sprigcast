@@ -17,6 +17,10 @@ def fake(monkeypatch):
     monkeypatch.setattr(asio, "available", lambda: True)
     monkeypatch.setattr(asio, "_channels", {})
     monkeypatch.setattr(asio, "_failed", {})
+    monkeypatch.setattr(asio, "_loaded", False)
+    saved: dict = {}
+    monkeypatch.setattr(asio, "_read_saved", lambda: dict(saved))
+    monkeypatch.setattr(asio, "_write_saved", lambda channels: saved.update(channels))
     opened: list[str] = []
 
     def channels(driver):
@@ -48,6 +52,35 @@ def test_a_driver_is_opened_once_for_its_names_and_a_busy_one_isnt_asked_again_a
     asio.outputs()
     asio.inputs()
     assert fake == ["Focusrite USB ASIO", "Busy ASIO"]  # each once: drivers may be one app at a time
+
+
+def test_a_drivers_names_are_kept_so_a_later_run_doesnt_open_it(fake, monkeypatch):
+    """Realtek ASIO took the PC's own speakers over each time it was opened for its names (build 9: "Speakers
+    went away" at 9 of 10 starts): opened once, then read from settings."""
+    asio.inputs()
+    assert fake == ["Focusrite USB ASIO", "Busy ASIO"]
+    kept = asio._read_saved()
+    assert set(kept) == {"Focusrite USB ASIO"}  # a driver that wouldn't open isn't kept
+    monkeypatch.setattr(asio, "_channels", {})  # a new run
+    monkeypatch.setattr(asio, "_failed", {})
+    monkeypatch.setattr(asio, "_loaded", False)
+    fake.clear()
+    assert asio.inputs()[0] == "ASIO: Focusrite USB ASIO · In 1 (Analogue 1)"
+    assert fake == ["Busy ASIO"]  # only the one never read
+    asio.forget_kept("Focusrite USB ASIO")
+    asio.outputs()
+    assert "Focusrite USB ASIO" in fake
+
+
+def test_kept_names_live_in_settings(tmp_path, monkeypatch):
+    from PySide6.QtCore import QSettings
+
+    QSettings().remove(asio.SETTING)
+    asio._write_saved({"X ASIO": (["In A"], ["Out L", "Out R"])})
+    assert asio._read_saved() == {"X ASIO": (["In A"], ["Out L", "Out R"])}
+    QSettings().setValue(asio.SETTING, "not json")
+    assert asio._read_saved() == {}
+    QSettings().remove(asio.SETTING)
 
 
 def test_labels_become_the_engines_device_text():
