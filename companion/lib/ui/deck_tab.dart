@@ -38,11 +38,17 @@ class _DeckTabState extends State<DeckTab> {
 
   CompanionModel get m => widget.model;
 
+  /// Decks on screen that keep the app sideways.
+  static int _turned = 0;
+
   @override
   void initState() {
     super.initState();
     pager.addListener(_title);
     if (widget.turn) {
+      // counted: turning sideways moves the Deck beside the tab rail, so a new Deck starts before the old one is
+      // disposed; only the last Deck to go turns the app back upright (313 bug: it flipped back and stayed upright)
+      _turned++;
       SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
     widget.keeper.load().then((saved) async {
@@ -74,7 +80,7 @@ class _DeckTabState extends State<DeckTab> {
     // leave the top bar's title to the next tab (after this frame, not while the tree is being torn down)
     WidgetsBinding.instance.addPostFrameCallback((_) => deckTitle.value = null);
     // back to upright: every other screen stays portrait (user 2026-12-10)
-    if (widget.turn) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    if (widget.turn && --_turned == 0) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
 

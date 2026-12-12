@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -116,6 +117,43 @@ void main() {
       await File('$shots/$name.png').writeAsBytes(png!.buffer.asUint8List());
     });
   }
+
+  // 313 bug: turning sideways moves the Deck beside the tab rail, so a new Deck started before the old one went, and
+  // the old one's "back upright" came last: the app flipped back and stayed upright.
+  testWidgets('the Deck stays sideways when it moves beside the rail', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final asked = <List>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setPreferredOrientations') asked.add(call.arguments as List);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final (model, _) = await connect(tester);
+    Widget app(bool rail) => MaterialApp(
+      home: Scaffold(
+        body: rail
+            ? Row(
+                children: [
+                  const SizedBox(width: 76),
+                  Expanded(child: DeckTab(model: model)),
+                ],
+              )
+            : DeckTab(model: model),
+      ),
+    );
+    await tester.pumpWidget(app(false));
+    await settle(tester);
+    expect(asked.last, contains('DeviceOrientation.landscapeLeft'));
+    await tester.pumpWidget(app(true)); // turned sideways: the Deck moves beside the rail
+    await settle(tester);
+    expect(asked.last, contains('DeviceOrientation.landscapeLeft'), reason: 'still sideways');
+    await tester.pumpWidget(MaterialApp(home: const Scaffold())); // left the Deck: upright again
+    await settle(tester);
+    expect(asked.last, ['DeviceOrientation.portraitUp']);
+    model.client.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 40));
+  });
 
   for (final (name, size) in [('915', const Size(915, 412)), ('568', const Size(568, 320))]) {
     for (final dark in [true, false]) {
