@@ -675,6 +675,13 @@ object DirectScreen {
                     return@Thread
                 } catch (e: InterruptedException) {
                     return@Thread
+                } catch (e: NobodyWatching) {
+                    AppLog.i(TAG, "SprigCast isn't showing this leaf: waiting ${e.seconds} s")
+                    tell("waiting", "SprigCast isn't showing this leaf right now. Waiting…")
+                    tries = 0
+                    wait = 1
+                    try { Thread.sleep(e.seconds * 1000) } catch (_: InterruptedException) { return@Thread }
+                    continue
                 } catch (e: Exception) {
                     AppLog.w(TAG, "link lost: $e")
                     "Lost SprigCast. Trying again…"
@@ -699,9 +706,20 @@ object DirectScreen {
     /** Stop for good. [forget]: the link itself is dead (SprigCast reset, leaf deleted, phone forgotten). */
     private class StopSharing(message: String, val forget: Boolean = false) : Exception(message)
 
+    /**
+     * 503 + Retry-After from SprigCast (Root PR 1793): nothing in the PC is showing this leaf right now (e.g. after a
+     * SprigCast restart), so it isn't taking pictures. Wait that long and look again: not a lost link, not one of
+     * the 10 tries, and nothing is sent meanwhile (Dew 2026-12-12: 79 MB sent to nobody in 13 minutes).
+     */
+    private class NobodyWatching(val seconds: Long) : Exception("nobody is showing this leaf")
+
     @Volatile private var connectedOnce = false
 
-    private fun refused(code: Int) {
+    private fun refused(code: Int, connection: HttpsURLConnection? = null) {
+        if (code == 503) {
+            val after = connection?.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: 15
+            throw NobodyWatching(after.coerceIn(5, 120))
+        }
         if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.", forget = true)
         if (code == 404) throw StopSharing("This leaf isn't in SprigCast anymore. Link it again.", forget = true)
     }
@@ -722,7 +740,7 @@ object DirectScreen {
             connection.outputStream
         } catch (e: IOException) {
             val code = try { connection.responseCode } catch (_: Exception) { 0 }
-            refused(code)
+            refused(code, connection)
             if (e is javax.net.ssl.SSLPeerUnverifiedException || e.cause is java.security.cert.CertificateException) {
                 // a new certificate: SprigCast was reinstalled or reset, so this link can't be trusted any more
                 throw StopSharing("This PC's camera link changed since you connected. Link the leaf again.", forget = true)
@@ -742,12 +760,18 @@ object DirectScreen {
                     behind(now)
                     continue
                 }
-                out.write(chunk.bytes)
-                if (queue.isEmpty()) out.flush()
+                try {
+                    out.write(chunk.bytes)
+                    if (queue.isEmpty()) out.flush()
+                } catch (e: IOException) {
+                    // SprigCast may have ended the stream with an answer (503: nobody is showing the leaf)
+                    refused(try { connection.responseCode } catch (_: Exception) { 0 }, connection)
+                    throw e
+                }
                 calm(now)
             }
             out.close() // ends the chunked body: SprigCast sees a clean stop
-            refused(connection.responseCode)
+            refused(connection.responseCode, connection)
         } finally {
             connected = false
             connection.disconnect()

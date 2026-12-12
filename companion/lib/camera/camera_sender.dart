@@ -334,6 +334,9 @@ class CameraSender extends ChangeNotifier {
         await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
+      case 'waiting':
+        // SprigCast isn't showing this leaf (503): nothing is sent until it is; not a lost link
+        await _set(Sending.waiting, note);
       case 'paused':
         // the phone stopped the camera in the background; SprigCast keeps the last picture until it's back
         await _set(Sending.waiting, note.isEmpty ? 'The camera paused while the app is in the background.' : note);
@@ -411,6 +414,9 @@ class CameraSender extends ChangeNotifier {
         await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
       case 'retrying':
         await _set(Sending.retrying, note);
+      case 'waiting':
+        // SprigCast isn't showing this leaf (503): nothing is sent until it is; not a lost link
+        await _set(Sending.waiting, note);
       case 'ended':
         androidDirect = false;
         _running = false;
