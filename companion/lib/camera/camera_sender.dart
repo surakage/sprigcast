@@ -249,7 +249,11 @@ class CameraSender extends ChangeNotifier {
     try {
       final status = ((await _share.invokeMethod<Map>('status')) ?? const {}).cast<String, dynamic>();
       final sharing = status['sharing'] == true;
-      if (sharing) {
+      if (status['state'] == 'waiting') {
+        // SprigCast isn't showing this leaf (503, Hawthorn PR 1797): the extension waits, not a lost or ended share
+        final note = '${status['note'] ?? ''}';
+        if (state != Sending.waiting || this.note != note) await _set(Sending.waiting, note);
+      } else if (sharing) {
         _wasSharing = true;
         if (state != Sending.live) await _set(Sending.live, 'Live in SprigCast');
       } else if (status['state'] == 'ended' || _wasSharing) {
