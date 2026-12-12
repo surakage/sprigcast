@@ -4676,5 +4676,7 @@
  "Under Construction": "En Construcción",
  "Game Paused": "Juego en Pausa",
  "Coffee Break": "Pausa para Café",
- "A different card each time Stand By goes on": "Una tarjeta distinta cada vez que se activa En Espera"
+ "A different card each time Stand By goes on": "Una tarjeta distinta cada vez que se activa En Espera",
+ "{cpu}% of the whole Mac": "{cpu}% de todo el Mac",
+ "Mac CPU": "CPU del Mac"
 }
