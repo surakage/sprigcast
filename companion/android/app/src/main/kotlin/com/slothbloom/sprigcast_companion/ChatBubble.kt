@@ -65,7 +65,13 @@ object ChatBubble {
     private var visible = true // MediaProjection's last word on the captured region
     private var shareId = 0
     /** A chat line: name, words, name colour, and emote pictures over the words (from, to, url). */
-    data class Line(val user: String, val text: String, val color: Int?, val emotes: List<Triple<Int, Int, String>>)
+    data class Line(
+        val user: String,
+        val text: String,
+        val color: Int?,
+        val emotes: List<Triple<Int, Int, String>>,
+        val platform: String = "",
+    )
 
     private var lines: List<Line> = emptyList()
 
@@ -73,6 +79,21 @@ object ChatBubble {
     private val pictures = LruCache<String, Bitmap>(80)
     private val loading = HashSet<String>()
     private val loader = Executors.newSingleThreadExecutor()
+
+    // the platform logos (assets/brand/<platform>.png, the same pictures the app shows), read once from the app's assets
+    private val logos = HashMap<String, Bitmap?>()
+
+    private fun logo(c: Context, platform: String): Bitmap? {
+        if (platform !in setOf("twitch", "youtube", "kick")) return null
+        return logos.getOrPut(platform) {
+            try {
+                val key = io.flutter.FlutterInjector.instance().flutterLoader().getLookupKeyForAsset("assets/brand/$platform.png")
+                c.assets.open(key).use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
     private fun picture(url: String): Bitmap? {
         pictures.get(url)?.let { return it }
@@ -366,12 +387,27 @@ object ChatBubble {
             })
         }
         val tall = dp(c, 20f)
-        for ((name, words, colour, emotes) in lines) {
+        for ((name, words, colour, emotes, platform) in lines) {
             val s = SpannableStringBuilder()
+            // which place the line came from, by its logo before the name (user 2026-12-11)
+            logo(c, platform)?.let { bmp ->
+                val d = BitmapDrawable(c.resources, bmp)
+                val size = dp(c, 15f)
+                d.setBounds(0, 0, size, size)
+                s.append("\u00A0")
+                s.setSpan(ImageSpan(d, ImageSpan.ALIGN_BASELINE), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                s.append(" ")
+            }
             if (name.isNotEmpty()) {
+                val nameAt = s.length
                 s.append(name)
-                s.setSpan(StyleSpan(Typeface.BOLD), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                s.setSpan(ForegroundColorSpan(colour ?: Color.parseColor("#C79BFF")), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                s.setSpan(StyleSpan(Typeface.BOLD), nameAt, nameAt + name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                s.setSpan(
+                    ForegroundColorSpan(colour ?: Color.parseColor("#C79BFF")),
+                    nameAt,
+                    nameAt + name.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
                 s.append("  ")
             }
             val at = s.length
