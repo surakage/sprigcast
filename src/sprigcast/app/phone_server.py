@@ -81,6 +81,11 @@ KEYFRAME_EVERY_S = 1.0  # phone.keyframe: at most this often per leaf (sent when
 HEALTH_EVERY_S = 1.0  # phone.health: while a stream is open and behind (and once more when it has caught up)
 SKIP_FOR_S = 3.0  # after the engine missed some of the picture: its packets wait this long at most for a keyframe
 SOUND_GAP_SAY_MS = 200  # phone.health also goes out while sound and picture arrive this far apart
+# Nothing in the engine read a phone's stream this long: the stream is ended with 503 + Retry-After, and new ones are
+# turned away the same way until a reader comes. A phone sent 79 MB to nobody for 13 minutes after SprigCast
+# restarted (Dew's PC, build 9). The phone tries again after RETRY_AFTER_S, so a leaf shown later gets its picture.
+NO_READER_STOP_S = 60.0
+RETRY_AFTER_S = 15
 PAUSED_AFTER_S = 1.5  # a phone camera stream (cameras always send) quiet this long while open: paused on the phone
 LOW_BATTERY = 15  # percent: said once in the log (not charging), so a report shows why a phone stopped
 KEYS_KEPT = 8  # phones paired with one leaf
@@ -344,6 +349,7 @@ class StreamRelay:
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port = self._listener.getsockname()[1]
         self._client: socket.socket | None = None
+        self._no_reader_since: float | None = time.monotonic()  # nothing in the engine reading since (None: one is)
         self._lock = threading.Lock()
         self.stream = 0  # the phone stream sending now: a newer one takes over
         self.kind = ""  # what it says it is (X-Stream): "screen", "camera", or "picture" when it doesn't say
@@ -376,6 +382,7 @@ class StreamRelay:
             client.settimeout(STREAM_SEND_S)
             with self._lock:
                 old, self._client = self._client, client  # one reader: the newest
+                self._no_reader_since = None
             if old is not None:
                 old.close()
             if self.on_open is not None:
@@ -383,6 +390,11 @@ class StreamRelay:
                     self.on_open()
                 except Exception:  # noqa: BLE001 (asking for a keyframe is a nicety)
                     log.debug("phone camera: asking for a keyframe failed", exc_info=True)
+
+    def unread_s(self) -> float:
+        """How long nothing in the engine has read this stream (0 while something does)."""
+        since = self._no_reader_since
+        return 0.0 if since is None else time.monotonic() - since
 
     def begin(self) -> int:
         with self._lock:
@@ -437,6 +449,7 @@ class StreamRelay:
                 with self._lock:
                     if self._client is client:
                         self._client = None
+                        self._no_reader_since = time.monotonic()
                 client.close()
                 done -= done % TS_PACKET
         now = time.monotonic()
@@ -964,8 +977,11 @@ def _handler(server: PhoneServer, phone: bool):
         def log_message(self, *args) -> None:  # never the address or code in the log
             pass
 
-        def _send(self, code: int, body: bytes = b"", kind: str = "text/plain; charset=utf-8") -> None:
+        def _send(self, code: int, body: bytes = b"", kind: str = "text/plain; charset=utf-8",
+                  retry_after: int = 0) -> None:
             self.send_response(code)
+            if retry_after:
+                self.send_header("Retry-After", str(retry_after))
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -975,12 +991,12 @@ def _handler(server: PhoneServer, phone: bool):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
-        def _refuse_stream(self, code: int) -> None:
+        def _refuse_stream(self, code: int, retry_after: int = 0) -> None:
             """Turn a /stream away so the phone reads the answer: send it, say we're done writing, read (and drop)
             what the phone already sent for a moment, then close."""
             self.close_connection = True
             try:
-                self._send(code)
+                self._send(code, retry_after=retry_after)
                 self.wfile.flush()
                 self.connection.shutdown(socket.SHUT_WR)
             except OSError:
@@ -1070,12 +1086,16 @@ def _handler(server: PhoneServer, phone: bool):
                 return
             said = (self.headers.get("X-Stream") or "").strip().lower()
             what = said if said in STREAM_KINDS else "picture"  # (apps before X-Stream sent their screen)
+            if relay.unread_s() >= NO_READER_STOP_S:
+                self._refuse_stream(503, retry_after=RETRY_AFTER_S)
+                return
             mine = relay.begin()
             with server.lock:
                 relay.open += 1
                 relay.kind = what
             log.info("phone camera: a phone is streaming its %s to the engine (port %d)", what, relay.port)
             sent = 0
+            unread = False
             began = time.monotonic()
             told, told_at = 0, began
             try:
@@ -1085,6 +1105,12 @@ def _handler(server: PhoneServer, phone: bool):
                         break
                     sent += len(piece)
                     session.seen = now = time.monotonic()
+                    if relay.unread_s() >= NO_READER_STOP_S:
+                        log.info("phone camera: nothing has read the phone's %s for %.0f s (its leaf isn't shown); "
+                                 "the phone is told to stop and try again in %d s", what, relay.unread_s(),
+                                 RETRY_AFTER_S)
+                        unread = True
+                        break
                     if now - told_at >= HEALTH_EVERY_S:  # phone.health: pushed, so the phone needn't ask
                         told_at, behind = now, relay.behind_ms()
                         gap = relay.sound_behind_ms()
@@ -1100,6 +1126,9 @@ def _handler(server: PhoneServer, phone: bool):
             self.close_connection = True
             log.info("phone camera: the phone stopped streaming after %.1f s (%.1f MB received)",
                      time.monotonic() - began, sent / 1e6)
+            if unread:
+                self._refuse_stream(503, retry_after=RETRY_AFTER_S)
+                return
             try:
                 self._send(200, b"{}", "application/json")
             except OSError:

@@ -292,7 +292,7 @@ class LevelLog:
         self._say_clipping(heard, now)
         self._say_silent_inputs(heard)
         self.loudest, self.since = {}, now
-        if not heard and not silent:
+        if not heard:  # all silent: nothing to say ("10 silent" every minute, 2,408 lines; Dew 2026-12-12)
             return None
         # Only the sounds heard are named (~70 silent ones a minute filled the log, PC 2026-11-21), and a stinger
         # by its file's name, never its folder (privacy).
