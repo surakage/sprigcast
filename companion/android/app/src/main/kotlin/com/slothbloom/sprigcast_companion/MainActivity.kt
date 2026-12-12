@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppLog.attach(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/appLog"))
+        ReadAloud.attach(applicationContext, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/readAloud"))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/signIn").setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> { SignInService.start(applicationContext, call.argument<String>("place") ?: "Your Account"); result.success(true) }
