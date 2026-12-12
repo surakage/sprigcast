@@ -63,8 +63,18 @@ class FocusRing(QObject):
         self.target: QWidget | None = None
         self.ring: QFrame | None = None
         self.keyed = False  # the last input was a key (Tab, arrows...), not a click
+        self._windows: set[int] = set()  # the windows watched for input (ids)
         app.focusChanged.connect(self._moved)
-        app.installEventFilter(self)
+        # Input reaches a window's own QWindow before any widget: watching those (not the whole app, which every
+        # widget made in Settings would have run through Python too) sees each key and click once
+        app.focusWindowChanged.connect(self._watch_window)
+        self._watch_window(app.focusWindow())
+
+    def _watch_window(self, window) -> None:
+        if window is not None and id(window) not in self._windows:
+            self._windows.add(id(window))
+            window.installEventFilter(self)
+            window.destroyed.connect(lambda _=None, i=id(window): self._windows.discard(i))
 
     def _moved(self, old, new) -> None:
         self._release()
