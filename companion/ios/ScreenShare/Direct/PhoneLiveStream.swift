@@ -443,15 +443,26 @@ final class PhoneLiveStream {
     let behindMs = kbps > 0 ? waiting * 8 / kbps : 0
     let heat = Self.heatC()
     let hot = heat >= 41
+    let lighterWhy = hot ? "hot" : ProcessInfo.processInfo.isLowPowerModeEnabled ? "saver" : ""
+    if lighterWhy != lastLighter {
+      lastLighter = lighterWhy
+      onEvent?(["type": "lighter", "on": lighterWhy != "", "why": lighterWhy])
+    }
     if dropped > lastDropped {
       calmSince = now
       if now - lastStep > 4, kbps > floorKbps {
         setKbps(max(kbps * 3 / 4, floorKbps), now: now, words: "Upload is slow")
       }
-    } else if hot, !hotStepped {
+    } else if lighterWhy != "", !hotStepped {
+      // hot or Low Power Mode: one step to 60%, told as "lighter" (the live screen's chip), not as a slow network
       hotStepped = true
-      if kbps > plan.kbps * 6 / 10 { setKbps(plan.kbps * 6 / 10, now: now, words: "Your phone is hot") }
-    } else if !hot, kbps < plan.kbps, now - calmSince > 30, now - lastStep > 30 {
+      if kbps > plan.kbps * 6 / 10 {
+        kbps = plan.kbps * 6 / 10
+        lastStep = now
+        video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: kbps * 1000)
+        ShareLog.write("go live: \(lighterWhy == "hot" ? "phone is hot" : "Low Power Mode"): quality lowered to \(kbps) kbps")
+      }
+    } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > 30, now - lastStep > 30 {
       hotStepped = false
       let up = min(plan.kbps, kbps * 11 / 10)
       kbps = up
@@ -539,6 +550,7 @@ final class PhoneLiveStream {
   // The network under the stream: a switch (Wi-Fi <-> mobile, or lost) is logged as it happens.
   private var path: NWPathMonitor?
   private var lastNet = ""
+  private var lastLighter = ""  // "hot", "saver" or "" as last told to the app ("lighter" event, Briar PR 1779)
 
   private func watchNetwork() {
     let monitor = NWPathMonitor()
