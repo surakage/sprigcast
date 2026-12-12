@@ -40,6 +40,11 @@ STILL_AFTER_S = 1.0  # a source that sent nothing for this long is treated as a 
 STATS_EVERY_S = 1.0
 SLOW_END_S = 0.03  # an output's end taking this long is logged (a 352 ms step at Stop, stream review 2026-11-23)
 HUNG_GIVE_UP_S = 3.0  # a frame stuck this long (after the engine's own 2 s) and Python draws everything again
+# One of the engine's first frames (gl_engine.cpp START_FRAMES) is waited on longer: on a software renderer the
+# driver readies its shaders then, and the engine itself says it's expected (build 10's Mac runners, Apple Software
+# Renderer: the first bloom took over 5 s, and Python gave up at 3 s with an ERROR).
+START_FRAMES = 3
+HUNG_AT_START_GIVE_UP_S = 30.0
 
 
 FAULT_KINDS = {1: "a C++ exception", 2: "an access violation", 3: "a lost graphics card", 4: "a frame stuck for 3 s"}
@@ -272,6 +277,8 @@ class NativeCanvases:
         self._rebuilds = 0
         self._hung_since: float | None = None  # when a stuck frame was first seen (no frame finished since)
         self._hung_ticks = -1
+        self._hung_at_start = False  # that stuck frame is one of the engine's first (START_FRAMES)
+        self._hung_said = False
         self._faults = planned_faults(os.environ.get("SPRIGCAST_ENGINE_FAULT"))  # crash gate test on a PC
         self._began: float | None = None
         if self._faults:
@@ -1148,15 +1155,24 @@ class NativeCanvases:
         if stats["faulted"]:
             self.fail("it stopped after repeated faults")
         elif stats["hung"] and stats.get("ticks", 0) == self._hung_ticks:
-            self._hung_since = now if self._hung_since is None else self._hung_since
-            if now - self._hung_since >= HUNG_GIVE_UP_S:
+            if self._hung_since is None:
+                self._hung_since = now
+                self._hung_at_start = stats.get("ticks", 0) < START_FRAMES
+            give_up = HUNG_AT_START_GIVE_UP_S if self._hung_at_start else HUNG_GIVE_UP_S
+            if now - self._hung_since >= give_up:
                 # A frame that never ends (a call into Windows that never came back: PC test 2026-11-18). The
                 # engine can't be stopped from here; Python draws everything again and the engine is left alone.
                 self.fail(f"a frame has been stuck for {now - self._hung_since:.0f} s")
+            elif self._hung_at_start:
+                if not self._hung_said:
+                    self._hung_said = True
+                    log.info("native engine: one of the first frames is still being drawn (the graphics driver "
+                             "readies its shaders at start); waiting up to %.0f s", HUNG_AT_START_GIVE_UP_S)
             else:
                 log.warning("native engine: a frame is stuck")
         else:
             self._hung_since = None
+            self._hung_said = False
         self._hung_ticks = stats.get("ticks", 0)
 
     def close(self) -> None:
