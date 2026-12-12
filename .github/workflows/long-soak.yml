@@ -46,9 +46,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       MINUTES: ${{ inputs.minutes || '120' }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag }}  # the soak script as it was when that build was made
+      - uses: actions/checkout@v4  # the newest soak script (main), so a re-run on an older build gets its newer reports
       - name: What Qt and OpenGL need
         run: |
           sudo apt-get update
