@@ -61,6 +61,10 @@ def test_keyboard_ring_follows_tab_not_clicks(app):
         box.addWidget(second)
         window.resize(200, 120)
         window.show()
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QKeyEvent, QMouseEvent
+
+        app.sendEvent(first, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier))
         ring._moved(first, second)  # Tab from One to Two
         assert ring.ring is not None and ring.ring.parent() is second and ring.ring.isVisibleTo(second)
         assert ring.ring.geometry() == second.rect()
@@ -68,6 +72,14 @@ def test_keyboard_ring_follows_tab_not_clicks(app):
         assert ring.ring.parent() is first
         ring._moved(None, second)  # the window came back: no ring
         assert ring.target is None and not ring.ring.isVisible()
+        # (Dew, build 10) a click, then Qt moving the focus once the button is up (Live/Build hid the focused part):
+        # no ring
+        app.sendEvent(second, QMouseEvent(QEvent.Type.MouseButtonRelease, QPointF(5, 5), QPointF(5, 5),
+                                          Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton,
+                                          Qt.KeyboardModifier.NoModifier))
+        ring._moved(second, first)
+        assert ring.target is None and not ring.ring.isVisible()
         window.close()
     finally:
         app.focusChanged.disconnect(ring._moved)
+        app.removeEventFilter(ring)

@@ -52,15 +52,24 @@ class FocusRing(QObject):
 
     SKIP = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)
 
+    # (Dew, build 10: a click on Live/Build left the ring on the right panel, then Fit, then Clip: Qt moved the
+    # focus after the mouse button was up) the ring needs the last thing the person did to be a key, not the mouse
+    KEYS = (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride)
+    POINTER = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick,
+               QEvent.Type.TouchBegin, QEvent.Type.TabletPress, QEvent.Type.Wheel)
+
     def __init__(self, app: QApplication):
         super().__init__(app)
         self.target: QWidget | None = None
         self.ring: QFrame | None = None
+        self.keyed = False  # the last input was a key (Tab, arrows...), not a click
         app.focusChanged.connect(self._moved)
+        app.installEventFilter(self)
 
     def _moved(self, old, new) -> None:
         self._release()
-        if new is None or QApplication.mouseButtons() != Qt.MouseButton.NoButton or isinstance(new, self.SKIP):
+        if (new is None or not self.keyed or QApplication.mouseButtons() != Qt.MouseButton.NoButton
+                or isinstance(new, self.SKIP)):
             return
         if old is None or old.window() is not new.window():
             return  # a window coming back or a menu closing hands the focus back: not the keyboard moving
@@ -101,6 +110,11 @@ class FocusRing(QObject):
             return False
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt naming)
+        kind = event.type()
+        if kind in self.KEYS:
+            self.keyed = True
+        elif kind in self.POINTER:
+            self.keyed = False
         if watched is self.target and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self._place()
         elif watched is self.target and event.type() == QEvent.Type.Hide:

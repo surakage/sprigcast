@@ -816,7 +816,10 @@ class SettingsDialog(CardDialog):
         self.tabs: QTabWidget | None = None
         self.tab_buttons: list[QPushButton] = []  # the wide pop-up's tabs at the left (_tabify)
         self.tab_frames: list[list[QWidget]] = []  # the cards on each tab, to hide a tab whose cards all hide
-        styled = [k for k in style.style_keys(defaults) if k not in self.secrets]
+        # a key a plugin puts on one of its own cards stays there, even one named like a look key (Dew, build 10:
+        # Text to Speech's show_card went to Style and its On Screen card stood empty)
+        carded = {k for _title, keys in (getattr(cls, "cards", None) or ()) for k in keys}
+        styled = [k for k in style.style_keys(defaults) if k not in self.secrets and k not in carded]
         if len(styled) < 2 or len(styled) == len(defaults):  # a colour or two alone stays on one page
             styled = []
         self.rows: dict[str, QWidget] = {}  # key -> its row, shown or hidden (`shows_when`)
