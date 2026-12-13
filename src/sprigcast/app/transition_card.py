@@ -76,7 +76,9 @@ class _Row:
         # never NoButtons, which with the app's style sheet left a 1 px text field on Windows: an empty box nobody
         # could type in (user, build 9, 2026-12-10).
         self.time.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.time.setStyleSheet(NUMBER_STYLE.replace("QSpinBox", "QAbstractSpinBox"))
+        # (Dew, build 10) with None picked it looked ready to type in but took nothing: grayed then
+        self.time.setStyleSheet(NUMBER_STYLE.replace("QSpinBox", "QAbstractSpinBox")
+                                + f"QAbstractSpinBox:disabled {{ background: transparent; color: {theme.MUTED}; }}")
         self.time.setFixedSize(64, 36)
         self.time.setAccessibleName(tt(f"{name} Time"))
         line.addWidget(self.time)

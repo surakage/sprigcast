@@ -633,6 +633,7 @@ struct sc_engine {
     std::atomic<int64_t> tick_started{0};
     std::atomic<bool> hung{false};
     std::atomic<bool> hung_at_wake{false};  // that long frame came right after the computer woke from sleep
+    std::atomic<bool> on_cpu{false};  // the device draws on a software renderer (llvmpipe): long frames are its pace
     std::atomic<const char *> doing{"between frames"};
     // The frame thread's own: which step of this frame took longest, for the slow-frame line.
     const char *step_what = nullptr, *slowest_what = nullptr;
@@ -902,6 +903,7 @@ bool build(sc_engine &e) {
         return false;
     }
     e.dev = made;
+    e.on_cpu = made->context && made->context->software;
     e.build_failures = 0;
     warm_and_say(*made);
     e.holds_made.clear();
@@ -1773,6 +1775,7 @@ void frame_main(sc_engine *engine) {
             // Before sc_engine_create has its answer, so a picture asked for at once isn't waiting behind it (a
             // read waits 2 s for a frame; llvmpipe on CI takes about that to build every shader): the first frames
             // find the driver's shaders made.
+            if (code == SC_OK) e.on_cpu = e.dev->context && e.dev->context->software;
             if (code == SC_OK && first_warm_on()) warm_and_say(*e.dev);
         } catch (...) {
         }
@@ -1854,6 +1857,14 @@ void frame_main(sc_engine *engine) {
     e.changed.notify_all();
 }
 
+bool cpu_slow_is_stuck() {
+    static const bool yes = [] {
+        const char *v = std::getenv("SPRIGCAST_ENGINE_CPU_SLOW_IS_STUCK");
+        return v && *v && *v != '0';
+    }();
+    return yes;
+}
+
 void watchdog_main(sc_engine *engine) {
     sc_engine &e = *engine;
     name_this_thread("sc engine watch");
@@ -1876,16 +1887,22 @@ void watchdog_main(sc_engine *engine) {
                 ticks = e.stats.ticks;
             }
             const bool at_start = !at_wake && ticks < START_FRAMES;
+            // On a software renderer (no graphics card: llvmpipe) a 2 s frame is slow, not stuck (Lichen's VM,
+            // build 10: one read-back 10 s after start, then on again): a WARNING that says so, not an ERROR.
+            // SPRIGCAST_ENGINE_CPU_SLOW_IS_STUCK=1 tells it as stuck again.
+            const bool on_cpu = !at_wake && !at_start && e.on_cpu.load() && !cpu_slow_is_stuck();
             e.hung_at_wake = at_wake || at_start;  // (an expected wait: told as INFO, here and when it goes again)
             const uint64_t id = e.doing_id.load(std::memory_order_relaxed);
             std::string line = at_wake ? "engine: one frame has taken more than 2 s right after the computer woke "
                                          "from sleep (waiting on the graphics card to wake) at: "
                                : at_start ? "engine: one of the first frames has taken more than 2 s (the graphics "
                                             "driver is getting its shaders ready at start) at: "
-                                          : "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
+                               : on_cpu ? "engine: one frame has taken more than 2 s (drawn on the CPU: no graphics "
+                                          "card here) at: "
+                                        : "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
             line += e.doing.load(std::memory_order_acquire);
             if (id) line += " (" + std::to_string(id) + ")";
-            log_line(e.hung_at_wake ? SC_LOG_INFO : SC_LOG_ERROR, line);
+            log_line(e.hung_at_wake ? SC_LOG_INFO : on_cpu ? SC_LOG_WARNING : SC_LOG_ERROR, line);
         }
     }
 }

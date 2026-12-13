@@ -9,10 +9,12 @@ import '../api/client.dart' show ApiError;
 import '../log.dart';
 import '../ui/action_disc.dart';
 import '../ui/details_sheet.dart';
+import '../ui/menu_sheet.dart' show CanopyToggle;
 import '../ui/theme.dart';
 import 'net_check.dart';
 import 'phone_details.dart';
 import 'phone_live.dart';
+import 'read_aloud.dart';
 import 'sign_in.dart';
 import 'stand_by.dart';
 
@@ -231,6 +233,8 @@ class GoLiveSetup extends StatelessWidget {
             _show(context, tight),
             SizedBox(height: gap),
             _places(context, tight),
+            SizedBox(height: gap),
+            const ReadAloudSwitch(key: Key('readAloudSwitch')),
             SizedBox(height: gap),
             _QualityLine(setup: setup, net: _net, onEdit: () => _edit(context), onQuality: () => _quality(context)),
             SizedBox(height: gap + 4),
@@ -1401,4 +1405,68 @@ class _StandByPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StandByPainter old) => old.style != style;
+}
+
+/// Read Chat Aloud as a real switch on the first Go Live page (user 2026-12-12: "make that check at the first page
+/// and actual button or somehow easier to differentiate"; it was only a tappable line on Ready Check).
+class ReadAloudSwitch extends StatelessWidget {
+  const ReadAloudSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: readAloud,
+    builder: (context, _) {
+      final r = readAloud;
+      final note = !r.on
+          ? 'Off · Chat Read Into Your Headphones'
+          : r.headphones
+          ? 'On · Headphones Connected'
+          : 'On · Connect Headphones';
+      return Section(
+        child: Semantics(
+          toggled: r.on,
+          label: 'Read Chat Aloud',
+          excludeSemantics: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              r.toggle();
+            },
+            child: Row(
+              children: [
+                Icon(
+                  r.on && !r.headphones ? Icons.headset_off_rounded : Icons.headphones_rounded,
+                  color: r.on ? Canopy.chat.fill : Canopy.bright,
+                  size: 26,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Read Chat Aloud',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                      ),
+                      Text(
+                        note,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: r.on && !r.headphones ? Canopy.warn : Canopy.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                CanopyToggle(value: r.on),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

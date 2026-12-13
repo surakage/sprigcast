@@ -339,7 +339,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                     AppLog.w(TAG, "still picture not sent: $e")
                 }
             }
-            handler.postDelayed(this, gap)
+            // postDelayed takes milliseconds: gap is nanoseconds, so this ran once and then waited ~9 hours (S26
+            // 2026-12-12: 0 fps for 17 min once another app took the camera, Stand By card included)
+            handler.postDelayed(this, max(1L, gap / 1_000_000L))
         }
     }
 

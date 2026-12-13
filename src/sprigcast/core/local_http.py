@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from http.server import ThreadingHTTPServer
 
 log = logging.getLogger(__name__)
@@ -22,3 +23,12 @@ class LocalServer(ThreadingHTTPServer):
             log.debug("%s: a connection closed mid-request (%s)", self.name, type(exc).__name__)
             return
         log.exception("%s: a request failed", self.name)
+
+    def stop_soon(self) -> None:
+        """Stops serving on a thread of its own: shutdown() waits for serve_forever's next look (up to half a
+        second), which held the window ~485 ms on a garden switch (Dew's PC, build 10)."""
+        def stop() -> None:
+            self.shutdown()
+            self.server_close()
+
+        threading.Thread(target=stop, name=f"{self.name} stop", daemon=True).start()

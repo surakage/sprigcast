@@ -398,6 +398,11 @@ class ReadyCheckState extends State<ReadyCheck> {
                               'Read Chat Aloud' => readAloud.toggle,
                               _ => null,
                             },
+                            on: switch (name) {
+                              'Pop-ups' => hidePopups,
+                              'Read Chat Aloud' => readAloud.on,
+                              _ => null,
+                            },
                           ),
                         ],
                       ],
@@ -495,7 +500,7 @@ class ReadyCheckState extends State<ReadyCheck> {
     );
   }
 
-  Widget _row(_Mark mark, String name, String value, {VoidCallback? onTap}) {
+  Widget _row(_Mark mark, String name, String value, {VoidCallback? onTap, bool? on}) {
     final (color, icon) = switch (mark) {
       _Mark.good => (Canopy.save.edge, Icons.check_rounded),
       _Mark.warn => (Canopy.warn, Icons.priority_high_rounded),
@@ -527,6 +532,8 @@ class ReadyCheckState extends State<ReadyCheck> {
               value,
               style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14),
             ),
+            // a row you can change gets a real switch, so it doesn't read like a plain check (user 2026-12-12)
+            if (on != null) ...[SizedBox(width: 10), CanopyToggle(value: on)],
           ],
         ),
       ),
@@ -1021,34 +1028,38 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                 ],
               ),
             ),
-            // Read Chat Aloud on: whether it is reading (tap turns it off)
-            if (readAloud.on)
-              GestureDetector(
-                onTap: readAloud.toggle,
-                child: _chip(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        readAloud.headphones ? Icons.headphones_rounded : Icons.headset_off_rounded,
-                        size: 15,
-                        color: Colors.white,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        !readAloud.headphones
-                            ? (tight ? 'Paused' : 'Reading Paused · Connect Headphones')
-                            : GoSetup.iPhone && widget.setup.source == 'screen'
-                            // ReplayKit's app sound would carry the voice to viewers (Hawthorn): iOS stays quiet
-                            ? (tight ? 'Paused' : 'Reading Paused While Sharing The Screen')
-                            : (tight ? 'Reading' : 'Reading Chat'),
-                        key: const Key('readAloudChip'),
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
-                      ),
-                    ],
-                  ),
+            // Read Chat Aloud: always here, so it can be turned on mid-stream too (user 2026-12-12); tap switches it
+            GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                readAloud.toggle();
+              },
+              child: _chip(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      readAloud.on && readAloud.headphones ? Icons.headphones_rounded : Icons.headset_off_rounded,
+                      size: 15,
+                      color: Colors.white,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      !readAloud.on
+                          ? (tight ? 'Read Off' : 'Read Chat Aloud · Off')
+                          : !readAloud.headphones
+                          ? (tight ? 'Paused' : 'Reading Paused · Connect Headphones')
+                          : GoSetup.iPhone && widget.setup.source == 'screen'
+                          // ReplayKit's app sound would carry the voice to viewers (Hawthorn): iOS stays quiet
+                          ? (tight ? 'Paused' : 'Reading Paused While Sharing The Screen')
+                          : (tight ? 'Reading' : 'Reading Chat'),
+                      key: const Key('readAloudChip'),
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ],
                 ),
               ),
+            ),
             // Battery Saver or heat lowers the quality: say so for as long as it lasts (S26 log 2026-12-11)
             if (live.lighter.isNotEmpty)
               _chip(

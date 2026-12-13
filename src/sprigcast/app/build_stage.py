@@ -170,6 +170,7 @@ class BuildStage(QWidget):
         body.setContentsMargins(20, 6, 20, 16)
         body.setSpacing(22)
         self.narrow = False
+        self.right_need = 0  # what the inspector's rows need beside its scroll bar (fit_right), 0: not measured
         self.bar = bar
         # Left: every bloom and sprig.
         self.rail_panel, self.rail = column(LEFT_WIDTH)
@@ -274,8 +275,21 @@ class BuildStage(QWidget):
         self.body.setContentsMargins(gap, 6, gap, 16 if not narrow else gap)
         self.body.setSpacing(NARROW_GAP if narrow else 22)
         self.rail_panel.setFixedWidth(NARROW_LEFT if narrow else LEFT_WIDTH)
+        self._right_width()
+
+    def _right_width(self) -> None:
+        width = max(NARROW_RIGHT if self.narrow else RIGHT_WIDTH, self.right_need)
         for panel in (self.right_panel, self.right_stack):
-            panel.setFixedWidth(NARROW_RIGHT if narrow else RIGHT_WIDTH)
+            if panel.width() != width or panel.minimumWidth() != width:
+                panel.setFixedWidth(width)
+
+    def fit_right(self, need: int) -> None:
+        """The right column at least as wide as the inspector's rows need beside its scroll bar: with another
+        font or scroll bar than ours they were wider than NARROW_RIGHT allowed, and Only Here, Open Sprig and the
+        Place/Crop/Look bar were cut at the right (Lichen, Ubuntu 24.04 at 1280x800, builds 9 and 10)."""
+        if need != self.right_need:
+            self.right_need = need
+            self._right_width()
 
 
 # Inside: the bloom's contents, sprigs shown open ---------------------------------------------

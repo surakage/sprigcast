@@ -53,7 +53,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 3, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
@@ -669,8 +669,7 @@ def _stop_page() -> None:
     with _server_lock:
         server, _server[0] = _server[0], None
     if server is not None:
-        server.shutdown()
-        server.server_close()
+        server.stop_soon()  # (off the window thread: shutdown waits up to half a second)
 
 
 def place_video_requests(collection, scene, config) -> None:
