@@ -52,7 +52,7 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 18, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 19, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
@@ -65,6 +65,9 @@ FRAME_KIND = "clip_frame"
 VIDEO_W, VIDEO_H = 960, 540  # the clip's box inside the frame, in the frame's own units
 MARGIN = 120  # room around it for the cover to stand out past the clip's edge
 FRAME_W, FRAME_H = VIDEO_W + 2 * MARGIN, VIDEO_H + 2 * MARGIN
+# A new clip player starts this much quieter: Twitch clips are mastered loud, and one peaked at +1 dB and took the
+# mix to 0 dB within 4 minutes (Dew, the user's stream 2026-12-13: "lower it by about 4 dB").
+NEW_VOLUME_DB = -4.0
 CLIP_SHARE = 0.62  # a new clip player: the clip this share of the canvas wide
 COVER_PX = (285, 380)  # the box art asked of Twitch (3:4): sharp at 1080p and 1440p
 CORNERS = (("bottom_right", "Bottom right"), ("bottom_left", "Bottom left"), ("top_right", "Top right"),
@@ -849,6 +852,7 @@ def place_clip_player(collection, scene, config) -> None:
     so the clip, its border and its cover move and resize as one."""
     from sprigcast.core.scene import PART_KIND, Scene, SceneItem, SourceConfig
 
+    config.settings.setdefault("volume_db", NEW_VOLUME_DB)
     frame = SourceConfig(id=collection.new_source_id(FRAME_KIND), kind=FRAME_KIND, name=f"{config.name} frame",
                          settings={})
     collection.sources.append(frame)
