@@ -118,6 +118,7 @@ class Checkup:
     slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
     # (source id, changes): a mixer change made for you (a one-click fix), saved like the mixer's own
     set_sound: Callable[[str, dict], None] | None = None
+    weak: list[str] = field(default_factory=list)  # why this is a weak or older PC (lowend.weak_now), [] when not
 
 
 class PeakWatch:
@@ -304,6 +305,14 @@ def _encoder(c: Checkup) -> list[Finding]:
         found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
                                                 "working: if your graphics card has one, updating its driver may bring it back.")))
     target = max((cv.fps for cv in c.collection.canvases if cv.enabled), default=60)
+    from sprigcast.app import lowend
+
+    cpu = c.codec == "libx264" or c.collection.stream_encoder.encoder == "libx264"
+    if lowend.fps_too_high(target, cpu, c.weak):  # before going live: a stream that can't keep up is choppy throughout
+        found.append(Finding("bad", tr("Frame rate"), tr("{target} fps is too much for this PC: with {why} and the CPU "
+                                                         "encoding, set the canvas to {fps} fps in Settings → Video, or "
+                                                         "press Optimize.", target=target, why=", ".join(c.weak),
+                                                         fps=lowend.LIGHT_FPS)))
     if c.render_fps is not None and c.render_fps < 0.9 * target:
         found.append(Finding("bad", tr("GPU"), tr("The preview runs at {render_fps} of {target} fps: close games or heavy apps, or lower the canvas frame rate.", render_fps=format(c.render_fps, '.0f'), target=target)))
     elif c.render_ms is not None and c.render_ms > 0.7 * 1000 / target:

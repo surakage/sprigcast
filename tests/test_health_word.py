@@ -223,3 +223,12 @@ def test_the_first_seconds_after_a_wake_or_start_say_busy_at_most():
     word, cause = judge.feed(slow)
     assert word != "Struggling" and len(judge.seconds) == 1  # the window starts over after the wake
     assert health_word.SETTLE_S >= 5
+
+
+def test_late_frames_with_the_cpu_full_name_the_cpu():
+    """An AMD E2-7110 at 95-100% CPU (report 2026-12-13) said "waited on the graphics card while it was only 3%
+    used" all stream: the drawing waited for its turn on a full CPU, so that is said instead."""
+    word, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=3, cpu=97)] * 10)
+    assert word == "Busy" and cause == "50 frames drawn late in the last 10 s, with the CPU 97% busy"
+    _w, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=3, cpu=40)] * 10)
+    assert "waited on the graphics card" in cause

@@ -2057,6 +2057,23 @@ class SettingsWindow(QDialog):
             self._slice(lambda name=name: self.audio_page.build_tab(name, later=self._slice_first))
         return page
 
+    def _show_fps_warning(self, canvas_id: str, fps: int) -> None:
+        """Under the frame rate: a short line when it's more than this PC can encode, the reasons on hover."""
+        label = self._fps_warnings.get(canvas_id)
+        if label is None:
+            return
+        from sprigcast.app import lowend
+        from sprigcast.output.recorder import pick_codec
+
+        try:
+            cpu = self.collection.stream_encoder.encoder == "libx264" or pick_codec() == "libx264"
+            why = lowend.fps_too_high(fps, cpu)
+        except Exception:  # noqa: BLE001 (only a note)
+            why = ""
+        label.setText(tr("Too much for this PC: {fps} fps streams smoother", fps=lowend.LIGHT_FPS) if why else "")
+        label.setToolTip(tr(why) if why else "")
+        label.setVisible(bool(why))
+
     def _video_page(self) -> QWidget:
         """Canvases (a card each, side by side: on, size, frame rate; "Sent out at" for experts) and the camera."""
         from sprigcast.app.live_stage import Switch
@@ -2068,6 +2085,7 @@ class SettingsWindow(QDialog):
         self.video_sizes: dict[str, QComboBox] = {}
         self.video_other_fps: dict[str, QComboBox] = {}
         self.video_heads: dict[str, tuple[QLabel, QLabel]] = {}
+        self._fps_warnings: dict[str, QLabel] = {}
         side_by_side = QHBoxLayout()
         side_by_side.setContentsMargins(0, 0, 0, 0)
         side_by_side.setSpacing(SECTION_GAP)
@@ -2164,6 +2182,11 @@ class SettingsWindow(QDialog):
             fps_row.addWidget(other)
             fps_row.addStretch(1)
             form.addRow(tt("Frame rate"), fps_row)
+            too_much = QLabel()  # a weak PC encoding on its CPU: 60 fps comes out choppy (report 2026-12-13)
+            too_much.setStyleSheet(f"color: {theme.WARN}")
+            form.addRow("", too_much)
+            self._fps_warnings[canvas.id] = too_much
+            self._show_fps_warning(canvas.id, int(values["fps"]))
             box.addLayout(form)
             box.addStretch(1)
             out = QComboBox()
@@ -2173,7 +2196,7 @@ class SettingsWindow(QDialog):
             sent_form.addRow(canvas.id.capitalize(), out)
 
             def fill(_=None, out=out, width=width, height=height, current=canvas.output_short_side,
-                     shape=shape, big=big, small=small, fps=fps):
+                     shape=shape, big=big, small=small, fps=fps, canvas_id=canvas.id):
                 keep = out.currentData() if out.count() else current
                 w, h = width.value(), height.value()
                 short = min(w, h)
@@ -2190,6 +2213,7 @@ class SettingsWindow(QDialog):
                 big.setText(f"{w}×{h}")
                 small.setText(tr("{value} · {value2} fps", value=tr('Landscape' if w > h else 'Portrait' if h > w else 'Square'), value2=fps.value()))
                 scaling_needed()
+                self._show_fps_warning(canvas_id, fps.value())
 
             def picked(_=None, size=size, width=width, height=height):
                 wanted = size.currentData()

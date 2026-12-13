@@ -10558,6 +10558,10 @@ class MainWindow(QMainWindow):
             else:
                 trouble = optimize.network_trouble(streamers, time.monotonic() - session.elapsed)
                 log.info("upload: this stream had network trouble: %s", " | ".join(trouble) or "no place said which")
+        elif optimize.pc_was_the_trouble(streamers):  # the real cause first (accurate words, report 2026-12-13)
+            trouble = optimize.network_trouble(streamers, time.monotonic() - session.elapsed)
+            log.info("upload: this PC was too busy for this stream, not the network (the upload wasn't tested): %s",
+                     " | ".join(trouble) or "no place said which")
         else:  # said too: a soak that left no line couldn't be told from one that never got here
             log.info("upload: this stream proves nothing (%d s, frames sent per place: %s)", seconds,
                      ", ".join(str(getattr(st, "frames", 0)) for st in streamers) or "none")
@@ -11504,9 +11508,16 @@ class MainWindow(QMainWindow):
             output = {}
         meter = getattr(self, "meter", None)
         gpu = getattr(meter, "gpu_pct", None)
+        watch = getattr(self, "_pc_cpu", None)
+        if watch is None:
+            from sprigcast.output.autopilot import CpuWatch
+
+            watch = self._pc_cpu = CpuWatch()
+        cpu = watch.share()  # the whole PC, since the last second (psutil.cpu_times: cheap)
         word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
                                         render_ms=float(event.render_ms),
-                                        gpu=float(gpu) if isinstance(gpu, (int, float)) else None, **output))
+                                        gpu=float(gpu) if isinstance(gpu, (int, float)) else None,
+                                        cpu=100 * cpu if cpu is not None else None, **output))
         if word != getattr(self, "_render_word", "Smooth"):
             log.info("status word: %s%s", word, f" ({cause})" if cause else "")
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)
@@ -12600,7 +12611,17 @@ class MainWindow(QMainWindow):
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
             set_sound=self._on_audio_changed_now,
+            weak=self._weak_pc(),
         )
+
+    def _weak_pc(self) -> list[str]:
+        from sprigcast.app import lowend
+
+        try:
+            return lowend.weak_now()
+        except Exception as exc:  # noqa: BLE001 (only a check)
+            log.debug("weak PC check: %s", exc)
+            return []
 
     def _follow_hdr(self) -> bool:
         """A camera or capture card turned HDR or SDR: SprigCast's HDR look goes on or off (core/hdr_follow.py)."""

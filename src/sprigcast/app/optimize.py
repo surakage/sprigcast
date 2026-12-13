@@ -635,7 +635,7 @@ def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
     if seconds < PROVEN_MIN_S or not streamers:
         return None
     sent = [st for st in streamers if st.frames]  # a place that never connected proves nothing, the others still do
-    if not sent:
+    if not sent or pc_was_the_trouble(sent):
         return None
     total = 0
     for st in sent:
@@ -656,6 +656,22 @@ def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
                 planned = carried
         total += planned
     return total
+
+
+def _pilot(st):
+    own = getattr(st, "autopilot", None)
+    return own if own is not None else getattr(getattr(st, "shared", None), "autopilot", None)
+
+
+def pc_was_the_trouble(streamers) -> bool:
+    """The PC, not the network: some place fell behind while the PC was too busy to send, and none dropped frames
+    or reconnected. Then the stream says that first and proves nothing about the upload either way (report
+    2026-12-13: an E2-7110 at 720p60 x264 opened with "this stream had network trouble", then said "not the
+    network": the auto-pilot's early dips came from the same busy PC)."""
+    sent = [st for st in streamers if getattr(st, "frames", 0)]
+    if not sent or not any(getattr(_pilot(st), "pc_busy", 0) for st in sent):
+        return False
+    return not any(st.dropped > st.frames * 0.001 or st.reconnects for st in sent)
 
 
 def network_trouble(streamers, started: float) -> list[str]:

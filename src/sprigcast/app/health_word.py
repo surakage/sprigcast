@@ -29,6 +29,7 @@ SLOW, VERY_SLOW = 0.95, 0.85  # frames drawn a second, as a share of the canvas'
 LATE, VERY_LATE = 0.01, 0.05  # late frames as a share of the frames due: Busy, Struggling
 HEAVY = 0.6  # each frame's drawing as a share of its time: Busy
 LIGHT_GPU = 40  # % card use under which late frames are another app's work going first, not SprigCast's load
+BUSY_CPU = 90  # % whole-PC CPU at which late frames are the CPU being full (the drawing waited for its turn)
 # Once Busy, it lets go only below these (half the late frames, nearly the full rate, lighter frames). With one bar
 # for both, a 2018 MacBook idling at 4-12 late frames per 10 s flipped Busy/Smooth about 40 times in 5 minutes
 # (V1 build 7, 2026-12-05); the user wants the word judged over several seconds and accurate.
@@ -60,6 +61,7 @@ class Second:
     record_lost: int = 0
     record_start: bool = False  # one of the recording's first START_S seconds (its encoder is starting)
     gpu: float | None = None  # the graphics card's use in % (the meter), None when it can't be read
+    cpu: float | None = None  # the whole PC's CPU use in % that second, None when it can't be read
 
 
 def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
@@ -126,7 +128,13 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
         # late" alone, it read as SprigCast being heavy at 12% card use once Streamer.bot's pages started (PC,
         # 2026-12-05); the user wants the cause named accurately.
         used = [s.gpu for s in seconds if s.gpu is not None]
-        if used and render <= budget * HEAVY_CLEAR and max(used) < LIGHT_GPU:
+        cpus = [s.cpu for s in seconds if s.cpu is not None]
+        cpu = sum(cpus) / len(cpus) if cpus else 0.0
+        if cpu >= BUSY_CPU:
+            # The CPU was full: the drawing thread waited for its turn, not on the graphics card. An E2-7110 at
+            # 95-100% said "waited on the graphics card while it was only 3% used" all stream (report 2026-12-13).
+            causes.append((1, f"{late} frames drawn late in the last {span}, with the CPU {cpu:.0f}% busy"))
+        elif used and render <= budget * HEAVY_CLEAR and max(used) < LIGHT_GPU:
             # What was measured, not a guess at whose work went first (said ~200 times on the Mac; Maple, build 9)
             causes.append((1, f"{late} frames waited on the graphics card in the last {span}, while it was only "
                               f"{max(used):.0f}% used"))

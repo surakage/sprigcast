@@ -494,6 +494,39 @@ TIERS = {"light": "Light", "balanced": "Balanced", "best": "Best"}
 TIER_SETTING = "general/pc_tier"
 
 
+_WEAK: dict[str, list[str]] = {}
+
+
+def weak_now() -> list[str]:
+    """weak_reasons for this PC, ignoring the encoder (said apart): looked up once a run. Quick: no encoder tried."""
+    if "it" not in _WEAK:
+        try:
+            import psutil
+
+            memory_gb = psutil.virtual_memory().total / 2**30
+        except Exception:  # noqa: BLE001
+            memory_gb = 0.0
+        try:
+            gpus = gpu_names()
+        except Exception:  # noqa: BLE001
+            gpus = ()
+        from sprigcast.core import systems
+
+        _WEAK["it"] = weak_reasons(PcFacts(systems.usable_threads(), memory_gb, "", cpu_name(), gpus))
+    return list(_WEAK["it"])
+
+
+def fps_too_high(fps: int, cpu_encodes_it: bool, weak: list[str] | None = None) -> str:
+    """When `fps` is more than this PC can encode smoothly: the words saying so, else "". Only above LIGHT_FPS, on a
+    weak or older PC, with the CPU encoding (x264). An AMD E2-7110 with 4 GB streamed 720p60 on x264 ultrafast at
+    95-100% CPU and 29-42 fps, 1,133 frames never ready, where 720p30 just before was clean (report 2026-12-13)."""
+    weak = weak_now() if weak is None else weak
+    if fps <= LIGHT_FPS or not cpu_encodes_it or not weak:
+        return ""
+    return (f"{fps} fps is more than this PC can encode smoothly ({', '.join(weak)}, and the CPU encodes): "
+            f"{LIGHT_FPS} fps streams smoother")
+
+
 def tier(facts: PcFacts) -> str:
     """"light" for a weak or older PC, "best" for one with room to spare, else "balanced"."""
     from sprigcast.output.recorder import apple_silicon, is_hardware
