@@ -49,8 +49,8 @@ from sprigcast.core.lang import tr, tt
 # Sound types (the Sound card's groups and Build's Type filter). You can add, rename, recolor and remove them;
 # they're kept in the garden (AudioSettings.sound_types). These lists change in place, so every importer sees it.
 TYPE_COLORS = theme.type_colors()  # by key; the color-blind preset has its own set (see theme.TYPE_COLOR_SETS)
-GROUPS: list[str] = ["Browser", "Game", "Music", "Other", "Plugin", "SFX", "TTS", "Voice"]  # always A to Z
-_GROUP_KEYS: dict[str, str] = dict(zip(GROUPS, ("teal", "blue", "violet", "gray", "brown", "yellow", "orange", "green"),
+GROUPS: list[str] = ["Browser", "Game", "Music", "Other", "SFX", "TTS", "Voice"]  # always A to Z
+_GROUP_KEYS: dict[str, str] = dict(zip(GROUPS, ("teal", "blue", "violet", "gray", "yellow", "orange", "green"),
                                      strict=True))  # each type's color by key, so a new theme can draw it again
 GROUP_COLOURS: dict[str, str] = {name: TYPE_COLORS[key] for name, key in _GROUP_KEYS.items()}
 

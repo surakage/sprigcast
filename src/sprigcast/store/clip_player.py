@@ -996,8 +996,7 @@ def show_raider_clip(api, clip: dict, name: str) -> None:
         if source is None:
             made = api.source_new({"name": RAIDER_CLIP_NAME, "kind": "browser",
                                    "settings": {"url": address, "width": 1280, "height": 720,
-                                                "audio_to_mixer": True, "monitor": True,
-                                                "group": "Plugin"}})
+                                                "audio_to_mixer": True, "monitor": True}})
             source_id = str(made.get("id") or made.get("source") or "")
         else:
             source_id = source.id

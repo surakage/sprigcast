@@ -3,7 +3,7 @@
 Add Ad break countdown (+ → Plugins → Ad break countdown): it gets a sprig of its own with the card at the top
 right of your bloom. It shows only around an ad break:
     before    "Ads in 0:45" with "Quick break coming", from Lead seconds (60) before Twitch runs them
-    during    "Back in 0:30" with "Ads are playing" ("Ending in 0:30" for the ad Break & End Guard runs at the end)
+    during    "Back in 0:30" with "Ads are playing"
 The last 10 seconds turn the Last seconds color. The rest of the time it's hidden.
 
 Where the times come from: Twitch's ad schedule (Get Ad Schedule), read by SprigCast with the Twitch sign-in it
@@ -38,7 +38,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 9, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
@@ -106,22 +106,6 @@ class Schedule:
 
 SCHEDULE = Schedule()
 
-# Break & End Guard's ending has started (its "end.changed" steps): the ad playing then is the ending's, so the card
-# says "Ending in", not "Back in" (Dew, the user's stream 2026-12-13: "Back in" over the 180 s ending ad).
-ENDING = [False]
-
-
-def _heard_ending(data: dict) -> None:
-    ENDING[0] = str((data or {}).get("step") or "") not in ("stopped", "offline", "")
-
-
-try:
-    from sprigcast import community as _community
-
-    _community.on_ending(_heard_ending)
-except Exception:  # pragma: no cover (no community module: never an ending)
-    log.debug("ad break: not hearing the ending", exc_info=True)
-
 
 def _read() -> None:
     from sprigcast.output import twitch_auth
@@ -146,7 +130,6 @@ def look_now(api) -> None:
         return
     if output_since("stream") is None:
         SCHEDULE.clear()
-        ENDING[0] = False
         return
     if SCHEDULE.due(time.monotonic(), time.time()):
         with SCHEDULE.lock:
@@ -202,7 +185,7 @@ def card_words(settings: dict[str, Any], what: str, left: float, length: float) 
     shown = clock_text(math.ceil(left - 1e-6))
     share = max(0.0, min(1.0, left / length)) if length > 0 else 0.0
     if what == "during":
-        return cards.Words(f"{'Ending' if ENDING[0] else 'Back'} in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
+        return cards.Words(f"Back in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
                            vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")
     return cards.Words(f"Ads in {shown}", str(settings.get("before_text", "") or "").strip(), badge="hourglass",
                        vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")  # (user 2026-12-06, looks redesign) top line
@@ -215,14 +198,12 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
     if family.wanted(look):  # (173) the mockup's card: the time and a bar
         head, _, clock = words.big.rpartition(" ")
         accent = str(settings.get("last_color") or family.AMBER) if last else family.AMBER
-        title = "Ads Soon" if head.startswith("Ads") else "Ending" if head.startswith("Ending") else "Ad Break"
-        card = family.Card(440, 170, accent, title,
+        card = family.Card(440, 170, accent, "Ads Soon" if head.startswith("Ads") else "Ad Break",
                            (("Twitch", family.TWITCH),), (), clock, True,
                            foot=("bar", words.vine if words.vine is not None else 1.0))
         return family.paint(card, look, H, detail)
     # (user 2026-12-08) "Ads in" and "Back in" share one box, so the card never changes size between them
     states = [card_words(settings, what, 1.0, 1.0) for what in ("before", "during")]
-    states.append(cards.Words(states[1].big.replace("Back in", "Ending in"), states[1].small, badge="hourglass"))
     return cards.paint(cards.card_width(cards.steady(words, states), look), words, detail=detail, look=look)
 
 

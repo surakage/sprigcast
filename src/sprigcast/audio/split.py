@@ -57,8 +57,6 @@ def auto_group(name: str, kind: str) -> str:
         return "Voice"
     if _TTS.search(name):
         return "TTS"
-    if is_plugin_kind(kind):  # (user 2026-12-13) a plugin's own sound: Plugin, so it's found in one place
-        return "Plugin"
     if _MUSIC.search(name):
         return "Music"
     if kind == "browser" or re.search(r"browser", name, re.IGNORECASE):
@@ -70,21 +68,9 @@ def auto_group(name: str, kind: str) -> str:
     return "Other"
 
 
-def is_plugin_kind(kind: str) -> bool:
-    """A source made by a plugin (SprigCast's store plugins and your own), not one of SprigCast's own kinds."""
-    try:
-        from sprigcast.core.source import source_class
-
-        module = getattr(source_class(kind), "__module__", "") or ""
-    except Exception:  # noqa: BLE001 (a plugin removed since, or no such kind)
-        return False
-    return module.startswith(("sprigcast_plugin_", "sprigcast.store."))
-
-
 def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
     """The sounds the mixer lists: mics, desktop and app sound, media, browser pages whose sound comes here, an
-    Android screen with its sound on, and plugins with a sound of their own (Text to Speech, Critter Catch, Alerts,
-    Random Clip Player...)."""
+    Android screen with its sound on, and plugins with a sound of their own (Text to Speech)."""
     if source.kind in SOUND_KINDS:
         return not collection.device_off(source)  # global devices switched off: not listed
     if source.kind == "media":
@@ -100,13 +86,9 @@ def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
     try:
         from sprigcast.core.source import source_class
 
-        cls = source_class(source.kind)
+        return bool(getattr(source_class(source.kind), "listed_sound", False))
     except Exception:  # noqa: BLE001 (a plugin removed since)
         return False
-    # A plugin whose source makes sound (it has read_block: Critter Catch, Alerts, Random Clip Player, Instant
-    # Replay) gets its own strip too, not only Text to Speech (user 2026-12-13: "need its own sound control in the
-    # sound area so i can update them along with tts").
-    return bool(getattr(cls, "listed_sound", False) or (is_plugin_kind(source.kind) and hasattr(cls, "read_block")))
 
 
 def channel_of(source: SourceConfig) -> str:
