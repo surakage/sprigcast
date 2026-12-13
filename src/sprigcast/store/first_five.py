@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 18, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 19, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Its claim rewards stay under First Five's control when you pick blooms for rewards in Tools > Rewards."}
+          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -301,7 +301,7 @@ class FirstFiveSource(Source):
                 "on_screen": showing.HIDE, "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
-    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
+    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "monthly_reset")),
@@ -385,7 +385,7 @@ class FirstFiveSource(Source):
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
         want = (trial is not None or showing.stays(settings) or self._show.placing()
                 or (has and TURNS.on()))
-        self._show.step(want)
+        self._show.step(want, never=showing.chat_only(settings))
         if self._show.hidden:
             self._show.gone()
             key = ("hidden", self._w)

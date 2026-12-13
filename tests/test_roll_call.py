@@ -94,6 +94,17 @@ def test_card_after_a_check_in(rc, monkeypatch):
     assert not source.video_frame()[..., 3].any()
 
 
+def test_chat_message_only_never_shows_the_card(rc, monkeypatch):
+    """(user 2026-12-13) a reward plugin can only send its chat message when there's no room for its card."""
+    from sprigcast.core import showing
+
+    monkeypatch.setattr(showing, "EDITING", True)  # not even in Build
+    source = create_source("roll_call", "r", {"on_screen": showing.CHAT})
+    rc.heard(checkin("Fern", "1"), DAY1)
+    assert not source.video_frame()[..., 3].any()
+    assert ("chat", "Chat Message Only") in rc.RollCallSource.choices["on_screen"]
+
+
 def test_apps(rc):
     from sprigcast.control.native import ApiError
 

@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 17, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 18, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Its Jar rewards stay under Critter Catch's control when you pick blooms for rewards in Tools > Rewards."}
+          "new": "Show can be Chat Message Only: no stage and no sounds, catching goes on in chat (for when there's no room)."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1782,8 +1782,9 @@ class CritterCatchSource(Source):
                 "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": "",
-                "spawn_sound": True, "sound_level": 80, "look": "critter"}
-    choices = {"look": LOOKS}
+                "spawn_sound": True, "sound_level": 80, "look": "critter", "on_screen": on_screen.STAY}
+    # (user 2026-12-13) Chat Message Only: no stage and no sounds, the game goes on in chat
+    choices = {"look": LOOKS, "on_screen": [(on_screen.STAY, "On Stage"), (on_screen.CHAT, "Chat Message Only")]}
     ranges = {"chat_cooldown": (0, 3600, 5, "s"), "jar_cost": (1, 1_000_000, 100, ""),
               "honey_cost": (1, 1_000_000, 100, ""), "moon_cost": (1, 1_000_000, 100, ""),
               "wait_min": (1, 240, 1, "min"), "wait_max": (1, 240, 1, "min"), "catch_cap": (1, 100, 1, "%"),
@@ -1793,7 +1794,7 @@ class CritterCatchSource(Source):
               "sound_level": (0, 200, 5, "%")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("On Screen", ("look",)),
+        ("On Screen", ("on_screen", "look")),
         ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_only", "catch_again")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
@@ -1813,11 +1814,11 @@ class CritterCatchSource(Source):
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
               "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
               "kick_moon_reward_id": "Kick Moon Basket",
-              "spawn_sound": "Sounds", "look": "Look"}
+              "spawn_sound": "Sounds", "look": "Look", "on_screen": "Show"}
     shows_when = {**{f"kick_{jar}_reward_id": ("kick_jars", (True,)) for jar in JARS},
                   "jar_cost": ("jar_rewards", (True,)),
                   "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,)),
-                  "sound_level": ("spawn_sound", (True,))}
+                  "sound_level": ("spawn_sound", (True,)), "look": ("on_screen", (on_screen.STAY,))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -1905,7 +1906,9 @@ class CritterCatchSource(Source):
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
             else "paused" if STATE.paused else "waiting")
-        if not card and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+        if on_screen.chat_only(self.settings):
+            card = ()
+        elif not card and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
             self._hidden = False
             return self._card.picture(("editing", self.detail), _editing_picture, type(self), dict(self.settings),
                                       self.detail)
@@ -1942,7 +1945,7 @@ class CritterCatchSource(Source):
 
     def read_block(self, count: int) -> np.ndarray:
         """Its sounds, mixed: a new call (spawn or waiting), and each moment of the move playing now (cues())."""
-        on = self.settings.get("spawn_sound", True)
+        on = self.settings.get("spawn_sound", True) and not on_screen.chat_only(self.settings)
         call = STATE.call
         if call and call[0] != self._heard_call:
             self._heard_call = call[0]

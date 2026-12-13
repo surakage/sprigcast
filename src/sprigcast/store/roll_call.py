@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 17, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 18, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "The top three's names shrink to fit (never cut), and their profile pictures show even when they checked in before SprigCast was reopened."}
+          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -220,7 +220,7 @@ class RollCallSource(Source):
                 "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
-    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHOICES}
+    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
     labels = {**community.WAIT_LABELS, "reward_id": "Reward"}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
@@ -301,7 +301,7 @@ class RollCallSource(Source):
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
         want = (trial is not None or showing.stays(settings) or self._show.placing()
                 or (has and TURNS.on()))
-        self._show.step(want)
+        self._show.step(want, never=showing.chat_only(settings))
         if self._show.hidden:
             self._show.gone()
             key = ("hidden", self._w)

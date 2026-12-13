@@ -18,6 +18,10 @@ import numpy as np
 KEY = "on_screen"
 STAY, HIDE = "stay", "hide"
 CHOICES = [(STAY, "Stay On Screen"), (HIDE, "Hide After")]
+# (user 2026-12-13 "the show in are for plugins that are triggered like rewards and such so that if you dont have the
+# space for the overlay you can still have the message work") never on screen, not even in Build: chat says it all
+CHAT = "chat"
+CHAT_CHOICES = [*CHOICES, (CHAT, "Chat Message Only")]
 LABEL = "On Screen"
 FADE_IN = 0.3  # seconds
 FADE_OUT = 0.6
@@ -34,6 +38,10 @@ EDITING = False
 
 def stays(settings: dict[str, Any]) -> bool:
     return str(settings.get(KEY) or HIDE) == STAY
+
+
+def chat_only(settings: dict[str, Any]) -> bool:
+    return str(settings.get(KEY) or HIDE) == CHAT
 
 
 def _ease(t: float) -> float:
@@ -60,9 +68,13 @@ class Showing:
     def placing(self) -> bool:
         return time.monotonic() < self.until
 
-    def step(self, want: bool) -> float:
+    def step(self, want: bool, never: bool = False) -> float:
         now = time.monotonic()
         dt, self._at = min(0.25, now - self._at), now
+        if never:  # Chat Message Only: gone at once, Build too
+            self._for_editing = False
+            self.level = 0.0
+            return self.level
         if EDITING:
             self._for_editing = not want  # up only so Build can show it
             want = True

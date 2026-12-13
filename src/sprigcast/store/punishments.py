@@ -54,11 +54,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 19, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 20, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A reward with its own blooms picked in Tools → Rewards → Show In follows those instead of where the "
+          "new": "On Screen can be Chat Message Only: the card never shows, screen effects and chat replies still work."
                  "leaf is."}
 
 KIND = "punishments"
@@ -528,16 +528,18 @@ class PunishmentsSource(Source):
     label = "Streamer Punishments"
     defaults = {"effects": SAMPLE_EFFECTS, "exercises": SAMPLE_EXERCISES, "grace": 30, "exercise_bloom": "",
                 "switch_back": True, "monthly_reset": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
-                "show_tracker": True, **community.WAIT_DEFAULTS, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
+                "show_tracker": True, "on_screen": on_screen.STAY, **community.WAIT_DEFAULTS, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
               "effect_gap": (0, 60, 1, "s"), **community.WAIT_RANGES}
     # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
     # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
-    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month"}
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "On Screen"}
     placeholders = {"exercise_bloom": "Stay on the bloom you're on"}
     unlooks = ("Just Numbers",)
-    choices = {community.QUEUE_KEY: community.queue_choices}
+    # (user 2026-12-13) Chat Message Only: the card never shows (screen effects still play), chat replies say it
+    choices = {community.QUEUE_KEY: community.queue_choices,
+               "on_screen": [(on_screen.STAY, "Show the Card"), (on_screen.CHAT, "Chat Message Only")]}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a
     # table with named columns; the text and its parsing stay as they were
@@ -553,7 +555,7 @@ class PunishmentsSource(Source):
     cards = (
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
-        ("Chat", ("chat_replies", "monthly_reset")),
+        ("Chat", ("on_screen", "chat_replies", "monthly_reset")),
         ("Queue", community.WAIT_KEYS),
     )
     bloom_keys = ("exercise_bloom",)
@@ -628,9 +630,12 @@ class PunishmentsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         big, small = self._trial.now() or TRACK.card
+        chat_only = on_screen.chat_only(settings)
+        if chat_only:
+            big, small = "", ""
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
-        if not big and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+        if not big and on_screen.EDITING and not chat_only:  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)

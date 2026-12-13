@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 17, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 18, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "The holder's profile picture shows even when they took the crown before SprigCast was reopened."}
+          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -356,7 +356,7 @@ class FanCrownSource(Source):
     card_switches = {"Chat": "chat_says"}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
     labels = {**community.WAIT_LABELS, "reward_id": "Reward"}
-    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHOICES, "price_mode": PRICE_MODES}
+    choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),
                   "winner_words": ("chat_says", (True,))}
@@ -431,7 +431,7 @@ class FanCrownSource(Source):
         # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
         want = (trial is not None or showing.stays(settings) or self._show.placing()
                 or (has and TURNS.on()))
-        self._show.step(want)
+        self._show.step(want, never=showing.chat_only(settings))
         if self._show.hidden:
             self._show.gone()
             key = ("hidden", self._w)
