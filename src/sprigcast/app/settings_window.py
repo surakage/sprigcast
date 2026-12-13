@@ -2070,7 +2070,7 @@ class SettingsWindow(QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        label.setText(tr("Too much for this PC: {fps} fps streams smoother", fps=lowend.LIGHT_FPS) if why else "")
+        label.setText(tr("Too much for this PC: try {fps} fps", fps=lowend.LIGHT_FPS) if why else "")
         label.setToolTip(tr(why) if why else "")
         label.setVisible(bool(why))
 
