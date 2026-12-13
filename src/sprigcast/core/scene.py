@@ -543,8 +543,11 @@ class RecordingSettings(BaseModel):
 # old Alerts type had, since most of its sounds go there.
 SOUND_TYPES = ({"name": "Browser", "color": "teal"}, {"name": "Game", "color": "blue"},
                {"name": "Music", "color": "violet"}, {"name": "Other", "color": "gray"},
-               {"name": "SFX", "color": "yellow"}, {"name": "TTS", "color": "orange"},
+               {"name": "Plugins", "color": "brown"}, {"name": "SFX", "color": "yellow"}, {"name": "TTS", "color": "orange"},
                {"name": "Voice", "color": "green"})
+# (user 2026-12-13 "when i add a plugin that uses sounds to appear in the sound section under a plugin type") added
+# to every garden once; removing it after is yours to keep
+PLUGINS_TYPE = {"name": "Plugins", "color": "brown"}
 _OLD_TYPES = ("Voice", "Game", "Alerts", "Music", "Other")  # the first five (#755), before 2026-11-20
 _TTS = re.compile(r"tts|text to speech|speech|speaker\.?bot", re.IGNORECASE)
 
@@ -579,6 +582,7 @@ class AudioSettings(BaseModel):
     # Sound types, in order: the Sound card's groups and Build's Type filter. Each sound's settings["group"]
     # names one; a sound whose type is gone shows under the last. Five to start; you add, rename and remove them.
     sound_types: list[dict[str, str]] = Field(default_factory=lambda: [dict(t) for t in SOUND_TYPES])
+    plugins_type_added: bool = False  # the Plugins type was given to this garden once (PLUGINS_TYPE)
     # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True
@@ -715,6 +719,10 @@ class SceneCollection(BaseModel):
             if output.canvas not in canvas_ids:
                 raise ValueError(f"output {output.id!r} uses unknown canvas {output.canvas!r}")
         self.audio.sound_types = _new_sound_types(self.audio.sound_types)
+        if not self.audio.plugins_type_added:
+            if PLUGINS_TYPE["name"] not in {t.get("name") for t in self.audio.sound_types}:
+                self.audio.sound_types = [*self.audio.sound_types, dict(PLUGINS_TYPE)]
+            self.audio.plugins_type_added = True
         if "Alerts" not in {t.get("name") for t in self.audio.sound_types}:  # its sounds move to the nearest type
             for source in self.sources:
                 if source.settings.get("group") == "Alerts":

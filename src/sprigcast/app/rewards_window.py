@@ -46,8 +46,9 @@ PLACE_NAMES = {"twitch": "Twitch", "kick": "Kick"}
 DEFAULT_COLOR = {"twitch": "#9147FF", "kick": "#53FC18"}
 LIST_W, FORM_W, CARD_W = 290, 480, 236
 # (U1 size check, 1024x768: the window was 1126 wide) on a screen narrower than the full window, the list, the
-# editor and What Viewers See each give up a little room
-SNUG_W = (252, 446, 190)
+# editor and What Viewers See each give up a little room; the editor 8 px more than it needs, so a scroll bar or
+# a late row on a Mac (964 in 960 at 1024x768, runs after PR 1813) still fits inside the screen
+SNUG_W = (252, 438, 190)
 # the gaps between the cards (2 x 16), the pop-up's own edges (48) and the body's margins (24 + 20): 40 for the
 # margins left the body 4 px past its scroll at 1024x768 on Windows (Oak's CI, 2026-12-10: 960 of 964)
 EXTRA_W = 2 * 16 + 48 + 24 + 20

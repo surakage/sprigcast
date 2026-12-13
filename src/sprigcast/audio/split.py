@@ -53,6 +53,8 @@ def auto_group(name: str, kind: str) -> str:
     """Where a sound goes until you move it: mics are Voice; names hint at the rest (the Sound card's types)."""
     if kind == "audio_input":
         return "Voice"
+    if plugin_sound(kind):  # (user 2026-12-13) Text to Speech, Critter Catch, Alerts...: all in one place
+        return "Plugins"
     if kind == "app_audio" and re.search(r"voice chat", name, re.IGNORECASE):  # named for its type
         return "Voice"
     if _TTS.search(name):
@@ -68,9 +70,36 @@ def auto_group(name: str, kind: str) -> str:
     return "Other"
 
 
+# Pages plugins make for their own sound (Random Clip Player's raider's clip, Video Requests' player): Plugins too
+PLUGIN_PAGES = ("Raider's clip", "Video Requests player")
+
+
+def sound_home(name: str, kind: str) -> str:
+    """The type a sound starts in: a plugin's (its own leaf or a page it made) in Plugins, pages in Browser, the
+    rest by auto_group."""
+    if kind == "browser":
+        return "Plugins" if name in PLUGIN_PAGES else "Browser"
+    return auto_group(name, kind)
+
+
+def plugin_sound(kind: str) -> bool:
+    """A plugin's leaf that makes sound of its own (store plugins and yours: read_block or listed_sound)."""
+    if kind in SOUND_KINDS or kind in ("media", "browser", "android_screen"):
+        return False
+    try:
+        from sprigcast.core.source import source_class
+
+        cls = source_class(kind)
+    except Exception:  # noqa: BLE001 (a plugin removed since)
+        return False
+    return str(getattr(cls, "__module__", "")).startswith("sprigcast_plugin_") and (
+        bool(getattr(cls, "listed_sound", False)) or hasattr(cls, "read_block"))
+
+
 def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
     """The sounds the mixer lists: mics, desktop and app sound, media, browser pages whose sound comes here, an
-    Android screen with its sound on, and plugins with a sound of their own (Text to Speech)."""
+    Android screen with its sound on, and plugins with a sound of their own (Text to Speech, Critter Catch, Alerts:
+    user 2026-12-13 "i cant locate the sound for tts, critter catch and other plugins")."""
     if source.kind in SOUND_KINDS:
         return not collection.device_off(source)  # global devices switched off: not listed
     if source.kind == "media":
@@ -86,7 +115,7 @@ def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
     try:
         from sprigcast.core.source import source_class
 
-        return bool(getattr(source_class(source.kind), "listed_sound", False))
+        return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
     except Exception:  # noqa: BLE001 (a plugin removed since)
         return False
 
@@ -96,7 +125,7 @@ def channel_of(source: SourceConfig) -> str:
     group = str((source.settings or {}).get("group") or "")
     if group:
         return group
-    return "Browser" if source.kind == "browser" else auto_group(source.name, source.kind)
+    return sound_home(source.name, source.kind)
 
 
 def mode_of(source: SourceConfig) -> str:

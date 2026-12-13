@@ -491,7 +491,7 @@ def test_a_link_sends_the_writers_packets_without_python(player_lib, tmp_path, c
             link.close()
         writer.close()
     sprigcore.drain_log()
-    sums = [r.getMessage() for r in caplog.records if "engine: stream link at the end:" in r.getMessage()]
+    sums = [r.getMessage() for r in caplog.records if "engine: stream link to a file at the end:" in r.getMessage()]
     assert len(sums) == 1, [r.getMessage() for r in caplog.records]
     assert "1 keyframes" in sums[0] and ", 0 out of order, 0 keyframes a player can't start at, 0 skipped" in sums[0]
     assert not [r for r in caplog.records if "engine: stream link: " in r.getMessage()]

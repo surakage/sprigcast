@@ -1,6 +1,9 @@
 package com.slothbloom.sprigcast_companion
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -47,7 +50,12 @@ object ReadAloud {
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
                 "headphones" -> { watch(); result.success(headphones()) }
-                "say" -> { say(call.argument<String>("text") ?: ""); result.success(null) }
+                "say" -> {
+                    logNext = call.argument<Boolean>("log") == true
+                    say(call.argument<String>("text") ?: "")
+                    result.success(null)
+                }
+                "volume" -> { watch(); result.success(volumePct()) }
                 "stop" -> { tts?.stop(); pending = null; result.success(null) }
                 else -> result.notImplemented()
             }
@@ -61,10 +69,49 @@ object ReadAloud {
 
     private var last: Boolean? = null
 
+    /** The media volume in percent: speech with USAGE_ASSISTANT plays at it on phones (0 = silent, no other sign). */
+    fun volumePct(): Int? {
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+        val most = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (most <= 0) return null
+        return am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / most
+    }
+
+    /** Output devices by name for the log (types only, never device names). */
+    private fun outputs(): String {
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "?"
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in HEADPHONES }.joinToString { kind(it.type) }
+            .ifEmpty { "none" } + ", mode ${am.mode}" + if (am.isBluetoothScoOn) ", call audio on" else ""
+    }
+
+    private fun kind(type: Int) = when (type) {
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bluetooth"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bluetooth call"
+        else -> "type $type"
+    }
+
+    /** The next line's start, end or error goes in the log (first line of a stream, and test lines). */
+    private var logNext = false
+    private var logging: String? = null
+    private var started = false
+
     private fun watch() {
         if (watching) return
         val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         watching = true
+        val volumes = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                if (i?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_MUSIC) return
+                channel?.invokeMethod("volume", mapOf("pct" to volumePct()))
+            }
+        }
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        if (Build.VERSION.SDK_INT >= 33) {
+            app?.registerReceiver(volumes, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            app?.registerReceiver(volumes, filter)
+        }
         am.registerAudioDeviceCallback(object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = changed()
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = changed()
@@ -87,10 +134,16 @@ object ReadAloud {
 
     private fun say(text: String) {
         if (text.isBlank()) return done()
-        if (!headphones()) return done()
+        if (!headphones()) {
+            if (logNext) { logNext = false; AppLog.i(TAG, "line not spoken: no headphones") }
+            return done()
+        }
         val t = tts
         if (t == null) {
-            if (System.currentTimeMillis() - failedAt < 30_000) return done()
+            if (System.currentTimeMillis() - failedAt < 30_000) {
+                if (logNext) { logNext = false; AppLog.i(TAG, "line not spoken: speech engine failed under 30 s ago") }
+                return done()
+            }
             pending = text
             tts = TextToSpeech(app) { status ->
                 main.post {
@@ -113,11 +166,15 @@ object ReadAloud {
                     )
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {
-                            if (!spokeOnce) { spokeOnce = true; AppLog.i(TAG, "first line heard (speech started)") }
+                            if (id == logging) {
+                                started = true
+                                AppLog.i(TAG, "line started playing (volume ${volumePct()}%, headphones ${outputs()})")
+                            }
                         }
-                        override fun onDone(id: String?) = main.post { done() }.let {}
-                        @Deprecated("old API") override fun onError(id: String?) = main.post { done() }.let {}
-                        override fun onStop(id: String?, interrupted: Boolean) = main.post { done() }.let {}
+                        override fun onDone(id: String?) = main.post { ended(id, "finished") }.let {}
+                        @Deprecated("old API") override fun onError(id: String?) = main.post { ended(id, "error") }.let {}
+                        override fun onError(id: String?, errorCode: Int) = main.post { ended(id, "error $errorCode") }.let {}
+                        override fun onStop(id: String?, interrupted: Boolean) = main.post { ended(id, "stopped") }.let {}
                     })
                     pending?.let { speak(it) }
                     pending = null
@@ -131,14 +188,29 @@ object ReadAloud {
 
     private var n = 0
 
-    private var spokeOnce = false
-
     private fun speak(text: String) {
-        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "line${++n}") ?: TextToSpeech.ERROR
+        val id = "line${++n}"
+        if (logNext) {
+            logNext = false
+            logging = id
+            started = false
+            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (volume ${volumePct()}%, headphones ${outputs()})")
+        }
+        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
         if (r != TextToSpeech.SUCCESS) {
             AppLog.i(TAG, "line not spoken ($r)")
             done()
         }
+    }
+
+    private fun ended(id: String?, how: String) {
+        if (id != null && id == logging) {
+            logging = null
+            AppLog.i(TAG, if (started) "line $how" else "line $how without ever playing")
+        } else if (how.startsWith("error")) {
+            AppLog.i(TAG, "line $how")
+        }
+        done()
     }
 
     private fun done() {

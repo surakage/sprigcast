@@ -56,15 +56,25 @@ def test_new_looks_are_as_wide_as_the_box():
     assert row.min() < 30 and row.max() > 450  # a short message still gets a whole-width card
 
 
-def test_bottom_ticker_runs_along_and_costs_only_a_copy():
+def test_ticker_stands_still_and_slides_only_for_a_new_message(monkeypatch):
+    """(user 2026-12-13) "i just want it to stay still and only move when a message comes in so that i can always see
+    the most recent message": the newest first, after the CHAT tab; a new one slides in, then all stands still."""
+    clock = [100.0]
+    monkeypatch.setattr(chat.time, "monotonic", lambda: clock[0])
     box = chat.ChatBox({"chat_look": "ticker", "width": 600, "height": 56})
-    box.draw(_lines(6), 0.0)
-    assert box.moving and box.fps == chat.TICKER_FPS
-    a, b = box.frame(0.0), box.frame(0.5)
-    assert a.shape == (56, 600, 4) and not np.array_equal(a, b)
-    short = chat.ChatBox({"chat_look": "ticker", "width": 1800, "height": 56})
-    short.draw(_lines(1), 0.0)
-    assert not short.moving  # all of it fits: it stays still
+    lines = _lines(6)
+    first = box.draw(lines, 100.0)
+    assert not box.moving and box.fps == chat.TICKER_FPS  # nothing new: it stays still, however long the chat
+    assert np.array_equal(box.frame(100.0), box.frame(160.0))
+    more = _lines(7)
+    more[:6] = lines
+    box.draw(more, 100.0)
+    assert box.moving and box.scene[5] > 0  # the one before moves along by the new one's room
+    assert np.array_equal(box.frame(100.0)[:, 200:], first[:, 200:])  # starts as it was ...
+    halfway, settled = box.frame(100.0 + chat.TICKER_SLIDE_S / 2), box.frame(100.0 + chat.TICKER_SLIDE_S)
+    assert not np.array_equal(halfway, settled)  # ... slides ...
+    clock[0] = 101.0
+    assert not box.moving and np.array_equal(box.frame(101.0), settled)  # ... and stands still again
 
 
 def test_critter_speech_uses_the_walker_pick():

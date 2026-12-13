@@ -253,6 +253,7 @@ def test_a_new_clip_player_brings_its_frame_in_one_sprig(cp):
     col.sources.append(config)
     cls = type(create_source("clip_player", "x", {}))
     cls.place_new(col, col.scenes[0], config)
+    assert config.settings["volume_db"] == cp.NEW_VOLUME_DB  # Twitch clips are loud (Dew 2026-12-13: +1 dB peaks)
     part = next(s for s in col.scenes if s.kind == "part")
     video, frame = part.items
     assert video.source == "clips-1" and video.bounds == "fit"

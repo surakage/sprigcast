@@ -40,9 +40,9 @@ def window(tmp_path, monkeypatch):
     QSettings().clear()
 
 
-def test_a_garden_starts_with_seven_types_a_to_z():
-    assert [t["name"] for t in AudioSettings().sound_types] == ["Browser", "Game", "Music", "Other", "SFX", "TTS",
-                                                                 "Voice"]
+def test_a_garden_starts_with_eight_types_a_to_z():
+    assert [t["name"] for t in AudioSettings().sound_types] == ["Browser", "Game", "Music", "Other", "Plugins", "SFX",
+                                                                 "TTS", "Voice"]
 
 
 def test_old_alerts_type_moves_to_the_new_types():
@@ -57,8 +57,8 @@ def test_old_alerts_type_moves_to_the_new_types():
         {"id": "page", "kind": "browser", "name": "Overlay", "settings": {"group": "Alerts"}},
         {"id": "pal", "kind": "app_audio", "name": "Pal", "settings": {"group": "Friends"}}]
     col = SceneCollection.model_validate(data)
-    assert [t["name"] for t in col.audio.sound_types] == ["Browser", "Game", "Music", "Other", "SFX", "TTS",
-                                                          "Voice", "Friends"]  # yours stay
+    assert [t["name"] for t in col.audio.sound_types] == ["Browser", "Game", "Music", "Other", "Plugins", "SFX",
+                                                          "TTS", "Voice", "Friends"]  # yours stay
     assert {s: col.source(s).settings["group"] for s in ("pop", "tts", "page", "pal")} == {
         "pop": "SFX", "tts": "TTS", "page": "Browser", "pal": "Friends"}
 
@@ -95,7 +95,7 @@ def test_types_add_a_type_and_pick_its_sounds():
     d.ticks["desk"].click()
     assert d.picked.text() == "1 picked"
     types, moves = d.result_types()
-    assert types[-1] == {"name": "Background", "color": "brown"}  # the one color no type has yet
+    assert types[-1] == {"name": "Background", "color": "gray"}  # every color has a type now (Plugins: brown)
     assert moves == {"desk": "Background"}
 
 
@@ -109,7 +109,7 @@ def test_types_rename_in_place_and_take_a_sound_out():
     d.save_edit()
     d.ticks["desk"].click()
     types, moves = d.result_types()
-    assert [t["name"] for t in types] == ["Browser", "Games", "Music", "Other", "SFX", "TTS", "Voice"]
+    assert [t["name"] for t in types] == ["Browser", "Games", "Music", "Other", "Plugins", "SFX", "TTS", "Voice"]
     assert moves == {"game": "Games", "desk": "Other"}
     assert d.renamed == {"Game": "Games"}
 
@@ -131,7 +131,7 @@ def test_type_pill_lists_types_and_types(window):
     strips = w.sound_strips
     texts = [a.text() for a in strips.kind_menu.actions() if not a.isSeparator()]
     # (V1 mockup 40) each type's count sits at the right of its row
-    assert texts == ["All Types", "Browser\t0", "Game\t2", "Music\t0", "Other\t0", "SFX\t0",
+    assert texts == ["All Types", "Browser\t0", "Game\t2", "Music\t0", "Other\t0", "Plugins\t0", "SFX\t0",
                      "TTS\t0", "Voice\t1", "Types…"]
     strips.kind_actions["Game"].trigger()
     assert sorted(sid for sid, s in strips.strips.items() if s.isVisibleTo(strips)) == ["desk", "game"]
@@ -300,8 +300,8 @@ def test_type_colors_are_told_apart():
     assert _closest(theme.type_colors("default").values(), "normal") > 20
     for kind in SEEN:  # the color-blind set, with each kind of color blindness
         assert _closest(theme.type_colors("colorblind").values(), kind) > 14, kind
-    # The seven a garden starts with use seven of the eight colors, each its own.
-    assert len({t["color"] for t in SOUND_TYPES}) == len(SOUND_TYPES) == 7
+    # The eight a garden starts with use the eight colors, each its own.
+    assert len({t["color"] for t in SOUND_TYPES}) == len(SOUND_TYPES) == 8
 
 
 def test_color_swatches_say_their_color():
@@ -386,3 +386,40 @@ def test_the_volume_bar_stands_off_its_strip():
     assert theme.contrast(middle, theme.RAISED) >= 1.3, middle
     assert max(theme.contrast(edge, theme.RAISED) for edge in edges) >= 1.8, edges
     assert QColor(middle) != QColor(theme.RAISED)
+
+
+def test_plugin_sounds_have_their_own_type_once(tmp_path):
+    """(user 2026-12-13) "when i add a plugin that uses sounds to appear in the sound section under a plugin type":
+    an old garden gets Plugins once; removing it after stays removed; plugin leaves with sound go there."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import plugin_store
+    from sprigcast.audio.split import auto_group, has_sound, sound_home
+    from sprigcast.core.scene import SourceConfig
+
+    QApplication.instance() or QApplication([])
+
+    data = _collection().model_dump(mode="json")
+    data["audio"]["sound_types"] = [{"name": "Voice", "color": "green"}, {"name": "Game", "color": "blue"}]
+    data["audio"].pop("plugins_type_added", None)
+    col = SceneCollection.model_validate(data)
+    assert [t["name"] for t in col.audio.sound_types] == ["Voice", "Game", "Plugins"] and col.audio.plugins_type_added
+    data = col.model_dump(mode="json")
+    data["audio"]["sound_types"] = data["audio"]["sound_types"][:2]  # you took it out
+    assert "Plugins" not in [t["name"] for t in SceneCollection.model_validate(data).audio.sound_types]
+    for pid in ("critter_catch", "text_to_speech"):
+        plugin = next(p for p in plugin_store.catalog() if p.id == pid)
+        assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    try:
+        assert auto_group("Critter Catch", "critter_catch") == "Plugins"
+        assert auto_group("Text to Speech", "text_to_speech") == "Plugins"
+        assert auto_group("Mic", "audio_input") == "Voice" and auto_group("Spotify", "app_audio") == "Music"
+        crit = SourceConfig(id="cc", kind="critter_catch", name="Critter Catch")
+        assert has_sound(col, crit)  # listed in Sound now, not only Text to Speech
+        # pages plugins make for their sound (raider's clip, Video Requests' player) go there too
+        assert sound_home("Raider's clip", "browser") == sound_home("Video Requests player", "browser") == "Plugins"
+        assert sound_home("Overlay", "browser") == "Browser"
+    finally:
+        for pid in ("critter_catch", "text_to_speech"):
+            plugin_store.remove(tmp_path / "plugins", pid)
