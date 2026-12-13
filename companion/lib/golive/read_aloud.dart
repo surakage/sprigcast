@@ -41,6 +41,8 @@ class ReadAloud extends ChangeNotifier {
       } else if (call.method == 'done') {
         _speaking = false;
         _next();
+      } else if (call.method == 'volume') {
+        _setVolume((call.arguments as Map?)?['pct'] as int?);
       }
     });
     on = await _store.read(key: 'chat.readAloud').catchError((_) => null) == 'on';
@@ -49,7 +51,51 @@ class ReadAloud extends ChangeNotifier {
     } catch (_) {
       headphones = false; // a phone build without it: the switch says headphones are needed
     }
+    await checkVolume();
     notifyListeners();
+  }
+
+  /// The phone's media volume in percent (what the speech plays at), or null where the phone can't say.
+  /// S26 2026-12-13: nothing heard all stream; a volume left at 0 is silent with no other sign, so the switch says so.
+  int? volume;
+
+  bool get silent => volume == 0;
+
+  Future<void> checkVolume() async {
+    try {
+      _setVolume(await _ch.invokeMethod<int>('volume'));
+    } catch (_) {
+      // iPhone builds without it: no volume line
+    }
+  }
+
+  void _setVolume(int? pct) {
+    if (pct == volume) return;
+    final had = volume;
+    volume = pct;
+    if (had != null && on) PhoneLog.add('read aloud: phone volume ${pct ?? '?'}%');
+    notifyListeners();
+  }
+
+  /// "Test Voice" on the switch: one line said now, so the streamer knows it works before going live.
+  Future<String> test() async {
+    await checkVolume();
+    if (!headphones) return 'Connect Headphones First';
+    if (silent) return 'Phone Volume Is At 0. Turn It Up';
+    PhoneLog.add('read aloud: test line (volume ${volume ?? '?'}%)');
+    _hush();
+    _speaking = true;
+    final mine = ++_line;
+    try {
+      await _ch.invokeMethod('say', {'text': 'Read Chat Aloud is on. Chat sounds like this.', 'log': true});
+    } catch (_) {
+      _speaking = false;
+      return 'This Phone Could Not Speak';
+    }
+    Future<void>.delayed(stuckAfter, () {
+      if (_speaking && mine == _line) _speaking = false;
+    });
+    return 'Playing A Test Line';
   }
 
   /// Speaking right now (switch on and headphones in).
@@ -59,6 +105,7 @@ class ReadAloud extends ChangeNotifier {
     on = !on;
     PhoneLog.add('read aloud: ${on ? 'on' : 'off'} (headphones ${headphones ? 'in' : 'out'})');
     if (!on) _hush();
+    if (on) checkVolume();
     notifyListeners();
     await _store.write(key: 'chat.readAloud', value: on ? 'on' : 'off').catchError((_) {});
   }
@@ -79,7 +126,11 @@ class ReadAloud extends ChangeNotifier {
 
   /// A stream starts: what's already in the chat stays unread.
   void start(List<ChatLine> lines) {
-    PhoneLog.add('read aloud: stream start, switch ${on ? 'on' : 'off'}, headphones ${headphones ? 'in' : 'out'}');
+    PhoneLog.add(
+      'read aloud: stream start, switch ${on ? 'on' : 'off'}, headphones ${headphones ? 'in' : 'out'}, '
+      'volume ${volume ?? '?'}%',
+    );
+    checkVolume();
     _seen.clear();
     _primed = false;
     feed(lines);
@@ -122,9 +173,11 @@ class ReadAloud extends ChangeNotifier {
   void _next() {
     if (_speaking || waiting.isEmpty || !active) return;
     _speaking = true;
-    if (_read++ == 0) PhoneLog.add('read aloud: first line handed to the speech engine');
+    final first = _read++ == 0;
+    if (first) PhoneLog.add('read aloud: first line handed to the speech engine (volume ${volume ?? '?'}%)');
     final mine = ++_line;
-    _ch.invokeMethod('say', {'text': waiting.removeAt(0)}).catchError((_) {
+    // the phone logs how the first line of each stream went (started, finished, error code, where it played)
+    _ch.invokeMethod('say', {'text': waiting.removeAt(0), 'log': first}).catchError((_) {
       _speaking = false;
     });
     // never stuck on a line the phone never finished (a speech engine that didn't start kept reading off for good)

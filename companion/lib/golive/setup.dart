@@ -1409,19 +1409,36 @@ class _StandByPainter extends CustomPainter {
 
 /// Read Chat Aloud as a real switch on the first Go Live page (user 2026-12-12: "make that check at the first page
 /// and actual button or somehow easier to differentiate"; it was only a tappable line on Ready Check).
-class ReadAloudSwitch extends StatelessWidget {
+/// Test Voice (S26 2026-12-13: nothing was heard all stream): one line said now, before going live.
+class ReadAloudSwitch extends StatefulWidget {
   const ReadAloudSwitch({super.key});
+
+  @override
+  State<ReadAloudSwitch> createState() => _ReadAloudSwitchState();
+}
+
+class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
+  String? said;
+
+  Future<void> _test() async {
+    HapticFeedback.selectionClick();
+    final words = await readAloud.test();
+    if (mounted) setState(() => said = words);
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: readAloud,
     builder: (context, _) {
       final r = readAloud;
+      final warn = r.on && (!r.headphones || r.silent);
       final note = !r.on
           ? 'Off · Chat Read Into Your Headphones'
-          : r.headphones
-          ? 'On · Headphones Connected'
-          : 'On · Connect Headphones';
+          : !r.headphones
+          ? 'On · Connect Headphones'
+          : r.silent
+          ? 'On · Phone Volume Is At 0'
+          : 'On · Headphones Connected';
       return Section(
         child: Semantics(
           toggled: r.on,
@@ -1436,7 +1453,7 @@ class ReadAloudSwitch extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  r.on && !r.headphones ? Icons.headset_off_rounded : Icons.headphones_rounded,
+                  warn ? Icons.headset_off_rounded : Icons.headphones_rounded,
                   color: r.on ? Canopy.chat.fill : Canopy.bright,
                   size: 26,
                 ),
@@ -1454,9 +1471,45 @@ class ReadAloudSwitch extends StatelessWidget {
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 13.5,
-                          color: r.on && !r.headphones ? Canopy.warn : Canopy.muted,
+                          color: warn ? Canopy.warn : Canopy.muted,
                         ),
                       ),
+                      if (r.on && r.headphones)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            children: [
+                              OutlinedButton(
+                                key: const Key('readAloudTest'),
+                                onPressed: _test,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Canopy.bright,
+                                  side: BorderSide(color: Canopy.chat.fill, width: 1.5),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  minimumSize: const Size(0, 34),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: const Text(
+                                  'Test Voice',
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                ),
+                              ),
+                              if (said != null && !r.silent) ...[
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    said!,
+                                    key: const Key('readAloudSaid'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Canopy.muted),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
