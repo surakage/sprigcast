@@ -41,3 +41,24 @@ def test_system_look_change_gives_the_font_back(app):
         assert QApplication.font(name) == app.font()
     assert QToolTip.font() == app.font()
     assert QToolTip.palette().color(QPalette.ColorRole.ToolTipBase) == QColor(theme.PANEL)
+
+
+def test_desktop_font_on_the_app_gives_way_to_sprigcasts(app):
+    """(Lichen, Ubuntu 24.04 GNOME, builds 9-10) the whole app came up in Ubuntu's font, and the leaf panel's rows
+    were wider than its column."""
+    from sprigcast.core.painted import brand_fonts
+
+    brand = brand_fonts()
+    if not brand:
+        pytest.skip("SprigCast's font couldn't be loaded here")
+    was = app.font()
+    try:
+        system = QFont("DejaVu Sans")
+        system.setPointSizeF(was.pointSizeF())
+        app.setFont(system)
+        theme.keep_own_look(app)
+        assert app.font().families()[0] == brand[0]
+        assert QApplication.font("QLabel").families()[0] == brand[0]
+    finally:
+        app.setFont(was)
+        theme._same_font_everywhere(app)

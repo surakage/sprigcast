@@ -7,6 +7,7 @@ overrides it.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -15,7 +16,10 @@ import time
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QTransform
 from PySide6.QtWidgets import QApplication
+
 from sprigcast.core.lang import tr
+
+log = logging.getLogger(__name__)
 
 # Night Canopy: near-neutral deep greens, hairline edges, one green accent for actions and
 # selection, and pink kept for the things that matter on stream: Live and Recording.
@@ -1211,6 +1215,7 @@ def _set_brand_font(app: QApplication) -> None:
 
     families = brand_fonts()
     if not families:
+        log.warning("font: SprigCast's font (Nunito) couldn't be loaded; the system's font is used")
         return  # couldn't load it: the system's font, as before
     font = app.font()
     font.setFamilies([families[0], *[f for f in (font.families() or [font.family()]) if f != families[0]]])
@@ -1618,7 +1623,18 @@ def keep_own_look(app: QApplication | None = None) -> None:
     if app is None or _applied != "slothbloom" or os.environ.get("SPRIGCAST_SYSTEM_FONT"):
         return
     font = app.font()
-    if any(QApplication.font(name) != font for name in _OWN_FONT_CLASSES):
+    from sprigcast.core.painted import brand_fonts
+
+    brand = brand_fonts()
+    if brand and (font.families() or [font.family()])[0] != brand[0]:
+        # (Lichen, Ubuntu 24.04 GNOME, builds 9-10: the whole app in Ubuntu's font, so the leaf panel's rows came
+        # out wider than its column) the desktop's font settings replaced the app's: SprigCast's again
+        log.info("font: the system set the app's font to %s; back to %s", font.family(), brand[0])
+        font.setFamilies([brand[0], *[f for f in (font.families() or [font.family()]) if f != brand[0]]])
+        font.setWeight(QFont.Weight.DemiBold)
+        app.setFont(font)
+        _same_font_everywhere(app)
+    elif any(QApplication.font(name) != font for name in _OWN_FONT_CLASSES):
         _same_font_everywhere(app)
     _own_tooltips(app)
 
