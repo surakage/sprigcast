@@ -2150,6 +2150,36 @@ class NativeApi:
         platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
         return self._moderate(platform, "ban", to_apps.by_user(platform, user_id), user_id)
 
+    @action("automod.get", "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast "
+            "opened: matched, acted, failed and held back, and matches by rule.")
+    def automod_get(self, data):
+        from sprigcast.chat import automod
+
+        mod = automod.one()
+        return {"settings": mod.get(), "done": mod.status(), "rules": list(automod.RULES),
+                "actions": list(automod.ACTIONS)}
+
+    @action("automod.set", "Change some of Auto Mod's settings (others stay; rules merge one by one). Turning act on "
+            "lets it warn, delete, time out or ban on the platform as your account.",
+            settings="any object: keys as automod.get gives them")
+    def automod_set(self, data):
+        from sprigcast.chat import automod
+
+        settings = _get(data, "settings", dict)
+        unknown = sorted(set(settings) - set(automod.DEFAULTS))
+        if unknown:
+            raise _bad(f"unknown settings: {', '.join(unknown)}.")
+        return {"settings": automod.one().apply(settings)}
+
+    @action("automod.test", "Which Auto Mod rules a line of chat would break (nothing is done to anyone).",
+            text="the words to try")
+    def automod_test(self, data):
+        from sprigcast.chat import automod
+
+        text = _get(data, "text", str)[:2000]
+        broken = automod.one().rules_for(text, user="")
+        return {"rules": broken, "words": [automod.RULE_WORDS[r] for r in broken]}
+
     _pin_until: dict[str, Any] = {}  # noqa: RUF012 (one pin at a time, shared by every app)
 
     @action("chat.pin", "Pin a chat line on stream with the Pinned message plugin (its card on your bloom), for "

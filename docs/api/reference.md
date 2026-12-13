@@ -13,6 +13,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
 
 - [Actions](#actions)
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
+  - **automod**: [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.delete`](#chatdelete), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
@@ -219,6 +220,47 @@ The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offe
 
 ```json
 {"id": "1", "do": "plugins.simulations"}
+```
+
+### automod
+
+#### `automod.get`
+
+Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `settings` | object | Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, bot_ban, bot_phrases, words, sites and the limits |
+| `done` | object | since SprigCast opened: matched, acted, failed, held_back, rules (by rule) |
+| `rules` | array | the rule keys, in the order they're checked |
+| `actions` | array | observe, warn, delete, timeout, ban |
+
+```json
+{"id": "1", "do": "automod.get"}
+```
+
+#### `automod.set`
+
+Change some of Auto Mod's settings (others stay; rules merge one by one). Turning act on lets it warn, delete, time out or ban on the platform as your account.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `settings` | yes | object | any object: keys as automod.get gives them |
+
+```json
+{"id": "1", "do": "automod.set", "settings": {}}
+```
+
+#### `automod.test`
+
+Which Auto Mod rules a line of chat would break (nothing is done to anyone).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the words to try |
+
+```json
+{"id": "1", "do": "automod.test", "text": "Name"}
 ```
 
 ### bloom

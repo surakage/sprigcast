@@ -1913,6 +1913,66 @@
       ]
     },
     {
+      "name": "automod.get",
+      "group": "automod",
+      "about": "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "settings",
+          "type": "object",
+          "about": "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, bot_ban, bot_phrases, words, sites and the limits"
+        },
+        {
+          "name": "done",
+          "type": "object",
+          "about": "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"
+        },
+        {
+          "name": "rules",
+          "type": "array",
+          "about": "the rule keys, in the order they're checked"
+        },
+        {
+          "name": "actions",
+          "type": "array",
+          "about": "observe, warn, delete, timeout, ban"
+        }
+      ]
+    },
+    {
+      "name": "automod.set",
+      "group": "automod",
+      "about": "Change some of Auto Mod's settings (others stay; rules merge one by one). Turning act on lets it warn, delete, time out or ban on the platform as your account.",
+      "fields": [
+        {
+          "name": "settings",
+          "required": true,
+          "about": "any object: keys as automod.get gives them",
+          "type": "object"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "automod.test",
+      "group": "automod",
+      "about": "Which Auto Mod rules a line of chat would break (nothing is done to anyone).",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "the words to try",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "bloom.current",
       "group": "bloom",
       "about": "The bloom on air in each shape.",
