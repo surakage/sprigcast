@@ -24,6 +24,9 @@ QR_SIZE = 220
 # The names the two phone clients pair with: the Companion app (companion/lib/api/client.dart) and the browser page
 # (sprigcast/phone/). Other paired apps (Stream Deck, Streamer.bot) stay in Settings → Connections only.
 PHONE_NAMES = {"SprigCast Companion": "Companion App", "Phone chat": "Phone Browser"}
+# Where to get the Companion app (user 2026-12-13: point people to it once it was on the App Store). Android joins
+# here once it is on Google Play.
+APP_STORE_URL = "https://apps.apple.com/app/id6845812958"
 
 
 def page_address(host: str, port: int, code: str = "") -> str:
@@ -34,6 +37,12 @@ def page_address(host: str, port: int, code: str = "") -> str:
 def needs_turning_on(settings: dict) -> bool:
     """The API must be on, reachable from the home network and behind a password for phones to connect."""
     return not (settings["enabled"] and settings["lan"] and settings["use_password"])
+
+
+def _open_link(url: str) -> None:
+    from sprigcast.core.open_url import open_url
+
+    open_url(url)
 
 
 class _Code(QObject):
@@ -54,6 +63,12 @@ class PhoneChatWindow(CardDialog):
         intro.setWordWrap(True)
         intro.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(intro)
+        self.get_app = QLabel(tr("Get the Companion app: <a href=\"{url}\" style=\"color: {accent};\">iPhone (App "
+                                 "Store)</a>", url=APP_STORE_URL, accent=theme.ACCENT))
+        self.get_app.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        self.get_app.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.get_app.linkActivated.connect(_open_link)
+        self.body.addWidget(self.get_app)
 
         # Off: one button turns the API's home network door on
         self.off_box = QVBoxLayout()
