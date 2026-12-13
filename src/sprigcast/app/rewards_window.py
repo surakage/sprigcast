@@ -914,6 +914,7 @@ class RewardsWindow(CardDialog):
         if self.form_frame.width() != self.form_w + given or self.viewer_frame.width() != viewer:
             self.viewer_frame.setFixedWidth(viewer)
             self.form_frame.setFixedWidth(self.form_w + given)
+            QTimer.singleShot(0, self, self._widen_to_fit)
 
     def _fit_screen(self) -> None:
         """(Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the three cards ran under the screen's bottom edge) on
@@ -926,6 +927,9 @@ class RewardsWindow(CardDialog):
             self.main.setMaximumHeight(max(self.main.minimumSizeHint().height(), self.main.sizeHint().height() - over))
         scroll._needed = None
         scroll._refit()
+        # (Mac size check, 1024x768: the body ran 4 px sideways, 964 in 960) a scroll bar or a row that comes after
+        # the first fit takes width the card was measured without: widened again once it's laid out
+        QTimer.singleShot(0, self, self._widen_to_fit)
 
     def show_view(self, view: str) -> None:
         """Rewards (the place's rewards) or Queues (which redemptions wait for each other)."""
