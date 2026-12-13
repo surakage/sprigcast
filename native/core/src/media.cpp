@@ -1853,47 +1853,83 @@ uint64_t process_faults() {  // SprigCast's page faults so far (soft and hard: W
 #endif
 }
 
-// A camera's last minute in the log, a line a minute: pictures read and skipped, the reading thread's share of a
-// core, and the page faults SprigCast took a second. A page fault here is mostly fresh memory from Windows, zeroed
-// page by page: FFmpeg's input made new memory for each picture (a 1440p60 card, ~440 MB a second); SprigCast's
-// own reader copies into three buffers it keeps. The line says which read it, so the two compare on one PC
+// A camera's reading in the log: pictures read and skipped, the reading thread's share of a core, and the page
+// faults SprigCast took a second. A page fault here is mostly fresh memory from Windows, zeroed page by page:
+// FFmpeg's input made new memory for each picture (a 1440p60 card, ~440 MB a second); SprigCast's own reader copies
+// into three buffers it keeps. The line says which read it, so the two compare on one PC
 // (SPRIGCAST_CAMERA_READER=ffmpeg for FFmpeg's).
+// Looked at each minute, told every 10 minutes while the camera keeps its rate, and at once when it starts or stops
+// sending fewer than 80% of its pictures (Dew, build 10: a line a minute per camera, 237 in a 2-hour stream, none
+// saying which camera). SPRIGCAST_CAMERA_LINE_EVERY_MINUTE=1: a line each minute again.
+std::string camera_label(const std::string &name) {
+    std::string who = name.rfind("video=", 0) == 0 ? name.substr(6) : name;
+    const size_t sound = who.find(":audio=");
+    if (sound != std::string::npos) who.resize(sound);
+    // (a device's other name is its path: "@device_pnp_\\?\usb#vid_...": not in the log)
+    if (who.empty() || who.find("@device") != std::string::npos || who.find('\\') != std::string::npos ||
+        who.find('#') != std::string::npos)
+        return "a camera";
+    return "\"" + who + "\"";
+}
+
 struct CameraMinute {
-    static constexpr double EVERY_S = 60.0;
-    double since = now_s();
+    static constexpr double LOOK_S = 60.0, SAY_S = 600.0, SHORT_OF = 0.8;
+    std::string who = "a camera";
+    double fps = 0;  // the rate it sends (0: not known: never "short")
+    double since = now_s(), looked = since;
     double cpu = thread_cpu_s();
     uint64_t faults = process_faults();
-    uint64_t read = 0, skipped = 0;  // FFmpeg's input
+    uint64_t read = 0, skipped = 0;  // FFmpeg's input, since the last line
+    uint64_t came_look = 0;          // pictures that came, at the last look
     sc::cam::Tally own_then;          // SprigCast's own reader, at the last line
+    bool short_said = false;          // the last line said it sent too few
+
+    static bool every_minute() {
+        static const bool yes = switched_off("SPRIGCAST_CAMERA_LINE_EVERY_MINUTE");
+        return yes;
+    }
 
     void tick(sc::cam::Reader *own) {
         const double now = now_s();
-        if (now - since < EVERY_S) return;
+        if (now - looked < LOOK_S) return;
+        const uint64_t came = own ? own->tally().arrived : read + skipped + own_then.arrived;
+        const bool short_now = fps > 0 && static_cast<double>(came - came_look) < SHORT_OF * fps * (now - looked);
+        came_look = came;
+        looked = now;
+        if (!every_minute() && short_now == short_said && now - since < SAY_S) return;
         const double span = now - since;
         const double cpu_now = thread_cpu_s();
         const uint64_t faults_now = process_faults();
         const double share = 100.0 * std::max(0.0, cpu_now - cpu) / span;
         const double per_s = static_cast<double>(faults_now >= faults ? faults_now - faults : 0) / span;
-        char text[400];
+        char note[120] = "";
+        if (short_now)
+            std::snprintf(note, sizeof note, " (the last minute it sent fewer than %.0f%% of its %.0f a second)",
+                          SHORT_OF * 100.0, fps);
+        else if (short_said)
+            std::snprintf(note, sizeof note, " (back to its %.0f a second)", fps);
+        char text[600];
         if (own) {
             const sc::cam::Tally t = own->tally();
             std::snprintf(text, sizeof text,
-                          "media: the camera's last %.0f s, SprigCast's own reader: %llu pictures came, %llu skipped as "
+                          "media: %s, the last %.0f s, SprigCast's own reader: %llu pictures came, %llu skipped as "
                           "faster than wanted, %llu read, %llu replaced by a newer one first; this thread %.1f%% of a "
-                          "core; SprigCast took %.0f page faults a second",
-                          span, static_cast<unsigned long long>(t.arrived - own_then.arrived),
+                          "core; SprigCast took %.0f page faults a second%s",
+                          who.c_str(), span, static_cast<unsigned long long>(t.arrived - own_then.arrived),
                           static_cast<unsigned long long>(t.skipped - own_then.skipped),
                           static_cast<unsigned long long>(t.taken - own_then.taken),
-                          static_cast<unsigned long long>(t.replaced - own_then.replaced), share, per_s);
+                          static_cast<unsigned long long>(t.replaced - own_then.replaced), share, per_s, note);
             own_then = t;
         } else {
             std::snprintf(text, sizeof text,
-                          "media: the camera's last %.0f s, FFmpeg's input: %llu pictures read, %llu skipped as faster "
-                          "than wanted; this thread %.1f%% of a core; SprigCast took %.0f page faults a second",
-                          span, static_cast<unsigned long long>(read), static_cast<unsigned long long>(skipped), share,
-                          per_s);
+                          "media: %s, the last %.0f s, FFmpeg's input: %llu pictures read, %llu skipped as faster "
+                          "than wanted; this thread %.1f%% of a core; SprigCast took %.0f page faults a second%s",
+                          who.c_str(), span, static_cast<unsigned long long>(read),
+                          static_cast<unsigned long long>(skipped), share, per_s, note);
+            own_then.arrived += read + skipped;  // (FFmpeg's: the count before this line, for the next look)
         }
         sc::log_line(SC_LOG_INFO, text);
+        short_said = short_now;
         since = now;
         cpu = cpu_now;
         faults = faults_now;
@@ -2280,6 +2316,8 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
 
         if (own) {  // a camera through SprigCast's own reader: its newest picture as it comes, nothing to decode
             CameraMinute minute;
+            minute.who = camera_label(file);
+            minute.fps = own->fps;
             for (;;) {
                 {
                     std::lock_guard<std::mutex> hold(lock);
@@ -2320,6 +2358,8 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                                 held.vdec->codec_id == AV_CODEC_ID_WRAPPED_AVFRAME);
         double last_packet = 0;
         CameraMinute minute;
+        minute.who = camera_label(file);
+        minute.fps = given_fps;
         // A phone's stream mends itself: bytes that aren't MPEG-TS are skipped (the demuxer finds the next packet), a
         // track that turns up after the open (or pictures that stop coming) opens it again, which finds what it
         // carries now within one keyframe (Dew 2026-12-09, a Galaxy S25 Ultra on Windows: "Invalid data found" 38 s
