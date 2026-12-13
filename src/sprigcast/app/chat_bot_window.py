@@ -1,9 +1,9 @@
 """Tools → Chat Bot (user 2026-12-08, layout sheet 176): SprigCast's own small chat bot in one V1 window.
 
-Six pages under pill tabs, as Rewards: Bot Account (a second sign-in for the bot on Twitch, YouTube and Kick), Commands (a list and the
+Seven pages under pill tabs, as Rewards: Bot Account (a second sign-in for the bot on Twitch, YouTube and Kick), Commands (a list and the
 picked one's editor, made here only: chat never makes or changes commands), Timed Actions (messages sent while
 live), Points, Leaderboards and Ignore List (user 2026-12-08, mockup "Ignore List": one list every plugin that reads
-chat or events leaves out; the list itself is sprigcast/ignored.py, Root). Done alone at the bottom. The bot itself is sprigcast/chat_bot.py (Root); this file
+chat or events leaves out; the list itself is sprigcast/ignored.py, Root) and Auto Mod (user 2026-12-13, app/automod_page.py on Root's chat/automod.py). Done alone at the bottom. The bot itself is sprigcast/chat_bot.py (Root); this file
 only shows and changes its settings. Sign-in calls run on a worker thread; nothing else runs on a timer.
 """
 
@@ -41,7 +41,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("points", "Points"),
-         ("leaders", "Leaderboards"), ("ignore", "Ignore List"))
+         ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("automod", "Auto Mod"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
@@ -332,6 +332,10 @@ class ChatBotWindow(CardDialog):
         self.pages.addWidget(self._points_page())
         self.pages.addWidget(self._leaders_page())
         self.pages.addWidget(self._ignore_page())
+        from sprigcast.app.automod_page import AutoModPage
+
+        self.automod = AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
+        self.pages.addWidget(self.automod)
         self.body.addWidget(self.pages)
         self.tabs.group.idClicked.connect(self.show_page)
 
@@ -364,6 +368,8 @@ class ChatBotWindow(CardDialog):
             self.fill_leaders()
         elif PAGES[index][0] == "ignore":
             self.fill_ignored(fresh=True)
+        elif PAGES[index][0] == "automod":
+            self.automod.fill()
 
     def _account_page(self) -> QWidget:
         page = QWidget()
@@ -1467,6 +1473,8 @@ class ChatBotWindow(CardDialog):
     def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
         if self._keep_later.isActive():
             self._keep_settings()
+        if self.automod._keep_later.isActive():  # Auto Mod's last change, kept now
+            self.automod.keep()
         self._poll.stop()
         self.code = None
         for _flow, cancelled in self.flows.values():

@@ -60,6 +60,7 @@ WINDOWS = {
     "rewards": "w.open_rewards()",
     "phone-chat": "w.open_phone_chat()",
     "chat-bot": "w.open_chat_bot()",
+    "chat-bot-automod": "w.open_chat_bot('automod')",
     "audio-split": "w.open_audio_split()",
     "loudness": "w.open_loudness()",
     "optimize": "w.open_optimizer()",
