@@ -79,6 +79,7 @@ class ReadAloud extends ChangeNotifier {
 
   /// A stream starts: what's already in the chat stays unread.
   void start(List<ChatLine> lines) {
+    PhoneLog.add('read aloud: stream start, switch ${on ? 'on' : 'off'}, headphones ${headphones ? 'in' : 'out'}');
     _seen.clear();
     _primed = false;
     feed(lines);
