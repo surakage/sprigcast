@@ -51,6 +51,10 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   private let synth = AVSpeechSynthesizer()
   private var lastOn: Bool?
   private var ownSession = false  // we set the sound session for reading (not Go Live's): hand it back after
+  private var logged: AVSpeechUtterance?  // a line whose start/end goes in the log (first of a stream, test lines)
+  private var started = false
+  private var volumeWatch: NSKeyValueObservation?
+  private var lastPct: Int?
 
   func register(messenger: FlutterBinaryMessenger) {
     synth.delegate = self
@@ -62,8 +66,12 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       switch call.method {
       case "headphones":
         result(Self.headphones())
+      case "volume":
+        // the phone's volume in percent (what the voice plays at); 0 = silent with no other sign
+        result(Self.volumePct())
       case "say":
         let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
+        let log = (call.arguments as? [String: Any])?["log"] as? Bool ?? false
         result(nil)
         guard !text.isEmpty, Self.headphones(), !UIScreen.main.isCaptured else {
           if !text.isEmpty {
@@ -74,7 +82,17 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
           return
         }
         self.prepareSession()
-        self.synth.speak(AVSpeechUtterance(string: text))
+        let line = AVSpeechUtterance(string: text)
+        if log {
+          let session = AVAudioSession.sharedInstance()
+          let out = session.currentRoute.outputs.first.map { PhoneLiveCamera.portWord($0.portType) } ?? "none"
+          PhoneLog.write(
+            "read aloud: line to the voice (volume \(Self.volumePct())%, sound out \(out), "
+              + "mode \(session.category == .playAndRecord ? "go live" : "playback"))")
+          self.logged = line
+          self.started = false
+        }
+        self.synth.speak(line)
       case "stop":
         self.synth.stopSpeaking(at: .immediate)
         result(nil)
@@ -84,7 +102,18 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     }
     NotificationCenter.default.addObserver(
       self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+    // the volume buttons: Dart's switch warns at 0
+    lastPct = Self.volumePct()
+    volumeWatch = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] _, _ in
+      guard let self else { return }
+      let pct = Self.volumePct()
+      guard pct != self.lastPct else { return }
+      self.lastPct = pct
+      DispatchQueue.main.async { self.channel?.invokeMethod("volume", arguments: ["pct": pct]) }
+    }
   }
+
+  static func volumePct() -> Int { Int((AVAudioSession.sharedInstance().outputVolume * 100).rounded()) }
 
   /// Headphones of any kind: wired, Bluetooth (A2DP, hands-free, LE) or USB. Not the speaker, AirPlay or a car.
   static func headphones() -> Bool {
@@ -128,8 +157,26 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     DispatchQueue.main.async { self.channel?.invokeMethod("done", arguments: nil) }
   }
 
-  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { done() }
-  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { done() }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+    if utterance === logged {
+      started = true
+      PhoneLog.write("read aloud: the voice started")
+    }
+  }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    if utterance === logged {
+      PhoneLog.write(started ? "read aloud: the voice finished" : "read aloud: the line ended without ever playing")
+      logged = nil
+    }
+    done()
+  }
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    if utterance === logged {
+      PhoneLog.write("read aloud: the voice stopped")
+      logged = nil
+    }
+    done()
+  }
 }
 
 /// "install" -> {from: "appstore"|"testflight"|"xcode", version, build, appId, storeUrl, testflightUrl}: where this
