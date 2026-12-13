@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
  * own sound mixed with the mic for Screen and Both.
  *
  * Accurate words (project rule): the live screen says "Weak" and the quality steps down only when a place really
- * drops frames; it steps back up after 30 calm seconds.
+ * drops frames; it steps back up after 15 calm seconds, longer each time a climb doesn't hold.
  */
 object PhoneLive {
     private const val TAG = "PhoneLive"
@@ -90,6 +90,14 @@ object PhoneLive {
     private var startedAt = 0L
     private var lastStepNs = 0L
     private var calmSinceNs = 0L
+
+    /**
+     * Calm seconds needed before climbing a rung. S26 2026-12-13 (driving, mobile data): every 15 s it climbed back
+     * to 720p, fell behind within seconds and dropped back to 360p, again and again (12,000 frames dropped). A climb
+     * that fails inside a minute doubles the wait (15 -> 30 -> 60 -> 120 -> 240 s); 5 steady minutes bring it back.
+     */
+    private var climbWaitS = 15
+    private var lastUpNs = 0L
     private var lastDropped = 0L
     private var weak = false
     private var mostKbps = 0
@@ -132,6 +140,8 @@ object PhoneLive {
         startedAt = System.currentTimeMillis()
         lastStepNs = baseNs
         calmSinceNs = baseNs
+        climbWaitS = 15
+        lastUpNs = 0L
         lastDropped = 0
         weak = false
         rung = 0
@@ -1074,10 +1084,20 @@ object PhoneLive {
                     // the signal dropped out: come back on the lightest rung, then climb
                     stepTo(RUNGS - 1, now, "lost the connection", behind)
                 } else if (struggling && rung < RUNGS - 1 && now - lastStepNs > 3_000_000_000L) {
+                    if (lastUpNs > 0 && now - lastUpNs < 60_000_000_000L && climbWaitS < 240) {
+                        climbWaitS *= 2
+                        AppLog.i(TAG, "live: the last climb didn't hold; next climb waits $climbWaitS s of calm")
+                    }
+                    lastUpNs = 0L
                     stepTo(rung + 1, now, if (dropped > lastDropped) "frames dropped" else "upload ${behind} ms behind", behind)
                 } else if (!struggling && !placesDown && rung > 0 && behind < 300 &&
-                    now - calmSinceNs > 15_000_000_000L && now - lastStepNs > 15_000_000_000L) {
+                    now - calmSinceNs > climbWaitS * 1_000_000_000L && now - lastStepNs > climbWaitS * 1_000_000_000L) {
+                    lastUpNs = now
                     stepTo(rung - 1, now, "network calm", behind)
+                }
+                if (climbWaitS > 15 && now - calmSinceNs > 300_000_000_000L) {
+                    climbWaitS = 15
+                    AppLog.i(TAG, "live: 5 steady minutes; climbs wait 15 s again")
                 }
                 weak = now - calmSinceNs < 10_000_000_000L || behind > 1000
                 lastDropped = dropped

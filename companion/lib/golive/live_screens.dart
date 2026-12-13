@@ -354,15 +354,17 @@ class ReadyCheckState extends State<ReadyCheck> {
       (
         !readAloud.on
             ? _Mark.good
-            : readAloud.headphones
+            : readAloud.headphones && !readAloud.silent
             ? _Mark.good
             : _Mark.warn,
         'Read Chat Aloud',
         !readAloud.on
             ? 'Off'
-            : readAloud.headphones
-            ? 'On · Headphones'
-            : 'On · Connect Headphones',
+            : !readAloud.headphones
+            ? 'On · Connect Headphones'
+            : readAloud.silent
+            ? 'On · Phone Volume Is At 0'
+            : 'On · Headphones',
       ),
       // the iPhone's broadcast sheet starts with its Microphone off
       if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, 'Microphone', 'Turn On in the Sheet'),
@@ -1049,6 +1051,8 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                           ? (tight ? 'Read Off' : 'Read Chat Aloud · Off')
                           : !readAloud.headphones
                           ? (tight ? 'Paused' : 'Reading Paused · Connect Headphones')
+                          : readAloud.silent
+                          ? (tight ? 'Volume 0' : 'Reading · Phone Volume Is At 0')
                           : GoSetup.iPhone && widget.setup.source == 'screen'
                           // ReplayKit's app sound would carry the voice to viewers (Hawthorn): iOS stays quiet
                           ? (tight ? 'Paused' : 'Reading Paused While Sharing The Screen')
