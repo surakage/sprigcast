@@ -300,6 +300,7 @@ def test_window_shows_a_code_and_ends_it_on_close():
         card = pcw.PhoneChatWindow(parent, lan_address=lambda: "192.168.1.4")
     finally:
         pcw.needs_turning_on = saved
+    assert pcw.APP_STORE_URL in card.get_app.text() and "iPhone (App Store)" in card.get_app.text()
     code = Server.pairing.code
     assert len(code) == 6 and card.code.text() == f"{code[:3]} {code[3:]}"
     assert card.address.text() == "http://192.168.1.4:4455/phone" and not card.on_card.isHidden()
