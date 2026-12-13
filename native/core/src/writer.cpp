@@ -25,6 +25,7 @@ extern "C" {
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -859,6 +860,26 @@ void Core::keep_packet(const Out &o) {
     while (!kept.empty() && kept.front().seq != keys.front().first) kept.pop_front();
 }
 
+// The place a link sends to, for its log lines: the service by its ingest host, else the host (never the path,
+// which holds the stream key). Dew, the user's stream 2026-12-13: three unnamed sums every 5 minutes.
+std::string place_of(const std::string &url) {
+    const size_t scheme = url.find("://");
+    if (scheme == std::string::npos) return "a file";
+    std::string host = url.substr(scheme + 3);
+    host = host.substr(0, host.find_first_of("/:?"));
+    std::string low = host;
+    for (char &c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (low.find("twitch") != std::string::npos) return "Twitch";
+    if (low.find("youtube") != std::string::npos) return "YouTube";
+    if (low.find("live-video.net") != std::string::npos || low.find("kick") != std::string::npos) return "Kick";
+    if (low.find("tiktok") != std::string::npos) return "TikTok";
+    if (low.find("facebook") != std::string::npos) return "Facebook";
+    return host.empty() ? "a place" : host;
+}
+// A link's picture sums: every SUM_EVERY_S while anything was off (out of order, skipped, a long keyframe gap),
+// else every SUM_QUIET_S (a clean 2 h stream logged 72 identical-looking lines).
+constexpr double SUM_EVERY_S = 300, SUM_QUIET_S = 1800;
+
 // ---- A stream sent by the engine (sc_link) -------------------------------------------------------------------
 // One connection of a packets-mode writer: output/shared_stream.py's StreamLink (offer, _send, _session and the
 // DelayLine), on a thread of the engine's own. Python only looks at its numbers and decides when to try again.
@@ -1089,13 +1110,14 @@ void Link::session(AVFormatContext *&ctx) {
         sc::log_line(SC_LOG_WARNING, "stream link: " + what + (told == 5 ? " (no more of these are logged)" : ""));
     };
     uint64_t skipped = 0, skipped_summed = 0, skipped_at_key = 0;  // `dropped`, read under `lock`
+    const std::string place = place_of(url);
     auto sum_up = [&](const char *when) {
         if (check.pictures == 0) return;
         char line[256];
         std::snprintf(line, sizeof line,
-                      "stream link %s: %llu pictures, %llu keyframes (longest %.1f s apart), %llu out of order, "
+                      "stream link to %s %s: %llu pictures, %llu keyframes (longest %.1f s apart), %llu out of order, "
                       "%llu keyframes a player can't start at, %llu skipped while behind",
-                      when, static_cast<unsigned long long>(check.pictures), static_cast<unsigned long long>(check.keys),
+                      place.c_str(), when, static_cast<unsigned long long>(check.pictures), static_cast<unsigned long long>(check.keys),
                       check.longest_gap, static_cast<unsigned long long>(check.backwards),
                       static_cast<unsigned long long>(check.not_fresh),
                       static_cast<unsigned long long>(skipped - skipped_summed));
@@ -1200,8 +1222,10 @@ void Link::session(AVFormatContext *&ctx) {
                 tell(line);
             }
             if (p->key) skipped_at_key = skipped;
-            if (done_at - summed_at >= 300) {
-                sum_up("in the last 5 minutes");
+            const bool off = check.backwards || check.not_fresh || skipped != skipped_summed ||
+                             check.longest_gap > std::max(2 * key_every, key_every + 1.0);
+            if (done_at - summed_at >= (off ? SUM_EVERY_S : SUM_QUIET_S)) {
+                sum_up(off ? "in the last 5 minutes" : "in the last 30 minutes");
                 summed_at = done_at;
             }
         }
