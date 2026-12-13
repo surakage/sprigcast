@@ -880,6 +880,12 @@ struct Link {
     std::condition_variable wake, done_cv;
     std::deque<Held> delayed;                           // not yet due (a stream delay)
     std::deque<std::shared_ptr<const Packet>> waiting;  // to be sent
+    // Sound offered before the keyframe this connection starts at. A busy encoder thread takes the sound queued
+    // ahead of its pictures in one go, so sound for after the keyframe can come before it (one CPU: none at all
+    // reached the stream in tests/test_native_writer.py, Lichen's CI 2026-12-13). Kept EARLY_SOUND_S; what's from
+    // the keyframe on goes out after it.
+    static constexpr double EARLY_SOUND_S = 3.0;
+    std::deque<std::shared_ptr<const Packet>> early;
     int state = SC_LINK_CONNECTING;
     bool started = false, congested = false, finishing = false, done = false;
     std::string error, ended;  // ended: the writer closed (says why)
@@ -905,9 +911,15 @@ struct Link {
         std::lock_guard<std::mutex> hold(lock);
         if ((state != SC_LINK_READY && state != SC_LINK_LIVE) || finishing) return false;
         const bool picture = p->track == 0;
+        bool starting = false;
         if (!started) {
-            if (!(picture && p->key)) return false;  // a connection starts at a keyframe
-            started = true;
+            if (!picture) {
+                early.push_back(p);
+                while (!early.empty() && p->seconds - early.front()->seconds > EARLY_SOUND_S) early.pop_front();
+                return false;
+            }
+            if (!p->key) return false;  // a connection starts at a keyframe
+            started = starting = true;
             zero = p->seconds;
         }
         const double now = now_s();
@@ -925,12 +937,20 @@ struct Link {
             if (picture) ++dropped;
             return true;
         }
-        if (delay_s > 0) {
-            delayed.push_back(Held{p, now + delay_s});
-        } else {
-            backlog_bytes += p->size;
-            waiting.push_back(p);
+        auto queue = [&](const std::shared_ptr<const Packet> &q) {
+            if (delay_s > 0) {
+                delayed.push_back(Held{q, now + delay_s});
+            } else {
+                backlog_bytes += q->size;
+                waiting.push_back(q);
+            }
+        };
+        queue(p);
+        if (starting) {
+            for (const auto &q : early)
+                if (q->seconds >= zero) queue(q);  // (sound from before the keyframe is left out, as in session)
         }
+        if (started) early.clear();
         wake.notify_one();
         return false;
     }
