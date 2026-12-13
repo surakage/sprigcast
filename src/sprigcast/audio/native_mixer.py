@@ -60,6 +60,10 @@ CAPTURE_GIVE_UP_S = 4.0  # a capture that never found its device by then goes ba
 # about 25,000 of 48,000 samples a second for 16 minutes of choppy game sound, with only "ran dry" lines in the log,
 # and came right when something happened to reopen it (Mikedog151, build 38, 2026-12-03).
 SLOW_SHARE = 0.9
+# ...and back only at RECOVER_SHARE: a VM's sound card at 43,100 of 48,000 (just under 90%) flipped "choppy sound" and
+# "full rate again" 19 times in 6.7 s (Lichen, Ubuntu VM, build 10). "Choppy" is said at most once a SAY_AGAIN_S.
+RECOVER_SHARE = 0.95
+SAY_AGAIN_S = 60.0
 SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
 PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
@@ -84,6 +88,8 @@ class SlowDevice:
         self.reopens = 0
         self.gave_up = False
         self.share = 1.0
+        self.said_at = float("-inf")  # when "started" was last said
+        self.told = False  # this slow spell's start was said (so its end is too)
 
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
@@ -107,18 +113,22 @@ class SlowDevice:
         if now - t0 < SLOW_FOR_S * 0.9 or rate <= 0:
             return None
         self.share = (frames - f0) / (now - t0) / rate
-        slow = 0 < self.share < SLOW_SHARE
+        limit = RECOVER_SHARE if self.slow_since is not None else SLOW_SHARE
+        slow = 0 < self.share < limit
         if not slow:
-            if self.slow_since is not None and self.share >= SLOW_SHARE:
+            if self.slow_since is not None and self.share >= limit:
                 self.slow_since = None
                 self.reopens = 0
                 self.gave_up = False
-                return "recovered"
+                told, self.told = self.told, False
+                return "recovered" if told else None
             return None
         said = None
         if self.slow_since is None:
             self.slow_since = now
-            said = "started"
+            if now - self.said_at >= SAY_AGAIN_S:
+                self.said_at, self.told = now, True
+                said = "started"
         if self.gave_up or now - self.reopened_at < SLOW_REOPEN_EVERY_S:
             return said
         if self.reopens >= SLOW_REOPENS:

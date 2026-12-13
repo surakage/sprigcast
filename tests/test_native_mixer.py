@@ -310,6 +310,28 @@ def test_choppy_sound_is_still_said():
     assert "reopen" in said  # slow: said, then opened again
 
 
+def test_a_device_hovering_at_the_line_is_said_once():
+    """A VM's mic at about 43,100 of 48,000 (just under 90%) flipped "choppy sound" and "full rate again" 19 times in
+    6.7 s (Lichen, Ubuntu VM, build 10): it's said once, and back only at 95%."""
+    import random
+
+    from sprigcast.audio.native_mixer import SlowDevice
+
+    random.seed(3)
+    watch, said, frames, t = SlowDevice(), [], 0, 0.0
+    for _ in range(600):  # 60 s between 88% and 90.5%
+        t += 0.1
+        frames += int(4800 * random.uniform(0.88, 0.905))
+        said.append(watch.feed(t, frames, 48000))
+    spoken = [w for w in said if w]
+    assert spoken == ["reopen"]  # said once (opened again), never "full rate again" in between
+    for _ in range(150):  # then the full rate: back, once
+        t += 0.1
+        frames += 4800
+        said.append(watch.feed(t, frames, 48000))
+    assert said.count("recovered") == 1
+
+
 def test_a_sounds_filters_rest_while_nobody_hears_it_and_ease_back_in(mixer, caplog):
     """Next-level item 19: muted, its filters aren't run (what they'd make is silenced anyway); heard again, they
     run from the next block, eased in over it."""
