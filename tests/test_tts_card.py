@@ -57,3 +57,19 @@ def test_the_style_tab_has_looks(tts):
 
     assert all(k in tts.TextToSpeechSource.defaults for k in ("text_color", "card_color", "corners", "custom_look"))
     assert set(style.STYLE_KEYS) & set(tts.TextToSpeechSource.defaults)
+
+
+def test_on_screen_card_holds_its_switch():
+    """(Dew, build 10) show_card is named like a look key (show_*): it went to Style and On Screen stood empty."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store.text_to_speech import TextToSpeechSource
+
+    d = TextToSpeechSource.defaults
+    dialog = SettingsDialog("Text to Speech", d, d, None, cls=TextToSpeechSource)
+    assert "show_card" in dialog.rows
+    assert dialog.values()["show_card"] is False
+    dialog.deleteLater()
