@@ -109,6 +109,10 @@ final class PhoneLiveStream {
   private var lastDropped = 0
   private var lastStep = ProcessInfo.processInfo.systemUptime
   private var calmSince = ProcessInfo.processInfo.systemUptime
+  /// Calm seconds before a climb. A climb that fails inside a minute doubles it (30, 60, 120, 240); 5 steady minutes
+  /// bring it back (Android S26 2026-12-13: climbs see-sawed 720p/360p every 15 s on mobile data).
+  private var climbWait: Double = 30
+  private var lastUp: Double = 0
   private var hotStepped = false
   private var sumKbps = 0
   private var kbpsSamples = 0
@@ -460,6 +464,11 @@ final class PhoneLiveStream {
     }
     if dropped > lastDropped {
       calmSince = now
+      if lastUp > 0, now - lastUp < 60, climbWait < 240 {
+        climbWait *= 2
+        ShareLog.write("go live: the last climb didn't hold; next climb waits \(Int(climbWait)) s of calm")
+      }
+      lastUp = 0
       if now - lastStep > 4, kbps > floorKbps {
         setKbps(max(kbps * 3 / 4, floorKbps), now: now, words: "Upload is slow")
       }
@@ -472,14 +481,19 @@ final class PhoneLiveStream {
         video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: kbps * 1000)
         ShareLog.write("go live: \(lighterWhy == "hot" ? "phone is hot" : "Low Power Mode"): quality lowered to \(kbps) kbps")
       }
-    } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > 30, now - lastStep > 30 {
+    } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > climbWait, now - lastStep > climbWait {
       hotStepped = false
       let up = min(plan.kbps, kbps * 11 / 10)
       kbps = up
       lastStep = now
+      lastUp = now
       video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: up * 1000)
-      ShareLog.write("go live: calm 30 s, quality back up to \(up) kbps")
+      ShareLog.write("go live: calm \(Int(climbWait)) s, quality back up to \(up) kbps")
       onEvent?(["type": "stepdown", "kbps": up, "up": true, "label": Self.label(up), "why": "calm"])
+    }
+    if climbWait > 30, now - calmSince > 300 {
+      climbWait = 30
+      ShareLog.write("go live: 5 steady minutes; climbs wait 30 s again")
     }
     let weak = now - calmSince < 10 || behindMs > 1000
     lastDropped = dropped
