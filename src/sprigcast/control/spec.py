@@ -414,6 +414,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
                                          "connecting, failed or off"))],
+    "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, "
+                                           "bot_ban, bot_phrases, words, sites and the limits"),
+                    ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"),
+                    ("rules", "array", "the rule keys, in the order they're checked"),
+                    ("actions", "array", "observe, warn, delete, timeout, ban")],
     "chat.checkNow": [("checking", "array", "the chats being read (twitch, youtube, kick); only those waiting for "
                                             "a stream look again")],
     "chat.delete": [("done", "string", "delete: the place did it"),
