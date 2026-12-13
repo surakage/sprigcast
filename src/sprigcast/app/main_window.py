@@ -2985,6 +2985,17 @@ class MainWindow(QMainWindow):
         scroll.setWidget(panel)
         self.prop_scroll = scroll
         right.addWidget(scroll, 1)
+        self._right_fit = _RowsNeed(panel, scroll, self._fit_right_column)
+
+    def _fit_right_column(self) -> None:
+        """The Build screen's right column wide enough for the inspector's rows beside its scroll bar."""
+        stage = getattr(self, "build_stage", None)
+        scroll = self.prop_scroll
+        if stage is None or not scroll.isVisible() or scroll.width() <= 0:
+            return
+        chrome = stage.right_panel.width() - scroll.width()  # the card's own edges around the scroll area
+        bar = scroll.verticalScrollBar().sizeHint().width()
+        stage.fit_right(scroll.widget().minimumSizeHint().width() + bar + chrome)
 
     def _fill_bloom_tools(self) -> None:
         """Above the canvas, on the right: Link (vertical blooms) and Safe zones. No Put on air: what's on air
@@ -11326,8 +11337,8 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.Type.ThemeChange:
-            theme.keep_own_look()  # Windows' look changed: SprigCast's font in menus and tips again (U4)
+        if event.type() in (QEvent.Type.ThemeChange, QEvent.Type.FontChange):
+            theme.keep_own_look()  # the system's look or font changed: SprigCast's font in menus and tips again (U4)
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and sys.platform == "win32":
             # Back to the front (often after plugging something in): the sound pickers' list is rescanned on a
             # worker, so they open at once with it (sources/audio.py rescan_in_background).
@@ -11355,6 +11366,7 @@ class MainWindow(QMainWindow):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._pace_poll()
+        theme.keep_own_look()  # (a desktop's font settings can arrive before the window: Ubuntu's GNOME, Lichen)
         if not getattr(self, "_privacy_set", False):
             self._privacy_set = True
             from sprigcast.app.card import name_icon_buttons
@@ -12645,3 +12657,25 @@ class MainWindow(QMainWindow):
         if self.recording is not None:
             outputs += [(f"Recording: {canvas_id}", rec) for canvas_id, rec in self.recording.recorders]
         self.stats_panel.refresh(self._last_stats, outputs, self._recordings_folder())
+
+
+class _RowsNeed(QObject):
+    """Tells `changed` when the inspector's rows ask for new room or its scroll area is resized (a font, a
+    leaf's rows shown or hidden): once per turn of events."""
+
+    def __init__(self, panel: QWidget, scroll: QWidget, changed) -> None:
+        super().__init__(scroll)
+        self._changed = changed
+        self._queued = False
+        panel.installEventFilter(self)
+        scroll.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize, QEvent.Type.Show) and not self._queued:
+            self._queued = True
+            QTimer.singleShot(0, self, self._tell)
+        return False
+
+    def _tell(self) -> None:
+        self._queued = False
+        self._changed()
