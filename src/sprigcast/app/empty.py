@@ -479,6 +479,12 @@ class SavedNote(QWidget):
         self._fade_to(1.0, 200, start=0.0 if self.fade.opacity() <= 0.01 or not self.isVisible() else None)
         self._timer.start()
 
+    def let_go(self, title: str) -> None:
+        """Fade out now if it still says `title` (what it said is over, as a question answered or canceled)."""
+        if self.isVisible() and self.title.text() == tt(tr(title)):
+            self._timer.stop()
+            self._fade_to(0.0, 300)
+
     def _fit(self) -> None:
         """As wide as its words and buttons, up to MAX_W (and the window less a margin each side); longer words
         wrap onto more lines, so nothing is ever cut off. Sized after its look is applied: the 16 px bold title

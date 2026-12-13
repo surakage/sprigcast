@@ -7489,6 +7489,9 @@ class MainWindow(QMainWindow):
         if asking - said:
             self._saved_note(tr("Your desktop is asking which screen to share"),
                              detail="Its window may be behind SprigCast", kind="warn", ms=20000)
+        elif said and not asking and getattr(self, "saved_note", None) is not None:
+            # answered or canceled: the note goes with the question (it stayed its full 20 s, 0.6 test build 10)
+            self.saved_note.let_go("Your desktop is asking which screen to share")
         self._share_asked = asking
 
     def _start_size_of(self, source_id: str, size):
