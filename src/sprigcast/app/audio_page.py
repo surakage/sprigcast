@@ -1414,11 +1414,10 @@ class AudioPage(QWidget):
 
     @staticmethod
     def _type_of(source: SourceConfig) -> str:
-        from sprigcast.app.sound_card import auto_group, type_of
+        from sprigcast.app.sound_card import type_of
+        from sprigcast.audio.split import sound_home
 
-        st = source.settings
-        return type_of(str(st.get("group") or ("Browser" if source.kind == "browser"
-                                               else auto_group(source.name, source.kind))))
+        return type_of(str(source.settings.get("group") or sound_home(source.name, source.kind)))
 
     def _sound_filter(self) -> QHBoxLayout:
         from PySide6.QtCore import QSettings

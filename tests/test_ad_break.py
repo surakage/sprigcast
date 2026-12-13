@@ -86,3 +86,37 @@ def test_the_card_shows_around_an_ad(ad, monkeypatch):
     assert source.video_frame() is None
     now[0] = 5200.0
     assert not source.video_frame()[..., 3].any()
+
+
+def test_an_ad_while_the_stream_ends_says_ending_in(ad, monkeypatch):
+    """(user 2026-12-13) "when on the ending scene need to change the ad break from back in to Ending in"."""
+    from sprigcast import community
+
+    assert ad.card_words({}, "during", 30.0, 90.0, True).big == "Ending in 0:30"
+    now = [5040.0]
+    monkeypatch.setattr(ad.time, "time", lambda: now[0])
+    ad.SCHEDULE.take({"next_ad_at": 4600, "last_ad_at": 5000, "duration": 90}, 0.0)
+    source = create_source("ad_break", "a", {})
+    back = source.video_frame()
+    community.ending_changed({"step": "ad", "seconds": 90})  # Break & End Guard's ending: at once
+    assert ad.ending()
+    ending = source.video_frame()
+    assert ending is not None and back.shape == ending.shape  # one box for both words
+    community.ending_changed({"step": "stopped"})
+    assert not ad.ending()
+    # no guard: the Ending bloom on air says it, read on the schedule's look (live only)
+    end = SimpleNamespace(id="b2", name="Ending")
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="ad_break")], active_scenes={"main": "b2"}),
+                          _blooms=lambda: [SimpleNamespace(id="b1", name="Live Gameplay"), end])
+    monkeypatch.setattr(ad.SCHEDULE, "due", lambda *a: False)
+    plugin_hooks.output_changed("stream", 1.0)
+    ad.look_now(api)
+    assert ad.ending()
+    api.col.active_scenes["main"] = "b1"
+    ad.look_now(api)
+    assert not ad.ending()
+    api.col.active_scenes["main"] = "b2"
+    ad.look_now(api)
+    plugin_hooks.output_changed("stream", None)
+    ad.look_now(api)  # stream over: the next one starts as "Back in"
+    assert not ad.ending()

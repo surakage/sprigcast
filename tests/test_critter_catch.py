@@ -252,6 +252,23 @@ def test_the_stage_paints_the_critter_and_its_name_plate(cc, monkeypatch):
     assert source.status == "Moplet is here"
 
 
+def test_chat_message_only_keeps_the_stage_and_its_sounds_off(cc, monkeypatch):
+    """(user 2026-12-13) "if you dont have the space for the overlay you can still have the message work"."""
+    from sprigcast.core import showing
+
+    s = {**cc._SETTINGS, "on_screen": showing.CHAT}
+    monkeypatch.setattr(cc.time, "monotonic", lambda: 1.0)
+    monkeypatch.setattr(showing, "EDITING", True)  # not even in Build
+    source = create_source("critter_catch", "cc-1", dict(s))
+    before = len(said(cc))
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves = []
+    cc.STATE.card = cc.card_now(s, 1.0)
+    assert not source.video_frame().any() and source.video_frame() is None
+    assert not source.read_block(256).any()  # no calls or moves heard
+    assert len(said(cc)) > before  # chat still tells viewers
+
+
 def test_the_critter_dex_and_ones_already_caught(cc):
     """User 2026-12-05: guide entries, a critter dex of what each viewer caught, and say when they have it."""
     s = cc._SETTINGS

@@ -23,6 +23,7 @@ without a logo keeps the coloured bar.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 import urllib.request
@@ -91,7 +92,7 @@ LOOKS = {
 }
 TILE_ORDER = ("card", "lines", "critter", "tags", "pixel", "post", "ticker", "outline", "minimal")  # the Chat pop-up
 FADE_SHARE = 0.16  # how much of the box's top the oldest lines fade out over
-TICKER_SPEED = 3.0  # Bottom Ticker: text sizes a second
+TICKER_SLIDE_S = 0.45  # Ticker: how long a new message takes to slide in (then it stands still)
 TICKER_FPS = 60
 LEAF = (79, 216, 143, 255)
 GOLD = (244, 204, 99, 255)
@@ -445,6 +446,7 @@ class ChatBox:
 
         get = lambda key: settings.get(key, DEFAULTS[key])  # noqa: E731
         self.edge = str(settings.get("ticker_edge") or "bottom")  # a Ticker's canvas edge (Collection.fit_tickers)
+        self._ticker_newest: int | None = None  # the Ticker's first (newest) message last drawn
         self.look_key = str(get("chat_look")) if str(get("chat_look")) in LOOKS else "card"
         L = self.look = LOOKS[self.look_key]
         self.new = L.full or L.ticker  # one of the 2026-12-08 looks (Big Text, Minimal, Clean Outline are the old ones)
@@ -789,8 +791,8 @@ class ChatBox:
     @property
     def moving(self) -> bool:
         """Does the picture drawn last move (moving emotes, or a ticker with more than fits)?"""
-        if self.scene and self.scene[0] == "ticker":
-            return bool(self.scene[6])
+        if self.scene and self.scene[0] == "ticker":  # only while a new message slides in (and its last step)
+            return bool(self.scene[6]) and time.monotonic() - self.scene[6] < TICKER_SLIDE_S + 2.0 / TICKER_FPS
         return bool(self.scene and self.scene[2])
 
     @property
@@ -806,9 +808,10 @@ class ChatBox:
         """The picture drawn last, as it is at `now`: its moving emotes moved on, or the ticker run along. A copy and
         a few small pastes."""
         if self.scene[0] == "ticker":
-            _kind, bar, band, (x0, y0), win, period, scrolling = self.scene
+            _kind, bar, band, (x0, y0), win, shift, started = self.scene
             out = bar.copy()
-            at = int(now * TICKER_SPEED * self.size) % period if scrolling else 0
+            done = min(1.0, max(0.0, (now - started) / TICKER_SLIDE_S)) if started else 1.0
+            at = round(shift * (1.0 - done) ** 3)  # eased out: quick, then settling
             out[y0:y0 + band.shape[0], x0:x0 + win] = band[:, at:at + win]
             return out
         image, pixels, placed = self.scene
@@ -995,30 +998,33 @@ class ChatBox:
         x0, y0 = label_w + round(4 * u), border
         win = max(1, w - x0 - round(self.radius))
         band_h = max(1, h - 2 * border)
+        # (user 2026-12-13 "i just want it to stay still and only move when a message comes in so that i can always
+        # see the most recent message") the newest message sits first, right after the CHAT tab, older ones after it
+        # until the bar ends; a new message slides in from the left, pushing the rest along, then all stands still.
+        newest = [line for line in lines[-20:]][::-1]
         runs: list = []
-        for line in lines[-20:]:
+        starts: dict[int, float] = {}  # id of each message -> where it starts in the strip
+        for line in newest:
             message = line.message
-            if runs:
-                runs.append(("space", "", None, 28 * u))
+            if runs:  # each message starts on a whole pixel, so sliding it along draws it the same
+                at = sum(r[3] for r in runs) + sum(self._gap(r) for r in runs) + self._gap(("space",))
+                runs.append(("space", "", None, 28 * u + math.ceil(at + 28 * u) - (at + 28 * u)))
+            starts[id(message)] = sum(r[3] for r in runs) + sum(self._gap(r) for r in runs)
             if message.notice:
                 runs.extend(self._body(message, self._text_colour(message)))
             else:
                 runs.extend(self._head(message) + self._body(message, self._text_colour(message)))
-        length = round(sum(r[3] for r in runs) + sum(self._gap(r) for r in runs[:-1])) if runs else 0
-        gap = round(28 * u)
-        scrolling = length > win - round(20 * u)
-        period = length + gap if scrolling else win
+        before = self._ticker_newest
+        self._ticker_newest = id(newest[0].message) if newest else None
+        shift = round(starts.get(before, 0.0)) if before is not None else 0  # how far the one first before moves
         fill = self.bubble if self.bubble[3] else (18, 26, 22, 240)
-        strip = Image.new("RGBA", (max(1, period + round(20 * u)), band_h), fill)
+        strip = Image.new("RGBA", (win + shift, band_h), fill)
         if runs:
             self._runs_at(strip, ImageDraw.Draw(strip, "RGBA"), runs, round(20 * u),
                           (band_h - self.line_h) / 2, [], ticker=True)
-        strip = strip.crop((0, 0, period, band_h)) if scrolling else strip.crop((0, 0, win, band_h))
         band = np.asarray(strip, dtype=np.uint8)
-        if scrolling:
-            band = np.concatenate([band, band], axis=1)
         pixels = np.asarray(bar, dtype=np.uint8).copy()
-        self.scene = ("ticker", pixels, band, (x0, y0), win, period, scrolling)
+        self.scene = ("ticker", pixels, band, (x0, y0), win, shift, time.monotonic() if shift else 0.0)
         return self.frame(time.monotonic() if now is None else now)
 
 

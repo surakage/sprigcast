@@ -3,7 +3,8 @@
 Add Ad break countdown (+ → Plugins → Ad break countdown): it gets a sprig of its own with the card at the top
 right of your bloom. It shows only around an ad break:
     before    "Ads in 0:45" with "Quick break coming", from Lead seconds (60) before Twitch runs them
-    during    "Back in 0:30" with "Ads are playing"
+    during    "Back in 0:30" with "Ads are playing" ("Ending in 0:30" while your stream ends: Break & End Guard's
+              ending, or the Ending bloom on air)
 The last 10 seconds turn the Last seconds color. The rest of the time it's hidden.
 
 Where the times come from: Twitch's ad schedule (Get Ad Schedule), read by SprigCast with the Twitch sign-in it
@@ -38,11 +39,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 8, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "A new card starts at the same base size as the others. New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "An ad that plays while your stream ends now says Ending in, not Back in."}
 
 KIND = "ad_break"
 H = cards.H
@@ -124,13 +125,54 @@ def _read() -> None:
             SCHEDULE.busy = False
 
 
+# (user 2026-12-13 "when on the ending scene need to change the ad break from back in to Ending in") an ad that
+# plays while the stream ends isn't followed by "back": Break & End Guard's ending says so at once (on_ending), and
+# the Ending bloom on air says so too (ended by hand, or no guard)
+ENDING_STEPS = ("start", "ad", "wait", "raid", "offline")
+_ending = {"guard": False, "bloom": False}
+
+
+def _heard_ending(data: dict) -> None:
+    _ending["guard"] = str(data.get("step", "")) in ENDING_STEPS
+
+
+def ending() -> bool:
+    return _ending["guard"] or _ending["bloom"]
+
+
+def _ending_on_air(api) -> bool:
+    """Is the Ending bloom on air: Break & End Guard's pick (its End Bloom), else a bloom named with "end" or "outro"
+    (the guard's own rule; read here, as a store plugin can't import another)."""
+    try:
+        guard = next((s for s in api.col.sources if s.kind == "break_guard"), None)
+        name = str((guard.settings if guard is not None else {}).get("end_bloom") or "").strip()
+        blooms = api._blooms()
+        if name:
+            bloom = next((b for b in blooms if b.name == name or b.id == name), None)
+        else:
+            bloom = next((b for b in blooms if any(w in b.name.lower() for w in ("end", "outro"))), None)
+    except Exception:  # noqa: BLE001 (a garden mid-change: not the ending)
+        return False
+    return bloom is not None and bloom.id in dict(api.col.active_scenes).values()
+
+
+try:
+    from sprigcast import community
+
+    community.on_ending(_heard_ending)
+except Exception:  # pragma: no cover
+    log.debug("ad break: can't hear the ending", exc_info=True)
+
+
 def look_now(api) -> None:
     """Read the schedule on a worker when it's due, while live with a countdown in the garden."""
     if api is None or not any(s.kind == KIND for s in api.col.sources):
         return
     if output_since("stream") is None:
         SCHEDULE.clear()
+        _ending.update(guard=False, bloom=False)
         return
+    _ending["bloom"] = _ending_on_air(api)
     if SCHEDULE.due(time.monotonic(), time.time()):
         with SCHEDULE.lock:
             SCHEDULE.busy = True
@@ -181,11 +223,11 @@ def lead_s(settings: dict[str, Any]) -> float:
     return max(15.0, min(300.0, value)) if math.isfinite(value) else 60.0
 
 
-def card_words(settings: dict[str, Any], what: str, left: float, length: float) -> cards.Words:
+def card_words(settings: dict[str, Any], what: str, left: float, length: float, ends: bool = False) -> cards.Words:
     shown = clock_text(math.ceil(left - 1e-6))
     share = max(0.0, min(1.0, left / length)) if length > 0 else 0.0
     if what == "during":
-        return cards.Words(f"Back in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
+        return cards.Words(f"{'Ending' if ends else 'Back'} in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
                            vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")
     return cards.Words(f"Ads in {shown}", str(settings.get("before_text", "") or "").strip(), badge="hourglass",
                        vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")  # (user 2026-12-06, looks redesign) top line
@@ -198,12 +240,14 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
     if family.wanted(look):  # (173) the mockup's card: the time and a bar
         head, _, clock = words.big.rpartition(" ")
         accent = str(settings.get("last_color") or family.AMBER) if last else family.AMBER
-        card = family.Card(440, 170, accent, "Ads Soon" if head.startswith("Ads") else "Ad Break",
+        top = "Ads Soon" if head.startswith("Ads") else "Ending In" if head.startswith("Ending") else "Ad Break"
+        card = family.Card(440, 170, accent, top,
                            (("Twitch", family.TWITCH),), (), clock, True,
                            foot=("bar", words.vine if words.vine is not None else 1.0))
         return family.paint(card, look, H, detail)
-    # (user 2026-12-08) "Ads in" and "Back in" share one box, so the card never changes size between them
-    states = [card_words(settings, what, 1.0, 1.0) for what in ("before", "during")]
+    # (user 2026-12-08) "Ads in", "Back in" and "Ending in" share one box, so the card never changes size between them
+    states = [card_words(settings, what, 1.0, 1.0, ends) for what, ends in
+              (("before", False), ("during", False), ("during", True))]
     return cards.paint(cards.card_width(cards.steady(words, states), look), words, detail=detail, look=look)
 
 
@@ -258,7 +302,7 @@ class AdBreakSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        words = card_words(settings, *shown)
+        words = card_words(settings, *shown, ending())
         last = shown[1] <= LAST_S
         key = (words.big, words.small, round(words.vine or 0, 3), last, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, words, dict(settings), last, self.detail)

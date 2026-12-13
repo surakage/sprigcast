@@ -4690,5 +4690,8 @@
  "“{name}” now shows in {where}.": "«{name}» ahora se muestra en {where}.",
  "every bloom": "todos los blooms",
  "{cpu}% of the whole Mac": "{cpu}% de todo el Mac",
- "Mac CPU": "CPU del Mac"
+ "Mac CPU": "CPU del Mac",
+ "Chat Message Only": "Solo mensaje en el chat",
+ "On Stage": "En escena",
+ "Show the Card": "Mostrar la tarjeta"
 }

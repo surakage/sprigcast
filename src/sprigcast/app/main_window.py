@@ -142,6 +142,7 @@ from sprigcast.app.stats_panel import StatsPanel, StatsStrip
 from sprigcast.app.terms import COLLECTION, PART, PARTS, SHOW, SHOWS, a, cap
 from sprigcast import plugin_hooks
 from sprigcast.audio.mixer import planned_tracks
+from sprigcast.audio.split import sound_home
 from sprigcast.core.events import (
     AudioLevels,
     EngineError,
@@ -203,7 +204,7 @@ def _dot(colour: str, size: int = 12) -> QIcon:
     p.drawEllipse(1, 1, size - 2, size - 2)
     p.end()
     return QIcon(pix)
-from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, auto_group, type_of, use_types
+from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, type_of, use_types
 from sprigcast.app.names import (ask_name, plain_problem, plugin_note, short_name, short_status, sound_name,
                                  sound_name_is_ours, status_summary, window_name)
 
@@ -2300,7 +2301,7 @@ class MainWindow(QMainWindow):
         use_types(audio.sound_types)
         sounds = sorted((s for s in self.collection.sources if self._has_sound(s)), key=lambda s: s.name.lower())
         now = {s.id: self._sound_item(s).group for s in sounds}
-        homes = {s.id: "Browser" if s.kind == "browser" else auto_group(s.name, s.kind) for s in sounds}
+        homes = {s.id: sound_home(s.name, s.kind) for s in sounds}
         dialog = SoundTypeDialog(audio.sound_types, [(s.id, s.name, now[s.id], s.kind) for s in sounds], name,
                                  self, homes=homes, add=add)
         if not modal(dialog):
@@ -6243,8 +6244,7 @@ class MainWindow(QMainWindow):
         monitor = st.get("monitor", False)
         return Sound(
             id=config.id, name=config.name, muted=bool(st.get("muted", False)),
-            group=type_of(str(st.get("group") or ("Browser" if config.kind == "browser"
-                                                  else auto_group(config.name, config.kind)))),
+            group=type_of(str(st.get("group") or sound_home(config.name, config.kind))),
             pinned=bool(st.get("pinned", False)),
             volume_db=float(st.get("volume_db", 0.0)),
             monitor="only" if monitor == "only" else bool(monitor),
