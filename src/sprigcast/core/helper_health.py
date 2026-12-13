@@ -33,8 +33,11 @@ def line(process=None) -> str:
 
         process = process or psutil.Process()
         info = process.memory_info()
-        now_mb = (getattr(info, "private", 0) or info.rss) / 1e6
-        peak = getattr(info, "peak_wset", 0) or 0
+        # Windows: committed private memory, and its own peak (peak_pagefile). Not peak_wset: that's the working
+        # set, a different measure, so "now" could read above "most" (SC-2LTHFR: 1,500 MB, most 1,077 MB).
+        private = getattr(info, "private", 0) or 0
+        now = private or info.rss
+        peak = (getattr(info, "peak_pagefile", 0) or 0) if private else 0
         if not peak:
             try:
                 import resource
@@ -43,7 +46,8 @@ def line(process=None) -> str:
                 peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
             except Exception:  # noqa: BLE001 - Windows has no resource module (peak_wset above)
                 peak = 0
-        parts.append(f"memory {now_mb:,.0f} MB" + (f" (most {peak / 1e6:,.0f} MB)" if peak else ""))
+        peak = max(peak, now) if peak else 0  # "most" is never below "now"
+        parts.append(f"memory {now / 1e6:,.0f} MB" + (f" (most {peak / 1e6:,.0f} MB)" if peak else ""))
         times = process.cpu_times()
         alive = max(1.0, time.time() - process.create_time())
         cores = psutil.cpu_count() or 1
