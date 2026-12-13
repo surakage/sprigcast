@@ -772,7 +772,7 @@ def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path)
 def test_a_long_first_frame_is_told_as_start_up_and_a_later_one_as_stuck(caplog):
     """Lichen's VM (0.6 test build 3, llvmpipe): the first frame took 2.2 s while the driver built its shaders, and
     the log said ERROR "the frame thread is stuck". The first frames are told as start-up (INFO); later ones stay
-    errors."""
+    errors, or a WARNING that names the CPU on a software renderer (Lichen's VM, build 10)."""
     import logging
 
     caplog.set_level(logging.INFO)
@@ -791,7 +791,12 @@ def test_a_long_first_frame_is_told_as_start_up_and_a_later_one_as_stuck(caplog)
         time.sleep(3.6)
         sprigcore.drain_log()
         later = [r for r in caplog.records if "more than 2 s" in r.getMessage()]
-        assert later and later[0].levelno == logging.ERROR and "stuck" in later[0].getMessage()
+        assert later, "no line for the later long frame"
+        said = later[0].getMessage()
+        if "on the CPU" in said:  # a software renderer (llvmpipe: Lichen's VM, build 10): slow, not stuck
+            assert later[0].levelno == logging.WARNING and "no graphics card" in said, said
+        else:
+            assert later[0].levelno == logging.ERROR and "stuck" in said, said
 
 
 SLOW = """
