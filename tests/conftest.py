@@ -214,11 +214,16 @@ def _engines_stopped_after_each_test():
             thread.join(15.0)
 
 
+_EXIT_STATUS: list[int] = []
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Close what the tests left open and let Qt delete it while Python still runs. Left to the interpreter's own
     shutdown, Qt's wrappers were torn down after the modules they need, and the run ended in a crash (a segfault
     in Shiboken's unregisterWrapper) after every test had passed."""
     import gc
+
+    _EXIT_STATUS[:] = [int(exitstatus)]  # pytest_unconfigure leaves with it
 
     try:
         from PySide6.QtCore import QCoreApplication, QEvent
@@ -235,6 +240,27 @@ def pytest_sessionfinish(session, exitstatus):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         app.processEvents()
         gc.collect()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """Last of all, once pytest has printed its summary: leave without the interpreter's own shutdown. Even after
+    pytest_sessionfinish let Qt delete what it could, 3 of 25 Linux CI runs (2026-12-12/13, main included) still
+    crashed on the way out after every test had passed: Shiboken and Qt objects torn down in whatever order
+    the interpreter frees modules, with no Python left to say where (the summary was the last line, then exit
+    code 123 from xargs). There's nothing left to check at that point, so the run ends with pytest's own exit
+    code. SPRIGCAST_TESTS_SLOW_EXIT=1 keeps the normal shutdown, to look for such a crash on purpose."""
+    if os.environ.get("SPRIGCAST_TESTS_SLOW_EXIT") == "1" or not _EXIT_STATUS:
+        return
+    import atexit
+
+    atexit._run_exitfuncs()  # the settings folder and anything else registered still goes
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:  # noqa: BLE001 (a closed stream: nothing more to write anyway)
+            pass
+    os._exit(_EXIT_STATUS[0])
 
 
 @pytest.fixture(autouse=True)
