@@ -1885,10 +1885,7 @@ struct CameraMinute {
     bool short_said = false;          // the last line said it sent too few
 
     static bool every_minute() {
-        static const bool yes = [] {
-            const char *v = std::getenv("SPRIGCAST_CAMERA_LINE_EVERY_MINUTE");
-            return v && *v && *v != '0';
-        }();
+        static const bool yes = switched_off("SPRIGCAST_CAMERA_LINE_EVERY_MINUTE");
         return yes;
     }
 
