@@ -53,7 +53,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 4, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 5, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
@@ -679,7 +679,7 @@ def place_video_requests(collection, scene, config) -> None:
 
     player = SourceConfig(id=collection.new_source_id("browser"), kind="browser", name=PLAYER_NAME,
                           settings={"url": page_address(), "width": 1280, "height": 720, "audio_to_mixer": True,
-                                    "monitor": True, "vod": False, "keep_running": False})
+                                    "monitor": True, "vod": False, "keep_running": False, "group": "Plugin"})
     collection.sources.append(player)
     config.settings["player"] = player.id
 

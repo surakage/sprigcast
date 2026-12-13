@@ -558,10 +558,18 @@ def moderator_ids() -> set[str]:
 
 
 def settle(reward_id: str, redemption_id: str, keep: bool) -> None:
-    """Fulfil (keep the points) or refund one redemption of a reward SprigCast made."""
-    helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards/redemptions?broadcaster_id={uid}"
-               f"&reward_id={urllib.parse.quote(reward_id)}&id={urllib.parse.quote(redemption_id)}",
-               {"status": "FULFILLED" if keep else "CANCELED"}, scope=REWARDS_SCOPE)
+    """Fulfil (keep the points) or refund one redemption of a reward SprigCast made. One already settled (by hand in
+    Twitch's queue, or a reward set to skip the queue) is said as that, not as a failure (Dew, the user's stream
+    2026-12-13: "settle didn't go through (... not marked as UNFULFILLED)" after a Read My Message)."""
+    try:
+        helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards/redemptions?broadcaster_id={uid}"
+                   f"&reward_id={urllib.parse.quote(reward_id)}&id={urllib.parse.quote(redemption_id)}",
+                   {"status": "FULFILLED" if keep else "CANCELED"}, scope=REWARDS_SCOPE)
+    except Exception as exc:  # (Twitch's reason comes back in the error's words)
+        if "UNFULFILLED" not in str(exc):
+            raise
+        log.info("rewards: a redemption was already settled on Twitch (by hand in its queue, or the reward skips "
+                 "the queue), so SprigCast left it %s", "kept" if keep else "as it was (no refund)")
 
 
 def pause_reward(reward_id: str, paused: bool, cost: int | None = None) -> None:

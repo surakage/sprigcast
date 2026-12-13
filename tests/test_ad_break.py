@@ -41,6 +41,19 @@ def test_before_and_during_an_ad(ad):
     assert ad.card_words({}, "soon", 44.2, 60).big == "Ads in 0:45"
 
 
+def test_the_endings_ad_says_ending_in(ad):
+    """Dew, the user's stream 2026-12-13: the 180 s ad Break & End Guard ran at the end said "Back in"."""
+    from sprigcast import community
+
+    community.ending_changed({"step": "ad", "seconds": 180})
+    try:
+        assert ad.card_words({}, "during", 30.0, 180.0).big == "Ending in 0:30"
+        assert ad.paint_fitted(ad.card_words({}, "during", 30.0, 180.0), {}, False) is not None
+    finally:
+        community.ending_changed({"step": "stopped"})
+    assert ad.card_words({}, "during", 30.0, 180.0).big == "Back in 0:30"
+
+
 def test_read_only_while_live_with_a_countdown_and_more_often_near_an_ad(ad, monkeypatch):
     from sprigcast.output import twitch_auth
 

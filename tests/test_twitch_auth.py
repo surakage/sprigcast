@@ -259,3 +259,26 @@ def test_the_activate_page_opens_with_the_code_filled_in():
     assert _with_code("https://www.twitch.tv/activate", "ABCDEFGH") == "https://www.twitch.tv/activate?device-code=ABCDEFGH"
     assert _with_code("https://www.twitch.tv/activate?public=true", "AB") == \
         "https://www.twitch.tv/activate?public=true&device-code=AB"
+
+
+def test_a_redemption_already_settled_is_no_failure(monkeypatch, caplog):
+    """Dew, the user's stream 2026-12-13: "settle didn't go through (... not marked as UNFULFILLED)"."""
+    import pytest
+
+    from sprigcast.output import twitch_auth
+
+    def already(*_a, **_k):
+        raise twitch_auth.TwitchAuthError("The redemptions specified by the id parameter were not found or their "
+                                          "statuses weren't marked as UNFULFILLED.")
+
+    monkeypatch.setattr(twitch_auth, "helix_send", already)
+    caplog.set_level("INFO", "sprigcast.output.twitch_auth")
+    twitch_auth.settle("rw", "rd", True)  # no error
+    assert "already settled on Twitch" in caplog.text
+
+    def offline(*_a, **_k):
+        raise twitch_auth.TwitchAuthError("Couldn't reach Twitch.")
+
+    monkeypatch.setattr(twitch_auth, "helix_send", offline)
+    with pytest.raises(twitch_auth.TwitchAuthError):
+        twitch_auth.settle("rw", "rd", True)
