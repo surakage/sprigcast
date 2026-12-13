@@ -13,6 +13,7 @@ import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/read_aloud.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/ui/action_disc.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -326,8 +327,21 @@ void main() {
         expect(find.byKey(const Key('add-youtube')), findsOneWidget);
         expect(find.byKey(const Key('add-kick')), findsOneWidget);
         expect(find.text('720p · 60 fps · 4.5 Mbps'), findsOneWidget);
+        // Read Chat Aloud is a real switch on this first page (user 2026-12-12)
+        expect(find.byKey(const Key('readAloudSwitch')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golsetup');
+        final was = readAloud.on;
+        await tester.ensureVisible(find.byKey(const Key('readAloudSwitch')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('readAloudSwitch')));
+        await tester.pump();
+        expect(readAloud.on, !was);
+        await tester.pump(const Duration(milliseconds: 400));
+        await shot(tester, 'golsetup-readaloud');
+        await tester.tap(find.byKey(const Key('readAloudSwitch')));
+        await tester.pump();
+        expect(readAloud.on, was);
 
         await tester.ensureVisible(find.byKey(const Key('source-both')));
         await tester.pump();
@@ -615,6 +629,8 @@ void main() {
         final live = PhoneLive()..live = true;
         await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
         await tester.pump();
+        // Read Chat Aloud can be switched on mid-stream: its chip is always there
+        expect(find.byKey(const Key('readAloudChip')), findsOneWidget);
         await tester.tap(find.byKey(const Key('liveMic')));
         await tester.pump();
         expect(live.muted, isTrue);
