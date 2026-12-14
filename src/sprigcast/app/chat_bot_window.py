@@ -10,6 +10,7 @@ only shows and changes its settings. Sign-in calls run on a worker thread; nothi
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -78,6 +79,47 @@ TEST_COLORS = (
     "QPushButton:enabled:pressed { background: #8c5ddc; }")
 SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 14px; font-weight: 800;"
               " min-height: 18px; }")
+
+
+def _fill_menu(button: QPushButton, put) -> None:
+    """(user 2026-12-13 "it will also need variables") the bot's fill-ins (chat_bot.FILLS) in a menu on `button`:
+    picking one puts it in at the cursor (put(text))."""
+    from sprigcast.app.menu_look import V1Menu
+
+    menu = V1Menu("", button)
+    for text, about in _bot().FILLS:
+        action = menu.addAction(f"{text}    {tr(about)}")
+        action.triggered.connect(lambda _c=False, t=text: put(t))
+    button.setMenu(menu)
+
+
+def fill_button(put, small: bool = False) -> QPushButton:
+    """Add a Fill-in (a small pill; small: just "{ }" for a timed message's row)."""
+    button = QPushButton("{ }" if small else tt("Add a Fill-in"))
+    button.setStyleSheet(PRIMARY_PILL + theme.RESET_COLORS + SMALL_PILL
+                         + ("QPushButton { padding: 4px 10px; } QPushButton::menu-indicator { width: 0; }" if small
+                            else "QPushButton::menu-indicator { width: 0; }"))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr("Put in a fill-in: who used it, the name after the command, your commands, a random number…"))
+    button.setAccessibleName(tr("Add a Fill-in"))
+    _fill_menu(button, put)
+    return button
+
+
+# Test: what a fill-in shows that's only known live, or only asked of the web as the reply goes out
+TEST_SAMPLES = {"title": "Cozy games and chill", "game": "Stardew Valley", "viewers": "42", "targetgame": "Celeste",
+                "followage": "1 year, 2 months"}
+
+
+def split_note(text: str, places) -> str:
+    """How a line goes out where it isn't one message: "Goes out as 2 messages on YouTube (200 characters each)"."""
+    bot = _bot()
+    over = [(p, len(bot.parts_for(text, p))) for p in places if len(bot.parts_for(text, p)) > 1]
+    if not over:
+        return ""
+    return " · ".join(tr("{count} messages on {place} ({limit} characters each)", count=n,
+                         place=bot.PLACE_NAMES.get(p, p), limit=bot.CHAT_LIMITS.get(p, 500)) for p, n in over)
 
 
 def _cancelled(error: Exception) -> bool:
@@ -529,10 +571,15 @@ class ChatBotWindow(CardDialog):
         self.reply.setPlaceholderText(tr("Join us on Discord: …"))
         self.reply.textChanged.connect(self._reply_changed)
         box.addWidget(self.reply)
-        fills = QLabel(tr("Fill-ins: {user} {target} {channel} {uptime} {game} {count}"))
-        fills.setStyleSheet(QUIET)
-        fills.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        box.addWidget(fills)
+        fills = QHBoxLayout()
+        fills.setSpacing(8)
+        fills.addWidget(fill_button(self.reply.insertPlainText))
+        # (user 2026-12-13) each place's own limit: what a long reply becomes there
+        self.reply_split = QLabel()
+        self.reply_split.setWordWrap(True)
+        self.reply_split.setStyleSheet(QUIET)
+        fills.addWidget(self.reply_split, 1)
+        box.addLayout(fills)
         three = QHBoxLayout()
         three.setSpacing(10)
         self.who = combo(9)
@@ -552,8 +599,14 @@ class ChatBotWindow(CardDialog):
         box.addLayout(three)
         four = QHBoxLayout()
         four.setSpacing(12)
-        self.places = PlaceChips()
-        four.addLayout(_column("Places", self.places))
+        # (user 2026-12-13 "make the places the icons only") the logos alone, level with the boxes beside them
+        self.places = PlaceChips(on_change=self._reply_changed)
+        self.places.setToolTip(tr("Where it answers: each logo on or off"))
+        icons = QVBoxLayout()
+        icons.setSpacing(0)
+        icons.addStretch(1)
+        icons.addWidget(self.places)
+        four.addLayout(icons)
         self.wait_all = _number(30, 0, 3600)
         self.wait_all.setToolTip(tr("Seconds before anyone can use it again"))
         four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
@@ -1071,6 +1124,13 @@ class ChatBotWindow(CardDialog):
         text.setPlaceholderText(tr("Stay hydrated!"))
         text.setCursorPosition(0)
         line.addWidget(text, 1)
+
+        def put(fill_in: str) -> None:
+            text.insert(fill_in)
+            text.setFocus()
+            changed()
+
+        line.addWidget(fill_button(put, small=True))
         chips = PlaceChips(item["places"], size=20)
         line.addWidget(chips)
         on = Switch()
@@ -1093,6 +1153,8 @@ class ChatBotWindow(CardDialog):
             if entry is None or all(entry.get(k) == v for k, v in now.items()):
                 return  # (focus leaving an unchanged box)
             entry.update(now)
+            note = split_note(now["text"], now["places"])
+            text.setToolTip(tr("Goes out as {note}", note=note) if note else "")
             if now["text"]:
                 self._keep_later.start()
 
@@ -1189,7 +1251,11 @@ class ChatBotWindow(CardDialog):
                 "enabled": old.get("enabled", True), "count": old.get("count", 0)}
 
     def _reply_changed(self) -> None:
-        self.reply_count.setText(f"{len(self.reply.toPlainText())} / {_bot().REPLY_MAX}")
+        text = self.reply.toPlainText()
+        self.reply_count.setText(f"{len(text)} / {_bot().REPLY_MAX}")
+        if hasattr(self, "reply_split"):
+            note = split_note(text, self.places.places() if hasattr(self, "places") else ())
+            self.reply_split.setText(tr("Goes out as {note}", note=note) if note else "")
 
     def _apply_command(self) -> None:
         command = self.draft()
@@ -1224,14 +1290,20 @@ class ChatBotWindow(CardDialog):
             self._problem(tr("Write a reply first."))
             return
         name = command["name"] or "command"
+        bot, reply, place = _bot(), command["reply"], command["places"][0]
+        for key, sample in TEST_SAMPLES.items():  # asked of the web as it goes out, or not read yet (not live)
+            if key in ("targetgame", "followage") or not bot._info(place, key):
+                reply = re.sub(r"\{" + key + r"\}", tr(sample), reply, flags=re.IGNORECASE)
         try:
-            words = _bot().fill(command["reply"], ChatMessage(platform=command["places"][0], user="Moplet",
-                                                              text=f"!{name}"), [], command.get("count", 0) + 1)
+            words = bot.fill(reply, ChatMessage(platform=command["places"][0], user="Moplet",
+                                                              text=f"!{name} Fern"), ["Fern"],
+                                command.get("count", 0) + 1)  # as if Moplet typed "!name Fern"
         except Exception as exc:  # noqa: BLE001 (shown in the window)
             self._problem(str(exc))
             return
         self.problem.hide()
-        self.test_out.setPlainText(words)
+        note = split_note(words, command["places"])
+        self.test_out.setPlainText(words + (f"\n({tr('Goes out as {note}', note=note)})" if note else ""))
         self.test_out.show()
 
     # Timed ------------------------------------------------------------------------------------------------
