@@ -96,7 +96,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .top1 .rank { background: var(--gold); color: #2b1d00; border-color: #fff1c9; }
 .top2 .rank { background: var(--silver); color: #18201c; border-color: #f2f6f4; }
 .top3 .rank { background: var(--bronze); color: #2a1709; border-color: #f6e2b8; }
-.menu .two small { display: block; font-size: 11px; }
+.menu .two small { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.menu .tag { flex: none; max-width: 40%; font-size: 11px; text-align: right; }
+/* the viewer's own row on the Chat Bot's points board */
+.board li.me { margin: 0 -6px; padding: 6px 8px; border-radius: 12px; background: #24432f;
+  border-bottom-color: transparent; outline: 1px solid var(--accent-deep); }
 /* channel points: gold, the one job gold has here */
 .points { flex: none; padding: 2px 10px 2px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; color: #2b1d00;
   background: linear-gradient(180deg, #ffd77a, var(--points)); border: 1px solid var(--points-deep);
