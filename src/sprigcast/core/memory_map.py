@@ -214,7 +214,9 @@ def windows_regions():
     query.restype = ctypes.c_size_t
     query.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
     info, address, end = Info(), 0, 1 << 47
-    for _ in range(1_000_000):  # never endless, whatever Windows answers
+    for n in range(1_000_000):  # never endless, whatever Windows answers
+        if n % 256 == 255:
+            time.sleep(0)  # let the window's thread in: a long walk on a busy 2-core PC held it 1.7 s
         if address >= end or not query(ctypes.c_void_p(address), ctypes.byref(info), ctypes.sizeof(info)):
             break
         if not info.RegionSize:
@@ -368,11 +370,26 @@ _encoder_logged = 0.0
 _encoder_first = ""  # the encoder the current pair is named after
 
 
+def _weak_pc() -> bool:
+    """A weak or older PC (app/lowend.py): the encoder's memory maps are skipped there. An AMD E2-7110's window
+    stood still 1,671 ms at go live while the map was walked (report 2026-12-13)."""
+    if sys.platform != "win32":  # the maps are Windows' only
+        return False
+    try:
+        from sprigcast.app import lowend
+
+        return bool(lowend.weak_now())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def around_encoder(name: str) -> None:
     """An encoder is about to start: the map now and ENCODER_AFTER_S later, so a block can be tied to that moment
     (light-PC test 2026-11-19: going live added 32, 32 and 21 MB blocks nobody could name). Encoders starting
     together (a stream and its recording) share one pair."""
     global _encoder_logged, _encoder_first
+    if _weak_pc():
+        return  # going live on a weak PC: no diagnostic walk while the window and encoder need every moment
     now = time.monotonic()
     if now - _encoder_logged < 2.0:
         # Named, so its blocks aren't put down to the first one alone (two cameras opened in the same second:

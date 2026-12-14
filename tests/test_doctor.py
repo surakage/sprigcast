@@ -319,3 +319,18 @@ def test_the_doctor_has_its_title_and_a_close_x():
     dialog.show()
     dialog.close_x.click()
     assert not dialog.isVisible()
+
+
+def test_60_fps_on_a_weak_pc_encoding_on_its_cpu_asks_before_going_live():
+    """Report 2026-12-13: an AMD E2-7110 (4 GB) went from a clean 720p30 to 720p60 on x264 and streamed at 29-42 fps
+    with 1,133 frames never ready. Going live there now asks first, with 30 fps as the way out."""
+    weak = ["2 CPU threads", "4 GB of memory"]
+    c = _checkup(codec="libx264", weak=weak)
+    assert max(cv.fps for cv in c.collection.canvases if cv.enabled) == 60
+    found = [f for f in examine(c) if f.area == "Frame rate"]
+    assert found and found[0].level == "bad" and "30 fps" in found[0].text and "2 CPU threads" in found[0].text
+    assert not [f for f in examine(_checkup(codec="h264_nvenc", weak=weak)) if f.area == "Frame rate"]
+    assert not [f for f in examine(_checkup(codec="libx264", weak=[])) if f.area == "Frame rate"]
+    for cv in c.collection.canvases:
+        cv.fps = 30
+    assert not [f for f in examine(c) if f.area == "Frame rate"]

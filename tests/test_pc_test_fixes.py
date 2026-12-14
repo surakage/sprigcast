@@ -393,7 +393,15 @@ def test_sloth_pictures_are_read_once_small_and_shrunk_once_for_every_pop_up():
     assert empty._images["welcome"].width() <= empty.ART_MAX
     a, b = empty.ArtPicture("welcome", 120), empty.ArtPicture("welcome", 120)
     size = empty._image("welcome").size().scaled(a.size(), empty.Qt.AspectRatioMode.KeepAspectRatio)
-    assert a._shrunk(None, size) is b._shrunk(None, size)  # shrunk once, shared
+    import time
+
+    first = a._shrunk(None, size)  # None at first: shrunk on a worker, not the window's thread (report 2026-12-13)
+    for _ in range(200):
+        if first is not None:
+            break
+        time.sleep(0.01)
+        first = a._shrunk(None, size)
+    assert first is not None and first is b._shrunk(None, size)  # shrunk once, shared
 
 
 def test_api_screenshots_are_taken_off_the_window_thread(tmp_path, monkeypatch):

@@ -113,6 +113,41 @@ def shrunk_art(name: str, width: int, height: int, ratio: float) -> QPixmap:
     return _shrunk[key]
 
 
+_shrinking: set[tuple] = set()
+_shrunk_images: dict[tuple, QImage] = {}
+
+
+def shrunk_soon(name: str, width: int, height: int, ratio: float) -> QPixmap | None:
+    """shrunk_art, with the shrinking done on a worker: None until it's there (the widget looks again). Shrinking
+    the "You're live!" sloth on the window's thread stood it still 1,031 ms on an AMD E2-7110 (report 2026-12-13)."""
+    key = (name, width, height, ratio)
+    if key in _shrunk:
+        return _shrunk[key]
+    image = _shrunk_images.pop(key, None)
+    if image is not None:
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(ratio)
+        _shrunk[key] = pixmap
+        return pixmap
+    if key not in _shrinking:
+        _shrinking.add(key)
+
+        def shrink():
+            try:
+                done = _image(name).scaled(round(width * ratio), round(height * ratio),
+                                           Qt.AspectRatioMode.IgnoreAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation)
+            except Exception:  # noqa: BLE001 (drawn without it)
+                done = QImage()
+            _shrunk_images[key] = done
+            _shrinking.discard(key)
+
+        import threading
+
+        threading.Thread(target=shrink, name="sprigcast-art", daemon=True).start()
+    return None
+
+
 def sloth_art() -> QPixmap:
     return art("napping")
 
@@ -148,15 +183,24 @@ class ArtPicture(QWidget):
             return
         if picture.isNull():
             return
-        p = QPainter(self)
         size = picture.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        shrunk = self._shrunk(picture, size)
+        if shrunk is None:
+            return
+        p = QPainter(self)
         x, y = (self.width() - size.width()) / 2, (self.height() - size.height()) / 2
-        p.drawPixmap(QPointF(x, y), self._shrunk(picture, size))
+        p.drawPixmap(QPointF(x, y), shrunk)
         p.end()
 
-    def _shrunk(self, picture, size) -> QPixmap:
-        """The picture shrunk to the pixels it covers on this screen (shrunk_art)."""
-        return shrunk_art(self.name, size.width(), size.height(), self.devicePixelRatioF())
+    def _shrunk(self, picture, size) -> QPixmap | None:
+        """The picture shrunk to the pixels it covers on this screen (shrunk_soon), None while it's being shrunk:
+        then this widget is drawn again shortly."""
+        shrunk = shrunk_soon(self.name, size.width(), size.height(), self.devicePixelRatioF())
+        if shrunk is None:
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(40, self.update)
+        return shrunk
 
 
 class NappingSloth(ArtPicture):
@@ -348,7 +392,9 @@ class _PulsingLive(ArtPicture):
         side = self.art_width
         if not picture.isNull():
             size = picture.size().scaled(QSize(side, self.height()), Qt.AspectRatioMode.KeepAspectRatio)
-            p.drawPixmap(QPointF(0, (self.height() - size.height()) / 2), self._shrunk(picture, size))
+            shrunk = self._shrunk(picture, size)
+            if shrunk is not None:
+                p.drawPixmap(QPointF(0, (self.height() - size.height()) / 2), shrunk)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         centre = QPointF(side * self.DOT[0], self.height() * self.DOT[1])

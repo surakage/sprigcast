@@ -141,3 +141,13 @@ def test_optimize_plans_one_canvas_and_says_why_when_the_cpu_draws(monkeypatch):
     fine = optimize.PcProfile(threads=16, memory_gb=32.0, codec="h264_nvenc")
     optimize._check_graphics(fine)
     assert not fine.older and not fine.weak_reasons
+
+
+def test_fps_too_high_only_above_30_on_a_weak_pc_with_the_cpu_encoding():
+    from sprigcast.app import lowend
+
+    weak = ["2 CPU threads"]
+    assert "30 fps streams smoother" in lowend.fps_too_high(60, True, weak)
+    assert lowend.fps_too_high(30, True, weak) == ""
+    assert lowend.fps_too_high(60, False, weak) == ""
+    assert lowend.fps_too_high(60, True, []) == ""

@@ -82,12 +82,17 @@ def test_plain_progress_and_napping_sloth(tmp_path):
     end = time.monotonic() + 5
     while "napping" not in empty_mod._images and time.monotonic() < end:
         time.sleep(0.01)
-    image = sloth.grab().toImage()
     from sprigcast.app.empty import sloth_art
 
     assert not sloth_art().isNull()
-    painted = sum(1 for x in range(0, image.width(), 3) for y in range(0, image.height(), 3)
-                  if image.pixelColor(x, y).alpha() > 0)
+    painted = 0
+    while time.monotonic() < end:  # then shrunk on a worker too (report 2026-12-13: 1,031 ms on the UI thread)
+        image = sloth.grab().toImage()
+        painted = sum(1 for x in range(0, image.width(), 3) for y in range(0, image.height(), 3)
+                      if image.pixelColor(x, y).alpha() > 0)
+        if painted > 20:
+            break
+        time.sleep(0.01)
     assert painted > 20
     app.processEvents()
 

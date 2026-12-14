@@ -135,3 +135,18 @@ def test_heap_summary_and_compact_only_touch_the_process_heap(monkeypatch):
     memory_map.compact_heaps()
     touched = {heap for name, heap in asked if name in ("HeapSummary", "HeapCompact")}
     assert touched == {0x1000}
+
+
+def test_no_encoder_maps_on_a_weak_pc(monkeypatch):
+    """An AMD E2-7110's window stood still 1,671 ms at go live while the map was walked (report 2026-12-13)."""
+    from sprigcast.core import memory_map
+
+    asked = []
+    monkeypatch.setattr(memory_map, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(memory_map, "_encoder_logged", 0.0)
+    monkeypatch.setattr(memory_map, "_weak_pc", lambda: True)
+    memory_map.around_encoder("stream")
+    assert asked == []
+    monkeypatch.setattr(memory_map, "_weak_pc", lambda: False)
+    memory_map.around_encoder("stream")
+    assert len(asked) == 2

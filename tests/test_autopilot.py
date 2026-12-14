@@ -162,3 +162,22 @@ def test_the_end_of_stream_line_names_the_place_and_when():
     tw = SimpleNamespace(name="Twitch", frames=1000, dropped=0, reconnects=0, autopilot=None, shared=None)
     assert network_trouble([yt, tw], started=40.0) == [
         "YouTube: 5 frames dropped; auto-pilot lowered (its shared encoder) 1 time, first at 0:01:01 (to 4320 kbps)"]
+
+
+def test_a_stream_held_back_by_the_pc_says_so_first_and_proves_nothing():
+    """Report 2026-12-13 (E2-7110, 720p60 x264): "upload: this stream had network trouble" then "not the network".
+    With the PC busy and nothing dropped or reconnected, the PC is the cause and the upload wasn't tested."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.optimize import pc_was_the_trouble, proven_kbps
+
+    ap = Autopilot(1500)
+    ap.update(10.0, 3.0)
+    ap.update(11.0, 3.0)  # an early dip, before the PC's busy readings
+    for t in range(20, 40):
+        ap.update(t, 2.0, sending=0.01)
+    assert ap.steps_down and ap.pc_busy
+    st = SimpleNamespace(name="Twitch", frames=60000, dropped=0, reconnects=0, autopilot=ap, bitrate_kbps=1500)
+    assert pc_was_the_trouble([st]) and proven_kbps([st], 160, 990) is None
+    st.dropped = 500  # frames lost on the way: that's the network
+    assert not pc_was_the_trouble([st]) and proven_kbps([st], 160, 990) == 0
