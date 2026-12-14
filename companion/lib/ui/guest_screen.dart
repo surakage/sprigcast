@@ -244,7 +244,7 @@ class _GuestScreenState extends State<GuestScreen> {
       ),
       if (c.tips) ...[
         SizedBox(height: 6),
-        for (final t in guestTips)
+        for (final t in c.tipLines)
           Padding(
             padding: EdgeInsets.only(top: 3),
             child: Text('• $t', style: TextStyle(color: Canopy.muted, fontSize: 14.5)),
