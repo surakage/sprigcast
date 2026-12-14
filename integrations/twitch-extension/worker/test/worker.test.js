@@ -95,3 +95,32 @@ test("a channel quiet for 30 days is forgotten", async () => {
   await channel.alarm();
   assert.equal(storage.map.size, 0);
 });
+
+test("the Chat Bot's commands reach every viewer, and each viewer sees only their own points", async () => {
+  const env = makeEnv();
+  const { code: made } = await (await call(env, "/v1/pair/start",
+    { method: "POST", token: await jwt({ role: "broadcaster" }) })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const sprig = `42.${key}`;
+  assert.equal((await call(env, "/v1/commands", { method: "POST", body: { commands: [] } })).status, 401);
+  assert.equal((await call(env, "/v1/commands", { method: "POST", token: sprig, body: "x".repeat(5000) })).status, 413);
+  assert.equal((await call(env, "/v1/points", { method: "POST", token: sprig, body: "not json" })).status, 400);
+  await call(env, "/v1/commands", { method: "POST", token: sprig, body: { commands: [
+    ["discord", "Join us on Discord", "", 0], ["hug", "you give someone a hug", "vips", 50],
+    ["Bad Name", "dropped", "", 0], ["mods", "who", "moderators", -3], "not a row"] } });
+  const anon = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer" }) })).json();
+  assert.deepEqual(anon.commands, [["discord", "Join us on Discord", "", 0],
+                                   ["hug", "you give someone a hug", "vips", 50]]);
+  assert.equal(anon.points, undefined);
+  const viewers = { 7: [3, 120, 400], 8: [0, 0, 25], x: [1, 1, 1], 9: [1, -1, 2] };
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers } });
+  const fern = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: "7" }) })).json();
+  assert.deepEqual(fern.points, { rank: 3, score: 120, points: 400 });
+  const nine = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: "9" }) })).json();
+  assert.equal(nine.points, null);  // a bad row is never kept
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: { 7: [0, 0, 0] } } });
+  const gone = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: "7" }) })).json();
+  assert.equal(gone.points, null);
+  const big = { viewers: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`${1e9 + i}`, [i, i, i]])) };
+  assert.equal((await call(env, "/v1/points", { method: "POST", token: sprig, body: big })).status, 413);
+});
