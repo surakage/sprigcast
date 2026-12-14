@@ -403,7 +403,24 @@ def test_a_command_action_runs_after_its_reply(sent, monkeypatch):
     for fn, args in later:
         fn(*args)
     assert ran == [("Fern", ["@Moss"])]
-    assert out[-1] == ("Twitch allows one shout-out every 2 minutes.", ("twitch",))
+    assert out == [("Twitch allows one shout-out every 2 minutes.", ("twitch",))]  # and not the "Go check out" reply
+
+
+def test_a_commands_reply_waits_for_its_action_to_work(sent, monkeypatch):
+    """"!ban x" said "x is banned everywhere" before the ban ran, also when it was then refused."""
+    from sprigcast.core import workers
+
+    later, out = [], []
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append(text))
+    monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "ban", lambda message, args: "Done on Twitch; Kick: Sign in again.")
+    data, _ = chat_bot.add_presets(chat_bot.defaults(), ["ban"])
+    chat_bot.save(data, taken={})
+    chat_bot.heard(msg("!ban @Spam", badges=("moderator",)), now=100.0, taken={})
+    assert out == []  # nothing said before the ban runs
+    for fn, args in later:
+        fn(*args)
+    assert out == ["Spam is banned everywhere.", "Done on Twitch; Kick: Sign in again."]
 
 
 def test_groups_list_yours_first_then_a_to_z():
