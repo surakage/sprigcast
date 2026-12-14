@@ -1128,26 +1128,29 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
             if said:
                 _send_now(said, (message.platform,), as_bot)
 
-        workers.run(later, name="chat-bot")
-        _act(command, message, args, as_bot)
+        if not _act(command, message, args, as_bot, then=later):
+            workers.run(later, name="chat-bot")
         return fill(reply, message, args, command["count"])
     answer = fill(reply, message, args, command["count"])
-    say(answer, (message.platform,), as_bot=as_bot)
-    _act(command, message, args, as_bot)
+    if not _act(command, message, args, as_bot,
+                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot)):
+        say(answer, (message.platform,), as_bot=as_bot)
     return answer
 
 
-def _act(command: dict, message, args: list[str], as_bot: bool) -> None:
-    """The command's action (ACTIONS), on a helper thread after its reply: a line it gives back is said too."""
+def _act(command: dict, message, args: list[str], as_bot: bool, then=None) -> bool:
+    """The command's action (ACTIONS), on a helper thread. The reply (then) is said only once the action worked, so
+    "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead, and a line the
+    runner gives back is said after the reply. False when there's nothing to do (the caller says the reply)."""
     if not command.get("action"):
-        return
+        return False
     try:  # the backend's runners register themselves (imported here, not at the top: no import loop)
         import sprigcast.chat_actions  # noqa: F401
     except ImportError:
         pass
     runner = ACTION_RUNNERS.get(command["action"])
     if runner is None:
-        return
+        return False
     from sprigcast.core import workers
 
     def run() -> None:
@@ -1156,10 +1159,14 @@ def _act(command: dict, message, args: list[str], as_bot: bool) -> None:
         except Exception as exc:  # noqa: BLE001 (worded for chat by the runner, or logged)
             log.info("chat bot: !%s's %s didn't work (%s)", command["name"], command["action"], exc)
             extra = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
+        else:
+            if then is not None:
+                then()
         if extra:
             _send_now(str(extra)[:REPLY_MAX], (message.platform,), as_bot)
 
     workers.run(run, name="chat-bot")
+    return True
 
 
 def _next_timed(data: dict) -> dict | None:
