@@ -185,3 +185,18 @@ def test_the_api_gets_sets_and_tries(monkeypatch, tmp_path):
         assert "unknown settings: nope" in str(exc)
     else:
         raise AssertionError("an unknown key was taken")
+
+
+def test_a_long_warning_is_split_by_the_places_limit(monkeypatch):
+    from sprigcast import chat_bot
+    from sprigcast.chat import moderation
+
+    said = []
+    monkeypatch.setattr(moderation, "say", lambda platform, channel, text: said.append((platform, text)))
+    monkeypatch.setattr(chat_bot, "PART_GAP_S", 0)
+    mod, _, _ = _mod(act=True, warning="please " * 40)
+    assert mod.act(_line("x", platform="youtube"), "word", "warn", 0, "video")
+    assert len(said) == 2 and all(len(t) <= 200 for _, t in said) and said[0][1].startswith("@viewer1 please")
+    said.clear()
+    assert mod.act(_line("x", platform="twitch"), "word", "warn", 0, "chan")
+    assert len(said) == 1
