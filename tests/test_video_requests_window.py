@@ -156,3 +156,26 @@ def test_the_plugin_brings_its_tools_entry(vr):
 
     assert video_requests_window.plugin() is vr
     assert "Video Requests…" in [label for label, _fn in plugin_hooks.tools()]
+
+
+def test_tools_opens_the_window_through_the_real_api(vr, monkeypatch):
+    """Tools > Video Requests... showed "That plugin hit a problem": the entry gave the card the window's control view
+    (WindowHost), which isn't a widget, so Qt refused it."""
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app import modal as modal_module
+    from sprigcast.app.control_server import WindowHost
+    from sprigcast.app.video_requests_window import VideoRequestsWindow
+
+    window = QWidget()
+    window.collection = SimpleNamespace(sources=[])
+    window._settings_changed = lambda sources: None
+    opened = []
+    monkeypatch.setattr(modal_module, "modal", opened.append)
+    _label, fn = next((label, fn) for label, fn in plugin_hooks.tools() if label == "Video Requests…")
+    fn(SimpleNamespace(host=WindowHost(window)))
+    assert len(opened) == 1 and isinstance(opened[0], VideoRequestsWindow)
+    assert opened[0].parent() is window and opened[0].host is window
+    opened[0]._timer.stop()
+    opened[0].deleteLater()
+    window.deleteLater()
