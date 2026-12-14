@@ -102,3 +102,60 @@ def test_low_delay_for_the_channels_mics_while_heard():
         assert "monitor_low_delay" not in col.source("m").settings and calls
     finally:
         window.deleteLater()
+
+
+def test_stream_volume_keeps_each_level_after_the_bottom():
+    """Mic -3 and Mic 2 -9 pulled down to -60 and back up came back as 0 and 0: each keeps its own level."""
+    col = _garden()
+    window, _calls = _window(col)
+    try:
+        stream = window.strips["Voice"].stream
+        stream.setValue(-60)
+        assert col.source("mic").settings["volume_db"] == -60.0 and col.source("mic2").settings["volume_db"] == -60.0
+        stream.setValue(-3)
+        assert col.source("mic").settings["volume_db"] == -3.0 and col.source("mic2").settings["volume_db"] == -9.0
+    finally:
+        window.deleteLater()
+
+
+def test_a_drag_is_saved_once_when_let_go():
+    col = _garden()
+    moves = []
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.audio_split_window import AudioSplitWindow
+
+    calls = []
+    window = AudioSplitWindow(col, None, changed=lambda: calls.append(1), moving=lambda: moves.append(1),
+                              names=["Game", "Music", "Voice"])
+    try:
+        stream = window.strips["Voice"].stream
+        stream.setSliderDown(True)
+        for value in range(-4, -20, -1):
+            stream.setValue(value)
+        assert moves and not calls  # the sound follows the knob, nothing saved yet
+        assert col.source("mic").settings["volume_db"] == -19.0
+        stream.setSliderDown(False)  # let go
+        assert calls == [1]
+        window.strips["Voice"].ears.setValue(-4)  # a key or the wheel: saved at once
+        assert calls == [1, 1]
+    finally:
+        window.deleteLater()
+
+
+def test_an_app_put_in_a_me_channel_stays_in_your_headphones():
+    col = _garden()
+    window, _calls = _window(col, running=lambda: ["Overwatch.exe"])
+    try:
+        game = window.strips["Game"]
+        game.where._clicked("me")  # nothing in Game yet
+        game.ears.setValue(-8)
+        window.put_app("Game", "Overwatch.exe")
+        sound = next(s for s in col.sources if s.kind == "app_audio" and s.settings.get("group") == "Game")
+        assert sound.settings["monitor"] == "only" and sound.settings["monitor_db"] == -8.0
+        voice = window.strips["Voice"]
+        voice.where._clicked("both")
+        window.put_device("Voice", "Line In")  # joins the two mics: Both, like them
+        line = next(s for s in col.sources if s.settings.get("device") == "Line In")
+        assert line.settings["monitor"] is True and voice.where.value() == "both"
+    finally:
+        window.deleteLater()

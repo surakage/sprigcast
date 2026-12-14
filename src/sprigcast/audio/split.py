@@ -207,6 +207,23 @@ def _picked(source: SourceConfig) -> list[str]:
     return apps or sorted(wanted_apps(source.settings))
 
 
+def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> None:
+    """A sound that just came into a channel goes where the channel goes (Stream, Me or Both) at its headphone
+    volume, like a Wave Link channel. An app put in a Me channel used to start on the stream (monitor off) and
+    the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
+    others = [s for s in _members(collection, channel) if s.id != sound.id]
+    if not others:
+        return
+    settings = dict(sound.settings)
+    routed = [s for s in others if s.kind != "audio_output"]
+    if routed and sound.kind != "audio_output":  # desktop sound already plays on your speakers: it stays Stream
+        seen = [mode_of(s) for s in routed]
+        mode = max(MODES, key=lambda m: (seen.count(m), m == seen[0]))  # as channels() shows it
+        settings["monitor"] = {"stream": False, "me": "only", "both": True}[mode]
+    settings["monitor_db"] = monitor_db(others[0])
+    sound.settings = settings
+
+
 def remove_app(collection: SceneCollection, app: str, keep: str | None = None) -> list[str]:
     """Take an app out of every channel (but `keep`). Returns the ids of the sounds changed."""
     plain, changed = plain_app(app), []
@@ -239,6 +256,7 @@ def add_app(collection: SceneCollection, channel: str, app: str) -> SourceConfig
         if channel == "Game" and not taken:
             sound.settings["auto_game"] = True  # the Game channel also catches the full-screen game in front
         collection.sources.append(sound)
+        _join(collection, channel, sound)
         return sound
     if plain_app(app) not in wanted_apps(sound.settings):
         settings = dict(sound.settings)
@@ -254,20 +272,27 @@ def add_device(collection: SceneCollection, channel: str, device: str, output: b
     what plays on an output. A sound already taking that device moves; else a new one is made."""
     kind = "audio_output" if output else "audio_input"
     sound = next((s for s in collection.sources if s.kind == kind and s.settings.get("device") == device), None)
-    if sound is None:
+    new = sound is None
+    if new:
         if collection.audio.global_sources is None:  # pin the global devices before a new one joins
             collection.audio.global_sources = collection.global_device_ids()
         sound = SourceConfig(id=collection.new_id("sound"), kind=kind, name=device,
                              settings={"device": device, "volume_db": 0.0, "muted": False})
         collection.sources.append(sound)
+    joins = new or channel_of(sound) != channel
     sound.settings = {**sound.settings, "group": channel}
+    if joins:
+        _join(collection, channel, sound)
     return sound
 
 
 def move_sound(collection: SceneCollection, source_id: str, channel: str) -> SourceConfig:
     """Move one sound (an app sound, a device, a capture's own sound) to another channel."""
     sound = collection.source(source_id)
+    moved = channel_of(sound) != channel
     sound.settings = {**sound.settings, "group": channel}
+    if moved:
+        _join(collection, channel, sound)
     return sound
 
 

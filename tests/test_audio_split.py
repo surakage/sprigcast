@@ -110,3 +110,17 @@ def test_every_mixer_sound_is_in_a_channel_and_a_mixed_channel_shows_what_most_d
     split.set_mode(col, "Game", "me")
     assert col.source("desk").settings.get("monitor") is None  # desktop sound already plays on your speakers
     assert not split.channels(col, ["Game"])[0].mixed
+
+
+def test_a_sound_moved_in_goes_where_the_channel_goes():
+    col = _col(
+        SourceConfig(id="a", kind="audio_input", name="Mic", settings={"device": "Mic", "group": "Voice",
+                                                                         "monitor": "only", "monitor_db": -5.0}),
+        SourceConfig(id="b", kind="audio_input", name="Cam mic", settings={"device": "Cam mic", "group": "Other"}),
+    )
+    split.move_sound(col, "b", "Voice")
+    assert col.source("b").settings["monitor"] == "only" and col.source("b").settings["monitor_db"] == -5.0
+    split.move_sound(col, "b", "Voice")  # already there: left as it is
+    col.source("b").settings["monitor"] = True
+    split.move_sound(col, "b", "Voice")
+    assert col.source("b").settings["monitor"] is True
