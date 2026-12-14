@@ -140,9 +140,14 @@ def _moderate(message: Any, args: list[str], action: str) -> str | None:
             seconds = TIMEOUT_S
         seconds = max(1, min(LONGEST_S, seconds))
     where = to_apps.seen(name)
-    if "twitch" not in where:
+    # A name never seen while chat was read is looked up on Twitch only when the command was asked on Twitch. Before,
+    # Twitch was looked up whenever the name hadn't chatted there, so "!ban sam" for a Sam seen only on YouTube also
+    # banned a different Twitch account called sam, whose badges nobody had seen.
+    if not where and getattr(message, "platform", "") == "twitch":
         found = _twitch_id(name)
         if found:
+            if _twitch_mod(found, name):
+                raise ActionError(f"{name} is the channel's owner or a moderator.")
             where["twitch"] = (found, ())
     if not where:
         raise ActionError(f"SprigCast hasn't seen {name} in chat.")
@@ -176,6 +181,22 @@ def _twitch_id(name: str) -> str:
     except Exception:  # noqa: BLE001 (not signed in, or Twitch said no: the places seen still count)
         return ""
     return str((users or [{}])[0].get("id") or "")
+
+
+def _twitch_mod(user_id: str, name: str) -> bool:
+    """Whether a Twitch account found by name (not seen in chat, so no badges) is your channel or one of its
+    moderators. Raises ActionError when Twitch can't say, so nobody is banned unchecked."""
+    from sprigcast.output import twitch_auth
+
+    own = str((twitch_auth._load() or {}).get("user_id") or "")  # the signed-in account: your own channel
+    if own and user_id == own:
+        return True
+    try:
+        return user_id in twitch_auth.moderator_ids()
+    except twitch_auth.MissingScope as exc:
+        raise ActionError(f"Connect Twitch again once (Settings → Stream) so {name} can be checked first.") from exc
+    except Exception as exc:  # noqa: BLE001 (Twitch didn't answer: don't act on someone unchecked)
+        raise ActionError(f"Twitch couldn't say whether {name} is a moderator: try again in a moment.") from exc
 
 
 def timeout(message: Any, args: list[str]) -> str | None:

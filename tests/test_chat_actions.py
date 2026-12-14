@@ -47,6 +47,7 @@ def test_timeout_seconds_default_to_600_and_twitch_is_found_by_name(seen, monkey
     calls = []
     monkeypatch.setattr(moderation, "act", lambda p, c, a, **k: calls.append((p, a, k["seconds"])))
     monkeypatch.setattr(chat_actions, "_twitch_id", lambda name: "t5")
+    monkeypatch.setattr(chat_actions, "_twitch_mod", lambda user_id, name: False)
     chat_actions.timeout(_line(), ["someone"])
     chat_actions.timeout(_line(), ["someone", "30"])
     chat_actions.timeout(_line(), ["someone", "soon"])
@@ -149,3 +150,43 @@ def test_a_worker_runs_its_job_on_the_window_thread():
         time.sleep(0.005)
     t.join(1)
     assert seen_thread == {"value": True}
+
+
+def test_a_name_seen_elsewhere_is_never_looked_up_on_twitch(seen, monkeypatch):
+    """"!ban sam" for a Sam seen only on YouTube left a different Twitch account called sam alone."""
+    from sprigcast.chat import moderation
+
+    seen("youtube", "Sam", "UCsam")
+    calls = []
+    monkeypatch.setattr(moderation, "act", lambda p, c, a, **k: calls.append((p, k["user_id"])))
+    monkeypatch.setattr(chat_actions, "_twitch_id", lambda name: pytest.fail("Sam chatted on YouTube only"))
+    assert chat_actions.ban(_line(), ["sam"]) is None
+    assert calls == [("youtube", "UCsam")]
+
+
+def test_twitch_is_looked_up_only_for_a_command_asked_on_twitch(seen, monkeypatch):
+    monkeypatch.setattr(chat_actions, "_twitch_id", lambda name: pytest.fail("asked on YouTube"))
+    with pytest.raises(chat_actions.ActionError, match="hasn't seen"):
+        chat_actions.ban(_line(platform="youtube", user_id="UCmod"), ["ghost"])
+
+
+def test_a_twitch_account_found_by_name_is_checked_for_moderator_first(seen, monkeypatch):
+    from sprigcast.chat import moderation
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(moderation, "act", lambda *a, **k: pytest.fail("a moderator, or unchecked"))
+    monkeypatch.setattr(chat_actions, "_twitch_id", lambda name: "t7")
+    monkeypatch.setattr(twitch_auth, "_load", lambda: {"user_id": "me1"})
+    monkeypatch.setattr(twitch_auth, "moderator_ids", lambda: {"t7"})
+    with pytest.raises(chat_actions.ActionError, match="owner or a moderator"):
+        chat_actions.ban(_line(), ["quietmod"])
+
+    def missing():
+        raise twitch_auth.MissingScope("again")
+
+    monkeypatch.setattr(twitch_auth, "moderator_ids", missing)
+    with pytest.raises(chat_actions.ActionError, match="Connect Twitch again"):
+        chat_actions.timeout(_line(), ["quietmod"])
+    monkeypatch.setattr(chat_actions, "_twitch_id", lambda name: "me1")
+    with pytest.raises(chat_actions.ActionError, match="owner or a moderator"):
+        chat_actions.ban(_line(), ["mychannel"])
