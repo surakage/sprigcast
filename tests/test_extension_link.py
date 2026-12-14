@@ -230,3 +230,36 @@ def test_the_link_sends_while_paired_without_a_chat_walkers_leaf(monkeypatch):
     ext.look(api)
     assert len(ticks) == 1  # not paired: nothing
 
+
+def test_the_connections_page_pairs_the_extension(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.connections_page import ConnectionsPage
+    from sprigcast.app.extension_card import ExtensionCard
+
+    link = ext.Link()
+    monkeypatch.setattr(ext, "LINK", link)
+    monkeypatch.setattr(link, "auth", lambda: "")
+    paired = []
+    monkeypatch.setattr(link, "pair", lambda code: (paired.append(code), setattr(link, "status", "connecting…")))
+    forgot = []
+    monkeypatch.setattr(link, "forget", lambda: (forgot.append(1), setattr(link, "status", "not connected")))
+    link.status = "not connected: get a code from the extension's setup page"
+    page = ConnectionsPage()
+    card = page.extension_card
+    assert isinstance(card, ExtensionCard) and card.badge.text() == "Not connected"
+    assert card.code_row.isVisibleTo(card) and not card.disconnect_button.isVisibleTo(card)
+    assert not card.line.isVisibleTo(card)
+    card.code.setText("k7m 2qx")
+    card.connect_button.click()
+    assert paired == ["k7m 2qx"] and "Connecting" in card.line.text()
+    link.status = "connected"
+    card._waited()
+    assert card.badge.text() == "Connected" and card.code.text() == ""
+    assert not card.code_row.isVisibleTo(card) and card.disconnect_button.isVisibleTo(card)
+    link.status = "connected, but the helper couldn't be reached"
+    card.refresh()
+    assert card.line.isVisibleTo(card) and "couldn't be reached" in card.line.text()
+    card.disconnect_button.click()
+    assert forgot == [1] and card.code_row.isVisibleTo(card)
