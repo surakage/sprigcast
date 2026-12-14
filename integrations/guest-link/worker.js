@@ -15,13 +15,25 @@
 // Light: a room is one small object that sleeps between messages (hibernation) and forgets itself after
 // ROOM_LIFE_MS or when the streamer ends it. It keeps no pictures, sound or call content. The IP is read only
 // for the rate limit. The host key never leaves the streamer's PC except to this Worker.
+//
+// Asked to join (user 2026-12-14 "a better gate on the link that is shared"): a room made with ?ask=1 (SprigCast
+// from Beta 0.6 on) lets a guest who opens the link only knock. The streamer sees "<name> wants to join" in SprigCast
+// and lets them in (POST /v1/rooms/<room>/admit) or turns them away (.../refuse), both with the host key. The guest
+// let in gets a pass for this link, so a reload or a dropped connection comes straight back in; anyone else still
+// knocks. Such a room also turns itself off when nobody is on it for IDLE_MS (from when it's made, or since the
+// guest left), so a link the streamer forgot to end doesn't stay open. Rooms made without ask=1 (older SprigCast)
+// work as before.
 
 const ROOM_LIFE_MS = 12 * 60 * 60 * 1000; // a link works for 12 hours at most
+const IDLE_MS = 60 * 1000; // an asking room with nobody on it this long turns off (SprigCast's guest.IDLE_S)
+const GONE_MS = 10 * 60 * 1000; // how long a room that turned off remembers why, for SprigCast and the guest page
 const STUN = "stun:stun.cloudflare.com:3478";
 const MAX_MESSAGE = 16 * 1024; // an offer with every candidate is ~5 KB
 const ROOM = /^[A-Za-z0-9_-]{16}$/;
 const RELAYED = new Set(["offer", "answer", "ice"]);
 const STATES = new Set(["waiting", "connecting", "connected", "failed", "left"]);
+const IDLE_WHY = "this guest link turned off because nobody joined: ask the streamer for a new one";
+const REFUSED_WHY = "the streamer didn't let you in this time";
 
 function json(body, status = 200, more = {}) {
   return new Response(JSON.stringify(body), {
@@ -57,13 +69,14 @@ async function newRoom(request, env, url) {
   if (await limited(env, request)) return json({ error: "too_many", why: "too many tries, wait a minute" }, 429);
   const room = randomId(12); // 16 letters
   const key = randomId(24); // 32 letters
+  const ask = url.searchParams.get("ask") === "1";
   const made = await roomStub(env, room).fetch(new Request("https://room/make", {
-    method: "POST", body: JSON.stringify({ key }),
+    method: "POST", body: JSON.stringify({ key, ask }),
   }));
   if (!made.ok) return json({ error: "not_made" }, 500);
   const base = `${url.protocol}//${url.host}`;
   return json({
-    room, key, stun: STUN, life_s: ROOM_LIFE_MS / 1000,
+    room, key, stun: STUN, life_s: ROOM_LIFE_MS / 1000, ask, idle_s: ask ? IDLE_MS / 1000 : 0,
     guest_url: `${base}/g/${room}`,
     host_url: `${base}/h#${room}.${key}`,
   });
@@ -71,6 +84,7 @@ async function newRoom(request, env, url) {
 
 async function roomCall(request, env, room, path) {
   if (!ROOM.test(room)) return json({ error: "not_found" }, 404);
+  if (request.method === "POST" && !["admit", "refuse"].includes(path)) return json({ error: "not_found" }, 404);
   const inner = new Request(`https://room/${path}`, {
     method: request.method, headers: request.headers,
   });
@@ -118,6 +132,10 @@ export default {
       if (request.method === "DELETE") return roomCall(request, env, parts[2], "end");
       return json({ error: "method_not_allowed" }, 405);
     }
+    if (parts[0] === "v1" && parts[1] === "rooms" && parts.length === 4) {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      return roomCall(request, env, parts[2], parts[3]);
+    }
     if (parts[0] === "v1" && parts[1] === "room" && parts.length === 3) return openSocket(request, env, parts[2], url);
     if (parts[0] === "g" && parts.length === 2 && request.method === "GET") return page(GUEST_PAGE);
     if (url.pathname === "/h" && request.method === "GET") return page(HOST_PAGE);
@@ -141,19 +159,40 @@ export class Room {
     if (url.pathname === "/make") return this.make(request);
     const key = await this.ctx.storage.get("key");
     if (url.pathname === "/connect") return this.connect(url, key);
-    if (!key) return json({ error: "ended" }, 404);
+    if (!key) {
+      const gone = await this.ctx.storage.get("gone"); // "idle": it turned off with nobody on it (not secret)
+      return json(gone ? { error: "ended", why: gone } : { error: "ended" }, 404);
+    }
     if (!sameKey(request.headers.get("x-host-key") || "", key)) return json({ error: "wrong_key" }, 403);
     if (url.pathname === "/state") return this.state();
     if (url.pathname === "/end") return this.end();
+    if (url.pathname === "/admit") return this.admit();
+    if (url.pathname === "/refuse") return this.refuse();
     return json({ error: "not_found" }, 404);
   }
 
   async make(request) {
     if (await this.ctx.storage.get("key")) return json({ error: "taken" }, 409);
-    const { key } = await request.json();
-    await this.ctx.storage.put({ key, made: Date.now(), state: "waiting", guest: "" });
-    await this.ctx.storage.setAlarm(Date.now() + ROOM_LIFE_MS);
+    const { key, ask } = await request.json();
+    const made = Date.now();
+    await this.ctx.storage.put({ key, made, state: "waiting", guest: "", ask: !!ask,
+                                 idle_at: ask ? made + IDLE_MS : 0 });
+    await this.ctx.storage.setAlarm(ask ? made + IDLE_MS : made + ROOM_LIFE_MS);
     return json({ ok: true });
+  }
+
+  /** The next thing the room has to do by itself: turn off when idle, or run out of time. */
+  async schedule() {
+    const [made, idleAt] = await Promise.all([this.ctx.storage.get("made"), this.ctx.storage.get("idle_at")]);
+    const end = (made || Date.now()) + ROOM_LIFE_MS;
+    await this.ctx.storage.setAlarm(idleAt ? Math.min(idleAt, end) : end);
+  }
+
+  /** An asking room: somebody is on it now (no idle clock), or nobody is (the clock starts). */
+  async idle(nobody) {
+    if (!(await this.ctx.storage.get("ask"))) return;
+    await this.ctx.storage.put("idle_at", nobody ? Date.now() + IDLE_MS : 0);
+    await this.schedule();
   }
 
   sockets(role) {
@@ -162,18 +201,62 @@ export class Room {
 
   async connect(url, key) {
     const role = url.searchParams.get("role") === "host" ? "host" : "guest";
-    if (!key) return refuse("this guest link has ended: ask the streamer for a new one", 4404);
+    if (!key) {
+      const idle = (await this.ctx.storage.get("gone")) === "idle";
+      return refuse(idle ? IDLE_WHY : "this guest link has ended: ask the streamer for a new one", 4404);
+    }
     if (role === "guest" && this.sockets("guest").length) {
       return refuse("someone is already on this guest link", 4409);
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [role]);
-    server.serializeAttachment({ role, ok: role === "guest" }); // the host proves itself with the key first
+    // The host proves itself with the key first. A guest on an asking room knocks until the streamer lets them in
+    // (or they bring this link's pass); on an older room they're in at once.
+    const ask = role === "guest" && !!(await this.ctx.storage.get("ask"));
+    server.serializeAttachment({ role, ok: role === "guest" && !ask });
     if (role === "guest") {
-      server.send(JSON.stringify({ type: "hello", stun: STUN }));
-      await this.ready();
+      server.send(JSON.stringify({ type: "hello", stun: STUN, ask }));
+      await this.idle(false);
+      if (!ask) await this.ready();
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  guests(ok = true) {
+    return this.sockets("guest").filter((s) => !!(s.deserializeAttachment() || {}).ok === ok);
+  }
+
+  /** The streamer let the knocking guest in: they get this link's pass, and the call can start. */
+  async admit() {
+    const knocking = this.guests(false);
+    if (!knocking.length) return json({ error: "nobody_asking" }, 409);
+    let pass = await this.ctx.storage.get("pass");
+    if (!pass) {
+      pass = randomId(18);
+      await this.ctx.storage.put("pass", pass);
+    }
+    for (const socket of knocking) {
+      socket.serializeAttachment({ role: "guest", ok: true });
+      send(socket, { type: "admitted", pass });
+    }
+    await this.ready();
+    return json({ ok: true });
+  }
+
+  /** The streamer turned the knocking guest away: they're told, and the link waits for someone else. */
+  async refuse() {
+    const knocking = this.guests(false);
+    for (const socket of knocking) {
+      send(socket, { type: "error", why: REFUSED_WHY });
+      try {
+        socket.close(4403, "not let in");
+      } catch {
+        // already closed
+      }
+    }
+    if (knocking.length) await this.ctx.storage.put("guest", "");
+    if (!this.guests(true).length) await this.idle(true);
+    return json({ ok: true, refused: knocking.length });
   }
 
   hosts() {
@@ -182,7 +265,7 @@ export class Room {
 
   /** Both are here: the guest makes the offer. */
   async ready() {
-    const guests = this.sockets("guest");
+    const guests = this.guests(true);
     const hosts = this.hosts();
     if (!guests.length || !hosts.length) return;
     const name = (await this.ctx.storage.get("guest")) || "";
@@ -213,6 +296,14 @@ export class Room {
       const name = String(data.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
       await this.ctx.storage.put("guest", name);
       for (const host of this.hosts()) send(host, { type: "name", name });
+      const pass = await this.ctx.storage.get("pass");
+      if (!me.ok && pass && sameKey(String(data.pass || ""), pass)) { // the guest let in before, back again
+        socket.serializeAttachment({ role: "guest", ok: true });
+        send(socket, { type: "admitted", pass });
+        await this.ready();
+      } else if (!me.ok) {
+        send(socket, { type: "asking" });
+      }
       return;
     }
     if (me.role === "guest" && data.type === "shares") {
@@ -224,8 +315,8 @@ export class Room {
       await this.ctx.storage.put("state", data.state);
       return;
     }
-    if (!RELAYED.has(data.type)) return;
-    const others = me.role === "guest" ? this.hosts() : this.sockets("guest");
+    if (!RELAYED.has(data.type) || (me.role === "guest" && !me.ok)) return; // a knocking guest can't call yet
+    const others = me.role === "guest" ? this.hosts() : this.guests(true);
     for (const other of others) send(other, data);
   }
 
@@ -236,10 +327,18 @@ export class Room {
       // already closed
     }
     const me = socket.deserializeAttachment() || {};
-    const others = me.role === "guest" ? this.hosts() : this.sockets("guest");
+    if (me.role === "guest" && !me.ok) { // a knock nobody answered: the link waits for someone again
+      if (await this.ctx.storage.get("key")) {
+        await this.ctx.storage.put({ guest: "", camera: false, mic: false, screen: false });
+        if (!this.sockets("guest").some((s) => s !== socket)) await this.idle(true);
+      }
+      return;
+    }
+    const others = me.role === "guest" ? this.hosts() : this.guests(true);
     for (const other of others) if (other !== socket) send(other, { type: "left", who: me.role });
     if (me.role === "guest" && (await this.ctx.storage.get("key"))) {
       await this.ctx.storage.put({ state: "left", camera: false, mic: false, screen: false });
+      if (!this.sockets("guest").some((s) => s !== socket)) await this.idle(true);
     }
   }
 
@@ -248,11 +347,15 @@ export class Room {
   }
 
   async state() {
-    const [made, state, guest, camera, mic, screen] = await Promise.all(
-      ["made", "state", "guest", "camera", "mic", "screen"].map((k) => this.ctx.storage.get(k)));
-    return json({ state: state || "waiting", guest: guest || "", here: this.sockets("guest").length > 0,
+    const [made, state, guest, camera, mic, screen, ask, idleAt] = await Promise.all(
+      ["made", "state", "guest", "camera", "mic", "screen", "ask", "idle_at"].map((k) => this.ctx.storage.get(k)));
+    const asking = this.guests(false).length > 0;
+    return json({ state: asking ? "asking" : state || "waiting", guest: guest || "",
+                  here: this.sockets("guest").length > 0, asking, ask: !!ask,
                   camera: !!camera, mic: !!mic, screen: !!screen,
-                  ends_in_s: Math.max(0, Math.round(((made || 0) + ROOM_LIFE_MS - Date.now()) / 1000)) });
+                  ends_in_s: Math.max(0, Math.round(((made || 0) + ROOM_LIFE_MS - Date.now()) / 1000)),
+                  ...(ask ? { idle_ends_in_s: idleAt ? Math.max(0, Math.round((idleAt - Date.now()) / 1000)) : 0 }
+                    : {}) });
   }
 
   async end() {
@@ -274,7 +377,23 @@ export class Room {
   }
 
   async alarm() {
-    await this.close("this guest link ran out of time: ask the streamer for a new one");
+    if (await this.ctx.storage.get("gone")) { // the note on why it turned off has been kept long enough
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    const [made, idleAt, ask] = await Promise.all(["made", "idle_at", "ask"].map((k) => this.ctx.storage.get(k)));
+    const now = Date.now();
+    if (!ask || now >= (made || 0) + ROOM_LIFE_MS) {
+      await this.close("this guest link ran out of time: ask the streamer for a new one");
+    } else if (idleAt && now >= idleAt && !this.sockets("guest").length) {
+      await this.close(IDLE_WHY);
+      await this.ctx.storage.put("gone", "idle"); // SprigCast's card and a late guest are told why
+      await this.ctx.storage.setAlarm(now + GONE_MS);
+    } else {
+      // Someone came along meanwhile: no idle clock while they're here (it starts again when they go).
+      if (idleAt && now >= idleAt) await this.ctx.storage.put("idle_at", 0);
+      await this.schedule();
+    }
   }
 }
 
@@ -371,6 +490,10 @@ ul { margin: 6px 0; padding-left: 20px; color: var(--soft); }
 ${CALL}
 const room = location.pathname.split("/").pop();
 const $ = (id) => document.getElementById(id);
+// This link's pass, once the streamer let you in: a reload or a dropped connection comes straight back in.
+const PASS_KEY = "sprigcast-pass-" + room;
+function pass() { try { return sessionStorage.getItem(PASS_KEY) || ""; } catch (e) { return ""; } }
+function keepPass(value) { try { sessionStorage.setItem(PASS_KEY, value); } catch (e) {} }
 let ws = null, peer = null, media = null, screen = null, done = false;
 // Screen sharing: computer browsers only (phones share their camera). Capped at 720p30 to keep the call light.
 const CAN_SHARE = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)
@@ -424,11 +547,23 @@ $("go").onclick = async () => {
   done = false;
   ws = new WebSocket(socketUrl(room, "guest"));
   const ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 30000);
-  ws.onopen = () => { ws.send(JSON.stringify({ type: "name", name: $("name").value })); tellShares(); };
+  ws.onopen = () => { ws.send(JSON.stringify({ type: "name", name: $("name").value, pass: pass() })); tellShares(); };
   ws.onmessage = async (m) => {
     if (m.data === "pong") return;
     const data = JSON.parse(m.data);
+    if (data.type === "error" && data.why === ${JSON.stringify(REFUSED_WHY)}) {
+      say(data.why, false); end(); again("Ask again"); return;
+    }
     if (data.type === "error" || data.type === "ended") { say(data.why, false); done = true; return; }
+    if ((data.type === "hello" && data.ask) || data.type === "asking") {
+      say("Asking the streamer to let you in…");
+      return;
+    }
+    if (data.type === "admitted") {
+      keepPass(String(data.pass || ""));
+      say("You're in. Waiting for the streamer…");
+      return;
+    }
     if (data.type === "left") { if (peer) peer.stop(); peer = null; say("The streamer stepped away. Waiting for them…"); return; }
     if (data.type === "ready") {
       if (peer) peer.stop();
@@ -512,5 +647,6 @@ open();
 
 // Tests read these; Workers only allow handlers and classes as the module's own exports.
 export function shared() {
-  return { ROOM_LIFE_MS, STUN, MAX_MESSAGE, FAILED, TIPS, GUEST_PAGE, HOST_PAGE };
+  return { ROOM_LIFE_MS, IDLE_MS, GONE_MS, IDLE_WHY, REFUSED_WHY, STUN, MAX_MESSAGE, FAILED, TIPS, GUEST_PAGE,
+           HOST_PAGE };
 }
