@@ -134,8 +134,32 @@ CAPTURE_JS = r"""
   };
   let mediaCtx = null;
   const routed = new WeakSet();
+  // A call (Guest link, Co-Stream, Phone camera) plays a MediaStream through srcObject. Chromium gives a
+  // MediaElementSource nothing for such an element, so routing it that way made the page silent everywhere: muted on
+  // the desktop and nothing in the mixer (user 2026-12-14: "when i toggle it to play in sprigcast nothing happens").
+  // A stream's sound is heard from the stream itself instead, and the element stays as it is.
+  const streams = new WeakSet();
+  const routeStream = (stream) => {
+    if (gaveUp || streams.has(stream)) return;
+    if (!stream.getAudioTracks().length) {  // a call's sound can arrive after its picture
+      if (!stream.__sprigcastWaits) {
+        // The browser says "addtrack" for a track a call adds; a page's own addTrack() says nothing, so it asks too.
+        stream.__sprigcastWaits = () => routeStream(stream);
+        stream.addEventListener("addtrack", stream.__sprigcastWaits);
+      }
+      return;
+    }
+    streams.add(stream);
+    try {
+      mediaCtx = mediaCtx || new AudioContext();
+      mediaCtx.createMediaStreamSource(stream).connect(mediaCtx.destination);
+      if (mediaCtx.state !== "running") mediaCtx.resume();
+    } catch (e) { giveUp(e && e.message || "a call's sound"); }
+  };
   const route = (el) => {
-    if (gaveUp || routed.has(el) || !(el instanceof HTMLMediaElement) || el.__sprigcastPlain) return;
+    if (gaveUp || !(el instanceof HTMLMediaElement) || el.__sprigcastPlain) return;
+    if (typeof MediaStream !== "undefined" && el.srcObject instanceof MediaStream) return routeStream(el.srcObject);
+    if (routed.has(el)) return;
     if (el.__sprigcastAsked && el.readyState === 0) {
       // Wait until the site has said yes (it loads); a no fires "error" instead and it stays unrouted,
       // since a routed sound from a site that said no would be silent everywhere.
@@ -156,6 +180,26 @@ CAPTURE_JS = r"""
     return plainPlay.apply(this, arguments);
   };
   document.addEventListener("play", (e) => route(e.target), true);
+  if (typeof MediaStream !== "undefined" && MediaStream.prototype.addTrack) {
+    const plainAddTrack = MediaStream.prototype.addTrack;
+    MediaStream.prototype.addTrack = function () {
+      const out = plainAddTrack.apply(this, arguments);
+      if (typeof this.__sprigcastWaits === "function") this.__sprigcastWaits();
+      return out;
+    };
+  }
+  // A new call on the same element (the guest joins again) sets a new stream: route it as it is set.
+  const srcObjectProp = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "srcObject");
+  if (srcObjectProp && srcObjectProp.set) {
+    Object.defineProperty(HTMLMediaElement.prototype, "srcObject", {
+      configurable: true, enumerable: true,
+      get() { return srcObjectProp.get.call(this); },
+      set(value) {
+        srcObjectProp.set.call(this, value);
+        if (value && (this.autoplay || this.__sprigcastWantsPlay)) route(this);
+      },
+    });
+  }
 })();
 """
 
