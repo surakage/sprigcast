@@ -1506,12 +1506,14 @@ class MainWindow(QMainWindow):
         self._add_co_stream_entries(menu)
 
     def _add_co_stream_entries(self, menu: QMenu) -> None:
-        """+ Add's Guest Link and Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens)."""
+        """+ Add's Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens), and where Guest Link went:
+        it has its own place in Tools now (user 2026-12-14 "move it out of the sprigs area"), so this row only
+        opens that same card and says where it lives."""
         from sprigcast.app import co_stream_card
 
         menu.addSeparator()
-        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link…"))
-        link.setToolTip(tr("Send a link: a guest's camera, mic and screen come into this bloom"))
+        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link (Now in Tools)…"))
+        link.setToolTip(tr("Guest Link lives in Tools now: make a link, show its QR code and let your guest in"))
         link.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.open_guest_link(self)))
         both = menu.addAction(icons.tile_icon("people", None, 24), tt("Co-Stream Bloom…"))
         both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
@@ -4222,6 +4224,8 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
         entry(tools_menu, "phone", tt("Phone Companion…")).triggered.connect(lambda: self.open_phone_chat())
+        # (user 2026-12-14) one place for the guest link: make it, its QR code, let the guest in, add them, end it
+        entry(tools_menu, "link", tt("Guest Link…")).triggered.connect(lambda: self.open_guest_link())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -5744,6 +5748,12 @@ class MainWindow(QMainWindow):
         self._changed(save=False)
         self._refresh_scenes()
 
+    def open_guest_link(self):
+        """Tools → Guest Link (app/co_stream_card.GuestLinkCard)."""
+        from sprigcast.app import co_stream_card
+
+        return co_stream_card.open_guest_link(self)
+
     def start_guest_link(self):
         """Guest link (P4): a new link with its leaf in the current bloom. Returns the guest.Session (its guest_url
         is what the streamer sends) or raises guest.GuestError with words to show. One link at a time."""
@@ -5757,6 +5767,7 @@ class MainWindow(QMainWindow):
         if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
             scene = self._open_bloom_sprig(scene)
         self._guest_session = guest.start(self.collection, scene)
+        log.info("guest link %s: started for this bloom (%s)", guest.short(self._guest_session.room), self._from())
         self._changed()
         self._refresh_sources(keep_row=0)
         self._refresh_audio()
@@ -5789,14 +5800,18 @@ class MainWindow(QMainWindow):
 
         session = None
         if partner == "link":  # the link already open (the Guest Link card) is used, else a new one is made
-            session = getattr(self, "_guest_session", None) or guest.new_link()
+            session = getattr(self, "_guest_session", None)
+            if session is None:
+                session = guest.new_link()
+                log.info("co-stream: new guest link %s for the bloom", guest.short(session.room))
         bloom = costream.make_bloom(self.collection, partner, camera=device(camera), mic=mic,
                                     capture=device(capture), session=session)
         if session is not None:
             leaf = next((c.id for c in self.collection.sources
                          if guest.is_guest(c) and c.settings.get("guest") == session.room), "")
             self._guest_session = guest.Session(**{**session.__dict__, "source_id": leaf})
-        log.info("Co-Stream bloom made (%s)", "partner here" if partner == "here" else "partner by link")
+        log.info("co-stream: bloom made (%s)", "partner here" if partner == "here"
+                 else f"partner by guest link {guest.short(session.room)}")
         self._changed()
         self._refresh_scenes()
         self._refresh_sources(keep_row=0)
@@ -5804,18 +5819,53 @@ class MainWindow(QMainWindow):
         self._refresh_previews()
         return bloom
 
-    def end_guest_link(self) -> None:
-        """Ends the link (the guest is told) and removes its leaf."""
+    def end_guest_link(self, why: str = "the streamer ended it") -> None:
+        """Ends the link (the guest is told) and removes its leaf. why: for the log (Guest Link's auto-off says
+        nobody joined)."""
         session = getattr(self, "_guest_session", None)
         if session is None:
             return
         from sprigcast.app import guest
 
         self._guest_session = None
-        guest.end(self.collection, session)
+        guest.end(self.collection, session, why=why, wait=False)
         self._changed()
         self._refresh_sources(keep_row=0)
         self._refresh_audio()
+
+    def guest_link_ended(self, why: str) -> None:
+        """The link ended on the service (it turned off with nobody on it, ran out, or ended elsewhere): its leaf
+        goes, as with End Link."""
+        session = getattr(self, "_guest_session", None)
+        if session is None:
+            return
+        from sprigcast.app import guest
+
+        self._guest_session = None
+        if guest.gone(self.collection, session, why):
+            self._changed()
+            self._refresh_sources(keep_row=0)
+            self._refresh_audio()
+
+    def add_guest_here(self) -> bool:
+        """Tools → Guest Link's Add to This Bloom: the guest's leaf in the bloom (its sprig) open in Build. False
+        when it was there already. Raises guest.GuestError with words to show."""
+        from sprigcast.app import guest
+
+        session = getattr(self, "_guest_session", None)
+        if session is None:
+            raise guest.GuestError(tr("Make a guest link first."))
+        scene = self._scene()
+        if scene is None:
+            raise guest.GuestError(tr("Select a scene first."))
+        if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
+            scene = self._open_bloom_sprig(scene)
+        self._guest_session, added = guest.place(self.collection, scene, session)
+        if added:
+            self._changed()
+            self._refresh_sources(keep_row=0)
+            self._refresh_audio()
+        return added
 
     def _sync_phones(self) -> None:
         """Phone Camera leaves: their page server runs while there is one (app/phone_camera.py). Loaded only once

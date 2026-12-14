@@ -1,9 +1,12 @@
 """Guest Link card and Co-Stream (user 2026-12-11): two people, two cameras, two screens, one stream.
 
-- GuestLinkCard (Build > + Add > Guest Link): makes the link (MainWindow.start_guest_link), shows it with Copy Link
-  and End Link, and a status line read from guest.state() every guest.POLL_S seconds while the card is open (on a
-  worker thread: the request can wait up to guest.TIMEOUT_S, never on the window's thread). Closing the card keeps
-  the link; End Link ends it.
+- GuestLinkCard (Tools → Guest Link; user 2026-12-14 "a singular area for menu tools so that it can be easily setup
+  there along with a qr code"): makes the link (MainWindow.start_guest_link) and shows it with Copy Link, its QR code
+  and End Link. Your Guest says how the call is, read from guest.state() every guest.POLL_S seconds while a link is
+  in use (on a worker thread: the request can wait up to guest.TIMEOUT_S, never on the window's thread). A guest who
+  opens the link asks to join: Let In or Turn Away here (the card comes up by itself if it was closed). A link with
+  nobody on it for guest.IDLE_S turns off and the card says so. Add to This Bloom puts the guest's leaf in the bloom
+  open in Build. Closing the card keeps the link; End Link ends it.
 - CoStreamCard (+ Add > Co-Stream Bloom, or Make Co-Stream Bloom on the Guest Link card): asks where the partner
   is. Here on This PC: their camera, mic and capture card are picked here. Joining by Link: their camera, mic and
   screen come from the guest link. Root's MainWindow.make_co_stream_bloom builds the bloom (both screens on top,
@@ -14,7 +17,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
@@ -29,6 +33,7 @@ log = logging.getLogger(__name__)
 HERE, LINK = "here", "link"
 NONE = ""  # "None" in a device pick
 SHARES = (("camera", "camera"), ("mic", "mic"), ("screen", "screen"))
+QR_SIZE = 168  # the link's QR code on the card, in screen pixels
 
 
 def share_words(state: dict[str, Any]) -> str:
@@ -41,8 +46,14 @@ def share_words(state: dict[str, Any]) -> str:
 
 
 def status_colour(state: str) -> str:
-    return {"connected": "#4fd08a", "connecting": "#f0b44a", "failed": "#e5484d", "ended": "#e5484d"}.get(
-        state, theme.LABEL)
+    return {"connected": "#4fd08a", "connecting": "#f0b44a", "asking": "#f0b44a", "failed": "#e5484d",
+            "ended": "#e5484d", "off": "#e5484d"}.get(state, theme.LABEL)
+
+
+def _short(session) -> str:
+    from sprigcast.app import guest
+
+    return guest.short(str(getattr(session, "room", "") or ""))
 
 
 class _Reader(QObject):
@@ -67,23 +78,57 @@ class _Reader(QObject):
         try:
             state = guest.state(self.session)
         except Exception as exc:  # noqa: BLE001 (the line says "can't reach", the card stays)
-            log.info("guest link: state read failed: %s", exc)
+            log.info("guest link %s: state read failed: %s", _short(self.session), type(exc).__name__)
             state = {"state": "unknown", "words": guest.words("unknown")}
         self._busy = False
-        self.read.emit(state)
+        try:
+            self.read.emit(state)
+        except RuntimeError:  # the card went meanwhile
+            pass
+
+
+class _Doer(QObject):
+    """Let In or Turn Away on a worker thread (a request that can wait guest.TIMEOUT_S); done(what, ok) back here."""
+
+    done = Signal(str, bool)
+
+    def run(self, what: str, job: Callable[[], bool]) -> None:
+        def work() -> None:
+            try:
+                ok = bool(job())
+            except Exception as exc:  # noqa: BLE001 (the card says it didn't go through)
+                log.warning("guest link: %s failed: %s", what, type(exc).__name__)
+                ok = False
+            try:
+                self.done.emit(what, ok)
+            except RuntimeError:  # the card went meanwhile
+                pass
+        threading.Thread(target=work, name=f"guest-{what}", daemon=True).start()
+
+
+class _Code(QObject):
+    """Carries the link's worked-out QR code from the worker back to the card: (its text, its modules)."""
+
+    done = Signal(str, list)
 
 
 class GuestLinkCard(CardDialog):
-    """Send This Link (the link, Copy Link, End Link, the guest's status) and Co-Stream (Make Co-Stream Bloom)."""
+    """Send This Link (the link, Copy Link, its QR code, End Link), Your Guest (how the call is, Let In or Turn Away,
+    Add to This Bloom) and Co-Stream (Make Co-Stream Bloom)."""
 
-    def __init__(self, window, parent: QWidget | None = None):
+    def __init__(self, window, parent: QWidget | None = None, clock: Callable[[], float] = time.monotonic):
         super().__init__(tt("Guest Link"), parent or window, width=460)
         self.add_close()
         self.window_ = window
         self.session = None
         self.reader: _Reader | None = None
+        self.clock = clock
+        self.quiet = None  # guest.Quiet: this side's clock for a link nobody is on
+        self.last_state = ""
 
         send = self.section("Send This Link")
+        send.addWidget(pop_look.text(tr("Send your guest this link, or let them scan the code with their phone. "
+                                        "They ask to join, and you let them in here."), pop_look.NOTE))
         self.link = QLineEdit()
         self.link.setReadOnly(True)
         self.link.setMinimumHeight(34)
@@ -102,6 +147,18 @@ class GuestLinkCard(CardDialog):
             row.addWidget(button)
         row.addStretch(1)
         send.addLayout(row)
+        self.qr = QLabel()
+        self.qr.setObjectName("guestQr")
+        self.qr.setStyleSheet("QLabel#guestQr { background: #ffffff; border-radius: 12px; padding: 6px; }")
+        self.qr.setFixedSize(QR_SIZE, QR_SIZE)
+        self.qr.setAccessibleName(tr("QR code of the guest link"))
+        self.qr.hide()
+        send.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._qr_text = ""
+        self._qr_in = _Code(self)
+        self._qr_in.done.connect(self._qr_ready, Qt.ConnectionType.QueuedConnection)
+
+        yours = self.section("Your Guest")
         status = QHBoxLayout()
         status.setSpacing(8)
         self.dot = QLabel()
@@ -109,10 +166,40 @@ class GuestLinkCard(CardDialog):
         status.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         self.status = pop_look.text("", pop_look.BODY)
         status.addWidget(self.status, 1)
-        send.addLayout(status)
+        yours.addLayout(status)
+        self.idle_note = pop_look.text("", pop_look.NOTE)
+        self.idle_note.hide()
+        yours.addWidget(self.idle_note)
         self.tips = pop_look.text("", pop_look.NOTE)
         self.tips.hide()
-        send.addWidget(self.tips)
+        yours.addWidget(self.tips)
+        self.ask_row = QWidget()
+        asking = QHBoxLayout(self.ask_row)
+        asking.setContentsMargins(0, 0, 0, 0)
+        asking.setSpacing(10)
+        self.let_in = pop_look.button("Let In", pop_look.GO_PILL)
+        self.let_in.setToolTip(tr("Let your guest in: their camera and mic come into the stream"))
+        self.let_in.clicked.connect(lambda: self._answer("admit"))
+        self.turn_away = pop_look.button("Turn Away", pop_look.REMOVE_PILL)
+        self.turn_away.setToolTip(tr("Not this one: they're told, and the link waits for someone else"))
+        self.turn_away.clicked.connect(lambda: self._answer("refuse"))
+        asking.addWidget(self.let_in)
+        asking.addWidget(self.turn_away)
+        asking.addStretch(1)
+        self.ask_row.hide()
+        yours.addWidget(self.ask_row)
+        place = QHBoxLayout()
+        self.add_here = pop_look.button("Add to This Bloom", pop_look.PLAIN_PILL)
+        self.add_here.setToolTip(tr("Put your guest's picture in the bloom open in Build too"))
+        self.add_here.clicked.connect(self._add_here)
+        place.addWidget(self.add_here)
+        place.addStretch(1)
+        yours.addLayout(place)
+        self.place_note = pop_look.text("", pop_look.NOTE)
+        self.place_note.hide()
+        yours.addWidget(self.place_note)
+        self._doer = _Doer(self)
+        self._doer.done.connect(self._answered, Qt.ConnectionType.QueuedConnection)
 
         co = self.section("Co-Stream")
         co.addWidget(pop_look.text(tr("One bloom with both screens on top and both cameras below. Uses your camera "
@@ -142,10 +229,11 @@ class GuestLinkCard(CardDialog):
         try:
             self.session = self.window_.start_guest_link()
         except guest.GuestError as exc:
+            log.info("guest link: none made: %s", exc)
             self.session = None
             self._show_state({"state": "failed", "words": str(exc)})
         except Exception as exc:  # noqa: BLE001 (network: say so, offer New Link)
-            log.warning("guest link: couldn't make one: %s", exc)
+            log.warning("guest link: couldn't make one: %s", type(exc).__name__)
             self.session = None
             self._show_state({"state": "failed", "words": tr("Couldn't make a link right now. Try again.")})
         self._show_session()
@@ -156,32 +244,123 @@ class GuestLinkCard(CardDialog):
         self.copy.setEnabled(on)
         self.end.setVisible(on)
         self.again.setVisible(not on)
+        self.add_here.setVisible(on)
+        self.place_note.hide()
+        self.ask_row.hide()
+        self._draw_qr(self.session.guest_url if on else "")
         if on:
-            self.reader = _Reader(self.session, self)
-            self.reader.read.connect(self._show_state)
             from sprigcast.app import guest
 
+            reader = self.reader = _Reader(self.session, self)
+            # (a read still on its way when the link ended or a new one was made belongs to no link now)
+            reader.read.connect(lambda state, r=reader: self._show_state(state) if r is self.reader else None)
+            self.quiet = guest.Quiet(self.clock())
+            self.last_state = ""
             self._show_state({"state": "waiting", "words": guest.words("waiting")})
             self._ask()
-            if self.isVisible():
-                self._timer.start()
+            self._timer.start()  # while a link is in use, open card or not: a guest may ask to join
         else:
             self._timer.stop()
+            self.reader = None
+            self.quiet = None
+            self.idle_note.hide()
+
+    def _draw_qr(self, text: str) -> None:
+        """The link's QR code, worked out on a worker (1.3 s on the window's thread on an AMD E2 laptop), then drawn
+        here. The link itself shows at once."""
+        self._qr_text = text
+        self.qr.clear()
+        self.qr.setVisible(bool(text))
+        if not text:
+            return
+        from sprigcast.core import workers
+        from sprigcast.core.qr import encode
+
+        carrier = self._qr_in
+
+        def work() -> None:
+            modules = encode(text)
+            try:
+                carrier.done.emit(text, modules)
+            except RuntimeError:  # the card closed meanwhile
+                pass
+        workers.run(work, name="guest link QR code")
+
+    def _qr_ready(self, text: str, modules: list) -> None:
+        if text != self._qr_text:
+            return  # a newer link meanwhile
+        from sprigcast.app.phone_camera import qr_picture
+
+        self.qr.setPixmap(qr_picture(text, QR_SIZE - 12, modules))
 
     def _copy(self) -> None:
         if self.session is not None:
             QGuiApplication.clipboard().setText(self.session.guest_url)
+            log.info("guest link %s: copied", _short(self.session))
             self.copy.setText(tt("Copied"))
             QTimer.singleShot(1500, self.copy, lambda: self.copy.setText(tt("Copy Link")))
 
     def _end(self) -> None:
         self.window_.end_guest_link()
         self.session = None
-        self.reader = None
         self._show_session()
         from sprigcast.app import guest
 
         self._show_state({"state": "ended", "words": guest.words("ended")})
+
+    def _turned_off(self, state: str, why: str) -> None:
+        """The link is over without End Link: it turned off (here or on the service) or ended there. Its leaf goes
+        too, and the card says why in plain words."""
+        from sprigcast.app import guest
+
+        ended = getattr(self.window_, "guest_link_ended", None)
+        if ended is not None:
+            ended(why)
+        self.session = None
+        self._show_session()
+        self._show_state({"state": state, "words": guest.words(state)})
+
+    # the guest
+    def _answer(self, what: str) -> None:
+        """Let In ("admit") or Turn Away ("refuse"), on a worker."""
+        if self.session is None:
+            return
+        from sprigcast.app import guest
+
+        session = self.session
+        self.let_in.setEnabled(False)
+        self.turn_away.setEnabled(False)
+        log.info("guest link %s: streamer chose %s", _short(session), "let in" if what == "admit" else "turn away")
+        job = guest.admit if what == "admit" else guest.turn_away
+        self._doer.run(what, lambda: job(session))
+
+    def _answered(self, what: str, ok: bool) -> None:
+        self.let_in.setEnabled(True)
+        self.turn_away.setEnabled(True)
+        if not ok:
+            self.place_note.setText(tr("That didn't go through. Check the internet connection and try again."))
+            self.place_note.show()
+            return
+        self.place_note.hide()
+        if what == "refuse":
+            self.ask_row.hide()
+        self._ask()  # the new state at once
+
+    def _add_here(self) -> None:
+        from sprigcast.app import guest
+
+        adder = getattr(self.window_, "add_guest_here", None)
+        if adder is None:
+            return
+        try:
+            added = adder()
+        except guest.GuestError as exc:
+            self.place_note.setText(str(exc))
+        else:
+            self.session = getattr(self.window_, "_guest_session", self.session)
+            self.place_note.setText(tr("Your guest is in this bloom.") if added
+                                    else tr("Your guest is already in this bloom."))
+        self.place_note.show()
 
     # its status
     def _ask(self) -> None:
@@ -191,10 +370,25 @@ class GuestLinkCard(CardDialog):
     def _show_state(self, state: dict) -> None:
         now = str(state.get("state", "unknown"))
         words = str(state.get("words", ""))
+        if self.session is not None and now != self.last_state:
+            self._log_state(now, state)
+        self.last_state = now
+        if self.session is not None and now in ("ended", "off"):  # it ended on the service: say why, tidy up
+            self._turned_off(now, "nobody joined in time" if now == "off" else "it ran out or ended elsewhere")
+            return
+        if self.session is not None and self.quiet is not None and self.quiet.seen(state, self.clock()):
+            from sprigcast.app import guest
+
+            log.info("guest link %s: nobody on it for %d s, turning it off", _short(self.session), guest.IDLE_S)
+            self.window_.end_guest_link(why=f"nobody joined for {guest.IDLE_S} s")
+            self.session = None
+            self._show_session()
+            self._show_state({"state": "off", "words": guest.words("off")})
+            return
         shares = share_words(state) if now == "connected" else ""
         colour = status_colour(now)
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
-        if now == "connected":
+        if now in ("connected", "asking"):
             self.status.setTextFormat(Qt.TextFormat.RichText)
             ink = theme.ink_on(colour, theme.PANEL)  # 4.5:1 on Morning Canopy too
             self.status.setText(f"<span style='color:{ink}; font-weight:800'>{_html(words)}</span>"
@@ -205,18 +399,38 @@ class GuestLinkCard(CardDialog):
         tips = state.get("tips") or []
         self.tips.setText("\n".join(f"• {t}" for t in tips))
         self.tips.setVisible(bool(tips))
-        if now == "ended" and self.session is not None:  # it ended on the server: offer a new one
-            self.session = None
-            self._show_session()
+        asking = self.session is not None and now == "asking"
+        if asking and not self.ask_row.isVisibleTo(self):
+            self.let_in.setEnabled(True)
+            self.turn_away.setEnabled(True)
+        self.ask_row.setVisible(asking)
+        if asking and not self.isVisible():  # someone is waiting at the door: bring the card up
+            self.show()
+            self.raise_()
+        self._show_idle()
 
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        if self.session is not None:
-            self._timer.start()  # only while the card is open
+    def _show_idle(self) -> None:
+        left = self.quiet.left(self.clock()) if self.session is not None and self.quiet is not None else None
+        if left is None:
+            self.idle_note.hide()
+            return
+        self.idle_note.setText(tr("Turns off in {value} s if nobody joins.", value=left))
+        self.idle_note.show()
 
-    def hideEvent(self, event) -> None:  # noqa: N802
-        self._timer.stop()
-        super().hideEvent(event)
+    def _log_state(self, now: str, state: dict) -> None:
+        """Each step of the call once, as it happens (no names, keys or addresses: logs go into Export report)."""
+        room = _short(self.session)
+        if now == "connected":
+            log.info("guest link %s: connected (camera %s, mic %s, screen %s)", room, *(
+                "on" if state.get(k) else "off" for k in ("camera", "mic", "screen")))
+        elif now == "asking":
+            log.info("guest link %s: a guest asks to join", room)
+        elif now == "unknown":
+            log.info("guest link %s: can't read its state (status %s)", room, state.get("status", "?"))
+        elif now == "failed":
+            log.warning("guest link %s: the call couldn't connect (network blocks direct calls)", room)
+        else:
+            log.info("guest link %s: %s", room, now)
 
 
 def _html(text: str) -> str:
@@ -224,10 +438,19 @@ def _html(text: str) -> str:
 
 
 def open_guest_link(window) -> GuestLinkCard:
-    """Build > + Add > Guest Link: one card, left open beside the app (not modal)."""
+    """Tools → Guest Link: one card, left open beside the app (not modal). It shows the link in use (one Co-Stream
+    made meanwhile too); opened again with none, it makes a new one straight away (user 2026-12-14 "easier way to
+    get a link")."""
     card = getattr(window, "_guest_link_card", None)
     if card is None:
         card = window._guest_link_card = GuestLinkCard(window)
+    else:
+        now = getattr(window, "_guest_session", None)
+        if now is not None and getattr(card.session, "room", None) != now.room:
+            card.session = now
+            card._show_session()
+        elif now is None and card.session is None and not card.isVisible():
+            card._start()
     card.show()
     card.raise_()
     card.activateWindow()
@@ -284,8 +507,8 @@ class CoStreamCard(CardDialog):
         self.capture = self._pick(here, "Their Capture Card", [n for n in cameras if is_capture_card(n)],
                                   none="None (they play on this PC)")
         self.here_frame = self.here_box.parentWidget()
-        self.link_note = pop_look.text(tr("Their camera, mic and screen come from the guest link. Send it from Guest "
-                                          "Link; their boxes show once they join."), pop_look.NOTE)
+        self.link_note = pop_look.text(tr("Their camera, mic and screen come from the guest link. Send it from "
+                                          "Tools → Guest Link; their boxes show once they join."), pop_look.NOTE)
         self.body.addWidget(self.link_note)
         self.error = pop_look.text("", pop_look.NOTE)
         self.error.setStyleSheet(pop_look.NOTE.replace(f"color: {theme.LABEL}", "color: #e5484d"))

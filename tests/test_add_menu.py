@@ -43,8 +43,8 @@ def test_add_menu_is_a_to_z_with_the_new_entries(tmp_path, monkeypatch):
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-06) no Plugins here: plugins are added like sprigs, from + beside Sprigs
         assert labels[0] == "Sprig" and "Plugins" not in labels
-        # (user 2026-12-11) Guest Link and Co-Stream Bloom at the foot, after the kinds
-        assert labels[-2:] == ["Guest Link…", "Co-Stream Bloom…"]
+        # (user 2026-12-11) Guest Link (its place is Tools now, user 2026-12-14) and Co-Stream Bloom at the foot
+        assert labels[-2:] == ["Guest Link (Now in Tools)…", "Co-Stream Bloom…"]
         labels = labels[:-2]
         middle = labels[1:]
         assert middle == sorted(middle, key=str.lower)
@@ -99,7 +99,8 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
         assert w._empty_hint(col.scene("b"))[0] == "Empty bloom"
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
-        assert labels == ["Frame", "New Sprig…", "Guest Link…", "Co-Stream Bloom…"]  # (user 2026-12-11) Co-Stream
+        # (user 2026-12-11) Co-Stream; Guest Link's place is Tools now (user 2026-12-14)
+        assert labels == ["Frame", "New Sprig…", "Guest Link (Now in Tools)…", "Co-Stream Bloom…"]
         from sprigcast.core.scene import SourceConfig
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))
@@ -361,5 +362,37 @@ def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
         assert none.show_all.isChecked() and none.none_of_kind.isVisibleTo(none)
         assert none.device_choice().name == "Facecam MK.2"
         none.deleteLater()
+    finally:
+        w.close()
+
+
+def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
+    """(user 2026-12-14) Tools → Guest Link: one card to make the link, let the guest in, add them and end it."""
+    from sprigcast.app import co_stream_card, guest
+
+    col, w = _window(tmp_path, monkeypatch)
+    try:
+        labels = [a.text() for a in w._tools_menu.actions() if a.text()]
+        assert "Guest Link…" in labels
+        opened = []
+        monkeypatch.setattr(co_stream_card, "open_guest_link", lambda window: opened.append(window))
+        next(a for a in w._tools_menu.actions() if a.text() == "Guest Link…").trigger()
+        assert opened == [w]
+
+        room = {"room": "abcdefghijklmnop", "key": "k" * 32, "guest_url": "https://guest.slothbloom.com/g/abc",
+                "host_url": "https://guest.slothbloom.com/h#abc.key"}
+        monkeypatch.setattr(guest, "new_link", lambda *a, **k: guest.Session(**room, ask=True))
+        monkeypatch.setattr(guest, "_request", lambda *a, **k: (200, {}))
+        w._pick_bloom("a")
+        session = w.start_guest_link()
+        leaf = session.source_id
+        assert col.source(leaf).settings["group"] == "Browser"
+        w._pick_bloom("b")
+        assert w.add_guest_here() is True and w.add_guest_here() is False
+        assert any(i.source == leaf for s in col.scenes for i in s.items if s.id != "a")
+        w.guest_link_ended("nobody joined in time")  # the service turned it off: its leaf goes
+        assert w._guest_session is None and not any(guest.is_guest(c) for c in col.sources)
+        with pytest.raises(guest.GuestError):
+            w.add_guest_here()
     finally:
         w.close()
