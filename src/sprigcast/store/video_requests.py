@@ -53,12 +53,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 4, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 5, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "New: Video Requests."}
+          "new": "Tools > Video Requests… opens again."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -975,7 +975,9 @@ def _open_window(api) -> None:
     """Tools → Video Requests…: the list, Play/Pause, Skip, Play Now, Remove and the rules (app/video_requests_window.py)."""
     from sprigcast.app.video_requests_window import open_video_requests
 
-    open_video_requests(api.host)
+    # api.host is the window's control view (WindowHost), not the window: the card needs the window itself, as its
+    # parent and for its settings, else Qt refuses it and Tools says "That plugin hit a problem" (user, 2026-12-14).
+    open_video_requests(getattr(api.host, "w", None) or api.host)
 
 
 register_tool("Video Requests…", _open_window)

@@ -22,6 +22,8 @@ STATES: dict[str, str] = {}  # platform -> the reader's state ("live", "waiting:
 MODERATE_KEEP = 200  # lines an app can still delete, time out or pin by id (the ChatMessage itself)
 MESSAGES: dict[tuple[str, str], Any] = {}
 PLACES = ("twitch", "youtube", "kick")
+SEEN_KEEP = 5000  # chatters remembered by name, for the Chat Bot's !timeout / !ban <name> (chat_actions.py)
+SEEN: dict[tuple[str, str], tuple[str, tuple[str, ...]]] = {}  # (platform, name lower case) -> (user id, badges)
 HUB: Any = None  # the Chat panel's hub (chat.delete/timeout/ban need its channel names)
 EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0"  # Twitch's own (chat_panel too)
 EMOTE_H = 28  # the size parts' w and h are given at (an emote's shape, for laying out before it loads)
@@ -87,6 +89,12 @@ def by_user(platform: str, user_id: str) -> Any:
     return next((m for (p, _), m in reversed(MESSAGES.items()) if p == platform and m.user_id == user_id), None)
 
 
+def seen(name: str) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Where a chatter with this name has written while chat was read: {platform: (user id, badges)}."""
+    name = str(name or "").strip().lstrip("@").lower()
+    return {p: SEEN[(p, name)] for p in PLACES if (p, name) in SEEN}
+
+
 def line(message: Any) -> dict[str, Any]:
     """A ChatMessage as apps get it (chat.received): plain text, no pictures."""
     return {"platform": message.platform, "id": message.id, "user": message.user, "userId": message.user_id,
@@ -129,6 +137,12 @@ class ChatToApps:
         # (user 2026-12-09: "the chat does not show on phone"). 50 short lines.
         out = line(message)
         LINES.append(out)
+        if message.user_id and not message.notice:
+            key = (message.platform, str(message.user).lower().lstrip("@"))
+            SEEN.pop(key, None)  # newest last, so the oldest go first when it's full
+            SEEN[key] = (message.user_id, tuple(message.badges))
+            while len(SEEN) > SEEN_KEEP:
+                SEEN.pop(next(iter(SEEN)))
         if message.id and not message.notice:
             MESSAGES[(message.platform, message.id)] = message
             while len(MESSAGES) > MODERATE_KEEP:
