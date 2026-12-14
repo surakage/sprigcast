@@ -28,7 +28,8 @@ def opener_for(routes: dict, calls: list | None = None):
     def opener(request, timeout=None):
         if calls is not None:
             calls.append((request.get_method(), request.full_url, dict(request.header_items())))
-        reply = routes.get((request.get_method(), request.full_url.split("guest.slothbloom.com")[1]))
+        path = request.full_url.split("guest.slothbloom.com")[1]
+        reply = routes.get((request.get_method(), path)) or routes.get((request.get_method(), path.split("?")[0]))
         if reply is None:
             raise urllib.error.URLError("offline")
         body, status = reply
@@ -128,3 +129,148 @@ def test_same_failure_words_as_the_guest_page():
     for tip in guest.TIPS:
         assert tip in worker
     assert "turn:" not in worker.lower()  # free: no TURN relay
+
+
+# Tools → Guest Link (user 2026-12-14): asked to join, auto-off, Add to This Bloom, Browser sound, plain logs
+
+PATH = "/v1/rooms/abcdefghijklmnop"
+
+
+def session_of(**more):
+    return guest.Session(**{k: ROOM[k] for k in ("room", "key", "guest_url", "host_url")}, **more)
+
+
+def test_new_links_ask_the_streamer_before_a_guest_joins():
+    calls: list = []
+    session = guest.new_link(opener=opener_for({("POST", "/v1/rooms"): ({**ROOM, "ask": True}, 200)}, calls))
+    assert calls[0][1].endswith("/v1/rooms?ask=1") and session.ask
+    older = guest.new_link(opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
+    assert not older.ask  # a Worker not yet redeployed: guests join straight away, as before
+
+
+def test_let_in_and_turn_away_send_the_host_key():
+    calls: list = []
+    routes = {("POST", PATH + "/admit"): ({"ok": True}, 200), ("POST", PATH + "/refuse"): ({"ok": True}, 200)}
+    session = session_of()
+    assert guest.admit(session, opener=opener_for(routes, calls))
+    assert guest.turn_away(session, opener=opener_for(routes, calls))
+    assert [c[1].rsplit("/", 1)[1] for c in calls] == ["admit", "refuse"]
+    assert all(c[0] == "POST" and c[2].get("X-host-key") == "k" * 32 for c in calls)
+    assert not guest.admit(session, opener=opener_for({("POST", PATH + "/admit"): ({"error": "nobody"}, 409)}))
+    assert not guest.turn_away(session, opener=opener_for({}))  # offline: the card says it didn't go through
+
+
+def test_state_says_who_asks_and_that_an_idle_link_turned_off():
+    session = session_of()
+    asking = guest.state(session, opener=opener_for({("GET", PATH): ({"state": "asking", "guest": "Moss",
+                                                                       "here": True, "asking": True}, 200)}))
+    assert asking["state"] == "asking" and asking["words"] == "Moss wants to join." and asking["asking"]
+    nameless = guest.state(session, opener=opener_for({("GET", PATH): ({"state": "asking", "here": True}, 200)}))
+    assert nameless["words"] == "Your guest wants to join."
+    off = guest.state(session, opener=opener_for({("GET", PATH): ({"error": "ended", "why": "idle"}, 404)}))
+    assert off["state"] == "off" and "turned off" in off["words"]
+    assert guest.state(session, opener=opener_for({("GET", PATH): ({"error": "ended"}, 404)}))["state"] == "ended"
+
+
+def test_quiet_turns_a_link_off_after_idle_s_with_nobody_on_it():
+    quiet = guest.Quiet(100.0)
+    assert quiet.left(100.0) == guest.IDLE_S == 60
+    assert not quiet.seen({"state": "waiting", "here": False}, 130.0)
+    assert quiet.left(130.0) == 30
+    assert not quiet.seen({"state": "unknown"}, 150.0)  # can't tell: neither runs out nor restarts
+    assert quiet.seen({"state": "waiting", "here": False}, 160.0)
+
+
+def test_quiet_never_turns_off_a_link_with_a_guest_and_starts_again_when_they_go():
+    quiet = guest.Quiet(0.0)
+    for state in ("asking", "connecting", "connected"):
+        assert not quiet.seen({"state": state, "here": True}, 1000.0)
+        assert quiet.left(1000.0) is None
+    assert not quiet.seen({"state": "left", "here": False}, 2000.0)  # they left: the clock starts now
+    assert not quiet.seen({"state": "left", "here": False}, 2059.0)
+    assert quiet.seen({"state": "left", "here": False}, 2060.0)
+
+
+def test_idle_seconds_match_the_worker():
+    from pathlib import Path
+
+    worker = (Path(__file__).resolve().parents[1] / "integrations" / "guest-link" / "worker.js").read_text("utf-8")
+    assert f"const IDLE_MS = {guest.IDLE_S} * 1000;" in worker
+
+
+def test_guest_sound_is_under_browser():
+    from sprigcast.app.sound_card import type_of
+    from sprigcast.audio.split import channel_of, has_sound
+
+    collection, scene = garden()
+    session = guest.start(collection, scene, opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
+    config = collection.source(session.source_id)
+    assert config.settings["group"] == "Browser" and has_sound(collection, config)
+    assert channel_of(config) == "Browser" and type_of(channel_of(config)) == "Browser"
+    # one saved before (no group of its own) is under Browser too
+    older = SourceConfig(id="page-9", kind="browser", name="Guest", settings={"url": "x", "guest": "abc"})
+    assert channel_of(older) == "Browser"
+
+
+def test_place_adds_the_guest_to_another_bloom_once():
+    collection, scene = garden()
+    session = guest.start(collection, scene, opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
+    other = Scene(id="s2", name="Other", canvas="horizontal")
+    collection.scenes.append(other)
+    placed, added = guest.place(collection, other, session)
+    assert added and placed.source_id == session.source_id
+    assert [i.source for i in other.items] == [session.source_id]
+    assert guest.place(collection, other, session)[1] is False  # already there
+    assert len([c for c in collection.sources if guest.is_guest(c)]) == 1
+    guest.remove_leaves(collection, session.room)  # removed by hand: Add to This Bloom makes it again
+    placed, added = guest.place(collection, other, session)
+    assert added and guest.is_guest(collection.source(placed.source_id))
+
+
+def test_place_takes_a_co_stream_page_camera_half_only():
+    collection, scene = garden()
+    session = guest.new_link(opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
+    _items, session = guest.co_stream_items(collection, session, (0, 0, 640, 360), (0, 400, 640, 360))
+    other = Scene(id="s2", name="Other", canvas="horizontal")
+    collection.scenes.append(other)
+    guest.place(collection, other, session)
+    assert other.items[0].crop == (0, 0, 0, guest.PART_H)
+
+
+def test_gone_removes_the_leaf_without_asking_the_server():
+    collection, scene = garden()
+    session = guest.start(collection, scene, opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
+    assert guest.gone(collection, session, "nobody joined in time") == [session.source_id]
+    assert not any(guest.is_guest(c) for c in collection.sources)
+
+
+def test_logs_name_a_link_by_its_short_id_only(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="sprigcast.app.guest")
+    collection, scene = garden()
+    routes = {("POST", "/v1/rooms"): ({**ROOM, "ask": True}, 200), ("DELETE", PATH): ({"ok": True}, 200),
+              ("POST", PATH + "/admit"): ({"ok": True}, 200)}
+    session = guest.start(collection, scene, opener=opener_for(routes))
+    guest.admit(session, opener=opener_for(routes))
+    guest.end(collection, session, opener=opener_for(routes))
+    with pytest.raises(guest.GuestError):
+        guest.new_link(opener=opener_for({}))  # and an error
+    text = caplog.text
+    assert "abcd…" in text and "made" in text and "let in" in text and "ended" in text
+    assert ROOM["room"] not in text and "k" * 8 not in text and "slothbloom" not in text
+
+
+def test_end_without_waiting_removes_the_leaf_now_and_tells_the_server_on_a_worker():
+    import time
+
+    collection, scene = garden()
+    calls: list = []
+    routes = {("POST", "/v1/rooms"): (ROOM, 200), ("DELETE", PATH): ({"ok": True}, 200)}
+    session = guest.start(collection, scene, opener=opener_for(routes))
+    assert guest.end(collection, session, opener=opener_for(routes, calls), wait=False) == [session.source_id]
+    assert not any(guest.is_guest(c) for c in collection.sources)
+    deadline = time.monotonic() + 5
+    while not calls and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert calls and calls[0][0] == "DELETE"
