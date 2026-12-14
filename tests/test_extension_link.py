@@ -109,3 +109,124 @@ def test_a_long_punishment_list_is_trimmed_to_fit():
              "first_five": {"rows": {str(i): r for i, r in enumerate(big)}}}
     text = ext.snapshot(on, files, {}, live)
     assert len(text) <= ext.MAX_SNAPSHOT and json.loads(text)["punish"]["menu"]
+
+
+# The Chat Bot's part: its points board, each Twitch viewer's own place, the commands viewers can use -------------
+
+
+def _bot_data(**points):
+    from sprigcast import chat_bot
+
+    data = chat_bot.defaults()
+    data["points"].update(enabled=True, **points)
+    data["commands"] = [
+        {"name": "discord", "reply": "Join us at discord.gg/sprig, {user}!"},
+        {"name": "hug", "reply": "{user} gives {target} a big warm hug {pick:a|b}", "who": "vips", "cost": 50},
+        {"name": "ban", "reply": "{target} is banned.", "who": "moderators"},
+        {"name": "off", "reply": "nope", "enabled": False},
+        {"name": "kickonly", "reply": "hi", "places": ["kick"]},
+        {"name": "wifi", "reply": "The password is hunter2"},
+        {"name": "long", "reply": "word " * 60},
+        {"name": "own", "reply": "shared", "replies": {"twitch": "Twitch's own words"}},
+    ]
+    return chat_bot.clean(data)
+
+
+def test_commands_are_the_ones_viewers_can_use_on_twitch_in_plain_words():
+    rows = {r[0]: r for r in ext.bot_commands(_bot_data())}
+    assert set(rows) == {"discord", "hug", "long", "own", "points", "top"}  # no mods-only, off, Kick-only or secret
+    assert rows["discord"] == ["discord", "Join us at discord.gg/sprig, @you!", "", 0]
+    assert rows["hug"] == ["hug", "@you gives @someone a big warm hug …", "vips", 50]
+    assert len(rows["long"][1]) <= ext.COMMAND_TEXT and rows["long"][1].endswith("…")
+    assert rows["own"][1] == "Twitch's own words"
+    assert rows["points"][1] == "Your Leaves and your place this month"
+    assert [r[0] for r in ext.bot_commands(_bot_data())] == sorted(rows)
+    off = _bot_data()
+    off["enabled"] = False
+    assert ext.bot_commands(off) == []
+    many = [[f"c{i:02d}", "x" * 120, "", 0] for i in range(40)]
+    text = ext.commands_text(many)
+    assert len(text) <= ext.MAX_COMMANDS and 0 < len(json.loads(text)["commands"]) < 40
+
+
+def test_the_points_board_and_each_twitch_viewers_place():
+    ranked = [{"key": "kick:m", "name": "Moss", "score": 90}, {"key": "twitch:7", "name": "Fern" * 10, "score": 50},
+              {"key": "twitch:ivy", "name": "Ivy", "score": 10}]
+    balances = {"kick:m": 5, "twitch:7": 400, "twitch:ivy": 3, "twitch:8": 25, "twitch:9": 0}
+    view = ext.bot_view(_bot_data(), ranked, balances, "2026-12")
+    assert view["board"] == {"rows": [["Moss", 90], [("Fern" * 10)[:25], 50], ["Ivy", 10]], "unit": "Leaves",
+                             "resets": "Jan 1"}
+    # Twitch ids only (no names, nothing of other places), with a place this month or points to spend
+    assert view["ranks"] == {"7": [2, 50, 400], "8": [0, 0, 25]}
+    rows = [{"key": f"twitch:{i}", "name": f"Viewer{i}", "score": 1000 - i} for i in range(60)]
+    assert len(ext.points_board(rows, "Leaves", "2026-12")["rows"]) == ext.POINTS_ROWS
+    not_twitch = _bot_data(places=["kick"])
+    assert "board" not in ext.bot_view(not_twitch, ranked, balances, "2026-12")
+    assert ext.bot_view(not_twitch, ranked, balances, "2026-12")["commands"]  # the commands still show
+
+
+def test_the_points_board_goes_in_the_snapshot_only_while_its_points_are_on():
+    rows = [{"key": f"twitch:{i}", "name": f"Viewer number {i:03d}", "score": 1000 - i} for i in range(60)]
+    live = {"bot": ext.bot_view(_bot_data(), rows, {}, "2026-12")}
+    files = {"fan_crown": {"board": {str(i): {"name": f"Fan{i}" * 4, "points": 50 - i} for i in range(20)}}}
+    text = ext.snapshot({"fan_crown", ext.BOT}, files, {}, live)
+    shown = json.loads(text)
+    assert len(text) <= ext.MAX_SNAPSHOT and shown["on"] == ["chat_points", "fan_crown"]
+    assert shown["boards"]["chat_points"]["rows"][0] == ["Viewer number 000", 1000]
+    assert len(shown["boards"]["chat_points"]["rows"]) == ext.POINTS_ROWS
+    assert shown["boards"]["chat_points"]["unit"] == "Leaves"
+    assert "chat_points" not in json.loads(ext.snapshot({"fan_crown"}, files, {}, live))["boards"]
+    assert "ranks" not in text and "twitch:" not in text  # viewers' ids never go to every viewer
+
+
+def test_commands_and_points_are_sent_only_when_they_change(monkeypatch):
+    monkeypatch.setattr(ext.community, "data_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    ranked = [{"key": "twitch:7", "name": "Fern", "score": 50}]
+    live = {"bot": ext.bot_view(_bot_data(), ranked, {"twitch:7": 60, "twitch:8": 5}, "2026-12")}
+    link = ext.Link()
+    first = link.jobs({ext.BOT}, {}, True, False, live)
+    assert [path for path, _b, _m in first] == ["/v1/snapshot", "/v1/commands", "/v1/points"]
+    assert json.loads(first[1][1])["commands"][0][0] == "discord"
+    assert first[2][1] == {"viewers": {"7": [1, 50, 60], "8": [0, 0, 5]}}
+    assert link.jobs({ext.BOT}, {}, True, False, live) == []
+    ranked[0]["score"] = 55
+    live = {"bot": ext.bot_view(_bot_data(), ranked, {"twitch:7": 65}, "2026-12")}
+    again = link.jobs({ext.BOT}, {}, True, False, live)
+    assert [path for path, _b, _m in again] == ["/v1/snapshot", "/v1/points"]
+    assert again[1][1] == {"viewers": {"7": [1, 55, 65], "8": [0, 0, 0]}}  # 8 is gone from the ledger: dropped
+    many = {"bot": {"commands": [], "ranks": {str(i): [i, i, i] for i in range(1, ext.RANKS_PER_ROUND + 10)}}}
+    sizes = [len(link.jobs(set(), {}, True, False, many)[-1][1]["viewers"]) for _ in range(2)]
+    assert sizes[0] == ext.RANKS_PER_ROUND and sizes[1] > 0  # the rest go in the next round
+    link._sent_nothing()  # a round that didn't go through: all of it again
+    assert "/v1/commands" in [path for path, _b, _m in link.jobs(set(), {}, True, False, live)]
+
+
+def test_the_link_sends_while_paired_without_a_chat_walkers_leaf(monkeypatch):
+    """(user 2026-12-14) "this is not setup in sprigcast so i cant setup the extension": the link sent only while a
+    Chat Walkers leaf was in the scene. It's SprigCast's own now: paired and live is enough."""
+    from types import SimpleNamespace
+
+    from sprigcast import chat_bot, plugin_hooks
+
+    link = ext.Link()
+    link._auth = "42.key"
+    monkeypatch.setattr(ext, "LINK", link)
+    ticks = []
+    monkeypatch.setattr(link, "tick", lambda on, monthly, live=None: ticks.append((set(on), live)))
+    live_since = [None]
+    monkeypatch.setattr(plugin_hooks, "output_since", lambda what: live_since[0])
+    chat_bot.save(_bot_data(), taken={})
+    chat_bot.add_points("twitch:7", 30, "Fern")
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="roll_call", settings={})]))
+    ext.look(api)
+    assert ticks == []  # off air: nothing
+    live_since[0] = 1.0
+    ext.look(api)
+    on, live = ticks[-1]
+    assert on == {"roll_call", ext.BOT}
+    assert live["bot"]["board"]["rows"] == [["Fern", 30]] and live["bot"]["ranks"] == {"7": [1, 30, 30]}
+    link._auth = ""
+    ext.look(api)
+    assert len(ticks) == 1  # not paired: nothing
+

@@ -378,3 +378,16 @@ def test_shout_out_and_follow_age_are_asked_off_the_window_thread(monkeypatch):
     later[-1][0]()
     assert out[-1] == ("Fern has followed for 2 years, 3 months", ("twitch",))
     assert chat_bot._since("2020-01-01T00:00:00Z").endswith(("year", "years", "month", "months"))
+
+
+def test_standings_give_the_month_board_and_what_each_viewer_can_spend():
+    """For the Twitch extension: everyone ranked this month (as !top), each viewer's points to spend, the month."""
+    import time
+
+    chat_bot.add_points("twitch:1", 30, "Fern")
+    chat_bot.add_points("kick:m", 50, "Moss")
+    chat_bot.add_points("twitch:1", -10)
+    ranked, balances, month = chat_bot.standings()
+    assert [(r["key"], r["score"]) for r in ranked] == [("kick:m", 50), ("twitch:1", 30)]
+    assert balances == {"twitch:1": 20, "kick:m": 50}
+    assert month == community.month_of(time.time())

@@ -1106,6 +1106,9 @@ class MainWindow(QMainWindow):
         from sprigcast import chat_bot
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
+        from sprigcast import extension_link
+
+        extension_link.start()  # the Twitch extension: sends while paired and live (Settings → Connections)
         from sprigcast import reward_blooms
 
         reward_blooms.start()  # Tools > Rewards > Show In: rewards on only in the blooms picked
