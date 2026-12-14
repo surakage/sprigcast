@@ -18,6 +18,7 @@ const tone = make.createOscillator();
 const out = make.createMediaStreamDestination();
 tone.connect(out); tone.start(); make.resume();
 const canvas = document.createElement("canvas");
+canvas.getContext("2d").fillRect(0, 0, 8, 8);
 const stream = new MediaStream(canvas.captureStream(5).getVideoTracks());
 document.getElementById("guest").srcObject = stream;
 setTimeout(() => stream.addTrack(out.stream.getAudioTracks()[0]), 300);

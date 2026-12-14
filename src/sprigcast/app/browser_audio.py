@@ -143,8 +143,9 @@ CAPTURE_JS = r"""
     if (gaveUp || streams.has(stream)) return;
     if (!stream.getAudioTracks().length) {  // a call's sound can arrive after its picture
       if (!stream.__sprigcastWaits) {
-        stream.__sprigcastWaits = true;
-        stream.addEventListener("addtrack", () => routeStream(stream));
+        // The browser says "addtrack" for a track a call adds; a page's own addTrack() says nothing, so it asks too.
+        stream.__sprigcastWaits = () => routeStream(stream);
+        stream.addEventListener("addtrack", stream.__sprigcastWaits);
       }
       return;
     }
@@ -179,6 +180,14 @@ CAPTURE_JS = r"""
     return plainPlay.apply(this, arguments);
   };
   document.addEventListener("play", (e) => route(e.target), true);
+  if (typeof MediaStream !== "undefined" && MediaStream.prototype.addTrack) {
+    const plainAddTrack = MediaStream.prototype.addTrack;
+    MediaStream.prototype.addTrack = function () {
+      const out = plainAddTrack.apply(this, arguments);
+      if (typeof this.__sprigcastWaits === "function") this.__sprigcastWaits();
+      return out;
+    };
+  }
   // A new call on the same element (the guest joins again) sets a new stream: route it as it is set.
   const srcObjectProp = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "srcObject");
   if (srcObjectProp && srcObjectProp.set) {
