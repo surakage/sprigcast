@@ -2,6 +2,8 @@
 
 import os
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QGuiApplication  # noqa: E402
@@ -48,6 +50,18 @@ class Window(QWidget):
 
 def no_reads(monkeypatch):
     monkeypatch.setattr(cs._Reader, "ask", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_cards_left():
+    """A card keeps reading its link while it has one: none may outlive its test (and reach the real service)."""
+    yield
+    for widget in QApplication.allWidgets():
+        if isinstance(widget, cs.GuestLinkCard):
+            widget._timer.stop()
+            widget.reader = None
+            widget.deleteLater()
+    app.processEvents()
 
 
 def test_share_words():
