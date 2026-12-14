@@ -1,0 +1,42 @@
+---
+title: Chat bot commands and timed messages
+group: Using SprigCast
+order: 6
+summary: Make chat commands and timed messages that fill in names, your title, game, viewers and more, on Twitch, YouTube and Kick.
+keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit
+opens: tool:chat-bot
+---
+
+**Tools → Chat Bot** answers chat commands like `!discord` and sends timed messages while you're live, on Twitch, YouTube and Kick.
+
+## Places and replies
+
+Each command and timed message has the Twitch, Kick and YouTube logos. Turn a logo on to use it there. A command answers on the place it was asked on.
+
+Press **Write Replies** (or **Edit** on a timed message) to open the replies pop-up. It has one box for each place that's on, each with that place's character limit and a preview of what viewers there will see. Write each place's message on its own, or press **Copy to Others** to use the same words everywhere. A box left empty sends the first place's words.
+
+## Fill-ins
+
+In the replies pop-up, press **Add a Fill-in** to put one in. When the bot sends the line, each fill-in becomes its value:
+
+- `{user}`: who used the command. `{target}`: the name after the command, else who used it. `{channel} hugged {target}` becomes "suraruisuh hugged Moss".
+- `{args}`: everything typed after the command. `{1}` to `{9}`: one word of it.
+- `{commands}`: the commands viewers can use on that place.
+- `{randomuser}`: someone who chatted in the last 10 minutes.
+- `{random:1-100}`: a random number. `{pick:yes|no|maybe}`: one of the choices, good for an 8-ball.
+- `{count}`: how many times the command was used. `{points}`: the viewer's points.
+- `{uptime}`: how long you've been live. `{time}`: your local time.
+- `{title}`, `{game}`, `{viewers}`: your title, category and viewer count on the place the command came from. YouTube has no category of its own, so it uses your Twitch one, else Kick's.
+- `{targetgame}`: what the name after the command last streamed, on Twitch and Kick. For shout-outs: `Go see {target}, last seen playing {targetgame}!`
+- `{followage}`: how long the viewer has followed you (Twitch only).
+- `{channel}` and `{place}`: your channel name, and Twitch, YouTube or Kick.
+
+The preview under each box shows the reply as if a viewer typed it.
+
+## Character limits
+
+Each place has its own limit: Twitch and Kick 500 characters, YouTube 200. A longer line goes out as up to 4 messages, split between words, a moment apart. Each box's count turns orange past its limit and says how many messages it will be.
+
+## Light
+
+Your title, category and viewers are only read while you're live and only when a reply uses them, at most once a minute. `{targetgame}` and `{followage}` are read only when someone uses that command.

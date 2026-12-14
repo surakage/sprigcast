@@ -15,8 +15,16 @@ Everything lives in one small file, plugins-data/chat-bot.json:
                "items": [{"id": "t1", "text": "Stay hydrated!", "places": ["twitch"], "enabled": true}]},
      "points": {...}}
 
-A reply may use {user} (who asked), {target} (the first word after the command, else who asked), {channel},
-{uptime}, {game} and {count} (how many times the command was used). Commands are made in Tools > Chat Bot only,
+A reply (or a timed message) may use the fill-ins in FILLS: {user} (who asked), {target} (the name after the
+command, else who asked: "{user} hugged {target}"), {args} and {1}..{9} (the words after it), {channel}, {place},
+{uptime}, {count} (times used), {commands} (the commands that place can use), {points}/{pointsname},
+{randomuser} (someone who chatted lately), {random:1-100}, {pick:a|b|c} and {time}; and what each place says:
+{game}, {title}, {viewers} (read at most once a minute while live, only when a reply uses them), {targetgame} (a
+shout-out's last category, Twitch and Kick) and {followage} (Twitch), which ask as the reply goes out. Like StreamElements' ${touser}
+and Streamlabs' $randnum (ideas only). Each place has its own character limit (CHAT_LIMITS): a reply answers on the
+place it was asked on, and a longer one goes out as up to MOST_PARTS messages, split between words (user
+2026-12-13). A command's "replies" (a timed message's "texts") hold each place's own words, {place: text}, written
+in the window's Replies pop-up; a place without its own says "reply" ("text"): words_for(). Commands are made in Tools > Chat Bot only,
 as Streamer.bot's (user 2026-12-08: "streamer should be able to set it up themselves not use a command"): its
 names, where in a line it counts (Location: at the Start, Anywhere, or the Exact line), the whole-chat cooldown
 (GCD) and each viewer's (UCD), who may use it, and whether the bot account or your own account answers.
@@ -41,15 +49,49 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
+from sprigcast.chat import moderation as _moderation
+
 log = logging.getLogger(__name__)
 
 FILE = "chat-bot.json"
 PLACES = ("twitch", "youtube", "kick")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
-REPLY_MAX = 500
+REPLY_MAX = 800  # what a reply or timed message can hold; each place gets it in pieces of its own limit
+# (user 2026-12-13 "each platform as a character limit ... if it passes the character limit it sends it in different
+# messages") Twitch's chat takes 500 characters, YouTube's live chat 200, Kick's 500
+TWITCH_TEXT_MAX = 500
+CHAT_LIMITS = {"twitch": TWITCH_TEXT_MAX, "youtube": _moderation.YOUTUBE_TEXT_MAX, "kick": _moderation.KICK_TEXT_MAX}
+MOST_PARTS = 4  # one reply never floods chat with more lines than this
+PART_GAP_S = 1.2  # between the pieces of one reply, so they arrive in order and inside each place's rate limit
+# The fill-ins as the window lists them (Add a Fill-in): the text to put in, and what it becomes
+FILLS = (
+    ("{user}", "Who used the command"),
+    ("{target}", "The name after the command, else who used it (\"{user} hugged {target}\")"),
+    ("{args}", "Everything typed after the command"),
+    ("{1}", "The first word after the command ({2} the second, up to {9})"),
+    ("{commands}", "The commands viewers can use on that place"),
+    ("{randomuser}", "Someone who chatted in the last 10 minutes"),
+    ("{random:1-100}", "A random number in that range"),
+    ("{pick:yes|no|maybe}", "One of the choices, at random"),
+    ("{count}", "How many times the command was used"),
+    ("{points}", "The viewer's points ({pointsname}: what points are called)"),
+    ("{uptime}", "How long you've been live"),
+    ("{game}", "Your category on that place (YouTube uses Twitch's, else Kick's)"),
+    ("{title}", "Your stream title on that place"),
+    ("{viewers}", "How many are watching on that place"),
+    ("{targetgame}", "What the name after the command last streamed (Twitch, Kick: for shout-outs)"),
+    ("{followage}", "How long the viewer has followed you (Twitch)"),
+    ("{channel}", "Your channel's name on that place"),
+    ("{place}", "Twitch, YouTube or Kick"),
+    ("{time}", "Your local time"),
+)
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+RECENT_S = 600.0  # {randomuser}: who chatted this long ago at most
 TICK_MS = 1000
-GAME_EVERY_S = 300.0  # the Twitch category for {game}: looked up at most this often, and only while live
+INFO_EVERY_S = 60.0  # {game}, {title}, {viewers}: read again at most this often, only while live and in use
+INFO_WORDS = ("{game}", "{title}", "{viewers}")
+SLOW_WORDS = ("{targetgame}", "{followage}")  # asked about someone, so filled on a helper thread as the reply goes
 LOCATIONS = ("start", "anywhere", "exact")  # where the command counts: first word, any word, the whole line
 SEND_AS = ("bot", "main")
 # Store plugins' own commands win over custom ones: (plugin kind, its setting with the word, the word unchanged)
@@ -103,11 +145,25 @@ def _int(value: Any, default: int, low: int, high: int) -> int:
         return default
 
 
+def _own_texts(raw: Any) -> dict[str, str]:
+    """(user 2026-12-13) each place's own words: {place: text}, only places with some."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {p: str(raw[p]).strip()[:REPLY_MAX] for p in PLACES if str(raw.get(p) or "").strip()}
+
+
+def words_for(entry: dict, platform: str, key: str = "reply") -> str:
+    """What a command (key "reply") or timed message (key "text") says on one place: its own words there, else
+    the shared ones."""
+    own = entry.get("replies" if key == "reply" else "texts") or {}
+    return str(own.get(platform) or entry.get(key) or "")
+
+
 def _command(raw: dict) -> dict:
     name = _word(raw.get("name"))
     if not NAME_RE.match(name):
         raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
-    reply = str(raw.get("reply") or "").strip()
+    replies = _own_texts(raw.get("replies"))
+    reply = str(raw.get("reply") or "").strip() or next(iter(replies.values()), "")
     if not reply:
         raise ValueError(f"!{name} needs a reply.")
     aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
@@ -115,7 +171,8 @@ def _command(raw: dict) -> dict:
         if not NAME_RE.match(alias):
             raise ValueError(f"\"{alias}\" can't be another name for !{name}.")
     who = raw.get("who") if raw.get("who") in WHO else "everyone"
-    return {"name": name, "aliases": aliases, "reply": reply[:REPLY_MAX], "places": _places(raw.get("places")),
+    return {"name": name, "aliases": aliases, "reply": reply[:REPLY_MAX], "replies": replies,
+            "places": _places(raw.get("places")),
             "who": who, "cooldown_s": _int(raw.get("cooldown_s"), 30, 0, 3600),
             "viewer_cooldown_s": _int(raw.get("viewer_cooldown_s"), 5, 0, 3600),
             "enabled": bool(raw.get("enabled", True)), "count": _int(raw.get("count"), 0, 0, 10 ** 9),
@@ -145,14 +202,15 @@ def _timed(raw: dict) -> dict:
     base = defaults()["timed"]
     items, seen = [], set()
     for n, item in enumerate(raw.get("items") or []):
-        text = str((item or {}).get("text") or "").strip()[:REPLY_MAX]
+        texts = _own_texts((item or {}).get("texts"))
+        text = (str((item or {}).get("text") or "").strip() or next(iter(texts.values()), ""))[:REPLY_MAX]
         if not text:
             continue
         key = str(item.get("id") or "").strip() or f"t{n + 1}"
         while key in seen:
             key += "x"
         seen.add(key)
-        items.append({"id": key, "text": text, "places": _places(item.get("places")),
+        items.append({"id": key, "text": text, "texts": texts, "places": _places(item.get("places")),
                       "enabled": bool(item.get("enabled", True)),
                       "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else "bot"})
     return {"enabled": bool(raw.get("enabled", base["enabled"])),
@@ -494,7 +552,7 @@ def _bot_send(channel: str, text: str) -> None:
                 broadcaster = str(rows[0]["id"])
             _BROADCASTERS[channel] = broadcaster
         return twitch_auth._post_json("/chat/messages", {"broadcaster_id": broadcaster, "sender_id": tok["user_id"],
-                                                         "message": text[:REPLY_MAX]}, tok["access_token"], cid)
+                                                         "message": text[:CHAT_LIMITS["twitch"]]}, tok["access_token"], cid)
 
     try:
         reply = attempt(tokens)
@@ -526,6 +584,31 @@ def _channel(platform: str) -> str:
         return ""
 
 
+def split_message(text: str, limit: int, most: int = MOST_PARTS) -> list[str]:
+    """text in pieces of at most `limit` characters, split between words (a word longer than a piece is cut), at
+    most `most` pieces: the last one ends where its room does."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        return []
+    limit = max(10, int(limit))
+    parts: list[str] = []
+    while text and len(parts) < most:
+        if len(text) <= limit:
+            parts.append(text)
+            break
+        cut = text.rfind(" ", 0, limit + 1)
+        if cut <= limit // 3:  # one long word (a link): cut it rather than leave a tiny piece
+            cut = limit
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return parts
+
+
+def parts_for(text: str, platform: str) -> list[str]:
+    """The messages a line becomes on a place (the window counts them too)."""
+    return split_message(text, CHAT_LIMITS.get(platform, 500))
+
+
 def _send_now(text: str, places, as_bot: bool = True) -> None:
     from sprigcast.chat import moderation
 
@@ -533,15 +616,19 @@ def _send_now(text: str, places, as_bot: bool = True) -> None:
         channel = _channel(platform)
         if not channel:
             continue
-        try:
-            if platform == "twitch" and as_bot and bot_account():
-                _bot_send(channel, text)
-            elif as_bot and platform in BROWSER_BOTS and bot_account(platform):
-                moderation.say(platform, channel, text, as_bot=True)
-            else:
-                moderation.say(platform, channel, text)
-        except Exception as exc:  # worded for the streamer; never stops the other places
-            log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+        for n, part in enumerate(parts_for(text, platform)):
+            if n:
+                time.sleep(PART_GAP_S)  # (a helper thread)
+            try:
+                if platform == "twitch" and as_bot and bot_account():
+                    _bot_send(channel, part)
+                elif as_bot and platform in BROWSER_BOTS and bot_account(platform):
+                    moderation.say(platform, channel, part, as_bot=True)
+                else:
+                    moderation.say(platform, channel, part)
+            except Exception as exc:  # worded for the streamer; never stops the other places
+                log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+                break
 
 
 def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
@@ -752,8 +839,8 @@ class _Run:
         self.lines = 0  # chat lines since the last timed message
         self.next_at: float | None = None  # when the next timed message is due (None: not live)
         self.bag: list[str] = []  # timed message ids left in this round
-        self.game = ""
-        self.game_at = -1e9
+        self.info: dict[str, dict[str, str]] = {}  # place -> {"game", "title", "viewers"} as last read
+        self.info_at = -1e9
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
         self.earn_at: float | None = None
 
@@ -790,12 +877,98 @@ def _rank_ok(who: str, badges) -> bool:
     return True
 
 
-def fill(reply: str, message, args: list[str], count: int) -> str:
-    from sprigcast import community
+_FILL = re.compile(r"\{([a-z0-9]+)(?::([^{}]*))?\}", re.IGNORECASE)
 
-    target = args[0].lstrip("@") if args else message.user
-    return community.words(reply, user=message.user, target=target, channel=_channel(message.platform) or "",
-                           uptime=uptime(), game=RUN.game, count=count)
+
+def commands_for(platform: str, data: dict | None = None) -> list[str]:
+    """{commands}: what viewers can type on a place: your commands that are on there, the points words, and the
+    plugins' own (A to Z, no doubles)."""
+    data = load() if data is None else data
+    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]}
+    points = data["points"]
+    if points["enabled"] and platform in points["places"]:
+        words |= {points["points_word"], points["top_word"]}
+    try:
+        words |= set(plugin_words())
+    except Exception:  # noqa: BLE001 (no window yet: yours only)
+        pass
+    return sorted(words)
+
+
+def _random_user(platform: str, now_mono: float | None = None) -> str:
+    from sprigcast.chat.feed import FEED
+
+    now_mono = time.monotonic() if now_mono is None else now_mono
+    _, lines = FEED.snapshot()
+    names = sorted({line.message.user for line in lines if getattr(line.message, "platform", "") == platform
+                    and not line.message.notice and not getattr(line.message, "ignored", "")
+                    and now_mono - line.at < RECENT_S and line.message.user})
+    return random.choice(names) if names else ""
+
+
+def _random_number(spec: str) -> str:
+    low, _, high = (spec or "1-100").partition("-")
+    try:
+        a, b = int(low), int(high or low)
+    except ValueError:
+        a, b = 1, 100
+    return str(random.randint(min(a, b), max(a, b)))
+
+
+def fill_words(template: str, platform: str, message=None, args=(), count: int = 0, data: dict | None = None,
+               slow: bool = False) -> str:
+    """template with its fill-ins (FILLS) for a place; one not known stays as typed. message None: a timed message
+    (no one asked: {user} and {target} are left empty). slow: also the ones that ask the web about someone
+    ({targetgame}, {followage}): only on a helper thread (left empty otherwise)."""
+    args = [str(a) for a in args]
+    user = str(getattr(message, "user", "") or "") if message is not None else ""
+    data = load() if data is None else data
+
+    def one(match: re.Match) -> str:
+        key, extra = match.group(1).lower(), match.group(2)
+        if key.isdigit():
+            n = int(key)
+            return args[n - 1] if 1 <= n <= len(args) else ""
+        if key == "user":
+            return user
+        if key in ("target", "touser"):
+            return args[0].lstrip("@") if args else user
+        if key in ("args", "query"):
+            return " ".join(args)
+        if key == "channel":
+            return _channel(platform) or ""
+        if key == "place":
+            return PLACE_NAMES.get(platform, platform.title())
+        if key == "uptime":
+            return uptime()
+        if key in ("game", "title", "viewers"):
+            return _info(platform, key)
+        if key in ("targetgame", "followage"):
+            return _asked(key, platform, message, args) if slow else ""
+        if key == "count":
+            return f"{count:,}"
+        if key == "commands":
+            return ", ".join("!" + w for w in commands_for(platform, data))
+        if key == "points":
+            return f"{points_of(viewer_key(message)):,}" if message is not None else ""
+        if key == "pointsname":
+            return data["points"]["name"]
+        if key == "randomuser":
+            return _random_user(platform)
+        if key == "random":
+            return _random_number(extra or "")
+        if key == "pick":
+            choices = [c.strip() for c in (extra or "").split("|") if c.strip()]
+            return random.choice(choices) if choices else ""
+        if key == "time":
+            return time.strftime("%I:%M %p").lstrip("0")
+        return match.group(0)
+
+    return " ".join(_FILL.sub(one, template).split())
+
+
+def fill(reply: str, message, args: list[str], count: int) -> str:
+    return fill_words(reply, message.platform, message, args, count)
 
 
 def _find(word: str, data: dict) -> dict | None:
@@ -868,9 +1041,22 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
             if kept["name"] == command["name"]:
                 kept["count"] = command["count"] = kept["count"] + 1
         _write()
-    answer = fill(command["reply"], message, args, command["count"])
     log.info("chat bot: !%s answered", command["name"])
-    say(answer, (message.platform,), as_bot=command["send_as"] == "bot")
+    as_bot = command["send_as"] == "bot"
+    reply = words_for(command, message.platform)  # each place its own words (user 2026-12-13)
+    if any(word in reply.lower() for word in SLOW_WORDS):
+        from sprigcast.core import workers
+
+        def later(reply=reply, count=command["count"]):
+            said = fill_words(reply, message.platform, message, args, count, slow=True)
+            said = str(said or "").strip()[:REPLY_MAX]
+            if said:
+                _send_now(said, (message.platform,), as_bot)
+
+        workers.run(later, name="chat-bot")
+        return fill(reply, message, args, command["count"])
+    answer = fill(reply, message, args, command["count"])
+    say(answer, (message.platform,), as_bot=as_bot)
     return answer
 
 
@@ -906,30 +1092,145 @@ def timed(now: float | None = None) -> str:
     if item is None:
         return ""
     log.info("chat bot: timed message sent")
-    say(item["text"], item["places"], as_bot=item.get("send_as", "bot") == "bot")
-    return item["text"]
+    said = ""
+    for platform in item["places"]:  # each place its own fill-ins ({commands}, {channel}) and its own limit
+        said = fill_words(words_for(item, platform, "text"), platform, data=data)
+        say(said, (platform,), as_bot=item.get("send_as", "bot") == "bot")
+    return said
 
 
-def _game_lookup() -> None:
+def _info(platform: str, key: str) -> str:
+    """{game}, {title}, {viewers} on a place, as last read (never waits on the web). YouTube has no game of its own:
+    the one you set on Twitch, else on Kick."""
+    value = (RUN.info.get(platform) or {}).get(key, "")
+    if not value and key == "game" and platform == "youtube":
+        value = (RUN.info.get("twitch") or {}).get("game") or (RUN.info.get("kick") or {}).get("game") or ""
+    return value
+
+
+def _youtube_now(video: str) -> dict[str, str]:
+    """The live YouTube video chat reads: its title and how many watch (1 unit of YouTube's daily quota)."""
+    from sprigcast.output import stream_details as sd
+
+    def call(token: str) -> dict[str, str]:
+        items = sd._yt(token, "GET", f"videos?part=snippet,liveStreamingDetails&id={video}").get("items") or []
+        item = items[0] if items else {}
+        watching = (item.get("liveStreamingDetails") or {}).get("concurrentViewers")
+        return {"title": str((item.get("snippet") or {}).get("title") or ""),
+                "viewers": f"{int(watching):,}" if str(watching or "").isdigit() else ""}
+
+    return sd._with_token("youtube", call)
+
+
+def _info_lookup(platforms: tuple[str, ...], video: str) -> None:
+    """On a helper thread: each place's game, title and viewers, read the way the rest of SprigCast reads them
+    (the category every plugin shares; Control API's viewer counts)."""
     from sprigcast import channel_info
+    from sprigcast.output import viewer_counts
 
-    try:
-        RUN.game = channel_info.category("twitch").name  # shared with Cover Art and Playing Now
-    except Exception as exc:
-        log.info("chat bot: no category for {game} (%s)", exc)
+    for platform in platforms:
+        got: dict[str, str] = {}
+        try:
+            if platform in ("twitch", "kick"):
+                found = channel_info.category(platform)  # shared with Cover Art and Playing Now
+                got = {"game": found.name, "title": found.title}
+                watching = (viewer_counts._twitch if platform == "twitch" else viewer_counts._kick)()
+                got["viewers"] = f"{watching:,}" if watching is not None else ""
+            elif platform == "youtube" and video:
+                got = _youtube_now(video)
+        except Exception as exc:  # noqa: BLE001 (signed out, offline: the last answer stays)
+            log.info("chat bot: no %s details for fill-ins (%s)", platform, exc)
+            continue
+        RUN.info[platform] = {**(RUN.info.get(platform) or {}), **{k: v for k, v in got.items() if v}}
 
 
-def _wants_game(now: float) -> None:
-    if _live_since() is None or now - RUN.game_at < GAME_EVERY_S:
+def _uses(data: dict, words) -> bool:
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] for p in PLACES]
+    return any(word in text.lower() for text in texts for word in words)
+
+
+def _wants_info(now: float) -> None:
+    if _live_since() is None or now - RUN.info_at < INFO_EVERY_S:
         return
-    if not any("{game}" in c["reply"] for c in load()["commands"]):
+    RUN.info_at = now
+    data = load()
+    if not data["enabled"] or not _uses(data, INFO_WORDS):
+        return
+    platforms = tuple(p for p in PLACES if _channel(p))
+    if not platforms:
         return
     from sprigcast.core import workers
+
+    video = _channel("youtube") if "youtube" in platforms else ""
+    workers.run(_info_lookup, platforms, video, name="chat-bot")
+
+
+def _target_game(platform: str, name: str) -> str:
+    """What `name` last streamed on Twitch or Kick ("" when unknown or on YouTube)."""
+    from urllib.parse import quote
+
+    name = name.lstrip("@").strip()
+    if not name or platform not in ("twitch", "kick"):
+        return ""
+    if platform == "twitch":
+        from sprigcast.output import twitch_auth
+
+        users = twitch_auth.helix_get(lambda _uid: f"/users?login={quote(name.lower())}").get("data") or []
+        if not users:
+            return ""
+        uid = str(users[0].get("id") or "")
+        rows = twitch_auth.helix_get(lambda _uid: f"/channels?broadcaster_id={uid}").get("data") or []
+        return str((rows[0] if rows else {}).get("game_name") or "")
+    from sprigcast.output import stream_details as sd
+
+    def call(token: str) -> str:
+        rows = sd._call("GET", f"{sd.KICK_API}/channels?slug={quote(name.lower())}", token, who="Kick").get("data")
+        row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+        category = row.get("category") if isinstance(row.get("category"), dict) else {}
+        return str(category.get("name") or "")
+
+    return sd._with_token("kick", call)
+
+
+def _since(stamp: str) -> str:
+    """'2024-03-05T18:00:00Z' -> '1 year, 2 months' (or days for under a month)."""
+    import datetime as dt
+
+    start = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    days = max(0, (dt.datetime.now(dt.timezone.utc) - start).days)
+    years, months = days // 365, days % 365 // 30
+    if not years and not months:
+        return f"{days} day{'s' if days != 1 else ''}"
+    parts = [f"{years} year{'s' if years != 1 else ''}"] if years else []
+    if months:
+        parts.append(f"{months} month{'s' if months != 1 else ''}")
+    return ", ".join(parts)
+
+
+def _follow_age(platform: str, message) -> str:
+    """How long the viewer has followed you (Twitch only: Kick and YouTube don't say). 'not following yet' when
+    Twitch says they aren't."""
+    viewer = str(getattr(message, "user_id", "") or "")
+    if platform != "twitch" or not viewer.isdigit():
+        return ""
     from sprigcast.output import twitch_auth
 
-    RUN.game_at = now
-    if twitch_auth.connected_account():
-        workers.run(_game_lookup, name="chat-bot")
+    rows = twitch_auth.helix_get(lambda uid: f"/channels/followers?broadcaster_id={uid}&user_id={viewer}",
+                                 scope="moderator:read:followers").get("data") or []
+    stamp = str((rows[0] if rows else {}).get("followed_at") or "")
+    return _since(stamp) if stamp else "not following yet"
+
+
+def _asked(key: str, platform: str, message, args) -> str:
+    """{targetgame} and {followage}: they ask the web, so only from a helper thread. "" when it can't tell."""
+    try:
+        if key == "targetgame":
+            return _target_game(platform, str(args[0]) if args else "")
+        return _follow_age(platform, message)
+    except Exception as exc:  # noqa: BLE001 (signed out, a name that isn't there, offline)
+        log.info("chat bot: {%s} couldn't be read (%s)", key, exc)
+        return ""
 
 
 def _chatted(message, now: float) -> None:
@@ -970,7 +1271,7 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
-    _wants_game(now)
+    _wants_info(now)
     timed(now)
     _earn(now)
 
@@ -1035,5 +1336,6 @@ def test_command(name: str, user: str = "Moplet") -> str:
     command = _find(_word(name), data)
     if command is None:
         raise ValueError(f"There's no !{_word(name)}.")
-    return fill(command["reply"], ChatMessage(platform=command["places"][0], user=user, text=f"!{name}"), [],
+    place = command["places"][0]
+    return fill(words_for(command, place), ChatMessage(platform=place, user=user, text=f"!{name}"), [],
                 command["count"] + 1)

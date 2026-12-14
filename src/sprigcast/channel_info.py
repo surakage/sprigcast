@@ -1,4 +1,4 @@
-"""Your channel's category (game), read once for everything that shows it.
+"""Your channel's category (game) and title, read once for everything that shows them.
 
 Cover Art, Playing Now and the chat bot's {game} each asked Twitch (or Kick) for the same category every minute.
 They ask here now: one read per platform per minute at most, whoever asks first, and the others take that answer.
@@ -20,6 +20,7 @@ class Category:
     key: str = ""  # "twitch-509658" / "kick-15": the same category reads the same key
     name: str = ""
     art_url: str = ""  # Twitch: {width} and {height} still in it; Kick: the thumbnail as it is
+    title: str = ""  # the stream title on that channel (the chat bot's {title}), read in the same call
 
 
 def _twitch(last: Category) -> Category:
@@ -28,13 +29,14 @@ def _twitch(last: Category) -> Category:
     rows = twitch_auth.helix_get(lambda uid: f"/channels?broadcaster_id={uid}").get("data") or []
     row = rows[0] if rows else {}
     game, name = str(row.get("game_id") or ""), str(row.get("game_name") or "")
+    title = str(row.get("title") or "")
     if not game.isdigit() or game == "0":
-        return Category(name=name)
+        return Category(name=name, title=title)
     key = f"twitch-{game}"
     if key == last.key and last.art_url:
-        return Category(key, name, last.art_url)  # same category: its art address hasn't changed
+        return Category(key, name, last.art_url, title)  # same category: its art address hasn't changed
     games = twitch_auth.helix_get(lambda uid: f"/games?id={game}").get("data") or []
-    return Category(key, name, str((games[0] if games else {}).get("box_art_url") or ""))
+    return Category(key, name, str((games[0] if games else {}).get("box_art_url") or ""), title)
 
 
 def _kick(last: Category) -> Category:
@@ -45,9 +47,10 @@ def _kick(last: Category) -> Category:
         row = rows[0] if rows and isinstance(rows[0], dict) else {}
         category = row.get("category") if isinstance(row.get("category"), dict) else {}
         name, cid = str(category.get("name") or ""), str(category.get("id") or "")
+        title = str(row.get("stream_title") or "")
         if not name or not cid.isdigit():
-            return Category()  # an id with no name is Kick's offline placeholder
-        return Category(f"kick-{cid}", name, str(category.get("thumbnail") or ""))
+            return Category(title=title)  # an id with no name is Kick's offline placeholder
+        return Category(f"kick-{cid}", name, str(category.get("thumbnail") or ""), title)
 
     return sd._with_token("kick", call)
 

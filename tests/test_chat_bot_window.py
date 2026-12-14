@@ -37,7 +37,7 @@ def window(monkeypatch):
 def test_it_opens_on_commands_with_the_first_one_picked(window):
     assert window.pages.currentIndex() == 1
     assert window.picked == "lurk" and window.name.text() == "lurk"
-    assert window.reply_count.text() == f"17 / {chat_bot.REPLY_MAX}"
+    assert window.shared == "{user} is lurking" and window.write_button.text() == "Edit Replies"
     assert not window.cost_row.isVisible() and window.cost_row.isHidden()  # points are off by default
 
 
@@ -46,22 +46,21 @@ def test_add_a_command_test_it_and_apply(window):
     assert window.edit_title.text() == "New Command" and window.delete_button.isHidden()
     window.name.setText("!Discord")
     window.aliases.setText("dc, !invite")
-    window.reply.setPlainText("Join us, {user}!")
     window.places.chips["kick"].setChecked(True)
+    window.shared, window.own = "Join us, {user}!", {"kick": "Kick crew, {user}!"}
     window.who.setCurrentIndex(window.who.findData("subscribers"))
-    window._test_command()
-    assert window.test_out.toPlainText() == "Join us, Moplet!"
     window._apply_command()
     saved = {c["name"]: c for c in chat_bot.load()["commands"]}
     assert saved["discord"]["aliases"] == ["dc", "invite"]
     assert saved["discord"]["places"] == ["twitch", "kick"] and saved["discord"]["who"] == "subscribers"
+    assert saved["discord"]["reply"] == "Join us, {user}!" and saved["discord"]["replies"] == {"kick": "Kick crew, {user}!"}
     assert window.picked == "discord" and set(window.rows) == {"discord", "lurk"}
 
 
 def test_a_clash_with_a_plugin_is_said_under_the_editor(window):
     window.pick("")
     window.name.setText("catch")
-    window.reply.setPlainText("hi")
+    window.shared = "hi"
     window._apply_command()
     assert "Critter Catch" in window.problem.text() and not window.problem.isHidden()
     assert [c["name"] for c in chat_bot.load()["commands"]] == ["lurk"]
@@ -223,3 +222,24 @@ def test_plugins_that_skip_ignored_accounts_link_to_the_list():
 
     assert uses_ignore_list(ChatWalkersSource)
     assert not uses_ignore_list(CountdownSource)
+
+
+def test_the_replies_pop_up_has_a_box_per_place_with_its_limit():
+    """(user 2026-12-13) "a pop up that shows each platform with its character limit, and fill them in
+    separately"."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.chat_bot_window import RepliesDialog, split_texts
+
+    QApplication.instance() or QApplication([])
+    pop = RepliesDialog(None, {"twitch": "Hi {target}"}, ["twitch", "youtube"], "hug")
+    assert list(pop.boxes) == ["twitch", "youtube"]
+    assert pop.counts["twitch"].text() == "11 / 500" and pop.counts["youtube"].text() == "11 / 200"
+    assert pop.previews["youtube"].text() == "Hi Fern"  # empty box: the first place's words, filled
+    pop.boxes["youtube"].setPlainText("word " * 60)
+    assert pop.counts["youtube"].text().endswith("2 messages") and pop.previews["youtube"].text().startswith("1. ")
+    shared, own = split_texts(pop.texts(), ["twitch", "youtube"])
+    assert shared == "Hi {target}" and own == {"youtube": ("word " * 60).strip()}
+    pop.copy_from("twitch")
+    assert split_texts(pop.texts(), ["twitch", "youtube"]) == ("Hi {target}", {})
+    pop.deleteLater()

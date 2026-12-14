@@ -150,7 +150,7 @@ def test_timed_messages_only_while_live_after_their_wait_and_enough_chat(sent, m
     assert chat_bot.timed(602.0) == ""  # due, but chat has been quiet
     chat_bot.RUN.lines = 2
     assert chat_bot.timed(603.0) == "Drink water"
-    assert sent[-1] == ("Drink water", ("twitch", "kick"))
+    assert sent[-2:] == [("Drink water", ("twitch",)), ("Drink water", ("kick",))]  # each place its own fill-ins and limit
     chat_bot.RUN.lines = 5
     assert chat_bot.timed(900.0) == ""
     assert chat_bot.timed(1204.0) == "Follow!"
@@ -280,3 +280,101 @@ def test_a_bot_line_on_kick_uses_the_bot_sign_in(monkeypatch):
     moderation.say("kick", "me", "hello", as_bot=True)
     moderation.say("kick", "me", "hello")
     assert used == [("allowed", "kick-bot"), ("token", "kick-bot"), ("allowed", "kick"), ("token", "kick")]
+
+
+def test_each_place_has_its_limit_and_a_long_line_goes_out_in_pieces(monkeypatch):
+    """(user 2026-12-13) "each platform as a character limit ... if it passes the character limit it sends it in
+    different messages": YouTube 200, Twitch and Kick 500, split between words, at most MOST_PARTS pieces."""
+    from sprigcast.chat import moderation
+
+    long = " ".join(f"word{n}" for n in range(70))  # 409 characters
+    assert len(chat_bot.parts_for(long, "twitch")) == 1
+    pieces = chat_bot.parts_for(long, "youtube")
+    assert len(pieces) == 3 and all(len(p) <= 200 for p in pieces) and " ".join(pieces) == long
+    assert len(chat_bot.split_message("x" * 5000, 200)) == chat_bot.MOST_PARTS  # never floods chat
+    said, slept = [], []
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "mine")
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": None)
+    monkeypatch.setattr(chat_bot.time, "sleep", slept.append)
+    monkeypatch.setattr(moderation, "say", lambda platform, channel, text, as_bot=False: said.append((platform, text)))
+    chat_bot._send_now(long, ("youtube", "kick"))
+    assert [p for p, _ in said] == ["youtube"] * 3 + ["kick"] and len(slept) == 2
+
+
+def test_fill_ins_for_targets_commands_and_chance(sent, monkeypatch):
+    """(user 2026-12-13) "it can pull usernames like something like suraruisuh hugged <name>, along with a variable
+    to show available commands"."""
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "suraruisuh")
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {"catch": "Critter Catch"})
+    setup([{"name": "hug", "reply": "{channel} hugged {target}"},
+           {"name": "help", "reply": "Try {commands} on {place}"},
+           {"name": "roll", "reply": "{user} rolled {random:1-6}, {pick:heads|tails}: {args} / {2}"},
+           {"name": "kickonly", "reply": "hi", "places": ["kick"]}])
+    assert chat_bot.heard(msg("!hug @Moss"), now=100.0, taken={}) == "suraruisuh hugged Moss"
+    assert chat_bot.heard(msg("!help"), now=200.0, taken={}) == "Try !catch, !help, !hug, !roll on Twitch"
+    answer = chat_bot.heard(msg("!roll big dice"), now=300.0, taken={})
+    rolled = answer.split("rolled ")[1].split(",")[0]
+    assert answer.startswith("Fern rolled ") and rolled in "123456" and answer.endswith(": big dice / dice")
+    assert ("heads" in answer) != ("tails" in answer)
+    assert chat_bot.fill_words("{unknown} stays {user}", "twitch") == "{unknown} stays"  # timed: no one asked
+
+
+def test_place_details_come_from_the_place_asked_on(sent, monkeypatch):
+    """(user 2026-12-13) "stuff like uptime and other suggestions from the command list that might need variables
+    to pull the data ... from twitch kick, and youtube": {game}, {title}, {viewers} per place, never waiting."""
+    from sprigcast import channel_info
+    from sprigcast.output import viewer_counts
+
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "chan")
+    monkeypatch.setattr(channel_info, "category", lambda where: channel_info.Category(
+        f"{where}-1", "Minecraft" if where == "twitch" else "Just Chatting", "", f"{where} title"))
+    monkeypatch.setattr(viewer_counts, "_twitch", lambda: 1234)
+    monkeypatch.setattr(viewer_counts, "_kick", lambda: None)  # Kick doesn't see it live yet
+    monkeypatch.setattr(chat_bot, "_youtube_now", lambda video: {"title": "YT title", "viewers": "56"})
+    chat_bot._info_lookup(("twitch", "kick", "youtube"), "vid")
+    setup([{"name": "info", "reply": "{title} | {game} | {viewers}", "places": ["twitch", "youtube", "kick"]}])
+    assert chat_bot.heard(msg("!info"), now=100.0, taken={}) == "twitch title | Minecraft | 1,234"
+    assert chat_bot.heard(msg("!info", platform="kick"), now=200.0, taken={}) == "kick title | Just Chatting |"
+    # YouTube has no game of its own: Twitch's
+    assert chat_bot.heard(msg("!info", platform="youtube"), now=300.0, taken={}) == "YT title | Minecraft | 56"
+
+
+def test_place_details_are_read_only_while_live_and_in_use(monkeypatch):
+    from sprigcast.core import workers
+
+    ran = []
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": ran.append(a))
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "chan" if platform != "kick" else "")
+    live = [None]
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: live[0])
+    setup([{"name": "hi", "reply": "hello {user}"}])
+    chat_bot._wants_info(100.0)
+    live[0] = 1.0
+    chat_bot._wants_info(200.0)
+    assert ran == []  # nothing uses them
+    setup([{"name": "so", "reply": "Playing {GAME}"}])
+    chat_bot.RUN.info_at = -1e9
+    chat_bot._wants_info(300.0)
+    chat_bot._wants_info(310.0)  # read at most once a minute
+    assert ran == [(("twitch", "youtube"), "chan")]
+
+
+def test_shout_out_and_follow_age_are_asked_off_the_window_thread(monkeypatch):
+    from sprigcast.core import workers
+
+    later, out = [], []
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append((text, places)))
+    monkeypatch.setattr(chat_bot, "_target_game", lambda platform, name: "Celeste" if name == "@Moss" else "")
+    monkeypatch.setattr(chat_bot, "_follow_age", lambda platform, message: "2 years, 3 months")
+    setup([{"name": "so", "reply": "Go see {target}, last seen playing {targetgame}!"},
+           {"name": "followage", "reply": "{user} has followed for {followage}"}])
+    assert chat_bot.heard(msg("!so @Moss"), now=100.0, taken={}) == "Go see Moss, last seen playing !"
+    assert out == []  # nothing waited on the web here
+    for fn, args in later:
+        fn(*args)
+    assert out == [("Go see Moss, last seen playing Celeste!", ("twitch",))]
+    chat_bot.heard(msg("!followage"), now=200.0, taken={})
+    later[-1][0]()
+    assert out[-1] == ("Fern has followed for 2 years, 3 months", ("twitch",))
+    assert chat_bot._since("2020-01-01T00:00:00Z").endswith(("year", "years", "month", "months"))

@@ -61,6 +61,9 @@ WINDOWS = {
     "phone-chat": "w.open_phone_chat()",
     "chat-bot": "w.open_chat_bot()",
     "chat-bot-automod": "w.open_chat_bot('automod')",
+    "chat-bot-replies": ("__import__('sprigcast.app.chat_bot_window', fromlist=['x']).RepliesDialog(w, "
+                         "{'twitch': 'Go show {target} some love! They were last seen playing {targetgame}. ' * 4}, "
+                         "['twitch', 'kick', 'youtube'], 'so').exec()"),
     "audio-split": "w.open_audio_split()",
     "loudness": "w.open_loudness()",
     "optimize": "w.open_optimizer()",
