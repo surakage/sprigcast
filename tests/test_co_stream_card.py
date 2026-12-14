@@ -54,13 +54,13 @@ def no_reads(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_cards_left():
-    """A card keeps reading its link while it has one: none may outlive its test (and reach the real service)."""
+    """A card keeps reading its link while it has one: none may go on after its test (and reach the real service).
+    Stopped, not deleted: deleting a card here, under its test window, crashed a later test's clean-up (CI 2026-12-14)."""
     yield
     for widget in QApplication.allWidgets():
         if isinstance(widget, cs.GuestLinkCard):
             widget._timer.stop()
             widget.reader = None
-            widget.deleteLater()
     app.processEvents()
 
 

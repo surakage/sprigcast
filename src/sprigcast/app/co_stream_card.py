@@ -155,7 +155,10 @@ class GuestLinkCard(CardDialog):
         self.qr.hide()
         send.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignHCenter)
         self._qr_text = ""
-        self._qr_in = _Code(self)
+        # The worker-side helpers have no parent, as in the phone pop-up (phone_camera._Grabbed): a thread may still
+        # be using one when the card goes, and a helper deleted with the card under a running thread crashed the app
+        # (CI, 2026-12-14). Their queued signals reach the card's own methods, which Qt drops once the card is gone.
+        self._qr_in = _Code()
         self._qr_in.done.connect(self._qr_ready, Qt.ConnectionType.QueuedConnection)
 
         yours = self.section("Your Guest")
@@ -198,7 +201,7 @@ class GuestLinkCard(CardDialog):
         self.place_note = pop_look.text("", pop_look.NOTE)
         self.place_note.hide()
         yours.addWidget(self.place_note)
-        self._doer = _Doer(self)
+        self._doer = _Doer()
         self._doer.done.connect(self._answered, Qt.ConnectionType.QueuedConnection)
 
         co = self.section("Co-Stream")
@@ -251,9 +254,8 @@ class GuestLinkCard(CardDialog):
         if on:
             from sprigcast.app import guest
 
-            reader = self.reader = _Reader(self.session, self)
-            # (a read still on its way when the link ended or a new one was made belongs to no link now)
-            reader.read.connect(lambda state, r=reader: self._show_state(state) if r is self.reader else None)
+            reader = self.reader = _Reader(self.session)
+            reader.read.connect(self._reader_said, Qt.ConnectionType.QueuedConnection)
             self.quiet = guest.Quiet(self.clock())
             self.last_state = ""
             self._show_state({"state": "waiting", "words": guest.words("waiting")})
@@ -285,6 +287,11 @@ class GuestLinkCard(CardDialog):
             except RuntimeError:  # the card closed meanwhile
                 pass
         workers.run(work, name="guest link QR code")
+
+    def _reader_said(self, state: dict) -> None:
+        # (a read still on its way when the link ended or a new one was made belongs to no link now)
+        if self.reader is not None and self.sender() is self.reader:
+            self._show_state(state)
 
     def _qr_ready(self, text: str, modules: list) -> None:
         if text != self._qr_text:
