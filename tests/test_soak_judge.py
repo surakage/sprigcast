@@ -160,3 +160,19 @@ def test_a_stuck_app_shows_what_each_thread_was_doing(tmp_path, monkeypatch, cap
     assert "everything waited 2986 ms" in said and "INFO fine" not in said
     assert "stuck_on_the_window_thread" in said
     assert "stuck_on_the_window_thread" in (tmp_path / "crash.log").read_text(encoding="utf-8")
+
+
+def test_a_signed_mac_app_is_still_measured(monkeypatch):
+    """Mac arm, build 11: unique memory needs task_for_pid, which a hardened-runtime app refuses, and every reading
+    came back 0 because the whole process was skipped. Resident memory stands in."""
+    import os
+
+    import psutil
+
+    def refused(self):
+        raise psutil.AccessDenied(self.pid)
+
+    monkeypatch.setattr(psutil.Process, "memory_full_info", refused)
+    monkeypatch.setattr(psutil.Process, "num_fds", refused, raising=False)
+    got = soak.Meter(os.getpid()).read()
+    assert got["all"]["procs"] >= 1 and got["all"]["memory_mb"] > 0 and got["all"]["threads"] >= 1

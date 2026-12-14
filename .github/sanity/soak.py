@@ -366,12 +366,20 @@ class Meter:
             try:
                 with p.oneshot():
                     role = "main" if p.pid == self.main.pid else role_of(p.name(), p.cmdline()[1:])
-                    mem = p.memory_full_info()
+                    try:
+                        mem = p.memory_full_info()
+                    except self.psutil.AccessDenied:
+                        # macOS: a signed app with the hardened runtime refuses task_for_pid, which unique memory
+                        # needs, and every reading of it came back empty (Mac arm, build 11). Resident memory then.
+                        mem = p.memory_info()
                     r = roles.setdefault(role, {"memory_mb": 0.0, "cpu": 0.0, "threads": 0, "handles": 0, "procs": 0})
                     r["memory_mb"] += getattr(mem, "uss", mem.rss) / 2**20
                     r["cpu"] += p.cpu_percent(None)
                     r["threads"] += p.num_threads()
-                    r["handles"] += p.num_handles() if hasattr(p, "num_handles") else p.num_fds()
+                    try:
+                        r["handles"] += p.num_handles() if hasattr(p, "num_handles") else p.num_fds()
+                    except self.psutil.AccessDenied:
+                        pass
                     r["procs"] += 1
             except (self.psutil.Error, OSError):
                 continue
