@@ -9,13 +9,15 @@ opens: tool:chat-bot
 
 **Tools → Chat Bot** answers chat commands like `!discord` and sends timed messages while you're live, on Twitch, YouTube and Kick.
 
-## Places
+## Places and replies
 
 Each command and timed message has the Twitch, Kick and YouTube logos. Turn a logo on to use it there. A command answers on the place it was asked on.
 
+Press **Write Replies** (or **Edit** on a timed message) to open the replies pop-up. It has one box for each place that's on, each with that place's character limit and a preview of what viewers there will see. Write each place's message on its own, or press **Copy to Others** to use the same words everywhere. A box left empty sends the first place's words.
+
 ## Fill-ins
 
-Press **Add a Fill-in** (or **{ }** on a timed message) to put one in. When the bot sends the line, each fill-in becomes its value:
+In the replies pop-up, press **Add a Fill-in** to put one in. When the bot sends the line, each fill-in becomes its value:
 
 - `{user}`: who used the command. `{target}`: the name after the command, else who used it. `{channel} hugged {target}` becomes "suraruisuh hugged Moss".
 - `{args}`: everything typed after the command. `{1}` to `{9}`: one word of it.
@@ -29,11 +31,11 @@ Press **Add a Fill-in** (or **{ }** on a timed message) to put one in. When the 
 - `{followage}`: how long the viewer has followed you (Twitch only).
 - `{channel}` and `{place}`: your channel name, and Twitch, YouTube or Kick.
 
-**Test** shows the reply as if a viewer typed it.
+The preview under each box shows the reply as if a viewer typed it.
 
 ## Character limits
 
-Each place has its own limit: Twitch and Kick 500 characters, YouTube 200. A longer line goes out as up to 4 messages, split between words, a moment apart. Under the reply, the window tells you when a line will be split and where.
+Each place has its own limit: Twitch and Kick 500 characters, YouTube 200. A longer line goes out as up to 4 messages, split between words, a moment apart. Each box's count turns orange past its limit and says how many messages it will be.
 
 ## Light
 

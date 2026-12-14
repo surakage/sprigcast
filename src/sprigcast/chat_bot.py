@@ -23,7 +23,8 @@ command, else who asked: "{user} hugged {target}"), {args} and {1}..{9} (the wor
 shout-out's last category, Twitch and Kick) and {followage} (Twitch), which ask as the reply goes out. Like StreamElements' ${touser}
 and Streamlabs' $randnum (ideas only). Each place has its own character limit (CHAT_LIMITS): a reply answers on the
 place it was asked on, and a longer one goes out as up to MOST_PARTS messages, split between words (user
-2026-12-13). Commands are made in Tools > Chat Bot only,
+2026-12-13). A command's "replies" (a timed message's "texts") hold each place's own words, {place: text}, written
+in the window's Replies pop-up; a place without its own says "reply" ("text"): words_for(). Commands are made in Tools > Chat Bot only,
 as Streamer.bot's (user 2026-12-08: "streamer should be able to set it up themselves not use a command"): its
 names, where in a line it counts (Location: at the Start, Anywhere, or the Exact line), the whole-chat cooldown
 (GCD) and each viewer's (UCD), who may use it, and whether the bot account or your own account answers.
@@ -144,11 +145,25 @@ def _int(value: Any, default: int, low: int, high: int) -> int:
         return default
 
 
+def _own_texts(raw: Any) -> dict[str, str]:
+    """(user 2026-12-13) each place's own words: {place: text}, only places with some."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {p: str(raw[p]).strip()[:REPLY_MAX] for p in PLACES if str(raw.get(p) or "").strip()}
+
+
+def words_for(entry: dict, platform: str, key: str = "reply") -> str:
+    """What a command (key "reply") or timed message (key "text") says on one place: its own words there, else
+    the shared ones."""
+    own = entry.get("replies" if key == "reply" else "texts") or {}
+    return str(own.get(platform) or entry.get(key) or "")
+
+
 def _command(raw: dict) -> dict:
     name = _word(raw.get("name"))
     if not NAME_RE.match(name):
         raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
-    reply = str(raw.get("reply") or "").strip()
+    replies = _own_texts(raw.get("replies"))
+    reply = str(raw.get("reply") or "").strip() or next(iter(replies.values()), "")
     if not reply:
         raise ValueError(f"!{name} needs a reply.")
     aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
@@ -156,7 +171,8 @@ def _command(raw: dict) -> dict:
         if not NAME_RE.match(alias):
             raise ValueError(f"\"{alias}\" can't be another name for !{name}.")
     who = raw.get("who") if raw.get("who") in WHO else "everyone"
-    return {"name": name, "aliases": aliases, "reply": reply[:REPLY_MAX], "places": _places(raw.get("places")),
+    return {"name": name, "aliases": aliases, "reply": reply[:REPLY_MAX], "replies": replies,
+            "places": _places(raw.get("places")),
             "who": who, "cooldown_s": _int(raw.get("cooldown_s"), 30, 0, 3600),
             "viewer_cooldown_s": _int(raw.get("viewer_cooldown_s"), 5, 0, 3600),
             "enabled": bool(raw.get("enabled", True)), "count": _int(raw.get("count"), 0, 0, 10 ** 9),
@@ -186,14 +202,15 @@ def _timed(raw: dict) -> dict:
     base = defaults()["timed"]
     items, seen = [], set()
     for n, item in enumerate(raw.get("items") or []):
-        text = str((item or {}).get("text") or "").strip()[:REPLY_MAX]
+        texts = _own_texts((item or {}).get("texts"))
+        text = (str((item or {}).get("text") or "").strip() or next(iter(texts.values()), ""))[:REPLY_MAX]
         if not text:
             continue
         key = str(item.get("id") or "").strip() or f"t{n + 1}"
         while key in seen:
             key += "x"
         seen.add(key)
-        items.append({"id": key, "text": text, "places": _places(item.get("places")),
+        items.append({"id": key, "text": text, "texts": texts, "places": _places(item.get("places")),
                       "enabled": bool(item.get("enabled", True)),
                       "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else "bot"})
     return {"enabled": bool(raw.get("enabled", base["enabled"])),
@@ -1026,18 +1043,19 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
         _write()
     log.info("chat bot: !%s answered", command["name"])
     as_bot = command["send_as"] == "bot"
-    if any(word in command["reply"].lower() for word in SLOW_WORDS):
+    reply = words_for(command, message.platform)  # each place its own words (user 2026-12-13)
+    if any(word in reply.lower() for word in SLOW_WORDS):
         from sprigcast.core import workers
 
-        def later(reply=command["reply"], count=command["count"]):
+        def later(reply=reply, count=command["count"]):
             said = fill_words(reply, message.platform, message, args, count, slow=True)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
                 _send_now(said, (message.platform,), as_bot)
 
         workers.run(later, name="chat-bot")
-        return fill(command["reply"], message, args, command["count"])
-    answer = fill(command["reply"], message, args, command["count"])
+        return fill(reply, message, args, command["count"])
+    answer = fill(reply, message, args, command["count"])
     say(answer, (message.platform,), as_bot=as_bot)
     return answer
 
@@ -1076,7 +1094,7 @@ def timed(now: float | None = None) -> str:
     log.info("chat bot: timed message sent")
     said = ""
     for platform in item["places"]:  # each place its own fill-ins ({commands}, {channel}) and its own limit
-        said = fill_words(item["text"], platform, data=data)
+        said = fill_words(words_for(item, platform, "text"), platform, data=data)
         say(said, (platform,), as_bot=item.get("send_as", "bot") == "bot")
     return said
 
@@ -1127,7 +1145,8 @@ def _info_lookup(platforms: tuple[str, ...], video: str) -> None:
 
 
 def _uses(data: dict, words) -> bool:
-    texts = [c["reply"] for c in data["commands"] if c["enabled"]] + [t["text"] for t in data["timed"]["items"]]
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] for p in PLACES]
     return any(word in text.lower() for text in texts for word in words)
 
 
@@ -1317,5 +1336,6 @@ def test_command(name: str, user: str = "Moplet") -> str:
     command = _find(_word(name), data)
     if command is None:
         raise ValueError(f"There's no !{_word(name)}.")
-    return fill(command["reply"], ChatMessage(platform=command["places"][0], user=user, text=f"!{name}"), [],
+    place = command["places"][0]
+    return fill(words_for(command, place), ChatMessage(platform=place, user=user, text=f"!{name}"), [],
                 command["count"] + 1)

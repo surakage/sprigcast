@@ -70,13 +70,6 @@ def _widths(parent: QWidget | None) -> tuple[int, int]:
 NOTE_CSS = "background: transparent; font-weight: 700;"
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
-# Test (layout sheet 176): violet, apart from Apply's sky blue beside it and Delete's red
-TEST_COLORS = (
-    "QPushButton:enabled { background: " + theme.pearl_fill(theme.mix("#c9a6ff", "#9a6ce8", 0.5), 0.45) + ";"
-    " color: #1d0b36; border: 1px solid #6f45b8; }"
-    "QPushButton:enabled:hover { background: " + theme.pearl_fill(theme.mix("#d4b6ff", "#a67af0", 0.5), 0.5) + ";"
-    " border-color: #6f45b8; }"
-    "QPushButton:enabled:pressed { background: #8c5ddc; }")
 SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 14px; font-weight: 800;"
               " min-height: 18px; }")
 
@@ -112,14 +105,151 @@ TEST_SAMPLES = {"title": "Cozy games and chill", "game": "Stardew Valley", "view
                 "followage": "1 year, 2 months"}
 
 
-def split_note(text: str, places) -> str:
-    """How a line goes out where it isn't one message: "Goes out as 2 messages on YouTube (200 characters each)"."""
+def place_note(text: str, place: str) -> tuple[str, bool]:
+    """A place's count under its limit: ("393 / 200 · 2 messages", over the limit)."""
     bot = _bot()
-    over = [(p, len(bot.parts_for(text, p))) for p in places if len(bot.parts_for(text, p)) > 1]
-    if not over:
-        return ""
-    return " · ".join(tr("{count} messages on {place} ({limit} characters each)", count=n,
-                         place=bot.PLACE_NAMES.get(p, p), limit=bot.CHAT_LIMITS.get(p, 500)) for p, n in over)
+    limit, parts = bot.CHAT_LIMITS.get(place, 500), len(bot.parts_for(text, place)) if text else 0
+    words = f"{len(text)} / {limit}"
+    if parts > 1:
+        words += " · " + tr("{count} messages", count=parts)
+    return words, len(text) > limit
+
+
+def sample_fill(template: str, place: str, name: str = "command", count: int = 1) -> str:
+    """A reply as if Moplet typed "!name Fern" on `place`, with samples for what's only known live (Test)."""
+    from sprigcast.chat import ChatMessage
+
+    bot = _bot()
+    for key, sample in TEST_SAMPLES.items():  # asked of the web as it goes out, or not read yet (not live)
+        if key in ("targetgame", "followage") or not bot._info(place, key):
+            template = re.sub(r"\{" + key + r"\}", tr(sample), template, flags=re.IGNORECASE)
+    return bot.fill(template, ChatMessage(platform=place, user="Moplet", text=f"!{name} Fern"), ["Fern"], count)
+
+
+class RepliesDialog(CardDialog):
+    """(user 2026-12-13 "a pop up that shows each platform with its character limit, and fill them in
+    separately") one box per place the command (or timed message) is on, each with its limit, the fill-ins and
+    what viewers there will see. A box left empty says the first place's words."""
+
+    BOX_H = 84
+
+    def __init__(self, parent: QWidget | None, texts: dict[str, str], places, name: str = "", timed: bool = False):
+        heading = tr("Timed Message") if timed else (tr("Replies for !{name}", name=name) if name
+                                                       else tr("Replies"))
+        super().__init__(heading, parent, width=640)
+        self.add_close()
+        self.name, self.timed = name or "command", timed
+        on = [p for p, _ in PLACES if p in (places or ())] or ["twitch"]
+        self.places = on
+        hint = QLabel(tr("Each place gets its own message, under its own limit. A longer one goes out in pieces. "
+                         "Leave a box empty to send the first place's words there."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+        self.body.addWidget(hint)
+        self.boxes: dict[str, QPlainTextEdit] = {}
+        self.counts: dict[str, QLabel] = {}
+        self.previews: dict[str, QLabel] = {}
+        for place in on:
+            self._place_box(place, texts.get(place, ""))
+        self.done_button = self.add_buttons("Done")
+        self._refresh()
+
+    def _place_box(self, place: str, text: str) -> None:
+        frame, box = section("", 8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(platform_logos.tile(place, 22))
+        logo.setStyleSheet("background: transparent;")
+        head.addWidget(logo)
+        name = QLabel(tr(dict(PLACES)[place]))
+        name.setStyleSheet(NAME_CSS)
+        head.addWidget(name)
+        head.addStretch(1)
+        count = QLabel()
+        head.addWidget(count)
+        box.addLayout(head)
+        edit = QPlainTextEdit(text)
+        edit.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
+        edit.setFixedHeight(self.BOX_H)
+        edit.setAccessibleName(tr("{place} reply", place=tr(dict(PLACES)[place])))
+        edit.textChanged.connect(self._refresh)
+        box.addWidget(edit)
+        tools = QHBoxLayout()
+        tools.setSpacing(8)
+
+        def put(fill_in: str, edit=edit) -> None:
+            edit.insertPlainText(fill_in)
+            edit.setFocus()
+
+        tools.addWidget(fill_button(put))
+        copy = _pill("Copy to Others", theme.CANCEL_COLORS, "Put these words in every other place's box",
+                     small=True)
+        copy.clicked.connect(lambda _c=False, p=place: self.copy_from(p))
+        copy.setVisible(len(self.places) > 1)
+        tools.addWidget(copy)
+        tools.addStretch(1)
+        box.addLayout(tools)
+        preview = QLabel()
+        preview.setWordWrap(True)
+        preview.setTextFormat(Qt.TextFormat.PlainText)
+        preview.setStyleSheet(f"color: {theme.TEXT}; background: {theme.SELECT_BG}; border-radius: 10px;"
+                              " padding: 6px 10px; font-weight: 700;")
+        preview.setToolTip(tr("What viewers there see, as if Moplet typed it with a name after it"))
+        box.addWidget(preview)
+        self.body.addWidget(frame)
+        self.boxes[place], self.counts[place], self.previews[place] = edit, count, preview
+
+    def copy_from(self, place: str) -> None:
+        words = self.boxes[place].toPlainText()
+        for other, edit in self.boxes.items():
+            if other != place:
+                edit.setPlainText(words)
+
+    def texts(self) -> dict[str, str]:
+        """Each place's own words, as typed (empty ones left out)."""
+        return {p: e.toPlainText().strip()[:_bot().REPLY_MAX] for p, e in self.boxes.items()
+                if e.toPlainText().strip()}
+
+    def _refresh(self) -> None:
+        typed = self.texts()
+        first = next(iter(typed.values()), "")
+        first_place = next(iter(typed), "")
+        for place, edit in self.boxes.items():
+            own = edit.toPlainText().strip()
+            edit.setPlaceholderText(tr("Empty: sends the same as {place}", place=tr(dict(PLACES)[first_place]))
+                                    if first and not own else tr("Join us on Discord: …"))
+            words = own or first
+            note, over = place_note(words, place)
+            self.counts[place].setText(note)
+            self.counts[place].setStyleSheet(QUIET.replace(theme.LABEL, theme.WARN) if over else QUIET)
+            preview = self.previews[place]
+            if not words:
+                preview.setText(tr("Nothing to send yet."))
+                continue
+            try:
+                filled = (_bot().fill_words(words, place) if self.timed
+                          else sample_fill(words, place, self.name))
+            except Exception as exc:  # noqa: BLE001 (shown in the box)
+                preview.setText(str(exc))
+                continue
+            parts = _bot().parts_for(filled, place)
+            preview.setText("\n".join(f"{n}. {part}" for n, part in enumerate(parts, 1)) if len(parts) > 1
+                            else filled)
+        self.done_button.setEnabled(bool(first))
+
+
+def split_texts(texts: dict[str, str], places) -> tuple[str, dict[str, str]]:
+    """The pop-up's boxes as kept: (the shared words, each place's own where they differ)."""
+    on = [p for p, _ in PLACES if p in (places or ())] or ["twitch"]
+    first = next((texts[p] for p in on if texts.get(p)), "")
+    own = {p: texts[p] for p in on if texts.get(p) and texts[p] != first}
+    return first, own
+
+
+def summary_text(shared: str, own: dict[str, str], places) -> list[tuple[str, str, bool]]:
+    """(place, its count, over) for the page's line under Replies."""
+    return [(p, *place_note(own.get(p) or shared, p)) for p, _ in PLACES if p in (places or ())]
 
 
 def _cancelled(error: Exception) -> bool:
@@ -563,22 +693,22 @@ class ChatBotWindow(CardDialog):
         pair.addLayout(_column("Command", self.name, fill=True), 1)
         pair.addLayout(_column("Also", self.aliases, fill=True), 1)
         box.addLayout(pair)
-        reply_row, self.reply_count = _counted("Reply")
-        box.addLayout(reply_row)
-        self.reply = QPlainTextEdit()
-        self.reply.setStyleSheet(TEXT_BOX)
-        self.reply.setFixedHeight(70)
-        self.reply.setPlaceholderText(tr("Join us on Discord: …"))
-        self.reply.textChanged.connect(self._reply_changed)
-        box.addWidget(self.reply)
+        # (user 2026-12-13 "have these as a pop up that shows each platform with its character limit") the words
+        # live in the Replies pop-up, one box per place; here, each place's count under its limit
+        box.addWidget(field_label("Replies"))
+        self.shared, self.own = "", {}
         fills = QHBoxLayout()
-        fills.setSpacing(8)
-        fills.addWidget(fill_button(self.reply.insertPlainText))
-        # (user 2026-12-13) each place's own limit: what a long reply becomes there
-        self.reply_split = QLabel()
-        self.reply_split.setWordWrap(True)
-        self.reply_split.setStyleSheet(QUIET)
-        fills.addWidget(self.reply_split, 1)
+        fills.setSpacing(10)
+        self.write_button = _pill("Write Replies", theme.RESET_COLORS, "Each place's own message, under its own "
+                                  "limit, with fill-ins and what viewers will see", small=True)
+        self.write_button.clicked.connect(self._write_replies)
+        fills.addWidget(self.write_button)
+        self.reply_summary = QWidget()
+        self.reply_summary.setStyleSheet("background: transparent;")
+        self.summary_row = QHBoxLayout(self.reply_summary)
+        self.summary_row.setContentsMargins(0, 0, 0, 0)
+        self.summary_row.setSpacing(10)
+        fills.addWidget(self.reply_summary, 1)
         box.addLayout(fills)
         three = QHBoxLayout()
         three.setSpacing(10)
@@ -628,13 +758,6 @@ class ChatBotWindow(CardDialog):
         cost.addWidget(self.cost_unit)
         cost.addStretch(1)
         box.addWidget(self.cost_row)
-        self.test_out = QPlainTextEdit()
-        self.test_out.setReadOnly(True)
-        self.test_out.setStyleSheet(TEXT_BOX.replace(theme.FIELD + ";", theme.SELECT_BG + ";", 1))
-        self.test_out.setFixedHeight(56)
-        self.test_out.setAccessibleName(tr("Test"))
-        self.test_out.hide()
-        box.addWidget(self.test_out)
         self.problem = QLabel()
         self.problem.setWordWrap(True)
         self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
@@ -647,9 +770,6 @@ class ChatBotWindow(CardDialog):
         self.delete_button.clicked.connect(self._delete_command)
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-        self.test_button = _pill("Test", TEST_COLORS, "See the reply here. Nothing goes to chat.")
-        self.test_button.clicked.connect(self._test_command)
-        buttons.addWidget(self.test_button)
         self.apply_button = _pill("Apply", theme.APPLY_COLORS, "Keep this command. The window stays open.")
         self.apply_button.clicked.connect(self._apply_command)
         buttons.addWidget(self.apply_button)
@@ -1125,12 +1245,11 @@ class ChatBotWindow(CardDialog):
         text.setCursorPosition(0)
         line.addWidget(text, 1)
 
-        def put(fill_in: str) -> None:
-            text.insert(fill_in)
-            text.setFocus()
-            changed()
-
-        line.addWidget(fill_button(put, small=True))
+        # (user 2026-12-13) each place's own words in the Replies pop-up, as a command's
+        edit = _pill("Edit", theme.RESET_COLORS, "Each place's own message, under its own limit, with fill-ins",
+                     small=True)
+        edit.setStyleSheet(edit.styleSheet() + "QPushButton { padding: 4px 14px; border-radius: 11px; }")
+        line.addWidget(edit)
         chips = PlaceChips(item["places"], size=20)
         line.addWidget(chips)
         on = Switch()
@@ -1147,23 +1266,54 @@ class ChatBotWindow(CardDialog):
         line.addWidget(drop)
         key = item["id"]
 
+        def show_own() -> None:
+            entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), item)
+            own = bool(entry.get("texts"))
+            text.setReadOnly(own)  # different on each place: changed in the pop-up only
+            places = chips.places() or ["twitch"]
+            notes = [f"{dict(PLACES)[p]} {n}" for p, n, _over in summary_text(text.text().strip(),
+                                                                                entry.get("texts") or {}, places)]
+            text.setToolTip((tr("Different on each place: press Edit.") + "\n" if own else "") + "\n".join(notes))
+
         def changed() -> None:
             entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)
             now = {"text": text.text().strip(), "places": chips.places() or ["twitch"], "enabled": on.isChecked()}
             if entry is None or all(entry.get(k) == v for k, v in now.items()):
+                show_own()
                 return  # (focus leaving an unchanged box)
             entry.update(now)
-            note = split_note(now["text"], now["places"])
-            text.setToolTip(tr("Goes out as {note}", note=note) if note else "")
+            show_own()
             if now["text"]:
                 self._keep_later.start()
+
+        def write() -> None:
+            entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)
+            if entry is None:
+                return
+            places = chips.places() or ["twitch"]
+            shared = text.text().strip()
+            own = entry.get("texts") or {}
+            texts = {p: own.get(p) or shared for p in places if own.get(p) or shared}
+            pop = RepliesDialog(self, texts, places, timed=True)
+            if not pop.exec():
+                return
+            shared, own = split_texts(pop.texts(), places)
+            entry["texts"] = own
+            text.setText(shared)
+            text.setCursorPosition(0)
+            entry["text"] = ""  # so changed() keeps it
+            changed()
+
+        edit.clicked.connect(write)
 
         text.editingFinished.connect(changed)
         for chip in chips.chips.values():
             chip.toggled.connect(lambda _on: changed())
         on.toggled.connect(lambda _on: changed())
         drop.clicked.connect(lambda: self._remove_timed(key))
+        show_own()
         row.text_box = text
+        row.edit_button = edit
         return row
 
     def fill_leaders(self) -> None:
@@ -1224,7 +1374,7 @@ class ChatBotWindow(CardDialog):
                 self.edit_title.setText("!" + command["name"])
             self.name.setText(command["name"])
             self.aliases.setText(", ".join(command["aliases"]))
-            self.reply.setPlainText(command["reply"])
+            self.shared, self.own = command["reply"], dict(command.get("replies") or {})
             self.who.setCurrentIndex(max(0, self.who.findData(command["who"])))
             self.where.setCurrentIndex(max(0, self.where.findData(command["location"])))
             self.send_as.setCurrentIndex(max(0, self.send_as.findData(command["send_as"])))
@@ -1235,7 +1385,6 @@ class ChatBotWindow(CardDialog):
         finally:
             self._filling = was
         self.delete_button.setVisible(bool(name))
-        self.test_out.hide()
         self.problem.hide()
         self._reply_changed()
 
@@ -1244,18 +1393,45 @@ class ChatBotWindow(CardDialog):
         old = next((c for c in self.data["commands"] if c["name"] == self.picked), {})
         return {**old, "name": self.name.text().strip().lstrip("!"),
                 "aliases": [a.strip().lstrip("!") for a in self.aliases.text().split(",") if a.strip()],
-                "reply": self.reply.toPlainText().strip(), "places": self.places.places() or ["twitch"],
+                "reply": self.shared, "replies": dict(self.own), "places": self.places.places() or ["twitch"],
                 "who": self.who.currentData(), "location": self.where.currentData(),
                 "send_as": self.send_as.currentData(), "cooldown_s": self.wait_all.value(),
                 "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
                 "enabled": old.get("enabled", True), "count": old.get("count", 0)}
 
     def _reply_changed(self) -> None:
-        text = self.reply.toPlainText()
-        self.reply_count.setText(f"{len(text)} / {_bot().REPLY_MAX}")
-        if hasattr(self, "reply_split"):
-            note = split_note(text, self.places.places() if hasattr(self, "places") else ())
-            self.reply_split.setText(tr("Goes out as {note}", note=note) if note else "")
+        if not hasattr(self, "places"):
+            return
+        self._clear(self.summary_row)
+        places = self.places.places() or ["twitch"]
+        if not self.shared:
+            empty = QLabel(tr("No reply yet"))
+            empty.setStyleSheet(QUIET)
+            self.summary_row.addWidget(empty)
+        else:
+            for place, note, over in summary_text(self.shared, self.own, places):
+                logo = QLabel()
+                logo.setPixmap(platform_logos.tile(place, 18))
+                logo.setStyleSheet("background: transparent;")
+                logo.setToolTip(tr(dict(PLACES)[place]))
+                self.summary_row.addWidget(logo)
+                count = QLabel(note.split(" · ")[0])
+                count.setStyleSheet(QUIET.replace(theme.LABEL, theme.WARN) if over else QUIET)
+                if over:
+                    count.setToolTip(tr("Goes out as {note}", note=note.split(" · ", 1)[-1]))
+                self.summary_row.addWidget(count)
+        self.summary_row.addStretch(1)
+        self.reply_summary.setToolTip(self.shared)
+        self.write_button.setText(tt("Edit Replies") if self.shared else tt("Write Replies"))
+
+    def _write_replies(self) -> None:
+        places = self.places.places() or ["twitch"]
+        texts = {p: self.own.get(p) or self.shared for p, _ in PLACES if p in places and (self.own.get(p) or self.shared)}
+        pop = RepliesDialog(self, texts, places, self.name.text().strip().lstrip("!").lower())
+        if pop.exec():
+            self.shared, self.own = split_texts(pop.texts(), places)
+            self.problem.hide()
+            self._reply_changed()
 
     def _apply_command(self) -> None:
         command = self.draft()
@@ -1281,30 +1457,6 @@ class ChatBotWindow(CardDialog):
         commands = [{**c, "enabled": on} if c["name"] == name else c for c in self.data["commands"]]
         if self._keep({**self.data, "commands": commands}):
             self._say(tr("!{name} is on.", name=name) if on else tr("!{name} is off.", name=name))
-
-    def _test_command(self) -> None:
-        from sprigcast.chat import ChatMessage
-
-        command = self.draft()
-        if not command["reply"]:
-            self._problem(tr("Write a reply first."))
-            return
-        name = command["name"] or "command"
-        bot, reply, place = _bot(), command["reply"], command["places"][0]
-        for key, sample in TEST_SAMPLES.items():  # asked of the web as it goes out, or not read yet (not live)
-            if key in ("targetgame", "followage") or not bot._info(place, key):
-                reply = re.sub(r"\{" + key + r"\}", tr(sample), reply, flags=re.IGNORECASE)
-        try:
-            words = bot.fill(reply, ChatMessage(platform=command["places"][0], user="Moplet",
-                                                              text=f"!{name} Fern"), ["Fern"],
-                                command.get("count", 0) + 1)  # as if Moplet typed "!name Fern"
-        except Exception as exc:  # noqa: BLE001 (shown in the window)
-            self._problem(str(exc))
-            return
-        self.problem.hide()
-        note = split_note(words, command["places"])
-        self.test_out.setPlainText(words + (f"\n({tr('Goes out as {note}', note=note)})" if note else ""))
-        self.test_out.show()
 
     # Timed ------------------------------------------------------------------------------------------------
 
