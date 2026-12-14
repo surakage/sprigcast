@@ -348,8 +348,15 @@ class AutoMod:
         if not channel:
             return self._failed(rule, platform, action, "SprigCast isn't reading that chat")
         try:
-            if action == "warn":
-                moderation.say(platform, channel, f"@{message.user} {self.settings['warning']}"[:200])
+            if action == "warn":  # split by the place's own limit (YouTube 200), as the Chat Bot's replies are
+                from sprigcast import chat_bot
+
+                parts = chat_bot.split_message(f"@{message.user} {self.settings['warning']}",
+                                               chat_bot.CHAT_LIMITS.get(platform, 200), most=2)
+                for n, part in enumerate(parts):
+                    if n:
+                        time.sleep(chat_bot.PART_GAP_S)
+                    moderation.say(platform, channel, part)
             elif action in moderation.POWERS.get(platform, ()):
                 moderation.act(platform, channel, action, user_id=message.user_id, message_id=message.id,
                                seconds=seconds, text=message.text)
