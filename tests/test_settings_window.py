@@ -1407,3 +1407,29 @@ def test_clips_can_be_any_length_and_saved_to_a_folder_of_your_own(app, tmp_path
     page.clip_length.button(45).click()
     page.clips_folder.clear()
     assert w.apply() and (col.recording.replay_seconds, col.recording.clips_folder) == (45, "")
+
+
+def test_recordings_and_clips_each_pick_their_sound_tracks(app):
+    """User 2026-12-14: "an option to capture specific tracks for recordings n clips ... if I want my game and mic
+    only to be in the clip, so I set those tracks", and "tracks already organized just need the selector"."""
+    col = _collection()
+    col.audio.track_names = ["Track 1", "Game", "Mic", "Track 4", "Track 5"]
+    w = _window(col, tab="Clips")
+    page = w.recording_tabs
+    assert page.clip_tracks.value() == [0]  # the Clips mix, as before
+    assert page.clip_tracks.buttons[2].text() == "2 Game" and page.clip_tracks.buttons[4].text() == "Track 4"
+    page.clip_tracks.buttons[2].click()
+    page.clip_tracks.buttons[3].click()
+    page.clip_tracks.buttons[0].click()  # Clips mix off: game and mic only
+    page.clip_tracks.buttons[2].click()
+    page.clip_tracks.buttons[3].click()
+    assert page.clip_tracks.value() == [3]
+    page.clip_tracks.buttons[3].click()  # the last one stays lit
+    assert page.clip_tracks.value() == [3]
+    page.clip_tracks.buttons[2].click()
+    assert w.apply()
+    assert col.recording.clip_tracks == [2, 3] and col.recording.clip_track_ids() == ("vod", "voice")
+    record = page.record_tracks
+    assert record.value() == [1, 3] and not record.buttons[1].isEnabled()  # track 1 always: players play it
+    record.buttons[2].click()
+    assert w.apply() and col.recording.audio_tracks == [1, 2, 3]  # not undone by Settings → Audio's own column

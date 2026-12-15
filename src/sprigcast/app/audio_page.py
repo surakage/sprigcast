@@ -1025,6 +1025,7 @@ class AudioPage(QWidget):
             self.track_names.append(name)
             self.track_kept.append(keep)
             self.track_chips.append(chips)
+        self._kept_loaded = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
         grid.setColumnStretch(2, 1)
         box.addWidget(table)
         if recording:
@@ -1639,8 +1640,9 @@ class AudioPage(QWidget):
                 setattr(audio, field, float(pick.value()))
         self._duck_loaded = {"ducking": bool(audio.ducking),
                              **{field: float(getattr(audio, field)) for field in self.duck_picks}}
-        if not recording:
-            collection.recording.audio_tracks = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
+        kept = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
+        if not recording and kept != self._kept_loaded:  # only if changed here: Recording has the same picker
+            collection.recording.audio_tracks = kept
             collection.recording.voice_track = 3 in collection.recording.audio_tracks
         gone = [s.id for s in collection.sources
                 if (combo := self.device_combos.get(s.id)) is not None and combo.currentData() == NO_DEVICE]

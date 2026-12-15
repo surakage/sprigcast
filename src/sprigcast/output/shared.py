@@ -366,6 +366,7 @@ class EncoderPool:
         # The mixer tracks a recording keeps (Settings → Audio, tracks 1-5), and their names in the file.
         # Encoders started from now on carry these plus the clips track.
         self.recording_tracks: tuple[str, ...] = ("recording",)
+        self.clip_tracks: tuple[str, ...] = ("clips",)  # what a saved clip keeps (RecordingSettings.clip_track_ids)
         self.track_titles: dict[str, str] = {}
 
     @property
@@ -378,7 +379,8 @@ class EncoderPool:
 
     @property
     def tracks(self) -> tuple[str, ...]:
-        return (*self.recording_tracks, "clips")
+        extra = tuple(t for t in self.clip_tracks if t not in self.recording_tracks and t != "clips")
+        return (*self.recording_tracks, *extra, "clips")
 
     def acquire(self, user: str, canvas, bitrate_kbps: int, container: str, codec: str, encoder,
                 short_side: int | None = None) -> CanvasEncoder:
@@ -392,12 +394,15 @@ class EncoderPool:
                                 shrink_to(canvas.width, canvas.height, short_side or getattr(canvas, "output_short_side", None)),
                                 self.tracks)
             enc.file_tracks = self.recording_tracks
+            enc.clip_tracks = self.clip_tracks
             enc.track_titles.update(self.track_titles)
             enc.start()
             self.encoders[canvas.id] = enc
             self._users[canvas.id] = set()
             self.engine.add_frame_tap(canvas.id, enc.push_frame, enc.gpu_size)
             self.engine.mixer.add_tap(enc.push_audio, enc.tracks)
+        if user == "replay":  # clips joining a recording's encoder keep what's picked now, as far as it carries
+            enc.clip_tracks = self.clip_tracks
         self._users[canvas.id].add(user)
         return enc
 
