@@ -129,6 +129,7 @@ class Canopy {
   static const details = Color(0xFF3F7FD9); // Details and Help (info): blue
   static const standBy = Color(0xFFD99A1E); // Stand By / pause: amber
   static const logs = Color(0xFF5560E8); // Send Logs: indigo
+  static const privacy = Color(0xFF22365C); // Privacy Lock: deep navy (white ink)
 
   /// The ring round a picked round button: silver on Dark, charcoal on Light (the main app's picks).
   static Color get pickRing => dark ? const Color(0xFFE3EBE6) : const Color(0xFF3C4A44);

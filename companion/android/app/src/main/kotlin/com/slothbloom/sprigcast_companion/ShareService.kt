@@ -31,6 +31,7 @@ class ShareService : Service() {
         private const val ID = 4455
         const val ACTION_STOP = "com.slothbloom.sprigcast_companion.STOP_SHARE"
         const val ACTION_MUTE = "com.slothbloom.sprigcast_companion.MUTE_SHARE"
+        const val ACTION_LOCK = "com.slothbloom.sprigcast_companion.LOCK_SHARE"
 
         @Volatile var running = false
             private set
@@ -43,6 +44,9 @@ class ShareService : Service() {
         @Volatile var liveSince = 0L
         @Volatile var sound = false
         @Volatile var muted = false
+
+        /** Privacy Lock is on: the notification says so and only the app unlocks (a stray tap in the shade can't). */
+        @Volatile var locked = false
 
         // Go Live On Phone (PhoneLive) runs in this service too: what it uses decides the service's types (Android
         // 14+ checks each: the screen needs the "Start now" yes, the camera and mic need the app in front at start)
@@ -82,6 +86,11 @@ class ShareService : Service() {
 
         /** Stop or Mute pressed while the app's side is gone (closed): Stop still stops the direct share. */
         fun act(context: Context, what: String) {
+            // Go Live locks right here, so it works even while the app's side sleeps in the background
+            if (what == "lock" && PhoneLive.running) {
+                PhoneLive.lock(true, "notification")
+                return
+            }
             val app = onAction
             if (app != null) {
                 app(what)
@@ -107,7 +116,7 @@ class ShareService : Service() {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             b.setSmallIcon(R.drawable.ic_share_screen)
                 .setContentTitle(title)
-                .setContentText(line)
+                .setContentText(if (locked) "Privacy Lock On · Open The App To Unlock" else line)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
@@ -128,6 +137,7 @@ class ShareService : Service() {
                     else action(R.drawable.ic_mic_off, "Mute", ACTION_MUTE, 1),
                 )
             }
+            if (!locked) b.addAction(action(R.drawable.ic_lock, "Privacy Lock", ACTION_LOCK, 3))
             b.addAction(action(R.drawable.ic_stop_share, "Stop", ACTION_STOP, 2))
             if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             return b.build()
@@ -147,6 +157,10 @@ class ShareService : Service() {
             }
             ACTION_MUTE -> {
                 act(this, "mute")
+                return START_NOT_STICKY
+            }
+            ACTION_LOCK -> {
+                act(this, "lock")
                 return START_NOT_STICKY
             }
         }
@@ -190,6 +204,7 @@ class ShareService : Service() {
         running = false
         liveSince = 0L
         muted = false
+        locked = false
         locks(false)
         refreshTile(this)
         AppLog.i(TAG, "share service off")

@@ -5,7 +5,7 @@ import 'dart:io' show HttpClient, Platform;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIsWeb, visibleForTesting;
-import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel, MissingPluginException, PlatformException;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -450,6 +450,16 @@ class PhoneLive extends ChangeNotifier {
       return;
     }
     switch (e['type']) {
+      case 'locked': // Privacy Lock from the notification (or the answer to the app's own tap)
+        final on = e['on'] == true;
+        if (on != locked) {
+          if (on) {
+            _lockOn();
+          } else {
+            _lockOff();
+          }
+          PhoneLog.add('go live: privacy lock ${on ? 'on' : 'off'} (from the ${e['from'] ?? 'phone'})');
+        }
       case 'place':
         final name = '${e['name']}';
         final p = places.putIfAbsent(name, () => PlaceNow(name));
@@ -682,6 +692,7 @@ class PhoneLive extends ChangeNotifier {
     }
     WakelockPlus.disable().catchError((_) {});
     paused = false;
+    locked = false;
     awayPaused = false;
     _away?.dispose();
     _away = null;
@@ -700,12 +711,79 @@ class PhoneLive extends ChangeNotifier {
     PhoneLog.add('go live: mic ${on ? 'off' : 'on'}');
     if (on) micLevel.value = 0;
     tell(on ? 'Mic Off' : 'Mic On');
+    // a phone without its own lock is held silent by a mute: Mic On waits for the unlock
+    if (locked && !_nativeLock) return;
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
+  }
+
+  /// Privacy Lock (user 2026-12-15: "one button that locks everything instantly"): one tap, no question. Viewers
+  /// get the Stand By card (a plain picture if it isn't drawn yet) and silence, mic and phone sound alike, while
+  /// every place stays connected. Nothing but [unlock] ends it: leaving the app, coming back, a camera loss or a
+  /// reconnect keep it on. Unlocking puts back what was on before (a Stand By stays, a muted mic stays muted).
+  /// What viewers already saw stays seen: the lock only covers what comes after it.
+  bool locked = false;
+  bool _pausedBeforeLock = false;
+
+  /// The phone locks the picture and the sound itself ('lock'); false on an older build, where pause + mute do it.
+  bool _nativeLock = true;
+
+  Future<void> lock() async {
+    if (!live || locked) return;
+    _lockOn();
+    PhoneLog.add('go live: privacy lock on');
+    tell('Privacy Lock On');
+    try {
+      await _ch.invokeMethod('lock', {'on': true});
+      _nativeLock = true;
+    } on MissingPluginException {
+      await _lockByHand(true);
+    } on PlatformException {
+      await _lockByHand(true);
+    }
+  }
+
+  /// The deliberate way back (Hold To Unlock on the live screen).
+  Future<void> unlock() async {
+    if (!live || !locked) return;
+    final restorePause = _pausedBeforeLock;
+    _lockOff();
+    PhoneLog.add('go live: privacy lock off${restorePause ? ', still on stand by' : ''}');
+    tell(restorePause ? 'Unlocked · Still On Stand By' : 'Unlocked');
+    if (_nativeLock) {
+      await _ch.invokeMethod('lock', {'on': false}).catchError((_) => null);
+    } else {
+      await _lockByHand(false);
+    }
+    if (!restorePause) unawaited(readyStandBy());
+  }
+
+  void _lockOn() {
+    _pausedBeforeLock = paused && !awayPaused; // a leave-the-app pause was never the streamer's own
+    locked = true;
+    paused = true;
+    awayPaused = false;
+    backIn = 0;
+    _backRun++;
+    micLevel.value = 0;
+    notifyListeners();
+  }
+
+  void _lockOff() {
+    locked = false;
+    if (!_pausedBeforeLock) paused = false;
+    notifyListeners();
+  }
+
+  Future<void> _lockByHand(bool on) async {
+    _nativeLock = false;
+    if (on || !_pausedBeforeLock) await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
+    await _ch.invokeMethod('mute', {'on': on || muted}).catchError((_) => null);
   }
 
   /// Camera off for a moment: viewers see the Stand By card, the mic keeps going (user 2026-12-11: "pause the
   /// camera so they do not show something private but still can talk"). Coming back draws the next card ahead.
   Future<void> pause(bool on) async {
+    if (locked) return; // Privacy Lock holds the card: only Hold To Unlock brings the picture back
     paused = on;
     if (!on) {
       awayPaused = false;
@@ -784,7 +862,7 @@ class PhoneLive extends ChangeNotifier {
   /// they never pause. The notification shade only makes the app "inactive", which doesn't count.
   @visibleForTesting
   Future<void> appAway(bool away) async {
-    if (!live || !GoSetup.camerasOnly(source)) return;
+    if (!live || locked || !GoSetup.camerasOnly(source)) return;
     if (away) {
       _backRun++; // left again mid-countdown: stays paused
       if (backIn > 0) {

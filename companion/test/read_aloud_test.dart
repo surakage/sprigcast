@@ -155,7 +155,10 @@ void main() {
             debugShowCheckedModeBanner: false,
             theme: Canopy.theme(),
             home: const Scaffold(
-              body: Padding(padding: EdgeInsets.all(16), child: ReadAloudSwitch(key: Key('readAloudSwitch'))),
+              body: Padding(
+                padding: EdgeInsets.all(16),
+                child: ReadAloudSwitch(key: Key('readAloudSwitch')),
+              ),
             ),
           ),
         ),
