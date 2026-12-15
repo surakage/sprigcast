@@ -436,3 +436,19 @@ def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
     assert checks(True, 600)[1] is None and "muted" in checks(True, 600)[2]
     assert checks(False, main_window.MIC_QUIET_S + 5)[1] is False
     assert GardenSnapshot(checks=[checks(True, 600)]).level() == "good"
+
+
+def test_a_few_late_frames_a_second_are_not_hitches_and_dont_make_a_stream_bumpy():
+    """Maple, build 14 Mac: "Last stream: 499 PC hitches" with 0 frames dropped in 28 minutes."""
+    from sprigcast.app import health
+
+    watch = health.SessionHealth(types.SimpleNamespace(streamers=[]), clock=lambda: 0.0, memory_mb=lambda: 0)
+    total = 0
+    watch.render(types.SimpleNamespace(dropped_ticks=0, fps=60))
+    for late in (2, 3, 5, 6, 20):  # at 60 fps a hitch is 6 or more late in a second
+        total += late
+        watch.render(types.SimpleNamespace(dropped_ticks=total, fps=60))
+    assert watch.record.hitches == 2
+    calm = health.HealthRecord(started="2026-12-15 17:00", seconds=1680, hitches=20)
+    assert calm.verdict()[0] == "good"  # under one a minute
+    assert health.HealthRecord(started="x", seconds=1680, hitches=40).verdict()[0] == "warning"

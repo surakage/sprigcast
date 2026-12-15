@@ -289,6 +289,7 @@ class LevelLog:
         self.since = time.monotonic() if now is None else now
         self.inputs = inputs  # sound id -> its device's name, for the microphones and cards the engine has open
         self._silent: dict[str, int] = {}  # minutes in a row an input gave nothing (-1 once said)
+        self.off_air: Callable[[], frozenset] = frozenset  # sounds left out of the mix in this bloom (bloom_out)
         self._clipped: dict[str, float] = {}  # when a sound going over 0 dB was last said
 
     @staticmethod
@@ -342,8 +343,11 @@ class LevelLog:
         except Exception:  # noqa: BLE001 - a log line is never worth a mixer step
             return
         self._silent = {sid: n for sid, n in self._silent.items() if sid in inputs}
+        off = self.off_air()
         for sid, device in inputs.items():
-            if sid in heard or sid not in self.loudest:
+            # Off air in this bloom (Sound per bloom), it's left out of the mix and reads silent: not the device's
+            # silence (Maple, build 14 Mac: "only silence from the mic" 3 min into a bloom without it).
+            if sid in heard or sid not in self.loudest or sid in off:
                 self._silent.pop(sid, None)
                 continue
             minutes = self._silent.get(sid, 0)
@@ -541,6 +545,7 @@ class NativeMixer:
         self._said: dict[str, tuple[str, float]] = {}
         self._meters: dict[str, tuple[float, float]] = {}
         self._level_log = LevelLog(inputs=self._open_inputs)
+        self._level_log.off_air = lambda: self.bloom_out
         self._fed = -1  # the last block number pushed for
         self._sounds: list = []  # (source, _Sound) as last fed
         self._visuals: dict = {}  # SoundVisual -> the sound it hears (a source id or listen.MIX); swapped whole
