@@ -28,6 +28,8 @@ final class PhoneLiveChannel {
   private static var standBy: CIImage?
   /// The Technical Difficulties card for the native away pause (Dart sends it at Go Live start: "standByAway").
   private static var standByAway: CIImage?
+  /// The Privacy Lock card ("lockCard"): shown while locked, never replaced by Stand By or away cards.
+  private static var lockCard: CIImage?
   // Screen mode (the extension streams)
   private static var screenOn = false
   private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
@@ -85,7 +87,10 @@ final class PhoneLiveChannel {
         result(nil)
       case "pause":
         let on = (args["on"] as? Bool) ?? false
-        if !on { camera?.stream.setCard(Self.standBy) }  // back from an away pause: the streamer's own card again
+        if !on {
+          camera?.away = false
+          camera?.stream.setCard(Self.standBy)  // back from an away pause: the streamer's own card again
+        }
         camera?.stream.setPaused(on)
         if screenOn { PhoneLiveBridge.setControl(pause: on) }
         result(nil)
@@ -98,12 +103,31 @@ final class PhoneLiveChannel {
           camera?.stream.setCard(card)
         }
         result(nil)
+      case "lock":
+        // Privacy Lock: card + silence until lock {on:false}; the away pause and its return never unlock it
+        let on = (args["on"] as? Bool) ?? false
+        if !on { camera?.stream.setCard(Self.standBy) }  // the streamer's own Stand By card again
+        camera?.stream.setLocked(on)
+        if screenOn { PhoneLiveBridge.setControl(lock: on) }
+        result(on)
+      case "lockCard":
+        // the Privacy Lock card (Dart draws it at start and after each unlock); shown only while locked
+        if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
+          let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)
+        {
+          Self.lockCard = card
+          camera?.stream.setLockCard(card)
+          PhoneLiveBridge.saveLockCard(rgba: data.data, width: w, height: h)  // for a Screen stream's extension
+        }
+        result(nil)
       case "standByAway":
         if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
           let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)
         {
           Self.standByAway = card
           camera?.awayCard = card
+          // the Privacy Break card is resent on each mic change: if the away pause is on now, the latest goes out
+          if camera?.away == true { camera?.stream.setCard(card) }
         }
         result(nil)
       case "flip":
@@ -203,6 +227,7 @@ final class PhoneLiveChannel {
     camera = cam
     if let standBy = Self.standBy { cam.stream.setCard(standBy) }
     cam.awayCard = Self.standByAway
+    if let lockCard = Self.lockCard { cam.stream.setLockCard(lockCard) }
     cam.begin { id, error in
       if let error {
         camera = nil
@@ -336,6 +361,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private var ended = false
   /// Technical Difficulties card shown by [awayPause] (nil: the Stand By card or the plain picture).
   var awayCard: CIImage?
+  /// The leave-the-app pause is on (cleared by Dart's pause {on:false}).
+  var away = false
   /// The mic while iOS holds the camera (app off the screen): keeps the stream's sound going, and keeps the app
   /// running (background audio), so the places still get the Stand By card or the last picture.
   private let awayMic = AwayMic()
@@ -440,36 +467,47 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// 2026-12-11). Smallest such mode wins (less to scale), unbinned before binned.
   private func pickMode(_ input: AVCaptureDeviceInput) {
     let device = input.device
-    let fps = Double(plan.fps)
     let long = Int32(max(plan.width, plan.height)), short = Int32(min(plan.width, plan.height))
     func size(_ f: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(f.formatDescription) }
-    func films(_ f: AVCaptureDevice.Format) -> Bool {
+    func films(_ f: AVCaptureDevice.Format, _ fps: Double) -> Bool {
       f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= fps && $0.minFrameRate <= fps }
     }
-    let best = device.formats.filter { f in
-      let d = size(f)
-      return max(d.width, d.height) >= long && min(d.width, d.height) >= short && films(f)
-    }.min { a, b in
-      let da = size(a), db = size(b)
-      let pa = Int(da.width) * Int(da.height), pb = Int(db.width) * Int(db.height)
-      if pa != pb { return pa < pb }
-      return !a.isVideoBinned && b.isVideoBinned
+    // the smallest mode that covers the picked size at that rate (360p/480p picks get a light mode too)
+    func best(_ fps: Double) -> AVCaptureDevice.Format? {
+      device.formats.filter { f in
+        let d = size(f)
+        return max(d.width, d.height) >= long && min(d.width, d.height) >= short && films(f, fps)
+      }.min { a, b in
+        let da = size(a), db = size(b)
+        let pa = Int(da.width) * Int(da.height), pb = Int(db.width) * Int(db.height)
+        if pa != pb { return pa < pb }
+        return !a.isVideoBinned && b.isVideoBinned
+      }
+    }
+    var fps = plan.fps
+    var mode = best(Double(fps))
+    if mode == nil, fps > 30, let slower = best(30) ?? (films(device.activeFormat, 30) ? device.activeFormat : nil) {
+      // a 60 pick this camera can't film (often the front one): 30 instead, and the app says so
+      PhoneLog.write("go live: this camera can't film \(fps) fps at this size; it runs at 30")
+      fps = 30
+      mode = slower
+      stream.onEvent?(["type": "cameraFps", "fps": 30])
     }
     guard (try? device.lockForConfiguration()) != nil else { return }
     defer { device.unlockForConfiguration() }
-    let gap = CMTime(value: 1, timescale: CMTimeScale(plan.fps))
-    if let best {
+    let gap = CMTime(value: 1, timescale: CMTimeScale(fps))
+    if let mode {
       session.sessionPreset = .inputPriority
-      device.activeFormat = best
+      device.activeFormat = mode
       device.activeVideoMinFrameDuration = gap
       device.activeVideoMaxFrameDuration = gap
-      let d = size(best)
-      PhoneLog.write("go live: camera mode \(d.width)x\(d.height) at \(plan.fps) fps")
-    } else if films(device.activeFormat) {
+      let d = size(mode)
+      PhoneLog.write("go live: camera mode \(d.width)x\(d.height) at \(fps) fps")
+    } else if films(device.activeFormat, Double(fps)) {
       device.activeVideoMinFrameDuration = gap
       device.activeVideoMaxFrameDuration = gap
     } else {
-      PhoneLog.write("go live: this camera has no mode for \(plan.fps) fps; it runs at its own rate")
+      PhoneLog.write("go live: this camera has no mode for \(fps) fps; it runs at its own rate")
     }
   }
 
@@ -527,7 +565,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// even if Dart is suspended before its own pause lands. Coming back is Dart's job (its "Camera Back In" count).
   private func awayPause(_ why: String) {
     guard !ended else { return }
-    if let awayCard { stream.setCard(awayCard) }
+    away = true
+    if let awayCard { stream.setCard(awayCard) }  // under a Privacy Lock the lock card stays on
     stream.setPaused(true)
     PhoneLog.write("go live: \(why); picture paused until the streamer is back")
   }

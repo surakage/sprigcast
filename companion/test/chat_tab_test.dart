@@ -26,6 +26,9 @@ void main() {
     expect(chatHealth({'twitch': 'live', 'kick': 'live'}).words, 'Chat Connected · Twitch, Kick');
     final h = chatHealth({'twitch': 'live', 'youtube': 'offline: lost the connection', 'kick': 'connecting'});
     expect(h.words, 'Chat Connected · Twitch · YouTube: lost the connection · Kick Connecting…');
+    expect(h.short, 'Chat Off On YouTube');
+    expect(chatHealth({'twitch': 'live', 'kick': 'connecting'}).short, 'Connecting…');
+    expect(chatHealth({'twitch': 'live', 'kick': 'unset: x'}).short, isNull);
     expect(h.other.map((o) => o.$3), [true, false]);
     expect(chatHealth({'youtube': 'waiting: not live yet'}).other.single.$3, isFalse);
   });
@@ -75,6 +78,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(find.bySemanticsLabel('Chat Connected · Twitch, Kick · YouTube: lost the connection'), findsOneWidget);
+      // the line shows logos and a few words only (user 2026-12-15: the long line was clipped on the iPad)
+      expect(find.textContaining('Chat Connected'), findsNothing);
+      expect(find.textContaining('Chat Off On YouTube'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chatHealthLine')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chatHealthSheet')), findsOneWidget);
+      expect(find.text('YouTube: lost the connection'), findsOneWidget);
+      expect(find.text('Twitch: Chat Connected'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
 
       await tester.drag(find.byKey(const ValueKey('feed')), const Offset(0, 300));
       await tester.pump();

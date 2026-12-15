@@ -139,3 +139,25 @@ def test_source_settings_on_a_plugin_sprig_opens_its_leaf(qapp, tmp_path, monkey
         assert opened and "sprig" not in opened and w.in_place is None
     finally:
         w.close()
+
+
+def test_add_to_a_bloom_moves_the_sound_panels_plays_in(qapp, tmp_path, monkeypatch):
+    """(Dew, 0.6 test build 14) Add "<sprig>" To > another bloom jumps the editor there: the Sound panel's
+    "Plays in <bloom>" (and ← Back) follow it, not the bloom picked before."""
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepPlaysIn")
+    try:
+        w.show()
+        first = col.active_scene(col.canvases[0].id)
+        w.selected_scene_id = first.id
+        w.last_bloom_id = first.id
+        w._add_part()
+        part = w._scene()
+        other = next((s for s in col.scenes if s.kind == "show" and s.id != first.id
+                      and s.canvas == first.canvas), None)
+        if other is None:
+            pytest.skip("one bloom in the starter garden")
+        w._add_part_source(part.id, other.id)
+        assert w.last_bloom_id == other.id
+        assert other.name in w.sound_strips.where.text()
+    finally:
+        w.close()

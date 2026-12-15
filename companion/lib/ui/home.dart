@@ -11,6 +11,7 @@ import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
@@ -25,6 +26,7 @@ import 'live_tab.dart';
 import '../whats_new.dart';
 import 'menu_sheet.dart';
 import '../golive/live_screens.dart' show goForget;
+import 'form.dart';
 import 'theme.dart';
 import 'action_disc.dart';
 
@@ -159,7 +161,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Widget _pill(CompanionModel m) {
     final now = DateTime.now();
-    if (m.live) return OnAirPill(label: 'LIVE ${clock(now.difference(m.liveSince!))}', filled: true);
+    // the PC's count of everyone watching, on every page (user 2026-12-15)
+    if (m.live) {
+      return OnAirPill(label: 'LIVE ${clock(now.difference(m.liveSince!))}', filled: true, viewers: m.viewers);
+    }
     if (m.recording) {
       return OnAirPill(
         label: m.recordPaused ? 'REC PAUSED' : 'REC ${clock(now.difference(m.recordSince!))}',
@@ -203,9 +208,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   /// The tabs down the left side, for the sideways Deck.
-  Widget _rail(List<int> shown, int at) {
+  Widget _rail(List<int> shown, int at, {bool big = false}) {
     return Container(
-      width: 76,
+      width: big ? 92 : 76,
       decoration: BoxDecoration(
         color: Canopy.chrome,
         border: Border(right: BorderSide(color: Canopy.edge)),
@@ -229,18 +234,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Container(
                       width: double.infinity,
                       margin: const EdgeInsets.symmetric(vertical: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      padding: EdgeInsets.symmetric(vertical: big ? 10 : 5),
                       decoration: BoxDecoration(
                         color: i == at ? Canopy.pick : Colors.transparent,
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Column(
                         children: [
-                          Icon(tabs[i].$2, size: 20, color: i == at ? Canopy.pickText : Canopy.text),
+                          Icon(tabs[i].$2, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
+                          if (big) const SizedBox(height: 3),
                           Text(
                             tabs[i].$1,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: big ? 13 : 11,
                               fontWeight: FontWeight.w800,
                               color: i == at ? Canopy.pickText : Canopy.text,
                             ),
@@ -331,7 +337,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final media = MediaQuery.of(context);
     final shape = Shape.of(media);
     // the Deck turns the phone sideways and takes the whole width (no Chat pane beside it), unless a hinge splits it
-    final wide = shape.wide && !(tab == 4 && shape.hinge == null);
+    // a tablet's side rail takes 92 points: Chat gets its own pane only when the tab still has room beside it
+    // (iPad 13" Split View big side, 639 wide: rail + one page with a Chat tab). Upright tablets always get one page
+    // with a Chat tab (user 2026-12-15 "in portrait make nothing overlap", "Chat side is squeezed" on an iPad
+    // upright); turned sideways, Chat sits beside the page.
+    final roomBeside =
+        !shape.form.tablet || (media.size.width >= Shape.tabletPanesFrom && media.size.width > media.size.height);
+    final wide = shape.wide && roomBeside && !(tab == 4 && shape.hinge == null);
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
     final shown = [
@@ -339,112 +351,137 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (!wide || i != 1) i,
     ];
     final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
-    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height
-    final rail = !wide && at == 4 && media.size.width > media.size.height;
+    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its
+    // tabs down the side (user 2026-12-15: "tablet looks like it was built for that"). Upright screens, a half-open
+    // flip included, show one page at a time with Chat as its own tab (user 2026-12-15: "dont do chat like that on
+    // portrait better to have its own tab no overlapping").
+    final tablet = shape.form.tablet;
+    final rail = tablet || (!wide && at == 4 && media.size.width > media.size.height);
     return ListenableBuilder(
       listenable: m,
-      builder: (context, _) => Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: Column(
+      builder: (context, _) {
+        final header = Container(
+          padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
+          decoration: BoxDecoration(
+            color: Canopy.chrome,
+            border: Border(bottom: BorderSide(color: Canopy.edge)),
+          ),
+          child: Row(
             children: [
-              Container(
-                padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
-                decoration: BoxDecoration(
-                  color: Canopy.chrome,
-                  border: Border(bottom: BorderSide(color: Canopy.edge)),
-                ),
-                child: Row(
-                  children: [
-                    Image.asset(
-                      Canopy.logo,
-                      width: short || snug(context) ? 24 : 30,
-                      height: short || snug(context) ? 24 : 30,
-                    ),
-                    SizedBox(width: short || snug(context) ? 8 : 10),
-                    // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
-                    // text) the name is left out: the tab bar below already shows which tab is open.
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, room) => room.maxWidth < 64
-                            ? const SizedBox.shrink()
-                            : FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      tabs[at].$1,
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: short ? 17 : 20,
-                                        color: Canopy.bright,
-                                      ),
-                                    ),
-                                    // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
-                                    if (at == 4)
-                                      ValueListenableBuilder<DeckTitle?>(
-                                        valueListenable: deckTitle,
-                                        builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
-                                      ),
-                                  ],
+              Image.asset(
+                Canopy.logo,
+                width: short || snug(context) ? 24 : 30,
+                height: short || snug(context) ? 24 : 30,
+              ),
+              SizedBox(width: short || snug(context) ? 8 : 10),
+              // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
+              // text) the name is left out: the tab bar below already shows which tab is open.
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, room) => room.maxWidth < 64
+                      ? const SizedBox.shrink()
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                tabs[at].$1,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: short ? 17 : 20,
+                                  color: Canopy.bright,
                                 ),
                               ),
-                      ),
-                    ),
-                    _pill(m),
-                    // the Tip heart lives in the menu now (overhaul): one button up here, one job
-                    IconButton(
-                      tooltip: 'Menu',
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      onPressed: () => showMenuSheet(context, m, widget.onForget),
-                      icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
-                    ),
-                  ],
+                              // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
+                              if (at == 4)
+                                ValueListenableBuilder<DeckTitle?>(
+                                  valueListenable: deckTitle,
+                                  builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
+                                ),
+                            ],
+                          ),
+                        ),
                 ),
               ),
-              if (m.link != Link.connected) _LinkBar(m.link),
-              Expanded(
-                child: wide
-                    ? _TwoPanes(
-                        shape: shape,
-                        left: Column(
-                          children: [
-                            Expanded(child: _page(m, at)),
-                            _nav(shown, at, short),
-                          ],
-                        ),
-                        right: _page(m, 1),
-                      )
-                    : rail
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _rail(shown, at),
-                          Expanded(child: _page(m, at)),
-                        ],
-                      )
-                    : _page(m, at),
+              _pill(m),
+              // the Tip heart lives in the menu now (overhaul): one button up here, one job
+              IconButton(
+                tooltip: 'Menu',
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                onPressed: () => showMenuSheet(context, m, widget.onForget),
+                icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
               ),
             ],
           ),
-        ),
-        bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
-      ),
+        );
+        return Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                header,
+                if (m.link != Link.connected) _LinkBar(m.link),
+                Expanded(
+                  child: tablet
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _rail(shown, at, big: true),
+                            Expanded(
+                              child: wide
+                                  ? _TwoPanes(shape: shape, left: _page(m, at), right: _page(m, 1))
+                                  : _page(m, at),
+                            ),
+                          ],
+                        )
+                      : wide
+                      ? _TwoPanes(
+                          shape: shape,
+                          left: Column(
+                            children: [
+                              Expanded(child: _page(m, at)),
+                              _nav(shown, at, short),
+                            ],
+                          ),
+                          right: _page(m, 1),
+                        )
+                      : rail
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _rail(shown, at),
+                            Expanded(child: _page(m, at)),
+                          ],
+                        )
+                      : _page(m, at),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
+        );
+      },
     );
   }
 }
 
 /// How much room the screen gives, and where a hinge or fold splits it.
 class Shape {
-  const Shape({required this.wide, required this.short, this.hinge});
+  const Shape({required this.wide, required this.short, this.hinge, this.form = const FormOf(FormFactor.phone)});
   final bool wide, short;
   final Rect? hinge; // a vertical hinge or fold, in screen points, when it splits left from right
 
+  /// The kind of screen (phone, open foldable, half-open on a table, tablet).
+  final FormOf form;
+
   static const wideFrom = 600.0;
   static const shortUnder = 520.0;
+
+  /// A tablet's width from which the tab and Chat sit side by side next to the rail.
+  static const tabletPanesFrom = 720.0;
 
   static Shape of(MediaQueryData media) {
     final size = media.size;
@@ -456,60 +493,167 @@ class Shape {
           f.type == DisplayFeatureType.hinge || f.state == DisplayFeatureState.postureHalfOpened || b.width > 0;
       if (splitsSides && real) hinge = b;
     }
-    return Shape(wide: hinge != null || size.width >= wideFrom, short: size.height < shortUnder, hinge: hinge);
+    return Shape(
+      wide: hinge != null || size.width >= wideFrom,
+      short: size.height < shortUnder,
+      hinge: hinge,
+      form: FormOf.of(media),
+    );
+  }
+}
+
+/// Where the streamer dragged the line between the page and Chat (user 2026-12-15: "can that side be resized to be
+/// smaller so that chat can have more space?"): the page's share of the width, kept on this device apart for a
+/// tablet and for a phone or open foldable; null = the usual split. A double tap on the line puts it back.
+class PaneSplit {
+  PaneSplit._();
+  static const _s = FlutterSecureStorage();
+  static final tablet = ValueNotifier<double?>(null);
+  static final other = ValueNotifier<double?>(null);
+
+  static Future<void> load() async {
+    for (final (key, n) in [('split.tablet', tablet), ('split.other', other)]) {
+      final v = double.tryParse(await _s.read(key: key).catchError((_) => null) ?? '');
+      if (v != null && v > 0.1 && v < 0.9) n.value = v;
+    }
+  }
+
+  static void save(bool isTablet) {
+    final n = isTablet ? tablet : other;
+    final key = isTablet ? 'split.tablet' : 'split.other';
+    final v = n.value;
+    (v == null ? _s.delete(key: key) : _s.write(key: key, value: v.toStringAsFixed(3))).catchError((_) {});
   }
 }
 
 /// The picked tab and Chat side by side. With a hinge, each pane gets its own screen; without, Chat takes about
-/// two fifths (never under 300 or over 460 points).
+/// two fifths (never under 300 or over 460 points). On a tablet the page takes 45% (420 to 500 points) and Chat the
+/// rest. Without a hinge the line between them drags (the page keeps 380 points, Chat 320).
 class _TwoPanes extends StatelessWidget {
   const _TwoPanes({required this.shape, required this.left, required this.right});
   final Shape shape;
   final Widget left, right;
 
+  /// The grip's width: a thin line in the middle, wide enough to catch a finger.
+  static const grip = 14.0;
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final hinge = shape.hinge;
-        final double leftWidth, gap;
-        if (hinge != null) {
-          leftWidth = hinge.left;
-          gap = hinge.width;
-        } else {
-          leftWidth = box.maxWidth - (box.maxWidth * 0.4).clamp(300.0, 460.0);
-          gap = 1;
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(width: leftWidth, child: left),
-            Container(width: gap, color: hinge != null ? Canopy.chrome : Canopy.edge),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-                    color: Canopy.chrome,
-                    child: Row(
-                      children: [
-                        Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.edge),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Chat',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
-                        ),
-                      ],
+    final split = shape.form.tablet ? PaneSplit.tablet : PaneSplit.other;
+    return ValueListenableBuilder<double?>(
+      valueListenable: split,
+      builder: (context, picked, _) => LayoutBuilder(
+        builder: (context, box) {
+          final hinge = shape.hinge;
+          final double leftWidth, gap;
+          if (hinge != null) {
+            leftWidth = hinge.left;
+            gap = hinge.width;
+          } else {
+            final double usual;
+            if (shape.form.tablet) {
+              // a tablet on its side (user 2026-12-15 iPad: "the chat is still squeezed in landscape and the home is
+              // wide when it doesn't have to be that wide"): the page takes 45%, 420 to 500 points, Chat the rest
+              usual = (box.maxWidth * 0.45).clamp(420.0, 500.0);
+            } else {
+              usual = box.maxWidth - (box.maxWidth * 0.4).clamp(300.0, 460.0);
+            }
+            // the page keeps room for its bloom tiles' badges, Chat for its top row; both grow with bigger text
+            final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
+            final least = 380 * scale;
+            final most = box.maxWidth - grip - 320 * scale;
+            final want = picked == null ? usual : picked * box.maxWidth;
+            leftWidth = most < least ? usual : want.clamp(least, most);
+            gap = grip;
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: leftWidth, child: left),
+              if (hinge != null)
+                Container(width: gap, color: Canopy.chrome)
+              else
+                _Grip(
+                  onDrag: (dx) => split.value = ((leftWidth + dx) / box.maxWidth).clamp(0.1, 0.9),
+                  onDone: () => PaneSplit.save(shape.form.tablet),
+                  onReset: () {
+                    split.value = null;
+                    PaneSplit.save(shape.form.tablet);
+                  },
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                      color: Canopy.chrome,
+                      child: Row(
+                        children: [
+                          Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.edge),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Chat',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Expanded(child: right),
-                ],
+                    Expanded(child: right),
+                  ],
+                ),
               ),
-            ),
-          ],
-        );
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The line between the page and Chat: drag it, double tap it to put it back; screen readers move it by steps.
+class _Grip extends StatelessWidget {
+  const _Grip({required this.onDrag, required this.onDone, required this.onReset});
+  final void Function(double dx) onDrag;
+  final VoidCallback onDone, onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Resize Chat',
+      hint: 'Drag, or double tap to reset',
+      onIncrease: () {
+        onDrag(-40);
+        onDone();
       },
+      onDecrease: () {
+        onDrag(40);
+        onDone();
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        child: GestureDetector(
+          key: const Key('paneGrip'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (d) => onDrag(d.delta.dx),
+          onHorizontalDragEnd: (_) => onDone(),
+          onDoubleTap: onReset,
+          child: SizedBox(
+            width: _TwoPanes.grip,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Center(child: Container(width: 1, color: Canopy.edge)),
+                Container(
+                  width: 6,
+                  height: 44,
+                  decoration: BoxDecoration(color: Canopy.muted, borderRadius: BorderRadius.circular(3)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
