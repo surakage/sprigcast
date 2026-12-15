@@ -4,7 +4,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
@@ -1430,6 +1430,35 @@ def test_recordings_and_clips_each_pick_their_sound_tracks(app):
     assert w.apply()
     assert col.recording.clip_tracks == [2, 3] and col.recording.clip_track_ids() == ("vod", "voice")
     record = page.record_tracks
-    assert record.value() == [1, 3] and not record.buttons[1].isEnabled()  # track 1 always: players play it
+    assert record.value() == [1, 3] and record.always == ()  # track 1 is a pick like the others
     record.buttons[2].click()
     assert w.apply() and col.recording.audio_tracks == [1, 2, 3]  # not undone by Settings → Audio's own column
+    record.buttons[4].click()
+    record.buttons[1].click()  # game on 3 and mic on 4 only (user 2026-12-15): track 1 can go too
+    record.buttons[2].click()
+    assert w.apply() and col.recording.audio_tracks == [3, 4]
+    w.close()
+
+
+def test_the_clip_length_says_its_limit(app, tmp_path):
+    """User 2026-12-15: "change the clip length with a message saying what the limit is"."""
+    col = _collection()
+    w = _window(col, tab="Clips")
+    page = w.recording_tabs
+    assert page.clip_limit.isHidden()
+    page.clip_length.button(0).click()
+    assert not page.clip_limit.isHidden() and page.clip_limit.text() == "5 to 600 seconds"
+    w.resize(1024, 700)
+    w.show()
+    app.processEvents()
+    box = page.clip_seconds  # snug beside the pills, its number centred with room (user 2026-12-15)
+    assert box.alignment() & Qt.AlignmentFlag.AlignHCenter
+    assert box.height() == page.clip_length.button(0).parentWidget().height()
+    box.setValue(600)
+    assert box.lineEdit().width() >= box.fontMetrics().horizontalAdvance("600 s") + 12
+    import os
+
+    out = os.environ.get("SC_SHOTS")
+    if out:
+        page.grab().save(os.path.join(out, "clip-length-limit.png"))
+    w.close()

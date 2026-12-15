@@ -924,7 +924,7 @@ class RecordingTabs(QWidget):
         # Tracks, "In recordings": the one changed is the one kept.
         from sprigcast.app.track_picker import TrackPicker
 
-        self.record_tracks = TrackPicker(collection, rec.audio_tracks, always=(1,))  # as Settings → Audio has it
+        self.record_tracks = TrackPicker(collection, rec.audio_tracks)  # any of them, track 1 too (user 2026-12-15)
         self.record_tracks.setEnabled(not recording)
         self._tracks_loaded = self.record_tracks.value()
         self.record_tracks.setToolTip(tr("Each track picked is its own track in the file, so an editor shows them "
@@ -1063,7 +1063,23 @@ class RecordingTabs(QWidget):
                                         "Longer clips use more disk space while clips are ready."))
         self.clip_seconds.setAccessibleName(tr("Clip length in seconds"))
         self.clip_seconds.setVisible(current == 0)
+        # Snug and centred beside the length pills, the same height and roundness (user 2026-12-15: "the seconds is
+        # not clipped to the edge with that long box size it properly").
+        self.clip_seconds.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pill_height = lengths.sizeHint().height()
+        self.clip_seconds.setFixedWidth(self.clip_seconds.fontMetrics().horizontalAdvance("600 s") + 44)
+        self.clip_seconds.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)  # the pills' height
+        self.clip_seconds.setStyleSheet(f"QSpinBox {{ border-radius: {pill_height // 2 - 2}px; padding: 0px; font-weight: 700; }}"
+                                        "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }")
+        # The limit said where it's typed, not only in the tooltip (user 2026-12-15: "a message saying what the
+        # limit is"); a number past it is shown at the limit when the box is left.
+        self.clip_limit = QLabel(tr("{low} to {high} seconds", low=CLIP_CUSTOM[0],
+                                    high=CLIP_CUSTOM[1]))
+        self.clip_limit.setObjectName("hint")
+        self.clip_limit.setStyleSheet(f"color: {theme.MUTED};")
+        self.clip_limit.setVisible(current == 0)
         lengths.picked.connect(lambda value: (self.clip_seconds.setVisible(value == 0),
+                                              self.clip_limit.setVisible(value == 0),
                                               value == 0 and self.clip_seconds.setFocus()))
         length_row = QWidget()
         length_line = QHBoxLayout(length_row)
@@ -1071,6 +1087,7 @@ class RecordingTabs(QWidget):
         length_line.setSpacing(8)
         length_line.addWidget(lengths)
         length_line.addWidget(self.clip_seconds)
+        length_line.addWidget(self.clip_limit)
         length_line.addStretch(1)
         shapes = Segmented([("both", "Both"), ("horizontal", "Horizontal"), ("vertical", "Vertical")],
                            collection.recording.clip_shapes)

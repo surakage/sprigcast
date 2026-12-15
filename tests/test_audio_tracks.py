@@ -140,7 +140,7 @@ def test_audio_page_sets_switch_tracks_and_which_sounds_go_where(monkeypatch):
     page.finish()  # (the rows past the first few come a tick apart)
     assert set(page.track_ticks) == {"desktop", "mic", "mic-2", "song"}
     assert not page.track_ticks["song"][1].isChecked()  # music starts off the VOD-safe track
-    assert page.track_kept[0].isChecked() and not page.track_kept[0].isEnabled()
+    assert page.track_kept[0].isChecked() and page.track_kept[0].isEnabled()  # track 1 can be left out too
     page.global_on.setChecked(False)
     page.track_kept[1].setChecked(True)  # recordings keep VOD-safe
     page.track_kept[2].setChecked(False)  # ... but not voice

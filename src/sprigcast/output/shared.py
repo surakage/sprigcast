@@ -466,6 +466,10 @@ class SharedRecording:
                 shared = (stream_encoders or {}).get(canvas.id)
                 if shared is not None and shared.running:
                     shared.hold("recording")
+                    # The tracks picked for recordings, those the stream's encoder carries (extra_tracks); none of
+                    # them: the stream's sound, as before
+                    carried = tuple(t for t in pool.recording_tracks if t in getattr(shared, "tracks", ()))
+                    shared.file_tracks = carried or (getattr(shared, "audio_track", "stream"),)
                     borrowed[canvas.id] = shared
                     encoders.append((canvas.id, shared))
                     parts.append(shared.start_file(path, container, **split))
@@ -644,6 +648,7 @@ class SharedReplay:
             shared = (stream_encoders or {}).get(canvas.id)
             if shared is not None and shared.running:
                 shared.hold("replay")
+                shared.clip_tracks = pool.clip_tracks  # the tracks it carries of those (extra_tracks)
                 shared.seconds = seconds
                 borrowed.add(canvas.id)
                 encoders.append(shared)
@@ -686,6 +691,7 @@ class SharedReplay:
                 try:
                     if want is not None:
                         want.hold("replay")
+                        want.clip_tracks = self.pool.clip_tracks
                         want.seconds = self.seconds
                         nxt = (want, True)
                     else:

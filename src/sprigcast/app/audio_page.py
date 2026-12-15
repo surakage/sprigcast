@@ -1018,9 +1018,12 @@ class AudioPage(QWidget):
             chips = ChipRow()
             grid.addWidget(chips, 2 * n, 2)
             keep = Switch()
-            keep.setChecked(n in kept or n == 1)
-            keep.setEnabled(n != 1 and not recording)  # track 1 is always there: it's what players play
-            keep.setToolTip((tr(TRACK_TIPS[n - 1]) if n != 1 else tr("Always kept: players play the first track")))
+            keep.setChecked(n in kept)
+            # Any of them, track 1 too: game on 3 and mic on 4 keeps just those two (user 2026-12-15). The last one
+            # on stays on, since a recording always has sound.
+            keep.setEnabled(not recording)
+            keep.setToolTip(tr(TRACK_TIPS[n - 1]))
+            keep.toggled.connect(lambda on, k=keep: self._keep_one_track(k, on))
             grid.addWidget(keep, 2 * n, 3, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.track_names.append(name)
             self.track_kept.append(keep)
@@ -1053,6 +1056,11 @@ class AudioPage(QWidget):
             if on:
                 names.append((source.id, source.name))
         return names
+
+    def _keep_one_track(self, keep, on: bool) -> None:
+        """The last track kept in recordings stays on: a recording always has sound."""
+        if not on and not any(k.isChecked() for k in self.track_kept):
+            keep.setChecked(True)
 
     def _fill_chips(self) -> None:
         """What's on each track, from the Sounds ticks as they stand (asked again each time Tracks is shown)."""
