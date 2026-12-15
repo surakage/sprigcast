@@ -6,13 +6,14 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6  # noqa: E402
-from PySide6.QtCore import QCoreApplication, QObject  # noqa: E402
+from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.app.browser_audio import PageSound  # noqa: E402
 
 
 def test_the_page_owns_its_sound_not_pythons_garbage_collector():
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QApplication.instance() or QApplication([])
     page = QObject()
     sound = PageSound(parent=page)
     alive = shiboken6.getCppPointer(sound)[0]
