@@ -93,7 +93,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>UIRequiresFullScreen~ipad</key>
+	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
