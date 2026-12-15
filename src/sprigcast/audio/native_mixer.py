@@ -70,6 +70,16 @@ PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound serve
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
 
 
+def judged_by_speed(capture_key: tuple | None) -> bool:
+    """Whether a capture's samples a second say anything: a recording device's do. What plays on Windows (desktop
+    sound, App sound, everything else) comes only while something plays, so a voice chat between talkers gave
+    "delivers only 39,500 of 48,000" and was opened again every few minutes while live, each time a real gap, and
+    "gave nothing for 31 s" was only nobody talking (E2-7110, build 13, 2026-12-13). The engine evens those out."""
+    if sys.platform != "win32" or not capture_key or len(capture_key) < 2:
+        return True
+    return not capture_key[1]  # (device, loopback): False for a recording device
+
+
 class SlowDevice:
     """Watches one captured device's delivery: feed(now, frames, rate) the counts as they come; it answers "reopen"
     once the device has delivered under SLOW_SHARE of its rate for SLOW_FOR_S, "started" the first time it's seen
@@ -1016,6 +1026,8 @@ class NativeMixer:
     def _watch_speed(self, source, sound: _Sound, now: float, st: dict) -> bool:
         """A device delivering too few samples a second (SlowDevice): logged when it starts, opened again; True when
         it was closed here to be opened again on the next pass."""
+        if not judged_by_speed(sound.capture_key):
+            return False
         watches = self.__dict__.setdefault("_slow_devices", {})
         watch = watches.get(sound.id)
         if watch is None:
