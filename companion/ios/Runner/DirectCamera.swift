@@ -351,6 +351,7 @@ enum CameraMultitask {
   /// Call between beginConfiguration and commitConfiguration.
   static func allow(_ session: AVCaptureSession) {
     guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    guard #available(iOS 16.0, *) else { return }  // iPadOS 15: iOS pauses the camera beside other apps
     if session.isMultitaskingCameraAccessSupported {
       session.isMultitaskingCameraAccessEnabled = true
       PhoneLog.write("camera: iPad multitasking camera on (keeps running beside other apps)")
