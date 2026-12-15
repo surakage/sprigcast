@@ -562,14 +562,18 @@ class _Page:
         from sprigcast.sources.browser import sound_to_mixer
 
         if not sound_to_mixer(self.settings):
-            self.sound = None
+            old, self.sound = self.sound, None
             self.host.set_sound(self.id, None)
+            if old is not None:
+                old.deleteLater()
             return
         from PySide6.QtWebChannel import QWebChannel
 
         from sprigcast.app.browser_audio import PageSound
 
-        self.sound = PageSound(on_desktop=lambda _why: self._mute())
+        old, self.sound = self.sound, PageSound(on_desktop=lambda _why: self._mute(), parent=self.page)
+        if old is not None:
+            old.deleteLater()  # on this thread, once the channel has let it go
         if self._channel is not None:
             self._channel.deleteLater()
         self._channel = QWebChannel(self.page)

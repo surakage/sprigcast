@@ -352,15 +352,20 @@ class QuickPage:
     def _set_up_sound(self) -> None:
         from sprigcast.sources.browser import sound_to_mixer
 
+        old = self.sound
         if not sound_to_mixer(self.settings):
             self.sound = None
             self.host.set_sound(self.id, None)
+            if old is not None:
+                old.deleteLater()  # owned by the page: let go on this thread (browser_audio.PageSound)
             return
         from sprigcast.app.browser_audio import PageSound
 
-        self.sound = PageSound(on_desktop=lambda _why: self._mute())
+        self.sound = PageSound(on_desktop=lambda _why: self._mute(), parent=self.root)
         self._call("register", "sprigcastAudio", self.sound)
         self.host.set_sound(self.id, self.sound)
+        if old is not None:
+            old.deleteLater()
 
     def _scripts(self) -> None:
         from sprigcast.app import browser_host
