@@ -187,6 +187,8 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `sound.type` | `sound.type` {`sound`, `type`}; `sounds.list` carries each sound's `type` and `soundTypes` (Browser is Web Pages) |
 | `clips.length` | `clips.set` takes `seconds` (5-600) and `tracks`; `clips.status` says `tracks` and `trackNames` |
 | `automod.bans` | `automod.bans`, `automod.unban` {`ban`}, `automod.addDefaults` {`list`} |
+| `audio.split` | `audioSplit.get`, `audioSplit.set` {`on`}, `audioSplit.toggle`, `audioSplit.setChannel` {`channel`, `on`, `mode`, `streamDb`, `headphoneDb`}, `audioSplit.addApp` {`channel`, `app`}, `audioSplit.removeApp` {`app`} |
+| `leaf.record` | `leafRecord.list`, `leafRecord.set` {`leaf`, `on`}, `leafRecord.sendSound` {`sound`, `leaf`, `on`} |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |
 | `events.chat` | Events `chat.received`, `chat.deleted`, `chat.cleared` (group `chat`, asked for by name), `chat.recent`, and the phone chat page at `/phone` |
 | `chat.parts` | `chat.received` has `parts` (words and emote pictures), `badgeInfo` and `first` |

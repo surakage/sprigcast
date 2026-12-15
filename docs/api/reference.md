@@ -13,6 +13,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
 
 - [Actions](#actions)
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
+  - **audioSplit**: [`audioSplit.addApp`](#audiosplitaddapp), [`audioSplit.get`](#audiosplitget), [`audioSplit.removeApp`](#audiosplitremoveapp), [`audioSplit.set`](#audiosplitset), [`audioSplit.setChannel`](#audiosplitsetchannel), [`audioSplit.toggle`](#audiosplittoggle)
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
@@ -25,6 +26,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
   - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
+  - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
@@ -220,6 +222,83 @@ The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offe
 
 ```json
 {"id": "1", "do": "plugins.simulations"}
+```
+
+### audioSplit
+
+#### `audioSplit.addApp`
+
+Put an app in an Audio Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `channel` | yes | `Music` \| `SFX` \| `TTS` \| `Voice` | Music, SFX, TTS or Voice |
+| `app` | yes | string | the app's name (the app's name, e.g. Spotify.exe) |
+
+```json
+{"id": "1", "do": "audioSplit.addApp", "channel": "Music", "app": "Name"}
+```
+
+#### `audioSplit.get`
+
+Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | Audio Split is on |
+| `channels` | array | {name, on, mode, mixed, streamDb, headphoneDb, apps, devices [{device, soundId}], soundIds}: Music, SFX, TTS, Voice |
+| `modes` | array | stream, me, both |
+
+```json
+{"id": "1", "do": "audioSplit.get"}
+```
+
+#### `audioSplit.removeApp`
+
+Take an app out of every Audio Split channel: desktop sound has it again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `app` | yes | string | the app's name (the app's name, e.g. Spotify.exe) |
+
+```json
+{"id": "1", "do": "audioSplit.removeApp", "app": "Name"}
+```
+
+#### `audioSplit.set`
+
+Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | no | boolean | true or false |
+
+```json
+{"id": "1", "do": "audioSplit.set"}
+```
+
+#### `audioSplit.setChannel`
+
+Change one Audio Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `channel` | yes | `Music` \| `SFX` \| `TTS` \| `Voice` | Music, SFX, TTS or Voice |
+| `on` | no | boolean | true or false |
+| `mode` | no | `stream` \| `me` \| `both` | stream, me or both |
+| `streamDb` | no | number, -60.0 to 26.0 | -60 to 26 |
+| `headphoneDb` | no | number, -60.0 to 0.0 | -60 to 0, on top of the stream volume |
+
+```json
+{"id": "1", "do": "audioSplit.setChannel", "channel": "Music"}
+```
+
+#### `audioSplit.toggle`
+
+Turn Audio Split off if it's on, on if it's off.
+
+```json
+{"id": "1", "do": "audioSplit.toggle"}
 ```
 
 ### automod
@@ -1113,6 +1192,49 @@ Where everything in a bloom or sprig sits, per shape, top of the stack first: ea
 
 ```json
 {"id": "1", "do": "layout.get"}
+```
+
+### leafRecord
+
+#### `leafRecord.list`
+
+The leaves that record a file of their own next to the recording (Leaf Record), with the sounds in each file, and how many can at once here (most: 3 with a graphics card's encoder, 1 on the CPU). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `leaves` | array | {leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own |
+| `most` | integer | how many can at once here (3, or 1 on the CPU) |
+| `recording` | boolean | recording now (changes wait until it stops) |
+
+```json
+{"id": "1", "do": "leafRecord.list"}
+```
+
+#### `leafRecord.sendSound`
+
+Put a sound in a recorded leaf's file, or take it out (no on: toggle). With none sent, a leaf's file has its own sound (a capture card's).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sound` | yes | string | name or id |
+| `leaf` | yes | string | name or id |
+| `on` | no | boolean | true or false |
+
+```json
+{"id": "1", "do": "leafRecord.sendSound", "sound": "Name", "leaf": "Name"}
+```
+
+#### `leafRecord.set`
+
+Turn a leaf's own file on or off (no on: toggle). Cameras, capture cards, screens, windows, games and phones only; not while recording.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `leaf` | yes | string | name or id |
+| `on` | no | boolean | true or false |
+
+```json
+{"id": "1", "do": "leafRecord.set", "leaf": "Name"}
 ```
 
 ### media
