@@ -397,6 +397,16 @@ void main() {
         await shot(tester, 'golquality60');
         await tester.tap(find.byKey(const Key('quality-720p30')));
         await tester.pump();
+        // Long Stream: off at first, kept once picked
+        expect(s.longStream, isFalse);
+        await tester.ensureVisible(find.byKey(const Key('longStream')));
+        await tester.tap(find.byKey(const Key('longStream')));
+        await tester.pump();
+        expect(s.longStream, isTrue);
+        await tester.pump(const Duration(milliseconds: 400));
+        await shot(tester, 'gollongstream');
+        final kept = await tester.runAsync(() => const FlutterSecureStorage().read(key: 'golive.long'));
+        expect(kept, 'on');
       });
 
       testWidgets('keys from my PC, $name', (tester) async {
@@ -864,6 +874,7 @@ void main() {
       {'name': 'Kick', 'server': goPlace('kick').server, 'key': 'sk_9'},
     ]);
     expect(start['fps'], 30); // new setups start at 720p 30 fps
+    expect(start['longStream'], isFalse); // Long Stream is a pick, off at first
     expect(live.live, isTrue);
     expect(find.byType(LiveScreen), findsOneWidget);
     // the phone ends it (e.g. Android stopped it): Stream Ended shows

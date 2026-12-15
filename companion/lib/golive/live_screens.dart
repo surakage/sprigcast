@@ -1359,6 +1359,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                                 : live.lighterFps > 0
                                 ? 'Phone Warm · ${live.lighterFps} fps'
                                 : 'Phone Warm · Lower Quality')
+                          : live.lighter == 'battery'
+                          ? (tight ? 'Low' : 'Battery Low · Lower Quality')
                           : (tight ? 'Saver' : '$saverName · Lower Quality'),
                       key: const Key('lighterChip'),
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
