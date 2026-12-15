@@ -21,11 +21,13 @@ def test_no_store_plugin_imports_another():
     assert found == []
 
 
-def test_chat_walkers_reads_the_loaded_copy(monkeypatch):
+def test_the_extension_link_reads_the_loaded_copy(monkeypatch):
+    """The extension's Punish and Stream tabs read Streamer Punishments and Break & End Guard as SprigCast loaded them
+    (extension_link, since the link stopped needing Chat Walkers)."""
     import sys
     import types
 
-    from sprigcast.store import chat_walkers
+    from sprigcast import extension_link
 
     fake = types.ModuleType("sprigcast_plugin_fake_guard")
 
@@ -35,10 +37,10 @@ def test_chat_walkers_reads_the_loaded_copy(monkeypatch):
     Fake.__module__ = fake.__name__
     monkeypatch.setitem(sys.modules, fake.__name__, fake)
     monkeypatch.setattr("sprigcast.core.source.source_class", lambda kind: Fake)
-    assert chat_walkers._loaded("break_guard") is fake
+    assert extension_link._loaded("break_guard") is fake
 
     def missing(kind):
         raise KeyError(kind)
 
     monkeypatch.setattr("sprigcast.core.source.source_class", missing)
-    assert chat_walkers._loaded("break_guard") is None
+    assert extension_link._loaded("break_guard") is None

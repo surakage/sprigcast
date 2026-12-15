@@ -11,11 +11,18 @@ Tabs, most wanted first (each shows only while its plugin is added):
 - **Punish**: Streamer Punishments' screen effects and exercises with their costs, the one counting down now, what's
   owed and this month's totals.
 - **Walker**: pick which caught critter walks for them in Chat Walkers.
+- **Commands**: the streamer's Chat Bot commands viewers can use on Twitch, each with what it says (short) and who
+  may use it or what it costs. Off, moderators-only and Kick/YouTube-only commands, and any that read like something
+  private (a password, a key), are left out.
 - **Dex**: their own Critter Catch Field Journal (after they press Share My Twitch ID).
-- **Boards**: this month's Critter Catch, Fan Crown, Roll Call and First Five leaderboards, one sub-tab each.
+- **Boards**: this month's Critter Catch, Fan Crown, Roll Call and First Five leaderboards, and the Chat Bot's
+  points board (the top 25, named as the streamer names their points, "Leaves"), one sub-tab each. After Share My
+  Twitch ID a viewer sees their own place on the points board, even below the top 25, and what they have to spend.
 
 It wears SprigCast V1's look (Night Canopy colours, titled cards, raised pills, a pearl pick, Nunito, gold for
-channel points). Only the tabs for plugins the streamer has added show. Nothing is sent while the streamer is off air.
+channel points). Only the tabs for plugins the streamer has added show (Commands and the points board: while the
+Chat Bot has them). Nothing is sent while the streamer is off air. It needs no plugin: Chat Walkers is only needed
+for the Walker tab.
 
 ```
 frontend/   the pages Twitch hosts (zipped by tools/pack.py with the critter art)
@@ -26,12 +33,15 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch
 ## How the pieces talk
 
 1. The streamer installs the extension on Twitch. Its setup page shows a 6-letter code (it lasts 10 minutes).
-2. In SprigCast: Chat Walkers settings → Twitch Extension → type the code → Connect. SprigCast gets a key for
-   that channel, kept like the streamer's other keys.
-3. While live, SprigCast sends what changed every 5 s (which plugins are on and the boards, at most 4 KB, plus
-   the Twitch viewers' Field Journals), and collects walker picks every 10 s.
+2. In SprigCast: Settings → Connections → Twitch Extension → type the code → Connect (Chat Walkers' settings have
+   the same card). SprigCast gets a key for that channel, kept like the streamer's other keys.
+3. While live and paired, SprigCast sends what changed every 5 s (which plugins are on and the boards with the Chat
+   Bot's points board, at most 4 KB; the Twitch viewers' Field Journals; the Chat Bot commands, at most 4 KB; and
+   the Twitch viewers' points as numbers by Twitch id, no names), and collects walker picks every 10 s while a Chat
+   Walkers leaf is in a bloom.
 4. The helper keeps the latest of each per channel and passes the boards on to viewers through Twitch (at most
-   once a second). A channel that sends nothing for 30 days is deleted. No IP addresses are stored.
+   once a second). The commands, and a viewer's own points (only to that viewer, after they share their Twitch ID),
+   come when the extension opens. A channel that sends nothing for 30 days is deleted. No IP addresses are stored.
 
 ## Setting it up (once, by the SlothBloom account)
 
@@ -73,5 +83,5 @@ Submit for Review. Twitch's review takes about 8 to 14 days, and a channel must 
 
 ```
 cd integrations/twitch-extension/worker && node --test
-PYTHONPATH=src python -m pytest tests/test_extension_link.py tests/test_chat_walkers.py
+PYTHONPATH=src python -m pytest tests/test_extension_link.py tests/test_chat_walkers.py tests/test_chat_bot.py
 ```

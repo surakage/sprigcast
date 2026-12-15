@@ -817,6 +817,15 @@ def rank_of(key: str, period: str = "month") -> int:
     return 0
 
 
+def standings() -> tuple[list[dict[str, Any]], dict[str, int], str]:
+    """For the Twitch extension (extension_link), on the UI thread: everyone on this month's board as leaders()
+    gives it, each viewer's points to spend now {key: points}, and the month, read together."""
+    with _LEDGER_LOCK:
+        ledger = _ledger()
+        return (leaders("month", 10 ** 6), {k: v["points"] for k, v in ledger["viewers"].items()},
+                str(ledger["month"]))
+
+
 def reset_points(what: str = "month") -> None:
     """The window's Reset: "month" (this month's board), or "all" (everyone's points and boards)."""
     with _LEDGER_LOCK:

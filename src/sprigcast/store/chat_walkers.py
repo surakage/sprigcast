@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 18, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 19, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Build's canvas shows the sample walkers at their real live size."}
+          "new": "The Twitch extension also pairs in Settings → Connections, and works without a Chat Walkers leaf."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -1202,63 +1202,8 @@ def extension_card_status() -> tuple[bool, str]:
 ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
 ChatWalkersSource.card_link_fields = {"Twitch Extension": ("extension_code",)}  # the code: only until paired
 
-_EXTENSION_KINDS = frozenset(extension_link.KINDS)
-
-
-def extension_look(api) -> None:
-    """Every 5 s on the UI thread: while live with Chat Walkers added, the extension hears what changed."""
-    if api is None or output_since("stream") is None or not extension_link.LINK.auth():
-        return
-    found: dict[str, dict] = {}
-    for source in api.col.sources:
-        if source.kind in _EXTENSION_KINDS and source.kind not in found:
-            found[source.kind] = source.settings
-    if KIND not in found:
-        return
-    monthly = {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()}
-    extension_link.LINK.tick(set(found), monthly, live=_live_parts(found))
-
-
-def _loaded(kind: str):
-    """The plugin's module as SprigCast loaded it (its added copy), or None. Never `sprigcast.store.<kind>`: importing
-    that ran a second copy of the plugin beside the loaded one, with its own timer and state (PC live 2026-12-07:
-    "break guard: viewer raid picks open" said twice, by sprigcast_plugin_break_guard and sprigcast.store.break_guard),
-    so breaks, ads, the ending and raid picks could each run twice."""
-    import sys
-
-    from sprigcast.core.source import source_class
-
-    try:
-        return sys.modules.get(source_class(kind).__module__)
-    except Exception:  # noqa: BLE001 (not loaded: its tab shows nothing)
-        return None
-
-
-def _live_parts(found: dict[str, dict]) -> dict:
-    """Streamer Punishments' and Break & End Guard's state now, for the extension's tabs (only those added)."""
-    import time
-
-    now_mono, now_wall = time.monotonic(), time.time()
-    out: dict = {}
-    if "punishments" in found and (p := _loaded("punishments")) is not None:
-        settings = {**p.PunishmentsSource.defaults, **found["punishments"]}
-        menu = [[e.name, e.cost, "effect"] for e in p.parse_effects(settings.get("effects", ""))]
-        menu += [[x.title, x.cost, "exercise"] for x in p.parse_exercises(settings.get("exercises", ""))]
-        out["punish"] = extension_link.punish_view(menu, p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals),
-                                                   now_mono, now_wall)
-    if "break_guard" in found and (b := _loaded("break_guard")) is not None:
-        settings = {**b.BreakGuardSource.defaults, **found["break_guard"]}
-        g = b.GUARD
-        with g.lock:
-            guard = {"next_break": g.next_break if g.break_until is None else None, "break_until": g.break_until,
-                     "end_at": g.end_at if not g.ended else None, "step": g.finish_step, "raid": g.raiding}
-            picks = list(g.picks)
-        cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
-        out["stream"] = extension_link.stream_view(guard, picks, cost, now_mono, now_wall)
-    return out
-
-
-_EXTENSION_TIMER = community.every(5000, extension_look)
+# What's sent to the extension, and when, is SprigCast's own (extension_link.look, every 5 s while paired and live),
+# with or without this leaf: this card is one of two places to pair it (the other: Settings → Connections).
 
 
 # Apps ----------------------------------------------------------------------------------------------------------
