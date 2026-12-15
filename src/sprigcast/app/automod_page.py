@@ -54,7 +54,7 @@ def _mod():
     return automod
 
 
-def _words_box(height: int = 64) -> QPlainTextEdit:
+def _words_box(height: int = 80) -> QPlainTextEdit:  # 3 whole lines in Nunito, none cut in half
     box = QPlainTextEdit()
     box.setStyleSheet(TEXT_BOX)
     box.setFixedHeight(height)
