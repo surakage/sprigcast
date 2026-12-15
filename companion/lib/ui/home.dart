@@ -499,7 +499,7 @@ class Shape {
 }
 
 /// The picked tab and Chat side by side. With a hinge, each pane gets its own screen; without, Chat takes about
-/// two fifths (never under 300 or over 460 points; on a tablet never under 360, where Chat stops being narrow).
+/// two fifths (never under 300 or over 460 points). On a tablet the page takes 45% (420 to 500 points) and Chat the rest.
 class _TwoPanes extends StatelessWidget {
   const _TwoPanes({required this.shape, required this.left, required this.right});
   final Shape shape;
@@ -515,8 +515,13 @@ class _TwoPanes extends StatelessWidget {
           leftWidth = hinge.left;
           gap = hinge.width;
         } else {
-          final least = shape.form.tablet ? 360.0 : 300.0;
-          leftWidth = box.maxWidth - (box.maxWidth * 0.4).clamp(least, 460.0);
+          if (shape.form.tablet) {
+            // a tablet on its side (user 2026-12-15 iPad: "the chat is still squeezed in landscape and the home is
+            // wide when it doesn't have to be that wide"): the page takes 45%, 420 to 500 points, Chat the rest
+            leftWidth = (box.maxWidth * 0.45).clamp(420.0, 500.0);
+          } else {
+            leftWidth = box.maxWidth - (box.maxWidth * 0.4).clamp(300.0, 460.0);
+          }
           gap = 1;
         }
         return Row(

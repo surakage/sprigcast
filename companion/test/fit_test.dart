@@ -367,6 +367,11 @@ void main() {
           final tablet = phone.size.shortestSide >= 600;
           final wide =
               phone.size.width >= 600 && (!tablet || (phone.size.width >= 720 && phone.size.width > phone.size.height));
+          // a tablet on its side gives Chat room for its full words (user 2026-12-15 iPad: "the chat is still
+          // squeezed in landscape")
+          if (wide && tablet && phone.size.width >= 960 && textScale == 1.0) {
+            expect(find.text('Events Only'), findsOneWidget, reason: '${phone.name}: Chat is narrow');
+          }
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
