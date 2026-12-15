@@ -500,7 +500,11 @@ def run() -> None:
     tidy_unfinished()  # a recording cut before its first frame holds only its header and can't be opened (row 119)
     app.aboutToQuit.connect(lambda: crash_report.closed_cleanly(config_dir()))
     # Windows' Restart Manager (the installer) and signing out ask through the session: the close log line says so
-    app.commitDataRequest.connect(lambda _manager: app.setProperty("sprigcast_session_end", True))
+    def session_end(_manager) -> None:
+        app.setProperty("sprigcast_session_end", True)
+        crash_report.session_ending(config_dir())  # ended by Windows before closing: not a crash next start
+
+    app.commitDataRequest.connect(session_end)
     from sprigcast.app import safe_mode
 
     def ask_safe(*args, **kwargs):
