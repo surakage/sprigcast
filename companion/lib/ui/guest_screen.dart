@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../guest/guest_call.dart';
 import 'scanner_error.dart';
+import 'form.dart';
 import 'theme.dart';
 
 class GuestScreen extends StatefulWidget {
@@ -114,7 +115,7 @@ class _GuestScreenState extends State<GuestScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24),
+          padding: readablePadding(context, snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24)),
           children: c == null ? _askLink() : _greenRoom(c),
         ),
       ),

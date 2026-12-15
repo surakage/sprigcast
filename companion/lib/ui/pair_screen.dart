@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../api/pairing.dart';
 import 'scanner_error.dart';
+import 'form.dart';
 import 'theme.dart';
 
 class PairScreen extends StatefulWidget {
@@ -56,7 +57,7 @@ class _PairScreenState extends State<PairScreen> {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: EdgeInsets.fromLTRB(24, 28, 24, 24),
+          padding: readablePadding(context, EdgeInsets.fromLTRB(24, 28, 24, 24), most: 560),
           children: [
             Center(child: Image.asset(Canopy.logo, width: 64, height: 64)),
             SizedBox(height: 14),

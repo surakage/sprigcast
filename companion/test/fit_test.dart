@@ -5,6 +5,7 @@
 // To also save a picture of each tab:  SHOTS=/some/folder flutter test test/fit_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
@@ -86,6 +87,25 @@ const sideways = <Phone>[
     platform: TargetPlatform.android,
   ),
 ];
+
+// Tablets and split-screen windows (user 2026-12-15: "tablet looks like it was built for that"): tabs down the side,
+// Chat beside the tab; a narrow split window is a phone. Plus a flip phone half open on a table (fold across).
+const tablets = <Phone>[
+  (name: 'tablet-upright', size: Size(800, 1280), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tablet-sideways', size: Size(1280, 800), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'ipad-mini', size: Size(744, 1133), safe: EdgeInsets.only(top: 24, bottom: 20), platform: TargetPlatform.iOS),
+  (
+    name: 'ipad-13-sideways',
+    size: Size(1366, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'split-window', size: Size(507, 900), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'flip-tabletop', size: Size(412, 915), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+];
+
+/// The half-open fold of 'flip-tabletop', across the middle.
+const tabletopFold = Rect.fromLTWH(0, 448, 412, 18);
 
 // Share holds Camera and Screen (user 2026-12-12 overhaul): its tab, then the pick at its top
 const tabs = ['Home', 'Chat', 'Camera', 'Screen'];
@@ -182,7 +202,7 @@ void main() {
     await loadFonts();
   });
 
-  for (final phone in [...iPhones, ...androids, ...sideways]) {
+  for (final phone in [...iPhones, ...androids, ...sideways, ...tablets]) {
     for (final dark in [true, false]) {
       for (final textScale in [1.0, 1.5]) {
         // the bigger text size only on the smallest and the most common phone, to keep the run short
@@ -210,6 +230,15 @@ void main() {
             bottom: phone.safe.bottom * 3,
           );
           tester.view.viewPadding = tester.view.padding;
+          if (phone.name == 'flip-tabletop') {
+            tester.view.displayFeatures = [
+              ui.DisplayFeature(
+                bounds: tabletopFold, // MediaQuery hands these on as they are: screen points
+                type: DisplayFeatureType.fold,
+                state: DisplayFeatureState.postureHalfOpened,
+              ),
+            ];
+          }
           tester.platformDispatcher.textScaleFactorTestValue = textScale;
           addTearDown(tester.view.reset);
           addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -246,7 +275,8 @@ void main() {
           for (var i = 0; i < 5; i++) {
             await tester.pump(const Duration(milliseconds: 50));
           }
-          final wide = phone.size.width >= 600; // Chat has its own pane there, not a tab
+          // Chat has its own pane there (side by side, or below a tabletop fold), not a tab
+          final wide = (phone.size.width >= 600 && phone.size.height >= 520) || phone.name == 'flip-tabletop';
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree

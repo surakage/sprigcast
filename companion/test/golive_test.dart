@@ -2,6 +2,7 @@
 // To also save pictures:  SHOTS=/some/folder flutter test test/golive_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -967,6 +968,94 @@ void main() {
       expect(live.locked, isFalse);
     });
   });
+  // user 2026-12-15: each form factor gets its own live layout (tablet: Chat column; half open: picture above the fold)
+  for (final (form, w, h, fold) in const [
+    ('tablet-sideways', 1280.0, 800.0, null),
+    ('fold-open', 884.0, 1104.0, Rect.fromLTWH(440, 0, 4, 1104)),
+    ('flip-tabletop', 412.0, 915.0, Rect.fromLTWH(0, 448, 412, 18)),
+  ]) {
+    for (final locked in [false, true]) {
+      testWidgets('live screen fits the form: $form${locked ? ', locked' : ''}', (tester) async {
+        tester.view.physicalSize = Size(w, h) * 2;
+        tester.view.devicePixelRatio = 2;
+        if (fold != null) {
+          tester.view.displayFeatures = [
+            ui.DisplayFeature(
+              bounds: fold,
+              type: DisplayFeatureType.fold,
+              state: fold.width < fold.height ? DisplayFeatureState.postureFlat : DisplayFeatureState.postureHalfOpened,
+            ),
+          ];
+        }
+        addTearDown(tester.view.reset);
+        Canopy.use(true);
+        final s = await tester.runAsync(() async {
+          FlutterSecureStorage.setMockInitialValues({
+            'golive.mode': 'phone',
+            'golive.key.twitch': 'live_123456789',
+            'golive.on.twitch': 'on',
+          });
+          final s = GoSetup();
+          await s.load();
+          return s;
+        });
+        final pc = FakeSprigCast()
+          ..answers['app.info'] = {
+            'features': ['chat.parts'],
+          }
+          ..answers['chat.recent'] = {
+            'lines': [
+              for (final (i, (u, t)) in [
+                ('pip_fan', 'lets goooo'),
+                ('cozy_newbie', 'hi from the tablet!'),
+                ('night_owl', 'audio sounds great'),
+              ].indexed)
+                {'platform': 'twitch', 'id': '$i', 'user': u, 'userId': 'u$i', 'text': t, 'color': '#C79BFF'},
+            ],
+          };
+        final model = CompanionModel(
+          SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+        );
+        await tester.runAsync(() async => model.client.connect());
+        for (var i = 0; i < 40 && model.chat.length < 3; i++) {
+          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        final live = PhoneLive()..live = true;
+        live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
+        live.onEvent({'type': 'stats', 'seconds': 768, 'kbps': 4400, 'health': 'good'});
+        if (locked) live.onEvent({'type': 'locked', 'on': true, 'from': 'app'});
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: LiveScreen(live: live, setup: s!, model: model, stand: person()),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        if (form != 'flip-tabletop') expect(find.byKey(const Key('liveChatPanel')), findsOneWidget);
+        expect(find.byKey(const Key('holdToEnd')), findsOneWidget);
+        if (locked) expect(find.byKey(const Key('holdToUnlock')), findsOneWidget);
+        if (shots != null) {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+          await tester.runAsync(() async {
+            final image = await boundary.toImage(pixelRatio: 1.5);
+            final png = await image.toByteData(format: ui.ImageByteFormat.png);
+            await File('$shots/golform-$form${locked ? '-locked' : ''}.png').writeAsBytes(png!.buffer.asUint8List());
+          });
+        }
+        await tester.pump(const Duration(milliseconds: 1500));
+        model.client.close();
+        live.dispose();
+      });
+    }
+  }
 }
 
 Future<void> show2(WidgetTester tester, Widget page) =>

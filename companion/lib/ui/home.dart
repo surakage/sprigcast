@@ -25,6 +25,7 @@ import 'live_tab.dart';
 import '../whats_new.dart';
 import 'menu_sheet.dart';
 import '../golive/live_screens.dart' show goForget;
+import 'form.dart';
 import 'theme.dart';
 import 'action_disc.dart';
 
@@ -203,9 +204,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   /// The tabs down the left side, for the sideways Deck.
-  Widget _rail(List<int> shown, int at) {
+  Widget _rail(List<int> shown, int at, {bool big = false}) {
     return Container(
-      width: 76,
+      width: big ? 92 : 76,
       decoration: BoxDecoration(
         color: Canopy.chrome,
         border: Border(right: BorderSide(color: Canopy.edge)),
@@ -229,18 +230,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Container(
                       width: double.infinity,
                       margin: const EdgeInsets.symmetric(vertical: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      padding: EdgeInsets.symmetric(vertical: big ? 10 : 5),
                       decoration: BoxDecoration(
                         color: i == at ? Canopy.pick : Colors.transparent,
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Column(
                         children: [
-                          Icon(tabs[i].$2, size: 20, color: i == at ? Canopy.pickText : Canopy.text),
+                          Icon(tabs[i].$2, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
+                          if (big) const SizedBox(height: 3),
                           Text(
                             tabs[i].$1,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: big ? 13 : 11,
                               fontWeight: FontWeight.w800,
                               color: i == at ? Canopy.pickText : Canopy.text,
                             ),
@@ -339,109 +341,158 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (!wide || i != 1) i,
     ];
     final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
-    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height
-    final rail = !wide && at == 4 && media.size.width > media.size.height;
+    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its
+    // tabs down the side (user 2026-12-15: "tablet looks like it was built for that"), and a half-open foldable puts
+    // the tab above its fold and Chat below it.
+    final tablet = shape.form.tablet;
+    final tabletop = shape.form.fold;
+    final rail = tablet || (!wide && at == 4 && media.size.width > media.size.height);
     return ListenableBuilder(
       listenable: m,
-      builder: (context, _) => Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: Column(
+      builder: (context, _) {
+        final header = Container(
+          padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
+          decoration: BoxDecoration(
+            color: Canopy.chrome,
+            border: Border(bottom: BorderSide(color: Canopy.edge)),
+          ),
+          child: Row(
             children: [
-              Container(
-                padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
-                decoration: BoxDecoration(
-                  color: Canopy.chrome,
-                  border: Border(bottom: BorderSide(color: Canopy.edge)),
-                ),
-                child: Row(
-                  children: [
-                    Image.asset(
-                      Canopy.logo,
-                      width: short || snug(context) ? 24 : 30,
-                      height: short || snug(context) ? 24 : 30,
-                    ),
-                    SizedBox(width: short || snug(context) ? 8 : 10),
-                    // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
-                    // text) the name is left out: the tab bar below already shows which tab is open.
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, room) => room.maxWidth < 64
-                            ? const SizedBox.shrink()
-                            : FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      tabs[at].$1,
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: short ? 17 : 20,
-                                        color: Canopy.bright,
-                                      ),
-                                    ),
-                                    // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
-                                    if (at == 4)
-                                      ValueListenableBuilder<DeckTitle?>(
-                                        valueListenable: deckTitle,
-                                        builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
-                                      ),
-                                  ],
+              Image.asset(
+                Canopy.logo,
+                width: short || snug(context) ? 24 : 30,
+                height: short || snug(context) ? 24 : 30,
+              ),
+              SizedBox(width: short || snug(context) ? 8 : 10),
+              // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
+              // text) the name is left out: the tab bar below already shows which tab is open.
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, room) => room.maxWidth < 64
+                      ? const SizedBox.shrink()
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                tabs[at].$1,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: short ? 17 : 20,
+                                  color: Canopy.bright,
                                 ),
                               ),
-                      ),
-                    ),
-                    _pill(m),
-                    // the Tip heart lives in the menu now (overhaul): one button up here, one job
-                    IconButton(
-                      tooltip: 'Menu',
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      onPressed: () => showMenuSheet(context, m, widget.onForget),
-                      icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
-                    ),
-                  ],
+                              // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
+                              if (at == 4)
+                                ValueListenableBuilder<DeckTitle?>(
+                                  valueListenable: deckTitle,
+                                  builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
+                                ),
+                            ],
+                          ),
+                        ),
                 ),
               ),
-              if (m.link != Link.connected) _LinkBar(m.link),
-              Expanded(
-                child: wide
-                    ? _TwoPanes(
-                        shape: shape,
-                        left: Column(
-                          children: [
-                            Expanded(child: _page(m, at)),
-                            _nav(shown, at, short),
-                          ],
-                        ),
-                        right: _page(m, 1),
-                      )
-                    : rail
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _rail(shown, at),
-                          Expanded(child: _page(m, at)),
-                        ],
-                      )
-                    : _page(m, at),
+              _pill(m),
+              // the Tip heart lives in the menu now (overhaul): one button up here, one job
+              IconButton(
+                tooltip: 'Menu',
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                onPressed: () => showMenuSheet(context, m, widget.onForget),
+                icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
               ),
             ],
           ),
-        ),
-        bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
-      ),
+        );
+        if (tabletop != null && at != 4) {
+          // half open on a table: header and the tab above the fold, Chat below it, the tabs at the bottom
+          final above = max(160.0, tabletop.top - media.viewPadding.top);
+          return Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: above,
+                    child: Column(
+                      children: [
+                        header,
+                        if (m.link != Link.connected) _LinkBar(m.link),
+                        Expanded(child: _page(m, at == 1 ? 0 : at)),
+                      ],
+                    ),
+                  ),
+                  Container(height: max(1.0, tabletop.height), color: Canopy.chrome),
+                  Expanded(child: _page(m, 1)),
+                ],
+              ),
+            ),
+            bottomNavigationBar: _nav(shown.where((i) => i != 1).toList(), at == 1 ? 0 : at, short),
+          );
+        }
+        return Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                header,
+                if (m.link != Link.connected) _LinkBar(m.link),
+                Expanded(
+                  child: tablet
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _rail(shown, at, big: true),
+                            Expanded(
+                              child: wide
+                                  ? _TwoPanes(shape: shape, left: _page(m, at), right: _page(m, 1))
+                                  : _page(m, at),
+                            ),
+                          ],
+                        )
+                      : wide
+                      ? _TwoPanes(
+                          shape: shape,
+                          left: Column(
+                            children: [
+                              Expanded(child: _page(m, at)),
+                              _nav(shown, at, short),
+                            ],
+                          ),
+                          right: _page(m, 1),
+                        )
+                      : rail
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _rail(shown, at),
+                            Expanded(child: _page(m, at)),
+                          ],
+                        )
+                      : _page(m, at),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
+        );
+      },
     );
   }
 }
 
 /// How much room the screen gives, and where a hinge or fold splits it.
 class Shape {
-  const Shape({required this.wide, required this.short, this.hinge});
+  const Shape({required this.wide, required this.short, this.hinge, this.form = const FormOf(FormFactor.phone)});
   final bool wide, short;
   final Rect? hinge; // a vertical hinge or fold, in screen points, when it splits left from right
+
+  /// The kind of screen (phone, open foldable, half-open on a table, tablet).
+  final FormOf form;
 
   static const wideFrom = 600.0;
   static const shortUnder = 520.0;
@@ -456,7 +507,13 @@ class Shape {
           f.type == DisplayFeatureType.hinge || f.state == DisplayFeatureState.postureHalfOpened || b.width > 0;
       if (splitsSides && real) hinge = b;
     }
-    return Shape(wide: hinge != null || size.width >= wideFrom, short: size.height < shortUnder, hinge: hinge);
+    // wide: a hinge, or room for two panes (a phone held sideways at 600+ points wide but short is not wide)
+    return Shape(
+      wide: hinge != null || (size.width >= wideFrom && size.height >= shortUnder),
+      short: size.height < shortUnder,
+      hinge: hinge,
+      form: FormOf.of(media),
+    );
   }
 }
 
