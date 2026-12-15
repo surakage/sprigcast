@@ -17,7 +17,7 @@ from sprigcast.output.recorder import Recorder, container_for, recording_path, r
 
 log = logging.getLogger(__name__)
 
-TITLE = "Leaf record"  # (user 2026-12-15) a source is a leaf in SprigCast
+TITLE = "Source record"
 
 
 class SourceRecording:
