@@ -505,9 +505,10 @@ class RecordingSettings(BaseModel):
     # 2026-12-14: "if I want my game and mic only to be in the clip, so I set those tracks"): 1-5 as in Settings →
     # Audio → Tracks, and 0 the one Clips mix (what clips kept before, and still the start).
     clip_tracks: list[int] = Field(default_factory=lambda: [0])
-    # Source record: a second file per canvas without these sources (picture and sound), e.g. no alerts.
+    # Old "copy without" (a second file per canvas without some sources), replaced by Leaf Record (user 2026-12-15):
+    # each leaf's own settings["leaf_record"] (output/source_record.py). Read once and dropped.
     source_record: bool = False
-    source_record_hide: list[str] = Field(default_factory=list)  # source ids left out
+    source_record_hide: list[str] = Field(default_factory=list)
     short_side: int | None = None  # record shrunk so the short side is this (720: 1280x720); None = canvas size
     # Same as stream: while live, a canvas being streamed is recorded from the stream's own encoder (its size,
     # bitrate and stream sound) instead of a second encoder. Lighter on the PC, like OBS's "Same as stream".
@@ -737,6 +738,8 @@ class SceneCollection(BaseModel):
             if output.canvas not in canvas_ids:
                 raise ValueError(f"output {output.id!r} uses unknown canvas {output.canvas!r}")
         self.audio.sound_types = _new_sound_types(self.audio.sound_types)
+        if self.recording.source_record or self.recording.source_record_hide:  # "copy without" is Leaf Record now
+            self.recording.source_record, self.recording.source_record_hide = False, []
         if not self.audio.plugins_type_added:
             if PLUGINS_TYPE["name"] not in {t.get("name") for t in self.audio.sound_types}:
                 self.audio.sound_types = [*self.audio.sound_types, dict(PLUGINS_TYPE)]
@@ -1217,7 +1220,12 @@ class SceneCollection(BaseModel):
         def swapped(ids: list[str]) -> list[str]:
             return list(dict.fromkeys(original.id if i == copy.id else i for i in ids))
 
-        self.recording.source_record_hide = swapped(self.recording.source_record_hide)
+        for sound in self.sources:  # Leaf Record: sounds sent to the copy's file go to the original's
+            sent = (sound.settings or {}).get("leaf_records")
+            if sent and copy.id in sent:
+                sound.settings = {**sound.settings, "leaf_records": swapped(list(sent))}
+        if copy.settings.get("leaf_record") and not original.settings.get("leaf_record"):
+            original.settings = {**original.settings, "leaf_record": True}
         if self.audio.global_sources is not None:
             self.audio.global_sources = swapped(self.audio.global_sources)
         if copy.settings.get("keep_running") and not original.settings.get("keep_running"):
