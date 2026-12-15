@@ -36,10 +36,8 @@ def test_it_shows_the_settings_and_keeps_changes(page):
     page.switches["caps"].setChecked(True)
     page.numbers["caps_percent"].setValue(80)
     page.places.chips["kick"].setChecked(False)
-    assert page.lists["words"].isHidden() and "(20)" in page.show_words.text()  # hateful words: hidden until asked
-    page.show_words.click()
-    assert not page.lists["words"].isHidden() and page.show_words.isHidden()
-    page.lists["words"].setPlainText("toad\nnewt")
+    assert "(20)" in page.list_buttons["words"].text()  # hateful words: only ever shown in their pop-up
+    page.lists["words"] = ["toad", "newt"]
     assert page.numbers["caps_percent"].isEnabled() and page._keep_later.isActive()
     page.keep()
     kept = automod.one().get()
@@ -93,3 +91,58 @@ def test_the_chat_bot_window_has_the_tab(monkeypatch):
     finally:
         w._keep_later.stop()
         w.deleteLater()
+
+
+def test_the_spam_bot_list_shows_adds_missing_defaults_and_bans_undo(page, monkeypatch):
+    """User 2026-12-15: "check all the known bot account phrases and add them as a default list n ban them when
+    read in chat": the list is on the page to edit, newer defaults can be put back, and each ban has Undo."""
+    from sprigcast.chat import automod
+
+    one = automod.one()
+    assert "streamboo" in page.lists["bot_phrases"] and "Edit List" in page.list_buttons["bot_phrases"].text()
+    # Root's missing()/bans()/undo(), as the page uses them
+    monkeypatch.setattr(automod.AutoMod, "missing", lambda self, key: [
+        w for w in automod.DEFAULTS.get(key, []) if w not in self.settings.get(key, [])], raising=False)
+    undone = []
+    monkeypatch.setattr(automod.AutoMod, "bans", lambda self: [
+        {"id": "b1", "when": 0, "platform": "kick", "user": "botliva_42", "rule": "bot", "text": "bot liva"}],
+        raising=False)
+    monkeypatch.setattr(automod.AutoMod, "undo", lambda self, ban_id: undone.append(ban_id) or True, raising=False)
+    page.run = lambda job, back: back(job(), None)
+    page.lists["bot_phrases"] = ["streamboo"]
+    page.keep()
+    page.fill()
+    assert one.get()["bot_phrases"] == ["streamboo"] and "(1)" in page.list_buttons["bot_phrases"].text()
+    assert not page.recent.isHidden() and "(1)" in page.recent.text()
+    from sprigcast.app.automod_page import BansDialog
+
+    pop = BansDialog(one.bans(), page.run, page.say, page)
+    assert len(pop.undo_buttons) == 1
+    pop.undo_buttons[0].click()
+    assert undone == ["b1"] and pop.undo_buttons[0].text() == "Unbanned"
+
+
+def test_edit_list_pop_up_adds_finds_takes_away_and_puts_back_defaults(page, monkeypatch):
+    """User 2026-12-15: "edit list button that brings up a pop up that can enter the list properly"."""
+    from sprigcast.app import automod_page
+
+    d = automod_page.ListDialog("Spam Bot Lines", "", ["streamboo"], ["dogehype", "streamboo"])
+    d.entry.setText("bigfollows, bot liva")
+    d.add_typed()
+    assert d.words() == ["streamboo", "bigfollows", "bot liva"] and d.entry.text() == ""
+    assert not d.defaults.isHidden() and "(1)" in d.defaults.text()
+    d.add_defaults()
+    assert d.words()[-1] == "dogehype" and d.defaults.isHidden()
+    d.take("bigfollows")
+    assert "bigfollows" not in d.words() and "3 on the list" in d.count.text()
+    d.find.setText("liva")
+    assert d.row_widgets["streamboo"].isHidden() and not d.row_widgets["bot liva"].isHidden()
+    # Save on the page keeps it at once
+    monkeypatch.setattr(automod_page, "ListDialog", lambda *a, **k: d)
+    from sprigcast.app import modal
+
+    monkeypatch.setattr(modal, "modal", lambda dialog: True)
+    page.edit_list("bot_phrases")
+    from sprigcast.chat import automod
+
+    assert automod.one().get()["bot_phrases"] == d.words()
