@@ -37,9 +37,15 @@ void main() {
     expect(bestFor(6, 1, 'wifi').quality.id, '720p30');
     expect(bestFor(8, 1, 'mobile').quality.id, '720p30'); // mobile keeps more room than Wi-Fi
     expect(bestFor(12, 1, 'mobile').quality.id, '720p60');
+    // user 2026-12-15: a weak mobile signal now gets 480p or 360p instead of a 720p that doesn't fit
     final slow = bestFor(5, 2, 'mobile');
-    expect(slow.fits, isFalse);
-    expect(slow.quality.id, '720p30');
+    expect(slow.fits, isTrue);
+    expect(slow.quality.id, '360p30');
+    expect(bestFor(4, 1, 'mobile').quality.id, '480p30');
+    final none = bestFor(0.5, 1, 'mobile');
+    expect(none.fits, isFalse);
+    expect(none.quality.id, '360p30');
+    expect(goQuality('nonsense').id, '720p30'); // new setups start at 720p 30
     expect(gbPerHour(3000, 1), closeTo(1.35, 0.01));
   });
 
@@ -326,7 +332,7 @@ void main() {
         expect(find.text('Both'), findsOneWidget);
         expect(find.byKey(const Key('add-youtube')), findsOneWidget);
         expect(find.byKey(const Key('add-kick')), findsOneWidget);
-        expect(find.text('720p · 60 fps · 4.5 Mbps'), findsOneWidget);
+        expect(find.text('720p · 30 fps · 3.0 Mbps'), findsOneWidget);
         // Read Chat Aloud is a real switch on this first page (user 2026-12-12)
         expect(find.byKey(const Key('readAloudSwitch')), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -372,9 +378,24 @@ void main() {
         await tester.ensureVisible(find.byKey(const Key('goQuality')));
         await tester.tap(find.byKey(const Key('goQuality')));
         await tester.pumpAndSettle();
-        expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
+        expect(find.text('3,000 kbps · Needs 8 Mbps Upload'), findsOneWidget);
+        // user 2026-12-15: lower picks for mobile, and the data an hour for every place's copy
+        expect(find.byKey(const Key('quality-480p30')), findsOneWidget);
+        expect(find.byKey(const Key('quality-360p30')), findsOneWidget);
+        expect(find.text('About 2.7 GB Data An Hour · 2 Places'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golquality');
+        await tester.tap(find.byKey(const Key('quality-480p30')));
+        await tester.pump();
+        expect(s.quality, '480p30');
+        expect(find.text('1,500 kbps · Needs 4 Mbps Upload'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('quality-720p60')));
+        await tester.pump();
+        expect(find.byKey(const Key('camera60Note')), findsOneWidget); // honest: 60 only if the camera can
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golquality60');
+        await tester.tap(find.byKey(const Key('quality-720p30')));
+        await tester.pump();
       });
 
       testWidgets('keys from my PC, $name', (tester) async {
@@ -834,7 +855,7 @@ void main() {
     expect(start['places'], [
       {'name': 'Kick', 'server': goPlace('kick').server, 'key': 'sk_9'},
     ]);
-    expect(start['fps'], 60);
+    expect(start['fps'], 30); // new setups start at 720p 30 fps
     expect(live.live, isTrue);
     expect(find.byType(LiveScreen), findsOneWidget);
     // the phone ends it (e.g. Android stopped it): Stream Ended shows
@@ -966,6 +987,17 @@ void main() {
       live.onEvent({'type': 'ended', 'why': 'test'});
       expect(live.locked, isFalse);
     });
+  });
+
+  test('a warm phone says how many pictures a second it eased to', () {
+    final live = PhoneLive()..live = true;
+    live.onEvent({'type': 'lighter', 'on': true, 'why': 'hot', 'fps': 24});
+    expect((live.lighter, live.lighterFps), ('hot', 24));
+    live.onEvent({'type': 'lighter', 'on': true, 'why': 'saver', 'fps': 30});
+    expect((live.lighter, live.lighterFps), ('saver', 0));
+    live.onEvent({'type': 'lighter', 'on': false, 'why': ''});
+    expect((live.lighter, live.lighterFps), ('', 0));
+    live.dispose();
   });
 }
 

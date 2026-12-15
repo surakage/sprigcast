@@ -46,6 +46,8 @@ class ReadAloud extends ChangeNotifier {
       }
     });
     on = await _store.read(key: 'chat.readAloud').catchError((_) => null) == 'on';
+    route = await _store.read(key: 'chat.readAloud.route').catchError((_) => null) == 'engine' ? 'engine' : 'direct';
+    _ch.invokeMethod('route', {'mode': route}).catchError((_) {});
     try {
       headphones = await _ch.invokeMethod<bool>('headphones') ?? false;
     } catch (_) {
@@ -77,12 +79,31 @@ class ReadAloud extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Where the voice plays (user 2026-12-15, S26 + Bluetooth earbuds: the engine said it played, nothing heard):
+  /// 'direct' = the phone plays it on the headphones themselves, 'engine' = the speech engine plays it.
+  String route = 'direct';
+
+  /// Test Voice's "Did You Hear It?": No tries the other way and says the test line again; the pick is kept.
+  Future<String> heard(bool yes) async {
+    if (yes) {
+      PhoneLog.add('read aloud: test heard ($route)');
+      return 'Good. Chat Will Sound Like That';
+    }
+    route = route == 'direct' ? 'engine' : 'direct';
+    PhoneLog.add('read aloud: test not heard; trying $route');
+    await _store.write(key: 'chat.readAloud.route', value: route).catchError((_) {});
+    await _ch.invokeMethod('route', {'mode': route}).catchError((_) {});
+    notifyListeners();
+    final words = await test();
+    return words == 'Playing A Test Line' ? 'Trying Another Way. Listen Again' : words;
+  }
+
   /// "Test Voice" on the switch: one line said now, so the streamer knows it works before going live.
   Future<String> test() async {
     await checkVolume();
     if (!headphones) return 'Connect Headphones First';
     if (silent) return 'Phone Volume Is At 0. Turn It Up';
-    PhoneLog.add('read aloud: test line (volume ${volume ?? '?'}%)');
+    PhoneLog.add('read aloud: test line (volume ${volume ?? '?'}%, $route)');
     _hush();
     _speaking = true;
     final mine = ++_line;
