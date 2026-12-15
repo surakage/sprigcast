@@ -435,8 +435,9 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     session.beginConfiguration()
     defer { session.commitConfiguration() }
     session.sessionPreset = max(plan.width, plan.height) > 1280 ? .hd1920x1080 : .hd1280x720
+    CameraMultitask.allow(session)
     guard let input = cameraInput(front: front), session.canAddInput(input) else {
-      return "This iPhone's camera couldn't open."
+      return "This \(CameraMultitask.deviceName)'s camera couldn't open."
     }
     session.addInput(input)
     videoInput = input
@@ -445,7 +446,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     video.alwaysDiscardsLateVideoFrames = true
     video.setSampleBufferDelegate(self, queue: queue)
-    guard session.canAddOutput(video) else { return "This iPhone's camera couldn't open." }
+    guard session.canAddOutput(video) else { return "This \(CameraMultitask.deviceName)'s camera couldn't open." }
     session.addOutput(video)
     videoConnection = video.connection(with: .video)
     turn()
