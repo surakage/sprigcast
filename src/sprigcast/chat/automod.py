@@ -23,10 +23,12 @@ never a name or the words.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import threading
 import time
+import unicodedata
 from collections import deque
 from typing import Any
 
@@ -40,9 +42,9 @@ FILE = "auto-mod.json"
 PLACES = ("twitch", "youtube", "kick")
 ACTIONS = ("observe", "warn", "delete", "timeout", "ban")
 # Rule keys, the order they're checked in (the first that matches is the one acted on).
-RULES = ("bot", "word", "site", "first_link", "links", "caps", "letters", "long", "repeat")
+RULES = ("bot", "sales", "word", "site", "first_link", "links", "caps", "letters", "long", "repeat")
 RULE_WORDS = {
-    "bot": "spam bot", "word": "blocked word", "site": "blocked site", "first_link": "first-time chatter's link",
+    "bot": "spam bot", "sales": "seller's words", "word": "blocked word", "site": "blocked site", "first_link": "first-time chatter's link",
     "links": "too many links", "caps": "too many capitals", "letters": "stretched letters", "long": "long message",
     "repeat": "same message again",
 }
@@ -51,12 +53,23 @@ SUBS = ("subscriber", "member", "founder")
 MOST_WORDS = 500
 
 # Phrases no real viewer types: the sellers of viewers and followers (their bots join, post one line and leave).
+# Laurel's list A (/mnt/project-files/chat/spam-bot-phrases.md, 2026-12-15) with StreamBridge Chat Guard's Kick AI
+# chat-bot ads: a match bans at once (bot_ban).
 SPAM_BOT_PHRASES = (
-    "best viewers on", "cheap viewers", "buy followers", "buy viewers", "get more viewers at", "promote your channel",
-    "grow your channel fast", "want to become famous", "bot liva", "botliva", "make your stream fire",
-    "ai-powered chatbot", "chat stays active around the clock", "viewers and followers", "upgrade your stream",
-    "remove the space", "dogehype", "streamboo", "bigfollows",
+    "streamboo", "dogehype", "bigfollows", "best viewers on", "ai viewers", "wanna become famous? buy followers",
+    "buy followers, primes and viewers", "buy users at", "cheap viewers on", "free twitch viewers",
+    "want to become famous", "get more viewers at", "promote your channel at", "grow your channel fast",
+    "bot liva", "botliva", "!noads", "ai-powered chatbot", "make your stream fire",
+    "chat stays active around the clock", "viewers and followers", "upgrade your stream",
 )
+# List B: sellers' words a real viewer might also type ("do people really buy followers?"). With a link, a seller's
+# site or a list A phrase in the same line it is a spam bot (banned); alone the line is only deleted and logged.
+SPAM_SALES = (
+    "buy viewers", "buy followers", "buy subs", "buy primes", "cheap viewers", "cheap followers", "grow your channel",
+    "promote your channel", "promote your stream", "promotion for your stream", "i can help you grow",
+    "add me on discord", "dm me on discord", "remove the space",
+)
+MOVED_TO_SALES = ("buy followers", "buy viewers", "cheap viewers", "promote your channel", "remove the space")
 SPAM_BOT_SITES = ("bigfollows.com", "streamboo.com", "bestviewers.com", "viewers.shop", "dogehype.com",
                   "streamrise.net", "twitchgrowth.com")
 # Hate, threats and harm streamers don't want in chat. Whole words; edit or clear them in the Auto Mod tab.
@@ -73,10 +86,11 @@ DEFAULTS: dict[str, Any] = {
     "action": "delete",  # what a matched line gets: observe, warn, delete, timeout or ban
     "timeout_s": 60,
     "warning": "Please keep chat friendly and follow the channel rules.",
-    "rules": {"bot": True, "word": True, "site": True, "first_link": False, "links": False, "caps": False,
+    "rules": {"bot": True, "sales": True, "word": True, "site": True, "first_link": False, "links": False, "caps": False,
               "letters": False, "long": False, "repeat": False},
     "bot_ban": True,  # spam-bot phrases ban at once
     "bot_phrases": list(SPAM_BOT_PHRASES),
+    "bot_sales": list(SPAM_SALES),
     "words": list(BLOCKED_WORDS),
     "sites": list(SPAM_BOT_SITES),
     "max_links": 2,
@@ -87,6 +101,8 @@ DEFAULTS: dict[str, Any] = {
     "repeat_count": 3,  # the same words this many times...
     "repeat_window_s": 60,  # ...within this long
     "trust_subs": False,
+    "trust_regulars": True,  # anyone who chatted on regular_streams past streams (days) is never acted on
+    "regular_streams": 3,
     "offender_timeout": True,
     "offender_count": 3,
     "offender_window_s": 600,
@@ -98,11 +114,33 @@ LIMITS = {  # number keys: (lowest, highest)
     "timeout_s": (10, 1209600), "max_links": (0, 20), "caps_percent": (30, 100), "caps_min_letters": (4, 200),
     "max_repeat_letters": (4, 200), "max_length": (50, 2000), "repeat_count": (2, 20), "repeat_window_s": (10, 3600),
     "offender_count": (2, 10), "offender_window_s": (30, 3600), "offender_timeout_s": (10, 1209600),
-    "per_minute": (1, 30), "cooldown_s": (10, 3600),
+    "per_minute": (1, 30), "cooldown_s": (10, 3600), "regular_streams": (2, 50),
 }
+LISTS = ("bot_phrases", "bot_sales", "words", "sites")  # the lists that come with defaults (missing(), defaults_seen)
+LIST_DEFAULTS = {"bot_phrases": SPAM_BOT_PHRASES, "bot_sales": SPAM_SALES, "words": BLOCKED_WORDS,
+                 "sites": SPAM_BOT_SITES}
+REGULARS_FILE = "auto-mod-regulars.json"
+REGULARS_KEEP = 20000
+BANS_FILE = "auto-mod-bans.json"
+BANS_KEEP = 50
 _HOST = re.compile(r"(?:https?://)?(?:www\.)?((?:[\w-]+\.)+[a-z]{2,})(?:[/:?#]\S*)?", re.IGNORECASE)
 _LETTERS = re.compile(r"(.)\1+", re.DOTALL)
 _LOG = Every(300)
+
+
+_DOT = re.compile(r"\s*(?:\(\s*(?:\.|dot)\s*\)|\[\s*(?:\.|dot)\s*\]|\{\s*(?:\.|dot)\s*\}|\s+dot\s+)\s*",
+                  re.IGNORECASE)
+_SPACED = re.compile(r"(?<!\S)(?:[^\W_]|\.)(?: (?:[^\W_]|\.)){3,}(?!\S)")  # s t r e a m b o o . c o m
+
+
+def clean(text: str) -> str:
+    """The line as spam bots mean it, for the bot, sales and site checks: zalgo marks and accents gone, fancy
+    letters plain (NFKC), " dot " / "(.)" / "[dot]" as ".", spaced-out letters closed up, lowercase."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    text = text.lower()
+    text = _DOT.sub(".", text)
+    return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), text)
 
 
 def _words(value: Any, fallback: list[str], site: bool = False) -> list[str]:
@@ -141,14 +179,54 @@ def tidy(data: Any) -> dict[str, Any]:
         elif key == "rules":
             given = value if isinstance(value, dict) else {}
             value = {rule: bool(given.get(rule, on)) for rule, on in default.items()}
-        elif key in ("bot_phrases", "words"):
+        elif key in ("bot_phrases", "bot_sales", "words"):
             value = _words(value, default)
         elif key == "sites":
             value = _words(value, default, site=True)
         else:
             value = bool(value)
         out[key] = value
+    seen = data.get("defaults_seen")
+    out["defaults_seen"] = {k: [str(w) for w in (seen.get(k) or [])][:MOST_WORDS] for k in LISTS
+                            if isinstance(seen, dict) and isinstance(seen.get(k), list)} if isinstance(seen, dict) else {}
     return out
+
+
+def with_new_defaults(data: Any) -> dict[str, Any]:
+    """Saved settings with the defaults added since they were saved, once each: a default the user removed stays
+    removed ("defaults_seen" says which were offered). A file from before list B gets list B's words out of its
+    spam-bot list."""
+    data = dict(data) if isinstance(data, dict) else {}
+    if not data:
+        return data
+    seen = data.get("defaults_seen") if isinstance(data.get("defaults_seen"), dict) else {}
+    if "bot_sales" not in data and isinstance(data.get("bot_phrases"), list):
+        data["bot_phrases"] = [w for w in data["bot_phrases"] if str(w).lower() not in MOVED_TO_SALES]
+    for key in LISTS:
+        defaults = list(LIST_DEFAULTS[key])
+        if key not in data:
+            seen[key] = defaults  # the full defaults come in through tidy()
+            continue
+        if not isinstance(data[key], list):
+            continue
+        offered = set(seen.get(key) or ([] if key in ("bot_sales",) else _FIRST_DEFAULTS.get(key, ())))
+        have = [str(w).lower() for w in data[key]]
+        data[key] = list(data[key]) + [w for w in defaults if w not in offered and w not in have]
+        seen[key] = defaults
+    data["defaults_seen"] = seen
+    return data
+
+
+# What the lists held before defaults_seen (build 13): a saved file without it was offered these already.
+_FIRST_DEFAULTS = {
+    "bot_phrases": ("best viewers on", "cheap viewers", "buy followers", "buy viewers", "get more viewers at",
+                    "promote your channel", "grow your channel fast", "want to become famous", "bot liva", "botliva",
+                    "make your stream fire", "ai-powered chatbot", "chat stays active around the clock",
+                    "viewers and followers", "upgrade your stream", "remove the space", "dogehype", "streamboo",
+                    "bigfollows"),
+    "words": BLOCKED_WORDS,
+    "sites": SPAM_BOT_SITES,
+}
 
 
 def _phrases(words: list[str]) -> re.Pattern | None:
@@ -172,7 +250,17 @@ class AutoMod:
         self.by_rule: dict[str, int] = {}
         self.run = self._run_on_worker  # tests swap this to see the actions
         self.channel = _channel
-        self.apply(community.load_json(self._path) if self._path is not None else {}, save=False)
+        self.today = lambda: time.strftime("%Y-%m-%d")  # a stream a day, for regulars (tests swap it)
+        folder = None if self._path is None else self._path.parent
+        self._regulars_path = None if folder is None else folder / REGULARS_FILE
+        self._bans_path = None if folder is None else folder / BANS_FILE
+        self._regulars: dict[str, list] | None = None  # read the first time it's needed
+        self._regulars_dirty = False
+        self._regulars_saved = 0.0
+        self._bans: list[dict[str, Any]] | None = None
+        self._ban_ids = 0
+        saved = community.load_json(self._path) if self._path is not None else {}
+        self.apply(with_new_defaults(saved), save=bool(saved) and saved != with_new_defaults(saved))
 
     # Settings ------------------------------------------------------------------------------------------
 
@@ -184,6 +272,7 @@ class AutoMod:
                 merged["rules"] = {**self.settings.get("rules", {}), **data["rules"]}
             self.settings = s = tidy(merged)
             self._bot = _phrases(s["bot_phrases"])
+            self._sales = _phrases(s["bot_sales"])
             self._word = _phrases(s["words"])
             self._sites = frozenset(s["sites"])
         if save:
@@ -197,8 +286,19 @@ class AutoMod:
     def get(self) -> dict[str, Any]:
         with self._lock:
             s = self.settings
-            return {**s, "places": list(s["places"]), "rules": dict(s["rules"]), "bot_phrases": list(s["bot_phrases"]),
-                    "words": list(s["words"]), "sites": list(s["sites"])}
+            out = {**s, "places": list(s["places"]), "rules": dict(s["rules"]), "bot_phrases": list(s["bot_phrases"]),
+                   "bot_sales": list(s["bot_sales"]), "words": list(s["words"]), "sites": list(s["sites"])}
+            out.pop("defaults_seen", None)
+            return out
+
+    def missing(self, key: str) -> list[str]:
+        """The defaults of a list (bot_phrases, bot_sales, words, sites) not in it now: the tab's "Add Missing
+        Defaults"."""
+        if key not in LIST_DEFAULTS:
+            return []
+        with self._lock:
+            have = set(self.settings.get(key) or [])
+        return [w for w in LIST_DEFAULTS[key] if w not in have]
 
     def status(self) -> dict[str, Any]:
         """What Auto Mod has done since SprigCast opened (counts only)."""
@@ -212,12 +312,21 @@ class AutoMod:
         calls it with only the words."""
         s, rules = self.settings, self.settings["rules"]
         out: list[str] = []
-        hosts = [m.group(1).lower() for m in _HOST.finditer(text)] if "." in text else []
-        if rules["bot"] and self._bot is not None and self._bot.search(text):
-            out.append("bot")
+        plain = clean(text)
+        hosts = [m.group(1).lower() for m in _HOST.finditer(plain)] if "." in plain else []
+        bot = self._bot is not None and bool(self._bot.search(plain))
+        site = any(_listed(h, self._sites) for h in hosts)
+        if rules.get("sales") and self._sales is not None and self._sales.search(plain):
+            # a seller's words: with a link, a seller's site or a list A phrase it's a spam bot; else only deleted
+            if rules["bot"] and (bot or site or word_filter.has_link(plain) or bool(hosts)):
+                bot = True
+            else:
+                out.append("sales")
+        if rules["bot"] and bot:
+            out.insert(0, "bot")
         if rules["word"] and self._word is not None and self._word.search(text):
             out.append("word")
-        if rules["site"] and any(_listed(h, self._sites) for h in hosts):
+        if rules["site"] and site:
             out.append("site")
         links = sum(1 for _ in _HOST.finditer(text)) if word_filter.has_link(text) else 0
         key = (platform, user.lower())
@@ -257,9 +366,124 @@ class AutoMod:
             return True
         if self.settings["trust_subs"] and badges & set(SUBS):
             return True
+        if self.settings["trust_regulars"] and self.regular(message):
+            return True
         from sprigcast import ignored
 
         return getattr(message, "ignored", "") in (ignored.BOT, ignored.YOUR_BOT, ignored.OWN)
+
+    # Regulars -----------------------------------------------------------------------------------------
+
+    def _regular_key(self, message: Any) -> str:
+        who = f"{getattr(message, 'platform', '')}:{getattr(message, 'user_id', '') or str(getattr(message, 'user', '')).lower()}"
+        return hashlib.sha1(who.encode()).hexdigest()[:16]  # the file keeps no names
+
+    def _load_regulars(self) -> dict[str, list]:
+        if self._regulars is None:
+            data = community.load_json(self._regulars_path) if self._regulars_path is not None else {}
+            self._regulars = {k: v for k, v in (data.get("chatters") or {}).items()
+                              if isinstance(v, list) and len(v) == 2} if isinstance(data, dict) else {}
+        return self._regulars
+
+    def regular(self, message: Any) -> bool:
+        """Chatted on regular_streams past streams (days) before today."""
+        row = self._load_regulars().get(self._regular_key(message))
+        if not row:
+            return False
+        days, last = int(row[0]), str(row[1])
+        return days - (1 if last == self.today() else 0) >= self.settings["regular_streams"]
+
+    def _chatted_today(self, message: Any) -> None:
+        if not getattr(message, "user", "") or getattr(message, "notice", False):
+            return
+        chatters, today, key = self._load_regulars(), self.today(), self._regular_key(message)
+        row = chatters.get(key)
+        if row and row[1] == today:
+            return
+        chatters[key] = [(int(row[0]) if row else 0) + 1, today]
+        if len(chatters) > REGULARS_KEEP:  # the ones not seen longest go first
+            for old in sorted(chatters, key=lambda k: chatters[k][1])[: len(chatters) - REGULARS_KEEP]:
+                del chatters[old]
+        self._regulars_dirty = True
+        now = self._clock()
+        if self._regulars_path is not None and now - self._regulars_saved > 60:
+            self._regulars_saved, self._regulars_dirty = now, False
+            snapshot = {"chatters": dict(chatters)}
+            from sprigcast.core import workers
+
+            workers.run(community.save_json, self._regulars_path, snapshot, name="auto-mod-regulars")
+
+    def save_regulars(self) -> None:
+        """At close: the day's last new chatters."""
+        if self._regulars_dirty and self._regulars_path is not None and self._regulars is not None:
+            self._regulars_dirty = False
+            community.save_json(self._regulars_path, {"chatters": dict(self._regulars)})
+
+    # Bans ----------------------------------------------------------------------------------------------
+
+    def _load_bans(self) -> list[dict[str, Any]]:
+        if self._bans is None:
+            data = community.load_json(self._bans_path) if self._bans_path is not None else {}
+            rows = data.get("bans") if isinstance(data, dict) else None
+            self._bans = [r for r in rows if isinstance(r, dict) and r.get("id")][:BANS_KEEP] if isinstance(rows, list) else []
+            self._ban_ids = max([int(str(r["id"]).split("-")[-1]) for r in self._bans
+                                 if str(r["id"]).split("-")[-1].isdigit()] or [0])
+        return self._bans
+
+    def bans(self) -> list[dict[str, Any]]:
+        """Auto Mod's bans, newest first (the last BANS_KEEP, kept across restarts): {id, when, platform, user, rule,
+        text, places, undone}. For the tab's ban log; the logbook never has names or words."""
+        with self._lock:
+            return [{**row, "places": list(row.get("places", {}))} for row in self._load_bans()]
+
+    def _remember_ban(self, message: Any, rule: str, places: dict[str, dict[str, str]]) -> None:
+        with self._lock:
+            rows = self._load_bans()
+            self._ban_ids += 1
+            rows.insert(0, {"id": f"ban-{self._ban_ids}", "when": time.time(), "platform": message.platform,
+                            "user": message.user, "rule": rule, "text": str(message.text)[:300], "places": places,
+                            "undone": False})
+            del rows[BANS_KEEP:]
+            snapshot = {"bans": [dict(r) for r in rows]}
+        if self._bans_path is not None:
+            community.save_json(self._bans_path, snapshot)
+
+    def undo(self, ban_id: str) -> bool:
+        """Unban everywhere that ban was made (call on a worker: it asks each platform). True when every place
+        unbanned."""
+        from sprigcast.chat import moderation
+
+        with self._lock:
+            row = next((r for r in self._load_bans() if r.get("id") == ban_id), None)
+        if row is None or row.get("undone"):
+            return False
+        ok = True
+        for platform, where in dict(row.get("places") or {}).items():
+            try:
+                moderation.unban(platform, self.channel(platform), user_id=str(where.get("user_id", "")),
+                                 ban_id=str(where.get("ban_id", "")))
+            except Exception as exc:  # noqa: BLE001  (worded for the log; the tab says it didn't work)
+                ok = False
+                log.warning("auto mod: undoing a ban on %s didn't work (%s)", platform,
+                            str(exc) if isinstance(exc, moderation.ModerationError) else type(exc).__name__)
+        if ok:
+            with self._lock:
+                row["undone"] = True
+                snapshot = {"bans": [dict(r) for r in self._load_bans()]}
+            if self._bans_path is not None:
+                community.save_json(self._bans_path, snapshot)
+            log.info("auto mod: a ban was undone on %s", ", ".join(row.get("places") or {}) or "no place")
+        return ok
+
+    def undo_soon(self, ban_id: str, done=None) -> None:
+        """undo() on a worker; done(ok) afterwards (on the worker: queue it to the window's thread)."""
+        from sprigcast.core import workers
+
+        def run() -> None:
+            ok = self.undo(ban_id)
+            if done is not None:
+                done(ok)
+        workers.run(run, name="auto-mod-undo")
 
     def check(self, message: Any) -> str:
         """The chat hub, for each line: the rule it breaks ("" none). A matched line is marked so chat on stream and
@@ -268,6 +492,7 @@ class AutoMod:
         if not s["on"] or getattr(message, "platform", "") not in s["places"]:
             return ""
         try:
+            self._chatted_today(message)
             if self.trusted(message):
                 self._chatted.add((message.platform, message.user.lower()))
                 return ""
@@ -305,6 +530,8 @@ class AutoMod:
             return "observe", 0
         if rule == "bot" and s["bot_ban"]:
             return "ban", 0
+        if rule == "sales":  # never a ban, never counted toward a timeout: deleted (and logged)
+            return "delete", 0
         action, seconds = s["action"], (s["timeout_s"] if s["action"] == "timeout" else 0)
         if s["offender_timeout"] and message.user_id:
             now = self._clock()
@@ -358,8 +585,13 @@ class AutoMod:
                         time.sleep(chat_bot.PART_GAP_S)
                     moderation.say(platform, channel, part)
             elif action in moderation.POWERS.get(platform, ()):
-                moderation.act(platform, channel, action, user_id=message.user_id, message_id=message.id,
-                               seconds=seconds, text=message.text)
+                ban_id = moderation.act(platform, channel, action, user_id=message.user_id, message_id=message.id,
+                                        seconds=seconds, text=message.text)
+                if action == "ban":
+                    places = {platform: {"user_id": message.user_id, "ban_id": str(ban_id or "")}}
+                    if rule == "bot":
+                        places.update(self._ban_elsewhere(message))
+                    self._remember_ban(message, rule, places)
             else:
                 log.info("auto mod: %s on %s: %s can't %s through its API, so the line is only kept off your stream",
                          RULE_WORDS[rule], platform, platform.title(), action)
@@ -373,6 +605,27 @@ class AutoMod:
             "warn": "warned", "delete": "deleted", "ban": "banned"}.get(action, action)
         log.info("auto mod: %s on %s: %s", RULE_WORDS[rule], platform, what)  # no names, no words
         return True
+
+    def _ban_elsewhere(self, message: Any) -> dict[str, dict[str, str]]:
+        """A spam bot's name seen on the other places' chats is banned there too (the Chat Bot's "Also Does")."""
+        from sprigcast.chat import moderation, to_apps
+
+        out: dict[str, dict[str, str]] = {}
+        for platform, (user_id, badges) in to_apps.seen(message.user).items():
+            if platform == message.platform or platform not in self.settings["places"] or set(badges) & set(TRUSTED):
+                continue
+            channel = self.channel(platform)
+            if not channel or "ban" not in moderation.POWERS.get(platform, ()):
+                continue
+            try:
+                ban_id = moderation.act(platform, channel, "ban", user_id=user_id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auto mod: spam bot ban on %s too didn't work (%s)", platform,
+                            str(exc) if isinstance(exc, moderation.ModerationError) else type(exc).__name__)
+                continue
+            out[platform] = {"user_id": user_id, "ban_id": str(ban_id or "")}
+            log.info("auto mod: spam bot banned on %s too", platform)
+        return out
 
     def _failed(self, rule: str, platform: str, action: str, why: str) -> bool:
         self.counts["failed"] += 1

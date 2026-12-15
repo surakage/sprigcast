@@ -704,7 +704,7 @@ def _plain(message: str) -> str:
     return message[:120]
 
 
-MOD_ACTIONS = ("timeout", "ban", "delete", "block")
+MOD_ACTIONS = ("timeout", "ban", "delete", "block", "unban")
 
 
 def moderate(channel: str, action: str, *, user_id: str = "", message_id: str = "", seconds: int = 0,
@@ -739,6 +739,9 @@ def moderate(channel: str, action: str, *, user_id: str = "", message_id: str = 
         where = f"broadcaster_id={broadcaster}&moderator_id={tok['user_id']}"
         if action == "delete":
             _send("DELETE", f"/moderation/chat?{where}&message_id={quote(message_id)}", None, tok["access_token"], cid)
+            return
+        if action == "unban":
+            _send("DELETE", f"/moderation/bans?{where}&user_id={quote(user_id)}", None, tok["access_token"], cid)
             return
         data: dict = {"user_id": user_id}
         if action == "timeout":
