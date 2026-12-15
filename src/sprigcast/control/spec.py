@@ -99,6 +99,10 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "privacy": {"type": "string", "values": ["public", "unlisted", "private"]},
     "videoCategoryId": {"type": "string", "accepts": "id (details.get videoCategories)"},
     "query": {"type": "string"},
+    "type": {"type": "string", "accepts": "a sound type's name (sounds.list soundTypes); Browser means Web Pages"},
+    "tracks": {"type": "array", "items": "integer"},
+    "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
+    "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -116,7 +120,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs")},
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onAir", "onBreak", "paused", "playing", "restart", "running", "removed",
-        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb")},
+        "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb", "musicMode")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
         "badges", "rewards", "goals", "parts", "badgeInfo")},
@@ -206,7 +210,8 @@ EVENTS: dict[str, dict[str, Any]] = {
     "sprig.state": {"group": "sprig", "about": "A sprig switched Live state.", "fields": ["sprig", "sprigId", "state"]},
     "sound.changed": {"group": "sound", "about": "A sound's mute, volume, balance, monitor (off, on, only) or "
                       "VOD-safe mix changed.",
-                      "fields": ["id", "name", "muted", "volumeDb", "balance", "monitor", "vodSafe"]},
+                      "fields": ["id", "name", "muted", "volumeDb", "balance", "monitor", "vodSafe", "musicMode",
+                                 "type"]},
     "sound.ducking": {"group": "sound", "about": "Ducking (lower everything else while your mic talks) was turned "
                       "on or off.", "fields": ["on"]},
     "filter.changed": {"group": "filter", "about": "A filter was added, switched or changed.",
@@ -352,8 +357,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "blooms.list": [("blooms", "array", "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"),
                     ("onAir", "object", "for each shape, the id of the bloom on air")],
     "camera.status": [("on", "boolean", "SprigCast Camera is on")],
-    "clips.status": [("on", "boolean", "clips are kept ready"), ("seconds", "integer", "how long a clip is"),
-                     ("shapes", "string", "which shapes clips take"), ("last", "array", "the last clip's files")],
+    "clips.status": [("on", "boolean", "clips are kept ready"), ("seconds", "integer", "how long a clip is (5-600)"),
+                     ("shapes", "string", "which shapes clips take"),
+                     ("tracks", "array", "the sound tracks a clip keeps: 0 the Clips mix, 1-5 the tracks"),
+                     ("trackNames", "array", "names for 0-5, as Settings shows them"),
+                     ("last", "array", "the last clip's files")],
     "filters.kinds": [("kinds", "array", "{kind, label, media, settings: [{key, label, type, default, min, max}]}")],
     "filters.list": [("filters", "array", "{id, name, kind, on, settings}, in order")],
     "gardens.list": [("garden", "string", "the one in use"), ("gardens", "array", "every garden's name")],
@@ -433,8 +441,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                    ("id", "string", "its id (empty if none)")],
     "rewards.list": [("rewards", "array", "{reward, rewardId, platform, cost, on, paused, mine, prompt, needsInput, "
                       "cooldownSeconds, maxPerStream, maxPerViewer, skipQueue, color}, SprigCast's own first")],
-    "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe}"),
-                    ("ducking", "boolean", "Ducking is on")],
+    "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"),
+                    ("ducking", "boolean", "Ducking is on"),
+                    ("soundTypes", "array", "your Sound types in order: {name, color}")],
+    "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
     "source.get": [("id", "string", "its id"), ("name", "string", "its name"), ("kind", "string", "its kind"),
                    ("settings", "object", "its settings, as source.set takes them"),
                    ("loaded", "boolean", "running now"),

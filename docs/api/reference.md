@@ -13,7 +13,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
 
 - [Actions](#actions)
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
-  - **automod**: [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest)
+  - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.delete`](#chatdelete), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
@@ -32,7 +32,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
-  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
+  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
@@ -224,6 +224,30 @@ The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offe
 
 ### automod
 
+#### `automod.addDefaults`
+
+Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's Add Missing Defaults). Answers what was added.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `list` | yes | `bot_phrases` \| `bot_sales` \| `words` \| `sites` | bot_phrases, bot_sales, words or sites |
+
+```json
+{"id": "1", "do": "automod.addDefaults", "list": "bot_phrases"}
+```
+
+#### `automod.bans`
+
+Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since 1970), platform, user, rule, text, places and undone.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `bans` | array | {id, when, platform, user, rule, text, places, undone}, newest first |
+
+```json
+{"id": "1", "do": "automod.bans"}
+```
+
 #### `automod.get`
 
 Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
@@ -261,6 +285,18 @@ Which Auto Mod rules a line of chat would break (nothing is done to anyone).
 
 ```json
 {"id": "1", "do": "automod.test", "text": "Name"}
+```
+
+#### `automod.unban`
+
+Undo one of Auto Mod's bans everywhere it was made, as the Recent Bans list's Undo.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `ban` | yes | string | the ban's id (automod.bans) (ban id (automod.bans)) |
+
+```json
+{"id": "1", "do": "automod.unban", "ban": "Name"}
 ```
 
 ### bloom
@@ -519,14 +555,16 @@ Save the last seconds as a clip (gets clips ready first if they're off). Answers
 
 #### `clips.set`
 
-Keep clips ready (on) or stop (off).
+Keep clips ready (on) or stop (off), and how long a clip is and which sound tracks it keeps (Settings → Recording → Clips). Clips that are ready start again with the new length or tracks.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `on` | yes | boolean | true or false |
+| `on` | no | boolean | true or false |
+| `seconds` | no | number, 5.0 to 600.0 | 5 to 600 |
+| `tracks` | no | array | 0 (the Clips mix) and tracks 1-5 to keep, e.g. [1, 3] |
 
 ```json
-{"id": "1", "do": "clips.set", "on": true}
+{"id": "1", "do": "clips.set"}
 ```
 
 #### `clips.status`
@@ -536,8 +574,10 @@ Whether clips are ready and how long a clip is. *(looks only)*
 | Answer | Type | About |
 | --- | --- | --- |
 | `on` | boolean | clips are kept ready |
-| `seconds` | integer | how long a clip is |
+| `seconds` | integer | how long a clip is (5-600) |
 | `shapes` | string | which shapes clips take |
+| `tracks` | array | the sound tracks a clip keeps: 0 the Clips mix, 1-5 the tracks |
+| `trackNames` | array | names for 0-5, as Settings shows them |
 | `last` | array | the last clip's files |
 
 ```json
@@ -1642,6 +1682,19 @@ Mute it if it's on, unmute it if it's muted. *(can be in one_step)*
 {"id": "1", "do": "sound.toggle", "sound": "Name"}
 ```
 
+#### `sound.type`
+
+Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). The old name Browser means Web Pages.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sound` | yes | string | name or id |
+| `type` | yes | string | a type's name (sounds.list soundTypes) (a sound type's name (sounds.list soundTypes); Browser means Web Pages) |
+
+```json
+{"id": "1", "do": "sound.type", "sound": "Name", "type": "Name"}
+```
+
 #### `sound.vodSafe`
 
 Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it.
@@ -1675,8 +1728,9 @@ Every sound in the mixer with its volume, mute and monitor, and whether ducking 
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `sounds` | array | {id, name, kind, muted, volumeDb, balance, monitor, vodSafe} |
+| `sounds` | array | {id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type} |
 | `ducking` | boolean | Ducking is on |
+| `soundTypes` | array | your Sound types in order: {name, color} |
 
 ```json
 {"id": "1", "do": "sounds.list"}
@@ -3527,7 +3581,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `sound.changed` | `id` string, `name` string, `muted` boolean, `volumeDb` number, `balance` number, `monitor` string, `vodSafe` boolean | A sound's mute, volume, balance, monitor (off, on, only) or VOD-safe mix changed. |
+| `sound.changed` | `id` string, `name` string, `muted` boolean, `volumeDb` number, `balance` number, `monitor` string, `vodSafe` boolean, `musicMode` boolean, `type` string | A sound's mute, volume, balance, monitor (off, on, only) or VOD-safe mix changed. |
 | `sound.ducking` | `on` boolean | Ducking (lower everything else while your mic talks) was turned on or off. |
 
 ### filter events

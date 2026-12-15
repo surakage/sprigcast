@@ -1205,7 +1205,9 @@
         "volumeDb",
         "balance",
         "monitor",
-        "vodSafe"
+        "vodSafe",
+        "musicMode",
+        "type"
       ],
       "fieldTypes": {
         "id": "string",
@@ -1214,7 +1216,9 @@
         "volumeDb": "number",
         "balance": "number",
         "monitor": "string",
-        "vodSafe": "boolean"
+        "vodSafe": "boolean",
+        "musicMode": "boolean",
+        "type": "string"
       }
     },
     {
@@ -1519,6 +1523,9 @@
     "source.standBy",
     "chat.status",
     "chat.checkNow",
+    "sound.type",
+    "clips.length",
+    "automod.bans",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -1913,6 +1920,42 @@
       ]
     },
     {
+      "name": "automod.addDefaults",
+      "group": "automod",
+      "about": "Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's Add Missing Defaults). Answers what was added.",
+      "fields": [
+        {
+          "name": "list",
+          "required": true,
+          "about": "bot_phrases, bot_sales, words or sites",
+          "type": "string",
+          "values": [
+            "bot_phrases",
+            "bot_sales",
+            "words",
+            "sites"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "automod.bans",
+      "group": "automod",
+      "about": "Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since 1970), platform, user, rule, text, places and undone.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "bans",
+          "type": "array",
+          "about": "{id, when, platform, user, rule, text, places, undone}, newest first"
+        }
+      ]
+    },
+    {
       "name": "automod.get",
       "group": "automod",
       "about": "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule.",
@@ -1967,6 +2010,22 @@
           "required": true,
           "about": "the words to try",
           "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "automod.unban",
+      "group": "automod",
+      "about": "Undo one of Auto Mod's bans everywhere it was made, as the Recent Bans list's Undo.",
+      "fields": [
+        {
+          "name": "ban",
+          "required": true,
+          "about": "the ban's id (automod.bans)",
+          "type": "string",
+          "accepts": "ban id (automod.bans)"
         }
       ],
       "looksOnly": false,
@@ -2463,13 +2522,28 @@
     {
       "name": "clips.set",
       "group": "clip",
-      "about": "Keep clips ready (on) or stop (off).",
+      "about": "Keep clips ready (on) or stop (off), and how long a clip is and which sound tracks it keeps (Settings \u2192 Recording \u2192 Clips). Clips that are ready start again with the new length or tracks.",
       "fields": [
         {
           "name": "on",
-          "required": true,
+          "required": false,
           "about": "true or false",
           "type": "boolean"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "5 to 600",
+          "type": "number",
+          "min": 5.0,
+          "max": 600.0
+        },
+        {
+          "name": "tracks",
+          "required": false,
+          "about": "0 (the Clips mix) and tracks 1-5 to keep, e.g. [1, 3]",
+          "type": "array",
+          "items": "integer"
         }
       ],
       "looksOnly": false,
@@ -2491,12 +2565,22 @@
         {
           "name": "seconds",
           "type": "integer",
-          "about": "how long a clip is"
+          "about": "how long a clip is (5-600)"
         },
         {
           "name": "shapes",
           "type": "string",
           "about": "which shapes clips take"
+        },
+        {
+          "name": "tracks",
+          "type": "array",
+          "about": "the sound tracks a clip keeps: 0 the Clips mix, 1-5 the tracks"
+        },
+        {
+          "name": "trackNames",
+          "type": "array",
+          "about": "names for 0-5, as Settings shows them"
         },
         {
           "name": "last",
@@ -6548,6 +6632,29 @@
       "oneStep": true
     },
     {
+      "name": "sound.type",
+      "group": "sound",
+      "about": "Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). The old name Browser means Web Pages.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "about": "a type's name (sounds.list soundTypes)",
+          "type": "string",
+          "accepts": "a sound type's name (sounds.list soundTypes); Browser means Web Pages"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sound.vodSafe",
       "group": "sound",
       "about": "Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it.",
@@ -6610,12 +6717,17 @@
         {
           "name": "sounds",
           "type": "array",
-          "about": "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe}"
+          "about": "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"
         },
         {
           "name": "ducking",
           "type": "boolean",
           "about": "Ducking is on"
+        },
+        {
+          "name": "soundTypes",
+          "type": "array",
+          "about": "your Sound types in order: {name, color}"
         }
       ]
     },

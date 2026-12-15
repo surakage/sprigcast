@@ -374,6 +374,21 @@ class WindowHost:
         log.info("recording: stop asked (from an app)")
         QTimer.singleShot(0, self.w._stop_recording)
 
+    def set_clip_settings(self, seconds: int | None, tracks: list[int] | None) -> None:
+        """clips.set seconds / tracks: saved as Settings → Recording → Clips saves them; clips that are ready start
+        again with them (as closing Settings does)."""
+        w = self.w
+        before = w._clip_key()
+        rec = w.collection.recording
+        if seconds is not None:
+            rec.replay_seconds = seconds
+        if tracks is not None:
+            rec.clip_tracks = tracks
+        w._changed()
+        w._set_encoder_tracks()
+        w._restart_clips_if_changed(before)
+        w.live_side.set_clip(w.replay is not None, rec.replay_seconds)
+
     def set_clips(self, on: bool) -> str | None:
         if on and not self.w._clip_canvases():
             return "Turn on a canvas first (Settings → Video)."
