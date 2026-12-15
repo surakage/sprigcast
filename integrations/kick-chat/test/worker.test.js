@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { Channel, CLEANUP_MS, EVENTS, forgetToken, setKickKey, signedByKick } from "../worker.js";
+import worker, { Channel, CLEANUP_MS, EVENTS, forgetToken, forgetWatching, setKickKey, signedByKick } from "../worker.js";
 
 // Workers' globals, small enough for these tests ----------------------------------------------------------
 
@@ -198,4 +198,24 @@ test("only webhooks Kick signed are passed on, once each, to everyone reading th
   assert.equal((await worker.fetch(tampered, e)).status, 401);
   const old = await signed(pair, body, { id: "m3", at: new Date(Date.now() - 3600_000).toISOString() });
   assert.equal(await signedByKick(old.headers, body), false);
+});
+
+test("viewers: Kick's own count for a live channel, cached 30 s; offline or bad names say so", async () => {
+  forgetToken();
+  forgetWatching();
+  const calls = fakeKick([
+    ["id.kick.com", [{ access_token: "t", expires_in: 3600 }]],
+    ["slug=moss", [{ data: [{ slug: "moss", broadcaster_user_id: 7, stream: { is_live: true, viewer_count: 42 } }] }]],
+    ["slug=fern", [{ data: [{ slug: "fern", broadcaster_user_id: 8, stream: { is_live: false, viewer_count: 0 } }] }]],
+  ]);
+  const e = env({});
+  const ask = async (name) => {
+    const r = await worker.fetch(new Request(`https://kickchat.slothbloom.com/v1/viewers?channel=${name}`), e);
+    return [r.status, await r.json()];
+  };
+  assert.deepEqual(await ask("Moss"), [200, { live: true, viewers: 42 }]);
+  assert.deepEqual(await ask("moss"), [200, { live: true, viewers: 42 }]);
+  assert.equal(calls.filter((c) => c.url.includes("slug=moss")).length, 1, "the second ask came from the cache");
+  assert.deepEqual(await ask("fern"), [200, { live: false, viewers: null }]);
+  assert.equal((await ask("bad%20name"))[0], 400);
 });

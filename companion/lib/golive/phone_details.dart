@@ -83,6 +83,25 @@ class PhoneDetails {
     throw SignInProblem('Not on the phone: $action');
   }
 
+  /// Watching now on a Twitch channel (Helix Get Streams, with the phone's own Twitch sign-in); null when the phone
+  /// has no Twitch sign-in, the channel is offline, or Twitch didn't answer.
+  Future<int?> twitchViewers(String login) async {
+    if (setup.signInFor('twitch') == null) return null;
+    try {
+      final r = await _call(
+        'twitch',
+        'GET',
+        'https://api.twitch.tv/helix/streams?user_login=${Uri.encodeQueryComponent(login)}',
+      );
+      final data = r['data'];
+      if (data is! List || data.isEmpty) return null;
+      final n = (data.first as Map)['viewer_count'];
+      return n is num ? n.toInt() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String> _token(String place) async {
     final kept = _tokens[place];
     if (kept != null && DateTime.now().isBefore(kept.$2)) return kept.$1;

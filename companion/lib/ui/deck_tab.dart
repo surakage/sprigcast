@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import '../deck/deck.dart';
+import 'form.dart';
 import 'theme.dart';
 
 class DeckTab extends StatefulWidget {
@@ -49,7 +50,11 @@ class _DeckTabState extends State<DeckTab> {
       // counted: turning sideways moves the Deck beside the tab rail, so a new Deck starts before the old one is
       // disposed; only the last Deck to go turns the app back upright (313 bug: it flipped back and stayed upright)
       _turned++;
-      SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      FormWatcher.holds++;
+      // a tablet or an open foldable already has room either way: it keeps turning freely
+      if (!bigScreen()) {
+        SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      }
     }
     widget.keeper.load().then((saved) async {
       var deck = saved;
@@ -80,7 +85,8 @@ class _DeckTabState extends State<DeckTab> {
     // leave the top bar's title to the next tab (after this frame, not while the tree is being torn down)
     WidgetsBinding.instance.addPostFrameCallback((_) => deckTitle.value = null);
     // back to upright: every other screen stays portrait (user 2026-12-10)
-    if (widget.turn && --_turned == 0) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    if (widget.turn) FormWatcher.holds--;
+    if (widget.turn && --_turned == 0) restOrientation();
     super.dispose();
   }
 

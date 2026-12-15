@@ -94,7 +94,13 @@ final class PhoneLiveStream {
   private var zero: Double?
   private var config: Data?
   private var muted = false
-  private var paused = false
+  private var userPaused = false  // the streamer's own pause (Stand By) or the leave-the-app pause
+  /// Privacy Lock (Briar PR 1865): card or plain picture AND silence (mic and phone sound) until unlocked; only
+  /// setLocked(false) ends it, a pause coming back never does. The stream stays connected.
+  private var locked = false
+  private var paused: Bool { userPaused || locked }
+  /// Read off the work queue: a hint for when to load the lock card, not a gate.
+  var isLocked: Bool { locked }
   private var ended = false
   // pictures (on [work] unless said)
   private var busyEncoding = false  // set on the caller's thread
@@ -268,21 +274,24 @@ final class PhoneLiveStream {
   func sound(_ sample: CMSampleBuffer) {
     work.async { [weak self] in
       guard let self else { return }
-      if self.kind == "camera", self.muted { return }  // nothing goes in: the filler sends silence
+      if self.locked || (self.kind == "camera" && self.muted) { return }  // nothing goes in: the filler sends silence
       self.audio.encode(sample)
     }
   }
 
   /// Screen only: the mic (ReplayKit's .audioMic, when the streamer turned it on in the Start Broadcast sheet).
   func mic(_ sample: CMSampleBuffer) {
-    work.async { [weak self] in self?.audio.mixIn(sample) }
+    work.async { [weak self] in
+      guard let self, !self.locked else { return }
+      self.audio.mixIn(sample)
+    }
   }
 
   func setMuted(_ on: Bool) {
     work.async { [weak self] in
       guard let self else { return }
       self.muted = on
-      self.audio.micOn = !on
+      self.audio.micOn = !on && !self.locked
       ShareLog.write(on ? "go live: mic muted" : "go live: mic on")
     }
   }
@@ -290,17 +299,32 @@ final class PhoneLiveStream {
   /// Pause: viewers see a dark picture, the sound keeps going.
   /// Stand By card (camera pause): goes out in place of the camera at the normal frame rate, fitted into the stream
   /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
-  private var card: CIImage?
+  private var pauseCard: CIImage?
+  /// Privacy Lock card (Dart "lockCard"): shown while locked; a Stand By or away card never replaces it.
+  private var lockCard: CIImage?
+  /// The card that goes out while paused: the lock card while locked, else the Stand By / away card.
+  private var card: CIImage? { locked ? (lockCard ?? pauseCard) : pauseCard }
 
   func setCard(_ image: CIImage?) {
     work.async { [weak self] in
-      guard let self, self.card !== image else { return }
-      self.card = image
+      guard let self, self.pauseCard !== image else { return }
+      self.pauseCard = image
       if let image {
         ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
       }
-      // already paused: the new card goes out now
-      if self.paused, let image { _ = self.video.encodeCard(image, time: self.nextStillTime()) }
+      // already paused (and not locked): the new card goes out now
+      if self.paused, !self.locked, let image { _ = self.video.encodeCard(image, time: self.nextStillTime()) }
+    }
+  }
+
+  func setLockCard(_ image: CIImage?) {
+    work.async { [weak self] in
+      guard let self, self.lockCard !== image else { return }
+      self.lockCard = image
+      if let image {
+        ShareLog.write("go live: privacy lock card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+      }
+      if self.locked, let card = self.card { _ = self.video.encodeCard(card, time: self.nextStillTime()) }
     }
   }
 
@@ -319,8 +343,9 @@ final class PhoneLiveStream {
 
   func setPaused(_ on: Bool) {
     work.async { [weak self] in
-      guard let self, self.paused != on else { return }
-      self.paused = on
+      guard let self, self.userPaused != on else { return }
+      self.userPaused = on
+      if self.locked { return }  // the lock holds the picture whatever the pause says
       ShareLog.write(
         on ? (self.card != nil ? "go live: picture paused, stand by card on" : "go live: picture paused (plain picture)")
           : "go live: picture back")
@@ -331,6 +356,23 @@ final class PhoneLiveStream {
       } else {
         _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
       }
+    }
+  }
+
+  func setLocked(_ on: Bool) {
+    work.async { [weak self] in
+      guard let self, self.locked != on else { return }
+      self.locked = on
+      self.audio.micOn = !on && !self.muted
+      ShareLog.write(on ? "go live: privacy lock on (picture held, sound silent)" : "go live: privacy lock off")
+      self.video.keyframeNext()
+      let time = self.nextStillTime()
+      if self.paused, let card = self.card {
+        _ = self.video.encodeCard(card, time: time)
+      } else {
+        _ = self.paused ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      }
+      self.onEvent?(["type": "locked", "on": on, "from": "app"])
     }
   }
 
@@ -413,11 +455,11 @@ final class PhoneLiveStream {
     // slow and busy for a meter).
     if tick % 2 == 0 {
       if kind == "camera" {
-        let level = muted ? 0 : audio.meter
+        let level = muted || locked ? 0 : audio.meter
         audio.meter = 0
         onEvent?(["type": "level", "level": Double(level)])
       } else {
-        let level = muted ? 0 : audio.micMeter
+        let level = muted || locked ? 0 : audio.micMeter
         audio.micMeter = 0
         onLevel?(level)
       }
@@ -649,10 +691,11 @@ enum PhoneLiveBridge {
 
   // MARK: Control (app writes, extension reads)
 
-  static func setControl(mute: Bool? = nil, pause: Bool? = nil) {
+  static func setControl(mute: Bool? = nil, pause: Bool? = nil, lock: Bool? = nil) {
     var now = control()
     if let mute { now["mute"] = mute }
     if let pause { now["pause"] = pause }
+    if let lock { now["lock"] = lock }
     if let file = url("phone-live-control.json"), let data = try? JSONSerialization.data(withJSONObject: now) {
       try? data.write(to: file, options: .atomic)
     }
@@ -666,6 +709,23 @@ enum PhoneLiveBridge {
 
   static func clearControl() {
     if let file = url("phone-live-control.json") { try? FileManager.default.removeItem(at: file) }
+  }
+
+  // MARK: Privacy Lock card (app writes, extension reads; raw RGBA after an 8-byte width/height header)
+
+  static func saveLockCard(rgba: Data, width: Int, height: Int) {
+    guard let file = url("phone-live-lock.rgba"), width > 0, height > 0 else { return }
+    var head = Data()
+    withUnsafeBytes(of: UInt32(width).littleEndian) { head.append(contentsOf: $0) }
+    withUnsafeBytes(of: UInt32(height).littleEndian) { head.append(contentsOf: $0) }
+    try? (head + rgba).write(to: file, options: .atomic)
+  }
+
+  static func lockCard() -> CIImage? {
+    guard let file = url("phone-live-lock.rgba"), let data = try? Data(contentsOf: file), data.count > 8 else { return nil }
+    let w = data.prefix(4).enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+    let h = data.dropFirst(4).prefix(4).enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+    return PhoneLiveStream.card(rgba: Data(data.dropFirst(8)), width: w, height: h)
   }
 
   // MARK: Running (the extension is streaming: the app needn't keep itself awake)
