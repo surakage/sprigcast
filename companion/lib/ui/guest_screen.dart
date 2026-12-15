@@ -35,6 +35,15 @@ class _GuestScreenState extends State<GuestScreen> {
   @override
   void initState() {
     super.initState();
+    // a guest may turn the phone sideways for a wide picture (user 2026-12-15: the camera was cropped)
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    renderer.onResize = () {
+      if (mounted) setState(() {});
+    };
     final r = widget.room;
     if (r != null) _open(r);
   }
@@ -89,6 +98,7 @@ class _GuestScreenState extends State<GuestScreen> {
 
   @override
   void dispose() {
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     call?.removeListener(_changed);
     call?.dispose();
     if (rendererReady) {
@@ -113,9 +123,16 @@ class _GuestScreenState extends State<GuestScreen> {
         ),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24),
-          children: c == null ? _askLink() : _greenRoom(c),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // sideways or a tablet: the column keeps a readable width, centred
+            final side = box.maxWidth > 640 ? (box.maxWidth - 640) / 2 : 0.0;
+            final base = snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24);
+            return ListView(
+              padding: base.add(EdgeInsets.symmetric(horizontal: side)),
+              children: c == null ? _askLink() : _greenRoom(c),
+            );
+          },
         ),
       ),
     );
@@ -179,6 +196,9 @@ class _GuestScreenState extends State<GuestScreen> {
     ],
   ];
 
+  /// The camera sends an upright picture (the phone is held upright).
+  bool get tallCamera => rendererReady && renderer.videoHeight > renderer.videoWidth && renderer.videoWidth > 0;
+
   List<Widget> _greenRoom(GuestCall c) {
     final joined = c.inCall;
     final live = c.state == GuestState.live;
@@ -194,7 +214,14 @@ class _GuestScreenState extends State<GuestScreen> {
               fit: StackFit.expand,
               children: [
                 if (rendererReady && c.stream != null)
-                  RTCVideoView(renderer, mirror: !c.back, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+                  // the whole camera picture, as the streamer gets it (user 2026-12-15: "does not use the full camera
+                  // it crops it so hard to be centered"); an upright phone shows dark sides
+                  RTCVideoView(
+                    renderer,
+                    key: const Key('guestPreview'),
+                    mirror: !c.back,
+                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                  )
                 else
                   Center(child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 40)),
                 if (live)
@@ -215,6 +242,22 @@ class _GuestScreenState extends State<GuestScreen> {
           ),
         ),
       ),
+      if (tallCamera) ...[
+        SizedBox(height: 8),
+        Row(
+          key: const Key('guestTurnHint'),
+          children: [
+            Icon(Icons.screen_rotation_rounded, size: 18, color: Canopy.muted),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Turn Your Phone Sideways For A Wide Picture',
+                style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ],
       SizedBox(height: 10),
       Wrap(
         spacing: 8,
