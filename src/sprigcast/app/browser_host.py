@@ -244,7 +244,29 @@ def shared_profile():
         from sprigcast.app import page_requests
 
         page_requests.install(_profile, page_video._interceptors[-1] if videos else None)  # what sign-ins send
+        guest_calls_on_home_wifi(_profile)
     return _profile
+
+
+def guest_calls_on_home_wifi(profile) -> None:
+    """The Guest link's host page gives the phone this PC's home-network address, so a guest on the same Wi-Fi
+    connects straight across it. Chromium hides that address behind a made-up .local name on every page that hasn't
+    been allowed the mic, and the Companion app can't look those names up: its call had to go out to the internet
+    and back in through the router, which most home routers refuse ("this network blocks direct calls", 2026-12-13).
+    Allowing the mic for the guest page's own site alone lifts that, and only there: the page never opens the mic,
+    and every other page keeps the address hidden and all its asks refused."""
+    from PySide6.QtCore import QUrl
+
+    from sprigcast.app import guest
+
+    try:
+        from PySide6.QtWebEngineCore import QWebEnginePermission
+    except ImportError:  # Qt before 6.8
+        return
+    try:
+        profile.queryPermission(QUrl(guest.SERVER), QWebEnginePermission.PermissionType.MediaAudioCapture).grant()
+    except Exception:  # noqa: BLE001 - a guest call can still go through the internet
+        log.info("guest link: couldn't let its page share this PC's home address", exc_info=True)
 
 
 RETRY_FIRST_S = 3.0  # a page that didn't load tries again this soon (a Phone Camera's view before its server)
