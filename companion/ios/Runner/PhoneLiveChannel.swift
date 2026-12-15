@@ -200,6 +200,15 @@ final class PhoneLiveChannel {
   }
 
   private static func start(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    // a Screen stream from before iOS closed the app is still going: never start a second one over it
+    reattachScreen()
+    if screenOn, PhoneLiveBridge.liveScreen() != nil {
+      PhoneLog.write("go live: start refused, a screen stream is still running")
+      return result(
+        FlutterError(
+          code: "live", message: "Your screen is still streaming. End that stream first.",
+          details: PhoneLiveBridge.liveScreen()))
+    }
     _ = stop()
     guard let plan = PhoneLivePlan(args) else {
       return result(FlutterError(code: "bad", message: "Pick a place with a stream key first.", details: nil))
