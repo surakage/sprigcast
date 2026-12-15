@@ -610,6 +610,29 @@ class GoLiveButton extends StatelessWidget {
   }
 }
 
+/// iPhone/iPad, when the app opens: a Screen stream that kept running in the broadcast extension while iOS closed
+/// the app gets its live page back, with its numbers and a working Hold to End (Hawthorn 2026-12-15 iPad log).
+Future<bool> resumeScreenLive(NavigatorState? nav, {PhoneLive? live, GoSetup? setup, CompanionModel? model}) async {
+  final l = live ?? phoneLive;
+  if (nav == null || l.live || l.starting) return false;
+  final st = await l.status();
+  final stats = st.screenLive;
+  if (stats == null || !nav.mounted) return false;
+  final s = setup ?? goSetup;
+  l.resumeScreen(stats);
+  ownChat
+    ..clear()
+    ..twitchCount = PhoneDetails(s).twitchViewers
+    ..start(s.chatToRead);
+  SystemChrome.setPreferredOrientations(_anyWay);
+  nav.push(
+    MaterialPageRoute(
+      builder: (_) => LiveScreen(live: l, setup: s, model: model),
+    ),
+  );
+  return true;
+}
+
 /// The live screen (gollive / golweak / golhold / golland / golbothlive).
 class LiveScreen extends StatefulWidget {
   const LiveScreen({super.key, required this.live, required this.setup, this.model, this.stand});
