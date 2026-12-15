@@ -464,7 +464,7 @@ body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 
 main { max-width: 520px; margin: 0 auto; }
 h1 { font-size: 1.4rem; margin: 8px 0 4px; }
 p { margin: 6px 0; color: var(--soft); }
-video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; object-fit: cover; margin: 12px 0; }
+video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; object-fit: contain; margin: 12px 0; }
 input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--soft); width: 100%; }
 button { background: var(--accent); color: #fff; border: 0; margin-top: 10px; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
@@ -588,7 +588,7 @@ $("leave").onclick = () => { end(); say("You left."); again("Join again"); };
 const HOST_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Guest</title>
 <style>html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+video { width: 100%; height: 100%; object-fit: contain; display: block; } /* the whole camera, never cropped (user 2026-12-15) */
 body.two video { height: 50%; position: absolute; left: 0; }
 body.two #guest { top: 0; }
 body.two #screen { top: 50%; object-fit: contain; }
