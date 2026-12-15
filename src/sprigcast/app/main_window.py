@@ -1085,14 +1085,16 @@ class MainWindow(QMainWindow):
         return self.collection.plugins_folder(self.build_canvas)
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
-        """The Sound types to add, but the ones switched off in Audio Split (split.type_offered)."""
+        """The Sound types to add: the Audio Split channels switched on with apps in them (split.type_offered).
+        None: Application Audio itself is greyed, with a line saying where to set them up."""
         from sprigcast.audio import split
         from sprigcast.sources.app_audio import sound_types
 
         menu.clear()
         kinds = [k for k in sound_types() if split.type_offered(self.collection, k.key)]
+        menu.setEnabled(bool(kinds))
         if not kinds:
-            menu.addAction(tt("All types are off in Audio Split")).setEnabled(False)
+            menu.addAction(tt("Put apps in a channel in Tools → Audio Split first")).setEnabled(False)
         for kind in kinds:
             action = menu.addAction(literal(tr(kind.name)))
             action.setToolTip(tr(kind.hint))
@@ -6447,15 +6449,7 @@ class MainWindow(QMainWindow):
             changes["device"] = ""  # picking apps takes the sound from apps again, not an output
         settings = {**config.settings, **changes}
         if "apps" in changes:
-            settings.pop("apps_own", None)  # picked here: none picked means its usual apps again
-            from sprigcast.audio import split
-            from sprigcast.sources.app_audio import TYPES
-
-            kind = TYPES.get(str(settings.get("preset", "")))
-            if not changes["apps"] and kind is not None and kind.apps:  # but not ones Audio Split put elsewhere
-                keep = split.usual_left(self.collection, kind.key, but=source_id)
-                if len(keep) < len(kind.apps):
-                    settings.update(apps=keep, apps_own=True)
+            settings["apps_own"] = True  # none picked is none: the apps it plays are the ones put in it (2026-12-15)
         if "apps" in changes and "auto_game" not in config.settings:  # picking apps by hand: just those
             from sprigcast.sources.app_audio import follows_game
 

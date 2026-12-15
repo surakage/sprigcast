@@ -125,6 +125,24 @@ def app_name(path: str) -> str:
 FRAME_HOST = "applicationframehost.exe"  # Windows' frame around Store apps (Settings, Calculator, Photos...)
 
 
+def process_path(pid: int) -> str:
+    """A process's program file (Windows), or "" where it can't be read (another user's, ended)."""
+    if sys.platform != "win32":
+        return ""
+    from ctypes import wintypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        return buf.value if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def list_windows(include_own: bool = False) -> list[WindowInfo]:
     """Visible, titled, top-level windows that are not tool windows or cloaked UWP shells.
     include_own: SprigCast's own windows too (a window capture with Show SprigCast on)."""

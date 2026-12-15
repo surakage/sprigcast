@@ -11,8 +11,13 @@ from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
 from sprigcast.sources.app_audio import wanted_apps
 
 
-def _col(*sources):
-    return SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)], sources=list(sources))
+def _col(*sources, blank=False):
+    """blank=False: a garden whose type sounds still catch their usual apps (made before 2026-12-15's empty start,
+    or through the Control API); blank=True: as every garden is emptied once (AudioSettings.split_blank)."""
+    from sprigcast.core.scene import AudioSettings
+
+    return SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)], sources=list(sources),
+                           audio=AudioSettings(split_blank=not blank))
 
 
 def test_apps_join_a_channel_and_leave_the_one_they_were_in():
@@ -192,14 +197,18 @@ def test_an_application_sound_of_a_type_plays_that_channel_as_audio_split_has_it
     split.add_app(col, "Game", "Spotify.exe")  # Spotify moved to Game first
     split.set_mode(col, "Game", "me")
     music = split.add_type_sound(col, "music")
-    assert split.channel_of(music) == "Music" and "spotify" not in wanted_apps(music.settings)
-    assert "vlc" in wanted_apps(music.settings) and music.settings["apps_own"] is True
+    # User 2026-12-15: it starts empty and plays only what is put in its channel
+    assert split.channel_of(music) == "Music" and wanted_apps(music.settings) == set()
+    assert music.settings["apps_own"] is True
     assert split.type_sound(col, "music") is music
+    assert split.add_app(col, "Music", "Spotify.exe") is music and wanted_apps(music.settings) == {"spotify"}
     voice = split.add_app(col, "Voice", "Discord.exe")
     split.set_on(col, "Voice", False)
     assert split.type_sound(col, "voice") is voice  # Audio Split's Voice channel is that type's sound already
-    plain = split.add_type_sound(_col(), "music")  # nothing split: its usual apps, as before
-    assert plain.settings["apps"] == [] and "apps_own" not in plain.settings
+    plain = split.add_type_sound(_col(), "music")  # nothing split: empty too
+    assert plain.settings["apps"] == [] and plain.settings["apps_own"] is True
+    games = split.add_type_sound(_col(), "games")
+    assert wanted_apps(games.settings) == set() and games.settings["auto_game"] is True  # the game in front
 
 
 def test_a_channel_switched_off_while_empty_starts_what_is_added_off():
@@ -221,6 +230,10 @@ def test_a_type_switched_off_in_audio_split_is_not_listed_to_add():
     """User 2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not
     show up in the list" (Sound → + → Application Audio)."""
     col = _col()
+    # User 2026-12-15: only channels with something in them are offered
+    assert not split.type_offered(col, "music")
+    split.add_app(col, "Music", "Spotify.exe")
+    split.add_type_sound(col, "games")  # follows the game in front: something in it
     assert split.type_offered(col, "music") and split.type_offered(col, "games")
     split.set_on(col, "Music", False)
     assert not split.type_offered(col, "music") and split.type_offered(col, "games")
@@ -233,13 +246,15 @@ def test_a_channel_stays_on_when_only_desktop_sound_is_muted_and_off_goes_away_w
     unmuted in Sound and then deleted left its channel reading off."""
     desktop = SourceConfig(id="desk", kind="audio_output", name="Desktop Audio", settings={"device": "default", "muted": True})
     col = _col(desktop)
+    split.add_type_sound(col, "games")
     assert split.channel_of(desktop) == "Game" and split.is_on(col, "Game") and split.type_offered(col, "games")
     music = split.add_type_sound(col, "music")
+    split.add_app(col, "Music", "Spotify.exe")
     split.set_on(col, "Music", False)
     music.settings = {**music.settings, "muted": False}  # turned back on in Sound
     split.sync_desktop(col)
     col.sources = [s for s in col.sources if s.id != music.id]
-    assert split.is_on(col, "Music") and split.type_offered(col, "music")
+    assert split.is_on(col, "Music") and not split.type_offered(col, "music")  # on, but nothing in it now
 
 
 def test_a_type_sound_back_to_its_usual_apps_leaves_out_the_ones_in_other_channels():
@@ -250,3 +265,29 @@ def test_a_type_sound_back_to_its_usual_apps_leaves_out_the_ones_in_other_channe
     assert "spotify" not in wanted_apps(music.settings)
     left = split.usual_left(col, "music", but=music.id)
     assert left and all(a.lower() != "spotify.exe" for a in left)
+
+
+def test_every_garden_starts_audio_split_empty_once():
+    """User 2026-12-15: "start all sounds in the splitter blank and allow to remove them so that the user can set
+    up what they want". A type sound's usual apps (19 voice apps) go once; picked apps, outputs and captures stay."""
+    voice = SourceConfig(id="v", kind="app_audio", name="Voice chat", settings={"preset": "voice"})
+    games = SourceConfig(id="g", kind="app_audio", name="Games", settings={"preset": "games"})
+    picked = SourceConfig(id="p", kind="app_audio", name="Mine", settings={"preset": "custom", "apps": ["obs.exe"]})
+    col = _col(voice, games, picked, blank=True)
+    assert col.audio.split_blank
+    assert wanted_apps(voice.settings) == set() and voice.settings["apps_own"] is True
+    assert wanted_apps(games.settings) == set() and games.settings["auto_game"] is True  # the game in front stays
+    assert wanted_apps(picked.settings) == {"obs"}
+    assert split.channels(col, ["Voice"])[0].apps == []
+    again = SceneCollection.model_validate(col.model_dump())
+    assert again.audio.split_blank and wanted_apps(again.source("v").settings) == set()
+
+
+def test_the_pick_list_comes_in_groups_playing_games_then_open_apps():
+    col = _col(blank=True)
+    split.add_app(col, "Music", "Spotify.exe")
+    groups = split.pick_groups(col, [("Discord.exe", "playing"), ("Spotify.exe", "playing"),
+                                     ("eldenring.exe", "game"), ("Notepad.exe", "open")])
+    assert [title for title, _rows in groups] == ["Playing Sound Now", "Games", "Other Apps Open"]
+    assert [row[0] for row in groups[0][1]] == ["Discord.exe", "Spotify.exe"] and groups[0][1][1][1] == "Music"
+    assert [title for title, _rows in split.pick_groups(col, [("Notepad.exe", "open")])] == ["Other Apps Open"]

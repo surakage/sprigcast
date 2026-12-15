@@ -568,15 +568,21 @@ class AudioSplitWindow(CardDialog):
 
         menu = V1Menu(self)
         menu.setToolTipsVisible(True)
-        apps = split.pick_list(self.collection, self.running())
-        menu.heading(tt("Apps Open Now"))
-        for app, now, _suggested in apps:
-            act = menu.addAction(icons.tile_icon("appsound", None, 18), app_name(app))
-            if now:
-                act.setProperty(NOTE, tt(now))
-            if now == strip.name:
-                act.setEnabled(False)
-            act.triggered.connect(lambda _=False, a=app: self.put_app(strip.name, a))
+        running = self.running()
+        if running and isinstance(running[0], tuple):  # app_audio.apps_to_pick: playing now, games, other apps
+            groups = split.pick_groups(self.collection, running)
+        else:
+            groups = [("Apps Open Now", split.pick_list(self.collection, running))]
+        apps = [row for _title, rows in groups for row in rows]
+        for title, rows in groups:
+            menu.heading(tt(title))
+            for app, now, _suggested in rows:
+                act = menu.addAction(icons.tile_icon("appsound", None, 18), app_name(app))
+                if now:
+                    act.setProperty(NOTE, tt(now))
+                if now == strip.name:
+                    act.setEnabled(False)
+                act.triggered.connect(lambda _=False, a=app: self.put_app(strip.name, a))
         if not apps:
             menu.addAction(tr("No apps with sound are open")).setEnabled(False)
         devices = self.inputs()
@@ -592,7 +598,7 @@ class AudioSplitWindow(CardDialog):
 def open_audio_split(window) -> AudioSplitWindow:
     """From the main window's Tools menu."""
     from sprigcast.app.modal import modal
-    from sprigcast.sources.app_audio import running_apps
+    from sprigcast.sources.app_audio import apps_to_pick
     from sprigcast.sources.audio import list_audio_devices
 
     def changed() -> None:
@@ -603,7 +609,7 @@ def open_audio_split(window) -> AudioSplitWindow:
         window._changed(save=False)  # the engine gets the newest garden at most once a frame; saved on let go
 
     card = AudioSplitWindow(window.collection, window, changed=changed, moving=moving,
-                            running=lambda: list(running_apps() or []),
+                            running=lambda: list(apps_to_pick() or []),
                             inputs=lambda: [d.name for d in list_audio_devices(loopback=False, rescan=False)])
     modal(card)
     return card

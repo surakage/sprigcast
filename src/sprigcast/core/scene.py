@@ -598,6 +598,9 @@ class AudioSettings(BaseModel):
     # Audio Split channels switched off: a sound added to one later starts off too, an empty one included (user
     # 2026-12-14: "if an individual one is disabled, it starts disabled")
     split_off: list[str] = Field(default_factory=list)
+    # Audio Split's channels were emptied once (user 2026-12-15: "start all sounds in the splitter blank ... so
+    # that the user can set up what they want"): an Application sound of a type catches only the apps put in it.
+    split_blank: bool = False
     # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True
@@ -742,6 +745,17 @@ class SceneCollection(BaseModel):
             for source in self.sources:
                 if source.settings.get("group") == "Alerts":
                     source.settings = {**source.settings, "group": alerts_type_now(source.kind, source.name)}
+        if not self.audio.split_blank:
+            for source in self.sources:
+                settings = source.settings or {}
+                if source.kind == "app_audio" and not (settings.get("device") or settings.get("capture_of")
+                                                       or settings.get("pids") or settings.get("apps")
+                                                       or settings.get("apps_own")):
+                    # A type's usual apps (19 voice apps, 18 music apps...) no more: empty, the game in front kept
+                    from sprigcast.sources.app_audio import follows_game
+
+                    source.settings = {**settings, "apps": [], "apps_own": True, "auto_game": follows_game(settings)}
+            self.audio.split_blank = True
         for source in self.sources:  # "SFX & alerts" is just "SFX" now (a name you typed yourself stays)
             if source.kind == "app_audio" and source.name == "SFX & alerts" and source.settings.get("preset") == "sfx":
                 source.name = "SFX"

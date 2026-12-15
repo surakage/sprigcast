@@ -60,3 +60,22 @@ def test_a_program_under_one_holding_a_split_off_app_is_still_caught():
                  (40, 10, "game.exe"), (99, 1, "sprigcast.exe")]
     got = rest_targets(processes, {10, 20, 31, 40}, {"spotify"}, set(), 99)
     assert got == {31: "chrome.exe", 40: "game.exe"}
+
+
+def test_sound_routers_are_never_everything_else():
+    """A mic you listen to through Wave Link or NVIDIA Broadcast came back in desktop sound (user 2026-12-15)."""
+    from sprigcast.sources import app_audio
+
+    processes = [(10, 1, "WaveLink.exe"), (11, 1, "NVIDIA Broadcast.exe"), (12, 1, "chrome.exe"), (99, 1, "SprigCast.exe")]
+    found = app_audio.rest_targets(processes, {10, 11, 12}, set(), set(), 99)
+    assert set(found) == {12}
+    assert app_audio.replays_sound("Voicemeeter8x64.exe") and not app_audio.replays_sound("Spotify.exe")
+
+
+def test_games_are_known_by_their_launchers_folder():
+    from sprigcast.sources.app_audio import is_game_path
+
+    assert is_game_path(r"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe")
+    assert is_game_path(r"C:\Program Files\Epic Games\Fortnite\FortniteClient-Win64-Shipping.exe")
+    assert not is_game_path(r"C:\Program Files (x86)\Steam\steam.exe")
+    assert not is_game_path(r"C:\Program Files\Spotify\Spotify.exe")
