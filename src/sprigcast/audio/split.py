@@ -153,7 +153,7 @@ def split_member(source: SourceConfig) -> bool:
     settings = source.settings or {}
     if source.kind == "app_audio" and not settings.get("device"):
         return not settings.get("capture_of") and not settings.get("pids")
-    return source.kind in SOUND_KINDS and bool(settings.get("split_made"))
+    return source.kind in SOUND_KINDS and bool(settings.get("split_made") or settings.get("in_split"))
 
 
 def split_channels(collection: SceneCollection) -> list[Channel]:
@@ -258,6 +258,8 @@ def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> Non
     """A sound that just came into a channel goes where the channel goes (Stream, Me or Both) at its headphone
     volume, and stays off in a channel that's off, like a Wave Link channel. An app put in a Me channel used to start on the stream (monitor off) and
     the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
+    if not split_member(sound):
+        return  # a sound only in that Sound type: Audio Split doesn't set it
     others = [s for s in _members(collection, channel) if s.id != sound.id]
     switched = [s for s in others if s.kind != "audio_output"]  # what says on or off (is_on)
     off = all(s.settings.get("muted") for s in switched) if switched else channel in collection.audio.split_off
@@ -421,8 +423,8 @@ def add_device(collection: SceneCollection, channel: str, device: str, output: b
         sound = SourceConfig(id=collection.new_id("sound"), kind=kind, name=device,
                              settings={"device": device, "volume_db": 0.0, "muted": False, "split_made": True})
         collection.sources.append(sound)
-    joins = new or channel_of(sound) != channel
-    sound.settings = {**sound.settings, "group": channel}
+    joins = new or channel_of(sound) != channel or not split_member(sound)
+    sound.settings = {**sound.settings, "group": channel, "in_split": True}  # you put it here: Audio Split holds it
     if joins:
         _join(collection, channel, sound)
     return sound
@@ -439,7 +441,10 @@ def move_sound(collection: SceneCollection, source_id: str, channel: str) -> Sou
 
 
 def _members(collection: SceneCollection, channel: str) -> list[SourceConfig]:
-    return [s for s in collection.sources if has_sound(collection, s) and channel_of(s) == channel]
+    """What Audio Split holds in a channel (split_member): Stream/Me/Both, headphones and on/off never reach a mic
+    or other sound that only shares the channel's Sound type (Bramble 2026-12-15: the plain Mic in Voice)."""
+    return [s for s in collection.sources if has_sound(collection, s) and channel_of(s) == channel
+            and split_member(s)]
 
 
 def set_mode(collection: SceneCollection, channel: str, mode: str) -> list[str]:
@@ -530,7 +535,7 @@ def send_home(collection: SceneCollection, source_id: str) -> SourceConfig | Non
         if collection.audio.global_sources is not None:
             collection.audio.global_sources = [i for i in collection.audio.global_sources if i != source_id]
         return None
-    settings = {k: v for k, v in sound.settings.items() if k != "group"}
+    settings = {k: v for k, v in sound.settings.items() if k not in ("group", "in_split")}
     sound.settings = settings
     _join(collection, channel_of(sound), sound)
     return sound
