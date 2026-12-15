@@ -146,6 +146,11 @@ def check(folder: Path, crash_log: Path | None, events=_windows_events) -> Crash
         last = json.loads(mark.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         last = None
+    if isinstance(last, dict) and last.get("session_end") and int(last.get("pid", 0)) != os.getpid():
+        # Windows signing out, restarting or shutting down asked first (session_ending), then ended SprigCast
+        # before it had closed: not a crash, so no "closed unexpectedly" and no safe mode question (Dew build 13)
+        log.info("last run (pid %s) ended with Windows signing out or shutting down", last.get("pid"))
+        last = None
     if isinstance(last, dict) and int(last.get("pid", 0)) and int(last["pid"]) != os.getpid():
         pid = int(last["pid"])
         found = Crash(started=str(last.get("started", "")))
@@ -177,6 +182,18 @@ def check(folder: Path, crash_log: Path | None, events=_windows_events) -> Crash
     except OSError as exc:
         log.warning("could not mark the run: %s", exc)
     return found
+
+
+def session_ending(folder: Path) -> None:
+    """Windows asked to end the session (sign out, restart, shut down): if it ends SprigCast before it closes, the
+    next start knows that wasn't a crash."""
+    mark = folder / MARK
+    try:
+        last = json.loads(mark.read_text(encoding="utf-8"))
+        if isinstance(last, dict) and int(last.get("pid", 0)) == os.getpid() and not last.get("session_end"):
+            mark.write_text(json.dumps({**last, "session_end": True}), encoding="utf-8")
+    except (OSError, ValueError, TypeError):
+        pass
 
 
 def closed_cleanly(folder: Path) -> None:

@@ -8,12 +8,15 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /**
  * Read Chat Aloud (user 2026-12-11): chat lines spoken into the streamer's headphones only. With no headphones the
@@ -23,6 +26,11 @@ import io.flutter.plugin.common.MethodChannel
  * - Speech: TextToSpeech with USAGE_ASSISTANT, which the stream's own sound capture (media, game, unknown) leaves out,
  *   so viewers never hear it. It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
  * - Dart sends one line at a time ("say") and gets "done" when it ends; "headphones" {on} on every change.
+ * - Route (user 2026-12-15, S26 + Bluetooth earbuds: the engine said it played at volume 100% yet nothing was
+ *   heard): "direct" (default) has the engine write the line to a file and plays it on the headphones themselves
+ *   (setPreferredDevice: wired, then Bluetooth music, LE, USB, hearing aid; never a call headset or the speaker),
+ *   logging the device it really played on. "engine" lets the speech engine play it as before. Dart keeps the pick
+ *   (Test Voice's "Did You Hear It?" No swaps it).
  */
 object ReadAloud {
     private const val TAG = "ReadAloud"
@@ -56,7 +64,8 @@ object ReadAloud {
                     result.success(null)
                 }
                 "volume" -> { watch(); result.success(volumePct()) }
-                "stop" -> { tts?.stop(); pending = null; result.success(null) }
+                "route" -> { direct = call.argument<String>("mode") != "engine"; result.success(null) }
+                "stop" -> { tts?.stop(); stopPlayer(); pending = null; result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -88,7 +97,83 @@ object ReadAloud {
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired"
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bluetooth"
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bluetooth call"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "phone speaker"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "phone earpiece"
+        26 -> "bluetooth LE"
+        22 -> "USB headset"
         else -> "type $type"
+    }
+
+    /** Play on the headphones ourselves (true) or let the speech engine play (false). */
+    private var direct = true
+    private var player: MediaPlayer? = null
+    private val files = HashMap<String, File>()
+
+    /** The headphones to play on: wired first (what's plugged in is worn), then Bluetooth music, LE, USB, aids. */
+    private fun headphoneDevice(): AudioDeviceInfo? {
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+        val all = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val order = buildList {
+            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+            if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+            if (Build.VERSION.SDK_INT >= 26) add(AudioDeviceInfo.TYPE_USB_HEADSET)
+            if (Build.VERSION.SDK_INT >= 28) add(AudioDeviceInfo.TYPE_HEARING_AID)
+        }
+        for (t in order) all.firstOrNull { it.type == t }?.let { return it }
+        return null
+    }
+
+    private fun stopPlayer() {
+        val p = player ?: return
+        player = null
+        try { p.stop() } catch (_: Exception) {}
+        try { p.release() } catch (_: Exception) {}
+    }
+
+    /** The engine wrote [id]'s line to its file: play it on the headphones. */
+    private fun play(id: String) {
+        val f = files.remove(id) ?: return ended(id, "finished")
+        val device = headphoneDevice()
+        if (device == null) { f.delete(); return ended(id, "not played: no headphones") }
+        stopPlayer()
+        val p = MediaPlayer()
+        player = p
+        try {
+            p.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT) // left out of screen-share sound capture
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            p.setDataSource(f.path)
+            p.setPreferredDevice(device)
+            p.setOnCompletionListener {
+                if (player === p) { player = null; try { p.release() } catch (_: Exception) {} }
+                f.delete()
+                ended(id, "finished")
+            }
+            p.setOnErrorListener { _, what, extra ->
+                if (player === p) { player = null; try { p.release() } catch (_: Exception) {} }
+                f.delete()
+                ended(id, "error playing $what/$extra")
+                true
+            }
+            p.prepare()
+            p.start()
+            if (id == logging) {
+                started = true
+                main.postDelayed({
+                    val on = try { p.routedDevice } catch (_: Exception) { null }
+                    AppLog.i(TAG, "line playing on ${on?.let { kind(it.type) } ?: "?"} (asked for ${kind(device.type)}, volume ${volumePct()}%)")
+                }, 300)
+            }
+        } catch (e: Exception) {
+            if (player === p) { player = null; try { p.release() } catch (_: Exception) {} }
+            f.delete()
+            ended(id, "error playing ${e.javaClass.simpleName}")
+        }
     }
 
     /** The next line's start, end or error goes in the log (first line of a stream, and test lines). */
@@ -125,7 +210,7 @@ object ReadAloud {
         last = now
         AppLog.i(TAG, if (first) "headphones at start: ${if (now) "connected" else "none"}" else "headphones ${if (now) "connected" else "gone"}")
         if (!now && !first && (tts?.isSpeaking == true || pending != null)) AppLog.i(TAG, "stopped reading: headphones gone")
-        if (!now) { tts?.stop(); pending = null } // never on the speaker, where the mic would hear it
+        if (!now) { tts?.stop(); stopPlayer(); pending = null } // never on the speaker, where the mic would hear it
         channel?.invokeMethod("headphones", mapOf("on" to now))
     }
 
@@ -166,12 +251,14 @@ object ReadAloud {
                     )
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {
-                            if (id == logging) {
+                            if (id == logging && id !in files) {
                                 started = true
                                 AppLog.i(TAG, "line started playing (volume ${volumePct()}%, headphones ${outputs()})")
                             }
                         }
-                        override fun onDone(id: String?) = main.post { ended(id, "finished") }.let {}
+                        override fun onDone(id: String?) = main.post {
+                            if (id != null && id in files) play(id) else ended(id, "finished")
+                        }.let {}
                         @Deprecated("old API") override fun onError(id: String?) = main.post { ended(id, "error") }.let {}
                         override fun onError(id: String?, errorCode: Int) = main.post { ended(id, "error $errorCode") }.let {}
                         override fun onStop(id: String?, interrupted: Boolean) = main.post { ended(id, "stopped") }.let {}
@@ -194,7 +281,17 @@ object ReadAloud {
             logNext = false
             logging = id
             started = false
-            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (volume ${volumePct()}%, headphones ${outputs()})")
+            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, headphones ${outputs()})")
+        }
+        val folder = app?.cacheDir
+        if (direct && folder != null && headphoneDevice() != null) {
+            val f = File(folder, "read-aloud-${n % 2}.wav")
+            files.clear()
+            files[id] = f
+            val made = tts?.synthesizeToFile(text, Bundle(), f, id) ?: TextToSpeech.ERROR
+            if (made == TextToSpeech.SUCCESS) return
+            files.remove(id)
+            AppLog.i(TAG, "couldn't write the line to play it on the headphones ($made); the engine plays it")
         }
         val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
         if (r != TextToSpeech.SUCCESS) {
