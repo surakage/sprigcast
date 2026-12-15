@@ -189,6 +189,8 @@ class RecordingPage(QWidget):
         hint.setObjectName("recordHint")
         hint.setStyleSheet(f"color: {theme.TEXT}")  # crisp in both looks (user 2026-12-03: never faded)
         hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
+        hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # a wrapped label's guessed
+        # height is taller than its one line: centred, it floated well below its box (user 2026-12-15 "too much space")
         form.addRow("", hint)
 
     def _browse(self) -> None:

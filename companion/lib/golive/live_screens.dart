@@ -268,6 +268,9 @@ class ReadyCheckState extends State<ReadyCheck> {
       return;
     }
     if (!mounted) return;
+    if (!GoSetup.camerasOnly(widget.setup.source) && !widget.setup.screenWarned) {
+      if (!await showScreenWarning(context, widget.setup) || !mounted) return;
+    }
     // user 2026-12-10: every stream is one landscape box, whichever way the phone is held; the picture fits inside it
     // (soft blurred sides) and Camera follows turns, so the whole picture is always on stream
     const upright = false;
@@ -610,8 +613,11 @@ class LiveScreen extends StatefulWidget {
   State<LiveScreen> createState() => LiveScreenState();
 }
 
-class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMixin {
+class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   late final hold = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
+
+  /// Hold To Unlock: a short hold, so a pocket or a stray tap can't undo a Privacy Lock.
+  late final unlockHold = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
   StreamSubscription<void>? _endSub;
   bool chatOn = true, _placed = false;
 
@@ -629,6 +635,13 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       if (s == AnimationStatus.completed) _end();
     });
     hold.addListener(() => setState(() {}));
+    unlockHold.addStatusListener((s) {
+      if (s != AnimationStatus.completed) return;
+      HapticFeedback.mediumImpact();
+      unlockHold.value = 0;
+      live.unlock();
+    });
+    unlockHold.addListener(() => setState(() {}));
     _endSub = live.ended.listen((_) => _showEnded());
     _chatSeen = widget.model?.chat.length ?? 0;
     widget.model?.addListener(_counts);
@@ -711,6 +724,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
     _popTimer?.cancel();
     _endSub?.cancel();
     hold.dispose();
+    unlockHold.dispose();
     super.dispose();
   }
 
@@ -780,7 +794,9 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                     children: [
                       Positioned(left: 0, top: 0, right: sideways ? 90 : 0, child: _top()),
                       // the phone still shows the camera while paused; only the stream gets the Stand By card
-                      if (cameraPaused && live.backIn > 0)
+                      if (live.locked)
+                        const SizedBox.shrink() // the lock banner sits on top of everything, below
+                      else if (cameraPaused && live.backIn > 0)
                         Positioned.fill(
                           child: Center(
                             child: Container(
@@ -825,7 +841,7 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                               child: _chip(
                                 Text(
                                   live.awayPaused
-                                      ? 'Viewers See Technical Difficulties'
+                                      ? 'Viewers See Your Privacy Break Card'
                                       : live.muted
                                       ? 'Paused · Viewers See Your Stand By Card'
                                       : 'Paused · Stand By Card On · Mic Still On',
@@ -868,6 +884,15 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                           ),
                         ),
                       ),
+                      // over the chat glance and pop-ups, so nothing covers Hold To Unlock
+                      if (live.locked)
+                        Positioned(
+                          left: 0,
+                          right: sideways ? 90 : 0,
+                          top: 0,
+                          bottom: sideways ? 60 : 130,
+                          child: Center(child: _lockBanner(sideways)),
+                        ),
                       Positioned(
                         left: sideways ? null : 0,
                         right: sideways ? 90 : 0,
@@ -1078,7 +1103,11 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                     SizedBox(width: 4),
                     Text(
                       live.lighter == 'hot'
-                          ? (tight ? 'Warm' : 'Phone Warm · Lower Quality')
+                          ? (tight
+                                ? 'Warm'
+                                : live.lighterFps > 0
+                                ? 'Phone Warm · ${live.lighterFps} fps'
+                                : 'Phone Warm · Lower Quality')
                           : (tight ? 'Saver' : '$saverName · Lower Quality'),
                       key: const Key('lighterChip'),
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
@@ -1160,7 +1189,21 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
           },
           small: sideways,
         ),
-      if (camera && live.source != 'both')
+      // Privacy Lock (deep navy): one tap, picture and sound off for viewers; the banner's hold unlocks it
+      if (!live.locked)
+        _LiveButton(
+          key: const Key('liveLock'),
+          label: 'Lock',
+          icon: Icons.lock_rounded,
+          fill: Canopy.privacy,
+          ink: Colors.white,
+          onTap: () {
+            HapticFeedback.heavyImpact();
+            live.lock();
+          },
+          small: sideways,
+        ),
+      if (camera && live.source != 'both' && !live.locked)
         _LiveButton(
           key: const Key('liveCamera'),
           // Stand By (amber): the stream shows the Stand By card; tap again to come back (green)
@@ -1204,7 +1247,15 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
       return Row(
         key: const Key('liveButtonRow'),
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [for (final i in items) Expanded(child: Center(child: i))],
+        // six buttons (Two Cameras) on a 320 pt phone: each shrinks a little rather than overflow
+        children: [
+          for (final i in items)
+            Expanded(
+              child: Center(
+                child: FittedBox(fit: BoxFit.scaleDown, child: i),
+              ),
+            ),
+        ],
       );
     }
     return SingleChildScrollView(
@@ -1335,6 +1386,97 @@ class LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMi
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Privacy Lock On: what viewers get now, and the one way back (a 1 s hold).
+  Widget _lockBanner(bool sideways) {
+    final held = unlockHold.value > 0;
+    void letGo() {
+      if (unlockHold.status != AnimationStatus.completed) unlockHold.reverse();
+    }
+
+    return Container(
+      key: const Key('lockBanner'),
+      constraints: BoxConstraints(maxWidth: sideways ? 360 : 330),
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: Canopy.privacy.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white24, width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3))],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.lock_rounded, color: Colors.white, size: 30),
+          const SizedBox(height: 6),
+          const Text(
+            'Privacy Lock On',
+            style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Viewers Can\'t See Or Hear You',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Chat keeps going · The stream stays up',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          Listener(
+            key: const Key('holdToUnlock'),
+            onPointerDown: (_) {
+              HapticFeedback.selectionClick();
+              unlockHold.forward();
+            },
+            onPointerUp: (_) => letGo(),
+            onPointerCancel: (_) => letGo(),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                height: 46,
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: Container(color: Colors.white.withValues(alpha: 0.16))),
+                    Positioned.fill(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: unlockHold.value,
+                          child: Container(color: Canopy.save.fill),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.lock_open_rounded, color: held ? Canopy.save.ink : Colors.white, size: 19),
+                          const SizedBox(width: 8),
+                          Text(
+                            held ? 'Keep Holding…' : 'Hold To Unlock',
+                            style: TextStyle(
+                              color: held ? Canopy.save.ink : Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -1700,3 +1842,111 @@ class StreamEnded extends StatelessWidget {
 
 /// What the phone calls its battery saver: Low Power Mode on iPhone, Battery Saver on Android.
 String get saverName => GoSetup.iPhone ? 'Low Power Mode' : 'Battery Saver';
+
+/// Before a Screen or Both stream: viewers see everything on the screen (user 2026-12-15 "do all"). Answers true for
+/// Go Live; Don't Show Again keeps it away from the next starts.
+Future<bool> showScreenWarning(BuildContext context, GoSetup setup) async {
+  var never = false;
+  final go = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Canopy.panel,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    builder: (context) => StatefulBuilder(
+      builder: (context, setSheet) {
+        Widget line(IconData icon, String words) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: Canopy.standBy),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  words,
+                  style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        );
+        return SafeArea(
+          child: SingleChildScrollView(
+            key: const Key('screenWarning'),
+            padding: EdgeInsets.fromLTRB(20, 18, 20, snug(context) ? 12 : 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Viewers See Your Whole Screen',
+                  style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Everything that shows on it goes on stream, so check before you open:',
+                  style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 14),
+                line(Icons.sms_rounded, 'Messages and pop-ups'),
+                line(Icons.home_rounded, 'Addresses, maps and receipts'),
+                line(Icons.account_balance_rounded, 'Passwords, bank and shopping apps'),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(color: Canopy.privacy, borderRadius: BorderRadius.circular(14)),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.lock_rounded, color: Colors.white, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          // iPhone has no notification buttons (Hawthorn 1866)
+                          GoSetup.iPhone
+                              ? 'Tap Lock to hide it all at once'
+                              : 'Tap Lock (or Privacy Lock in the notification) to hide it all at once',
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  key: const Key('screenWarningNever'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setSheet(() => never = !never),
+                  child: Row(
+                    children: [
+                      Checkbox(value: never, onChanged: (v) => setSheet(() => never = v == true)),
+                      Text(
+                        'Don\'t Show Again',
+                        style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CanopyButton.job(
+                  Canopy.save,
+                  key: const Key('screenWarningGo'),
+                  label: 'Go Live',
+                  big: true,
+                  onTap: () => Navigator.of(context).pop(true),
+                ),
+                const SizedBox(height: 8),
+                CanopyButton(
+                  key: const Key('screenWarningNo'),
+                  label: 'Not Yet',
+                  onTap: () => Navigator.of(context).pop(false),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  if (go == true && never) setup.setScreenWarned();
+  PhoneLog.add('go live: screen warning ${go == true ? 'ok' : 'not yet'}${go == true && never ? ', not again' : ''}');
+  return go == true;
+}
