@@ -937,3 +937,23 @@ def test_a_camera_saved_as_elgato_finds_the_one_listed_with_the_other_l(monkeypa
     assert camera.find_camera("EƖgato Virtual Camera", "").name == "EƖgato Virtual Camera"
     assert camera.find_camera("Elgato Facecam MK.2", "").name == "Elgato Facecam MK.2"
     assert camera.find_camera("No Such Camera", "") is None
+
+
+def test_a_camera_reopened_soon_uses_the_modes_it_listed(monkeypatch):
+    """Dew, build 14: a garden switch asked each camera for its whole list again while the window was held."""
+    from sprigcast.sources import camera
+
+    asked = []
+    monkeypatch.setattr(camera, "dshow_modes", lambda name: asked.append(name) or [("vcodec", "mjpeg", 1920, 1080, 30)])
+    monkeypatch.setattr(camera, "_listed", {})
+    monkeypatch.setattr(camera, "_listed_at", {})
+    name = "video=HD60 X"
+    assert camera.listed_modes(name) == camera.listed_modes(name) and asked == [name]  # once
+    camera.forget_listed("HD60 X")  # it went away: asked again
+    camera.listed_modes(name)
+    assert asked == [name, name]
+    camera._listed_at[name] -= camera.LISTED_KEEP_S + 1  # and after a while
+    camera.listed_modes(name)
+    assert len(asked) == 3
+    camera.forget_listed("")  # no path: nothing forgotten
+    assert name in camera._listed_at
