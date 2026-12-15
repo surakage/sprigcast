@@ -13,7 +13,7 @@ import logging
 import re
 from typing import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
@@ -46,6 +46,7 @@ WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
               "both": "On the stream and in your headphones",
               "me": "Only your headphones: never on the stream"}
 STREAM_DB = (-60, 12)
+LINKED = "audio_split/linked/"  # + channel name: its Stream and Me sliders move together
 
 
 def _db_text(value: float) -> str:
@@ -171,8 +172,23 @@ class Strip(QFrame):
         pair = QHBoxLayout()
         pair.setSpacing(6)
         self.stream, self.stream_value = self._slider(pair, "Stream", STREAM_DB, window.stream_db(channel))
+        # (user 2026-12-15 "a link in between the sliders") linked, both move by the same steps, each keeping its
+        # own level: never pulled to the same level first
+        self.link = QPushButton()
+        self.link.setObjectName("splitLink")
+        self.link.setCheckable(True)
+        self.link.setFixedSize(26, 26)
+        self.link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link.setAccessibleName(tr("Link {name}'s Stream and Me sliders", name=channel.name))
+        self.link.setChecked(QSettings().value(LINKED + channel.name, False, type=bool))
+        self.link.toggled.connect(self._linked)
+        pair.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
         self.ears, self.ears_value = self._slider(pair, "Me", tuple(int(v) for v in MONITOR_DB_RANGE),
                                                   channel.headphone_db)
+        self._anchor = None  # a linked move: (slider moved, its value then, the other's value then)
+        self._last = {self.stream: self.stream.value(), self.ears: self.ears.value()}
+        self._following = False
+        self._link_look()
         self.stream.setToolTip(tr("How loud {name} is on the stream and recordings", name=channel.name))
         self.ears.setToolTip(tr("How loud you hear {name} in your headphones. The stream keeps its level.",
                                 name=channel.name))
@@ -182,6 +198,8 @@ class Strip(QFrame):
         # copied the whole garden on every 1 dB step, 117 times for one pull down and back up)
         self.stream.sliderReleased.connect(self.owner.drag_done)
         self.ears.sliderReleased.connect(self.owner.drag_done)
+        self.stream.sliderReleased.connect(self._let_go)
+        self.ears.sliderReleased.connect(self._let_go)
         col.addLayout(pair)
 
         # (creator list M3) its mics and instruments heard straight from their capture while you hear them
@@ -308,15 +326,65 @@ class Strip(QFrame):
         """Stream's slider is off for Me (it never reaches the stream), Me's for Stream (you don't hear it)."""
         self.stream.setEnabled(mode != "me")
         self.ears.setEnabled(mode != "stream")
+        self.link.setEnabled(mode == "both")  # only Both uses both sliders
+        self._anchor = None
         self.low_delay.setEnabled(mode != "stream")  # only while you hear it
 
     def _stream_moved(self, value: int) -> None:
         self.stream_value.setText(_db_text(value))
-        self.owner.set_stream(self.name, float(value), dragging=self.stream.isSliderDown())
+        self.owner.set_stream(self.name, float(value), dragging=self._dragging(self.stream))
+        self._follow(self.stream, value)
 
     def _ears_moved(self, value: int) -> None:
         self.ears_value.setText(_db_text(value))
-        self.owner.set_headphones(self.name, float(value), dragging=self.ears.isSliderDown())
+        self.owner.set_headphones(self.name, float(value), dragging=self._dragging(self.ears))
+        self._follow(self.ears, value)
+
+    def _dragging(self, slider: QSlider) -> bool:
+        return slider.isSliderDown() or (self._following and (self.stream.isSliderDown() or self.ears.isSliderDown()))
+
+    def linked(self) -> bool:
+        """Both sliders move together: linked, and both are in use (Both)."""
+        return self.link.isChecked() and self.stream.isEnabled() and self.ears.isEnabled()
+
+    def _follow(self, moved: QSlider, value: int) -> None:
+        """Linked: the other slider moves by as many dB as this one did since the move began. Measured from the
+        start, so one held at its end gets its own gap back when the other comes back."""
+        before = self._last.get(moved, value)
+        self._last[moved] = value
+        if self._following or not self.linked():
+            return
+        other = self.ears if moved is self.stream else self.stream
+        if self._anchor is None or self._anchor[0] is not moved:
+            self._anchor = (moved, before, other.value())
+        _slider, start, other_start = self._anchor
+        want = max(other.minimum(), min(other.maximum(), other_start + value - start))
+        if other.value() != want:
+            self._following = True
+            try:
+                other.setValue(want)
+            finally:
+                self._following = False
+
+    def _let_go(self) -> None:
+        self._anchor = None
+
+    def _linked(self, on: bool) -> None:
+        QSettings().setValue(LINKED + self.name, on)
+        self._anchor = None
+        self._link_look()
+
+    def _link_look(self) -> None:
+        on = self.link.isChecked()
+        self.link.setIcon(icons.icon("link", theme.ACCENT if on else theme.LABEL, 16))
+        self.link.setIconSize(QSize(16, 16))
+        edge = theme.ACCENT if on else theme.FIELD_EDGE
+        self.link.setStyleSheet(f"QPushButton#splitLink {{ background: {theme.FIELD}; border: 1px solid {edge};"
+                                " border-radius: 13px; padding: 0px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; }"
+                                f"QPushButton#splitLink:disabled {{ border: 1px solid {theme.FIELD_EDGE}; }}")
+        self.link.setToolTip(tr("Linked: Stream and Me move together, each keeping its own level. "
+                                "Press to move them on their own.") if on else
+                             tr("Press to link Stream and Me so they move together, each keeping its own level."))
 
 
 class AudioSplitWindow(CardDialog):

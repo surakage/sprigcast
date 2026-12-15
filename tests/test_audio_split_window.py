@@ -209,3 +209,35 @@ def test_web_pages_stay_out_of_audio_split():
         assert "guest" not in [s.id for s in window._members("Voice")]
     finally:
         window.deleteLater()
+
+
+def test_linked_sliders_move_together_keeping_their_gap():
+    """(user 2026-12-15) linked, Stream and Me move by the same steps, never pulled to one level first; one held
+    at its end gets its gap back; unlinked they move on their own."""
+    from PySide6.QtCore import QSettings
+
+    QSettings().remove("audio_split/linked/Voice")
+    col = _garden()
+    window, _calls = _window(col)
+    try:
+        voice = window.strips["Voice"]
+        voice.where._clicked("both")
+        assert voice.link.isEnabled() and not voice.link.isChecked()
+        voice.ears.setValue(-10)
+        start = voice.stream.value()
+        voice.stream.setValue(start - 2)
+        assert voice.ears.value() == -10  # not linked: on its own
+        voice.link.setChecked(True)
+        voice.stream.setValue(start - 6)  # 4 dB down from where the link began
+        assert voice.ears.value() == -14
+        voice.ears.setValue(-10)  # the other way too
+        assert voice.stream.value() == start - 2
+        voice._let_go()
+        voice.ears.setValue(voice.ears.minimum())  # Me stops at its end, Stream follows the same steps
+        low_gap = voice.ears.minimum() - (-10)
+        assert voice.stream.value() == max(voice.stream.minimum(), start - 2 + low_gap)
+        voice.where._clicked("stream")
+        assert not voice.link.isEnabled() and not voice.linked()
+    finally:
+        window.deleteLater()
+        QSettings().remove("audio_split/linked/Voice")
