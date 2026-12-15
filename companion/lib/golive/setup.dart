@@ -412,25 +412,28 @@ class GoLiveSetup extends StatelessWidget {
         Row(
           children: [
             for (final (i, g) in goQualities.indexed) ...[
-              if (i > 0) SizedBox(width: 8),
+              if (i > 0) SizedBox(width: 6),
               Expanded(
                 child: _Tile(
                   key: Key('quality-${g.id}'),
                   on: setup.quality == g.id,
                   onTap: () => setup.setQuality(g.id),
-                  child: Column(
-                    children: [
-                      Text(g.label, maxLines: 1, style: _tileWords(setup.quality == g.id)),
-                      Text(
-                        '${g.fps} fps',
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: (setup.quality == g.id ? Canopy.pickText : Canopy.muted),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      children: [
+                        Text(g.label, maxLines: 1, style: _tileWords(setup.quality == g.id)),
+                        Text(
+                          '${g.fps} fps',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: (setup.quality == g.id ? Canopy.pickText : Canopy.muted),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -442,9 +445,24 @@ class GoLiveSetup extends StatelessWidget {
           '$kbpsText · Needs $need Mbps Upload',
           style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
+        // mobile data per hour, every place's copy counted (each place gets its own)
+        Text(
+          'About ${_gb(gbPerHour(q.kbps, setup.picked.length))} Data An Hour'
+          '${setup.picked.length > 1 ? ' · ${setup.picked.length} Places' : ''}',
+          key: const Key('dataPerHour'),
+          style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        if (q.fps > 30 && setup.source != 'screen')
+          Text(
+            '60 fps Only If This Camera Can; Otherwise 30',
+            key: const Key('camera60Note'),
+            style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
       ],
     );
   }
+
+  static String _gb(double gb) => gb >= 10 ? '${gb.round()} GB' : '${gb.toStringAsFixed(1)} GB';
 
   static TextStyle _tileWords(bool on) =>
       TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: on ? Canopy.pickText : Canopy.bright);

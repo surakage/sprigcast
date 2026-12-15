@@ -36,13 +36,21 @@ class GoQuality {
   final int fps, long, short, kbps;
 }
 
+/// Lightest first (bestFor keeps the last that fits). 480p and 360p (user 2026-12-15: "since its mobile is it a good
+/// idea to add lower resolution options") match the network steps' own 480p 1.5 Mbps and 360p 0.8 Mbps.
 const goQualities = [
+  GoQuality('360p30', '360p', 30, 640, 360, 800),
+  GoQuality('480p30', '480p', 30, 854, 480, 1500),
   GoQuality('720p30', '720p', 30, 1280, 720, 3000),
   GoQuality('720p60', '720p', 60, 1280, 720, 4500),
   GoQuality('1080p30', '1080p', 30, 1920, 1080, 6000),
 ];
 
-GoQuality goQuality(String id) => goQualities.firstWhere((q) => q.id == id, orElse: () => goQualities[1]);
+/// New setups start at 720p 30 fps; a kept pick stays.
+const goDefaultQuality = '720p30';
+
+GoQuality goQuality(String id) =>
+    goQualities.firstWhere((q) => q.id == id, orElse: () => goQualities.firstWhere((q) => q.id == goDefaultQuality));
 
 /// The upload a stream needs: each place gets its own copy, plus room for the ups and downs of a phone network.
 int needsMbps(int kbps, int places) => (kbps * (places < 1 ? 1 : places) * 1.3 / 1000).ceil();
@@ -55,7 +63,7 @@ class GoSetup extends ChangeNotifier {
   /// 'pc' (the PC streams, the phone is a remote) or 'phone' (Go Live On Phone).
   String mode = 'pc';
   String source = 'camera'; // camera | screen | both
-  String quality = '720p60';
+  String quality = goDefaultQuality;
   final Map<String, String> keys = {};
   final Map<String, String> servers = {}; // only when the streamer set their own
   final Set<String> on = {};
@@ -179,7 +187,7 @@ class GoSetup extends ChangeNotifier {
       if (source == 'both' && !bothAllowed) source = 'camera';
       await checkTwoCameras();
       if (source == 'cameras' && !twoCameras) source = 'camera';
-      quality = all['golive.quality'] ?? '720p60';
+      quality = all['golive.quality'] ?? goDefaultQuality;
       for (final p in goPlaces) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
@@ -421,6 +429,9 @@ class PhoneLive extends ChangeNotifier {
 
   /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), or '' (full quality).
   String lighter = '';
+
+  /// 30 when a 60 fps camera stream runs at 30 (no 60 fps camera mode on this phone), else null.
+  int? cameraFps;
   final Map<String, PlaceNow> places = {};
 
   /// A step-down note ("Upload is slow: quality lowered to 3.4 Mbps."), shown for a few seconds.
@@ -477,6 +488,11 @@ class PhoneLive extends ChangeNotifier {
         PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
         // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
         _say(up ? 'Network Better · Back Up To $label' : 'Network Slow · $label Until It Recovers');
+      case 'cameraFps':
+        // a 60 fps pick on a camera without a 60 fps mode runs at 30, at the 30 fps rate (S26 2026-12-13)
+        cameraFps = (e['fps'] as num?)?.toInt();
+        PhoneLog.add('go live: camera runs at ${cameraFps ?? '?'} fps');
+        _say('This Camera Runs At 30 fps');
       case 'lighter':
         final next = e['on'] == true ? '${e['why'] ?? 'saver'}' : '';
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
@@ -604,6 +620,7 @@ class PhoneLive extends ChangeNotifier {
       seconds = 0;
       dropped = 0;
       lighter = '';
+      cameraFps = null;
       startKbps = q.kbps;
       targetKbps = q.kbps;
       summary = null;
