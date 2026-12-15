@@ -161,8 +161,9 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
     session.beginConfiguration()
     defer { session.commitConfiguration() }
     session.sessionPreset = longSide > 1280 ? .hd1920x1080 : .hd1280x720
+    CameraMultitask.allow(session)
     guard let input = cameraInput(front: front), session.canAddInput(input) else {
-      return "This iPhone's camera couldn't open."
+      return "This \(CameraMultitask.deviceName)'s camera couldn't open."
     }
     session.addInput(input)
     videoInput = input
@@ -170,7 +171,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
     video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     video.alwaysDiscardsLateVideoFrames = true
     video.setSampleBufferDelegate(self, queue: queue)
-    guard session.canAddOutput(video) else { return "This iPhone's camera couldn't open." }
+    guard session.canAddOutput(video) else { return "This \(CameraMultitask.deviceName)'s camera couldn't open." }
     session.addOutput(video)
     videoConnection = video.connection(with: .video)
     if videoConnection?.isVideoOrientationSupported == true { videoConnection?.videoOrientation = .portrait }
@@ -335,5 +336,26 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
     previewLock.lock()
     defer { previewLock.unlock() }
     return preview.map { Unmanaged.passRetained($0) }
+  }
+}
+
+
+/// iPad: keep the camera running in Split View, Slide Over and Stage Manager
+/// where the iPad allows it. Where it doesn't, iOS interrupts the session and
+/// the usual paused path (Stand By card) takes over.
+enum CameraMultitask {
+  static var deviceName: String {
+    UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+  }
+
+  /// Call between beginConfiguration and commitConfiguration.
+  static func allow(_ session: AVCaptureSession) {
+    guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    if session.isMultitaskingCameraAccessSupported {
+      session.isMultitaskingCameraAccessEnabled = true
+      PhoneLog.write("camera: iPad multitasking camera on (keeps running beside other apps)")
+    } else {
+      PhoneLog.write("camera: this iPad pauses the camera beside other apps")
+    }
   }
 }
