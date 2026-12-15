@@ -217,3 +217,14 @@ def test_live_sound_card_lists_only_the_blooms_on_air(window):
     w._changed()
     w._refresh_audio()
     assert "bgm" not in w.live_side.sound.sounds and "game" in w.live_side.sound.sounds
+
+
+def test_a_sound_placed_only_in_blooms_off_air_is_left_out_of_the_mix():
+    """Maple, build 13 Mac: a mic placed only in a test sprig peaked on stream with Starting soon on air, while Live
+    said it wasn't on air. A sound placed nowhere still plays everywhere."""
+    col = _collection()
+    col.scenes[0].items.append(SceneItem(source="mic"))  # the mic is placed only in Gaming
+    assert col.sounds_quiet_now() == {"mic", "bg"}  # Starting soon on air
+    assert "desk" not in col.sounds_quiet_now() and "game" not in col.sounds_quiet_now()
+    col.active_scenes = {"horizontal": "gaming", "vertical": "v-soon"}
+    assert "mic" not in col.sounds_quiet_now()

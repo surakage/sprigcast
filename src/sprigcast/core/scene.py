@@ -874,6 +874,13 @@ class SceneCollection(BaseModel):
         on_air = self.placed_under(self.active_scenes.get(c.id) for c in self.canvases if c.enabled)
         return frozenset(placed - on_air)
 
+    def sounds_quiet_now(self) -> frozenset[str]:
+        """The sounds the mix leaves out right now: picked for other blooms only (sounds_off_here), or placed only in
+        blooms and sprigs none of which is on air (sounds_off_air). Live called the second kind "not on air" while
+        the mix still had them (Maple, build 13 Mac: a mic placed only in a test sprig peaked at +20 dB on a
+        stream with Starting soon on air)."""
+        return self.sounds_off_here() | self.sounds_off_air()
+
     def sounds_in(self, bloom_id: str) -> set[str]:
         """Ids of the sources heard in a bloom: placed in it (or its twin, or their sprigs), or placed nowhere and
         playing in every bloom or picked for this one. (Build's Sound list, "This bloom".)"""
