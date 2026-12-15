@@ -440,36 +440,47 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// 2026-12-11). Smallest such mode wins (less to scale), unbinned before binned.
   private func pickMode(_ input: AVCaptureDeviceInput) {
     let device = input.device
-    let fps = Double(plan.fps)
     let long = Int32(max(plan.width, plan.height)), short = Int32(min(plan.width, plan.height))
     func size(_ f: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(f.formatDescription) }
-    func films(_ f: AVCaptureDevice.Format) -> Bool {
+    func films(_ f: AVCaptureDevice.Format, _ fps: Double) -> Bool {
       f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= fps && $0.minFrameRate <= fps }
     }
-    let best = device.formats.filter { f in
-      let d = size(f)
-      return max(d.width, d.height) >= long && min(d.width, d.height) >= short && films(f)
-    }.min { a, b in
-      let da = size(a), db = size(b)
-      let pa = Int(da.width) * Int(da.height), pb = Int(db.width) * Int(db.height)
-      if pa != pb { return pa < pb }
-      return !a.isVideoBinned && b.isVideoBinned
+    // the smallest mode that covers the picked size at that rate (360p/480p picks get a light mode too)
+    func best(_ fps: Double) -> AVCaptureDevice.Format? {
+      device.formats.filter { f in
+        let d = size(f)
+        return max(d.width, d.height) >= long && min(d.width, d.height) >= short && films(f, fps)
+      }.min { a, b in
+        let da = size(a), db = size(b)
+        let pa = Int(da.width) * Int(da.height), pb = Int(db.width) * Int(db.height)
+        if pa != pb { return pa < pb }
+        return !a.isVideoBinned && b.isVideoBinned
+      }
+    }
+    var fps = plan.fps
+    var mode = best(Double(fps))
+    if mode == nil, fps > 30, let slower = best(30) ?? (films(device.activeFormat, 30) ? device.activeFormat : nil) {
+      // a 60 pick this camera can't film (often the front one): 30 instead, and the app says so
+      PhoneLog.write("go live: this camera can't film \(fps) fps at this size; it runs at 30")
+      fps = 30
+      mode = slower
+      stream.onEvent?(["type": "cameraFps", "fps": 30])
     }
     guard (try? device.lockForConfiguration()) != nil else { return }
     defer { device.unlockForConfiguration() }
-    let gap = CMTime(value: 1, timescale: CMTimeScale(plan.fps))
-    if let best {
+    let gap = CMTime(value: 1, timescale: CMTimeScale(fps))
+    if let mode {
       session.sessionPreset = .inputPriority
-      device.activeFormat = best
+      device.activeFormat = mode
       device.activeVideoMinFrameDuration = gap
       device.activeVideoMaxFrameDuration = gap
-      let d = size(best)
-      PhoneLog.write("go live: camera mode \(d.width)x\(d.height) at \(plan.fps) fps")
-    } else if films(device.activeFormat) {
+      let d = size(mode)
+      PhoneLog.write("go live: camera mode \(d.width)x\(d.height) at \(fps) fps")
+    } else if films(device.activeFormat, Double(fps)) {
       device.activeVideoMinFrameDuration = gap
       device.activeVideoMaxFrameDuration = gap
     } else {
-      PhoneLog.write("go live: this camera has no mode for \(plan.fps) fps; it runs at its own rate")
+      PhoneLog.write("go live: this camera has no mode for \(fps) fps; it runs at its own rate")
     }
   }
 
