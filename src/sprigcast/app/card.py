@@ -47,6 +47,36 @@ CANCEL_PILL = theme.button_style(20, "9px 30px") + theme.CANCEL_COLORS + PILL_SH
 PRIMARY_PILL = theme.PRIMARY_STYLE + PILL_SHAPE + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
+SMALL_SHAPE = ("QPushButton { border-radius: 16px; padding: 6px 18px; font-size: 14px; font-weight: 800;"
+               " min-height: 18px; }")
+
+
+def browse_pill(words: str = "Browse…"):
+    """(user 2026-12-15 "Browse and use default does not use branded style") a folder or file pick: the raised
+    pearl pill with the folder icon, the same everywhere a path is picked."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QPushButton
+
+    from sprigcast.app import icons
+
+    button = QPushButton(tt(words))
+    button.setIcon(icons.icon("folder", theme.TEXT_BRIGHT, 16))
+    button.setIconSize(QSize(16, 16))
+    button.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
+
+
+def default_pill(words: str = "Use Default"):
+    """Back to SprigCast's own choice: the amber Defaults pill (colour sheet: amber = put it back)."""
+    from PySide6.QtWidgets import QPushButton
+
+    button = QPushButton(tt(words))
+    button.setStyleSheet(PRIMARY_PILL + theme.RESET_COLORS + SMALL_SHAPE)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
 
 
 SECTION_NAME = "sectionCard"

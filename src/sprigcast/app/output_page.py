@@ -1170,8 +1170,9 @@ class RecordingTabs(QWidget):
         line = QHBoxLayout()
         line.setSpacing(8)
         stack.addLayout(line)
-        browse = QPushButton(tt("Browse…"))
-        browse.setAutoDefault(False)
+        from sprigcast.app.card import browse_pill, default_pill
+
+        browse = browse_pill()
 
         def pick() -> None:
             start = self.clips_folder.text().strip() or self.clips_folder.placeholderText()
@@ -1181,8 +1182,7 @@ class RecordingTabs(QWidget):
 
         browse.clicked.connect(pick)
         line.addWidget(browse)
-        default = QPushButton(tt("Use Default"))
-        default.setAutoDefault(False)
+        default = default_pill()
         default.setToolTip(tr("Back to the Clips folder inside your recordings folder"))
         default.clicked.connect(self.clips_folder.clear)
         line.addWidget(default)
