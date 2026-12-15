@@ -67,7 +67,7 @@ def test_the_default_leaves_sprigcast_out_on_a_mac(monkeypatch):
 
 def test_the_mac_sound_fills_the_buffer_at_48khz(tmp_path, monkeypatch):
     seen = _helper(tmp_path, monkeypatch)
-    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda *_source: [os.getpid()])
     monkeypatch.setattr(sys, "platform", "darwin")
     source = audio.DesktopAudioSource("desk", {"device": "default"})
     source.start()
@@ -163,7 +163,7 @@ def test_the_helper_starts_again_at_once_when_sprigcast_begins_to_play(tmp_path,
     path.write_text(AGAIN_FAKE.format(python=sys.executable, seen=str(seen), flag=str(flag)))
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv(mac_desktop_sound.ENV, str(path))
-    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda *_source: [os.getpid()])
     monkeypatch.setattr(sys, "platform", "darwin")
     source = audio.DesktopAudioSource("desk", {"device": "default"})
     started = time.monotonic()
@@ -180,7 +180,7 @@ def test_a_program_sprigcast_starts_later_is_left_out_too(tmp_path, monkeypatch)
     seen = _helper(tmp_path, monkeypatch)
     own = os.getpid()
     pids = [[own]]
-    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: pids[0])
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda *_source: pids[0])
     monkeypatch.setattr(mac_desktop_sound, "LOOK_S", 0.1)
     monkeypatch.setattr(sys, "platform", "darwin")
     source = audio.DesktopAudioSource("desk", {"device": "default"})
@@ -202,7 +202,7 @@ def test_the_engine_is_handed_the_helper_and_its_left_out_list(tmp_path, monkeyp
     _helper(tmp_path, monkeypatch)
     own = os.getpid()
     pids = [[own]]
-    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: pids[0])
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda *_source: pids[0])
     monkeypatch.setattr(mac_desktop_sound, "LOOK_S", 0.05)
     monkeypatch.setattr(sys, "platform", "darwin")
     source = audio.DesktopAudioSource("desk", {"device": "default"})
@@ -224,7 +224,7 @@ def test_the_engine_is_handed_the_helper_and_its_left_out_list(tmp_path, monkeyp
 
 def test_pythons_helper_closes_when_the_engine_takes_it(tmp_path, monkeypatch):
     seen = _helper(tmp_path, monkeypatch)
-    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda *_source: [os.getpid()])
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(audio, "ENGINE_FIRST_WAIT", 0.0, raising=False)
     source = audio.DesktopAudioSource("desk", {"device": "default"})
@@ -244,3 +244,20 @@ def _helper_running(seen) -> bool:
 
     out = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
     return any("SprigCastDesktopAudio" in line and "python" in line for line in out.splitlines())
+
+
+def test_apps_split_into_channels_are_left_out_of_desktop_sound_too(monkeypatch):
+    """Audio Split: Spotify put in Music plays there only, not in desktop sound as well (user 2026-12-14)."""
+    from types import SimpleNamespace
+
+    from sprigcast.core import processes
+
+    running = [processes.Running(800, 1, "/Applications/Spotify.app/Contents/MacOS/Spotify", 0),
+               processes.Running(801, 800, "Spotify Helper", 0), processes.Running(900, 1, "Music", 0),
+               processes.Running(950, 1, "Safari", 0), processes.Running(951, 950, "WebContent", 0)]
+    source = SimpleNamespace(settings={"split_apps": ["spotify"], "split_pids": ["950"]})
+    assert mac_desktop_sound.split_pids(source, running) == [800, 801, 950, 951]
+    assert mac_desktop_sound.split_pids(SimpleNamespace(settings={}), running) == []
+    monkeypatch.setattr(processes, "snapshot", lambda: running)
+    assert set(mac_desktop_sound.left_out(source)) >= {800, 801, 950, 951}
+    assert 900 not in mac_desktop_sound.left_out(source) and 800 not in mac_desktop_sound.left_out()

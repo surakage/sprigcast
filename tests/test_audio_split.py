@@ -110,3 +110,143 @@ def test_every_mixer_sound_is_in_a_channel_and_a_mixed_channel_shows_what_most_d
     split.set_mode(col, "Game", "me")
     assert col.source("desk").settings.get("monitor") is None  # desktop sound already plays on your speakers
     assert not split.channels(col, ["Game"])[0].mixed
+
+
+def test_a_sound_moved_in_goes_where_the_channel_goes():
+    col = _col(
+        SourceConfig(id="a", kind="audio_input", name="Mic", settings={"device": "Mic", "group": "Voice",
+                                                                         "monitor": "only", "monitor_db": -5.0}),
+        SourceConfig(id="b", kind="audio_input", name="Cam mic", settings={"device": "Cam mic", "group": "Other"}),
+    )
+    split.move_sound(col, "b", "Voice")
+    assert col.source("b").settings["monitor"] == "only" and col.source("b").settings["monitor_db"] == -5.0
+    split.move_sound(col, "b", "Voice")  # already there: left as it is
+    col.source("b").settings["monitor"] = True
+    split.move_sound(col, "b", "Voice")
+    assert col.source("b").settings["monitor"] is True
+
+
+def test_taking_the_last_app_out_of_a_channel_leaves_it_empty():
+    """The last app out of Music brought its 18 usual apps back (user 2026-12-14: "delete and add is bugged")."""
+    music = SourceConfig(id="m", kind="app_audio", name="Music", settings={"preset": "music", "apps": ["Spotify.exe"]})
+    col = _col(music)
+    assert wanted_apps(music.settings) == {"spotify"}
+    split.remove_app(col, "Spotify.exe")
+    assert wanted_apps(music.settings) == set() and music.settings["apps_own"] is True
+    assert split.channels(col, ["Music"])[0].apps == []
+
+
+def test_a_device_put_in_a_channel_can_be_taken_out_again():
+    from sprigcast.core.scene import Scene, SceneItem
+
+    mic = SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "Wave XLR"})
+    col = _col(mic)
+    home = split.channel_of(mic)
+    split.add_device(col, "Game", "Wave XLR")
+    assert split.channel_of(mic) == "Game" and "mic" in split.channels(col, ["Game"])[0].moved_in
+    back = split.send_home(col, "mic")
+    assert back is mic and split.channel_of(mic) == home and "group" not in mic.settings
+    card = split.add_device(col, "Game", "Game Capture HD60 X")
+    assert card.settings["split_made"] is True
+    assert split.send_home(col, card.id) is None and all(s.id != card.id for s in col.sources)
+    shown = split.add_device(col, "Game", "Elgato 4K60")  # a bloom shows it: kept, just sent home
+    col.scenes.append(Scene(id="s", name="Live", canvas="horizontal", items=[SceneItem(source=shown.id)]))
+    assert split.send_home(col, shown.id) is shown
+
+
+def test_a_channel_turns_off_and_on_and_new_sounds_follow_it():
+    col = _col()
+    first = split.add_app(col, "Game", "valorant.exe")
+    card = split.add_device(col, "Game", "Game Capture HD60 X")
+    assert split.is_on(col, "Game") and split.is_on(col, "Voice")  # an empty channel is on
+    assert sorted(split.set_on(col, "Game", False)) == sorted([first.id, card.id])
+    assert not split.is_on(col, "Game") and split.set_on(col, "Game", False) == []
+    mic = split.add_device(col, "Game", "Wave XLR")
+    assert mic.settings["muted"] is True  # joined an off channel: off too
+    split.set_on(col, "Game", True)
+    assert split.is_on(col, "Game") and not any(s.settings.get("muted") for s in (first, card, mic))
+
+
+def test_apps_in_channels_are_left_out_of_desktop_sound():
+    """Spotify put in Music also played in Desktop (everything else), so Me or off didn't take it off the stream."""
+    desk = SourceConfig(id="desk", kind="audio_output", name="Desktop", settings={"device": "default"})
+    card = SourceConfig(id="out2", kind="audio_output", name="Speakers", settings={"device": "{0.0.0}.{abc}"})
+    col = _col(desk, card)
+    assert split.sync_desktop(col) == [] and "split_apps" not in desk.settings
+    split.add_app(col, "Music", "Spotify.exe")
+    split.add_app(col, "Voice", "Discord.exe")
+    assert split.sync_desktop(col) == ["desk"] and "split_apps" not in card.settings
+    assert desk.settings["split_apps"] == ["discord", "spotify"] and desk.settings["split_pids"] == []
+    assert split.sync_desktop(col) == []  # nothing new: nothing changed
+    split.set_on(col, "Music", False)
+    split.sync_desktop(col)
+    assert "spotify" in desk.settings["split_apps"]  # off is silent, not back in desktop sound
+    split.remove_app(col, "Spotify.exe")
+    split.remove_app(col, "Discord.exe")
+    assert split.sync_desktop(col) == ["desk"] and "split_apps" not in desk.settings
+
+
+def test_an_application_sound_of_a_type_plays_that_channel_as_audio_split_has_it():
+    """User 2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"."""
+    col = _col()
+    split.add_app(col, "Game", "Spotify.exe")  # Spotify moved to Game first
+    split.set_mode(col, "Game", "me")
+    music = split.add_type_sound(col, "music")
+    assert split.channel_of(music) == "Music" and "spotify" not in wanted_apps(music.settings)
+    assert "vlc" in wanted_apps(music.settings) and music.settings["apps_own"] is True
+    assert split.type_sound(col, "music") is music
+    voice = split.add_app(col, "Voice", "Discord.exe")
+    split.set_on(col, "Voice", False)
+    assert split.type_sound(col, "voice") is voice  # Audio Split's Voice channel is that type's sound already
+    plain = split.add_type_sound(_col(), "music")  # nothing split: its usual apps, as before
+    assert plain.settings["apps"] == [] and "apps_own" not in plain.settings
+
+
+def test_a_channel_switched_off_while_empty_starts_what_is_added_off():
+    """User 2026-12-14: Application sound and Audio Split "work hand in hand": a sound added to a channel that's
+    off starts off, and an Application sound turned off on its own turns its channel off."""
+    col = _col()
+    assert split.set_on(col, "Music", False) == [] and not split.is_on(col, "Music")
+    music = split.add_type_sound(col, "music")
+    assert music.settings["muted"] is True and not split.is_on(col, "Music")
+    game = split.add_app(col, "Game", "valorant.exe")
+    assert split.is_on(col, "Game")
+    game.settings = {**game.settings, "muted": True}  # turned off in Sound
+    assert not split.is_on(col, "Game")
+    split.set_on(col, "Music", True)
+    assert not music.settings["muted"] and col.audio.split_off == []
+
+
+def test_a_type_switched_off_in_audio_split_is_not_listed_to_add():
+    """User 2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not
+    show up in the list" (Sound → + → Application Audio)."""
+    col = _col()
+    assert split.type_offered(col, "music") and split.type_offered(col, "games")
+    split.set_on(col, "Music", False)
+    assert not split.type_offered(col, "music") and split.type_offered(col, "games")
+    split.set_on(col, "Music", True)
+    assert split.type_offered(col, "music")
+
+
+def test_a_channel_stays_on_when_only_desktop_sound_is_muted_and_off_goes_away_with_its_sounds():
+    """Review 2026-12-15: muting desktop sound (in Game) in Sound left Games out of Application Audio, and a sound
+    unmuted in Sound and then deleted left its channel reading off."""
+    desktop = SourceConfig(id="desk", kind="audio_output", name="Desktop Audio", settings={"device": "default", "muted": True})
+    col = _col(desktop)
+    assert split.channel_of(desktop) == "Game" and split.is_on(col, "Game") and split.type_offered(col, "games")
+    music = split.add_type_sound(col, "music")
+    split.set_on(col, "Music", False)
+    music.settings = {**music.settings, "muted": False}  # turned back on in Sound
+    split.sync_desktop(col)
+    col.sources = [s for s in col.sources if s.id != music.id]
+    assert split.is_on(col, "Music") and split.type_offered(col, "music")
+
+
+def test_a_type_sound_back_to_its_usual_apps_leaves_out_the_ones_in_other_channels():
+    """Review 2026-12-15: clearing Music's apps in Sound brought Spotify back while Audio Split had it in Game."""
+    col = _col()
+    music = split.add_type_sound(col, "music")
+    split.add_app(col, "Game", "Spotify.exe")
+    assert "spotify" not in wanted_apps(music.settings)
+    left = split.usual_left(col, "music", but=music.id)
+    assert left and all(a.lower() != "spotify.exe" for a in left)

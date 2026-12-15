@@ -104,6 +104,101 @@ def test_low_delay_for_the_channels_mics_while_heard():
         window.deleteLater()
 
 
+def test_stream_volume_keeps_each_level_after_the_bottom():
+    """Mic -3 and Mic 2 -9 pulled down to -60 and back up came back as 0 and 0: each keeps its own level."""
+    col = _garden()
+    window, _calls = _window(col)
+    try:
+        stream = window.strips["Voice"].stream
+        stream.setValue(-60)
+        assert col.source("mic").settings["volume_db"] == -60.0 and col.source("mic2").settings["volume_db"] == -60.0
+        stream.setValue(-3)
+        assert col.source("mic").settings["volume_db"] == -3.0 and col.source("mic2").settings["volume_db"] == -9.0
+    finally:
+        window.deleteLater()
+
+
+def test_a_drag_is_saved_once_when_let_go():
+    col = _garden()
+    moves = []
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.audio_split_window import AudioSplitWindow
+
+    calls = []
+    window = AudioSplitWindow(col, None, changed=lambda: calls.append(1), moving=lambda: moves.append(1),
+                              names=["Game", "Music", "Voice"])
+    try:
+        stream = window.strips["Voice"].stream
+        stream.setSliderDown(True)
+        for value in range(-4, -20, -1):
+            stream.setValue(value)
+        assert moves and not calls  # the sound follows the knob, nothing saved yet
+        assert col.source("mic").settings["volume_db"] == -19.0
+        stream.setSliderDown(False)  # let go
+        assert calls == [1]
+        window.strips["Voice"].ears.setValue(-4)  # a key or the wheel: saved at once
+        assert calls == [1, 1]
+    finally:
+        window.deleteLater()
+
+
+def test_an_app_put_in_a_me_channel_stays_in_your_headphones():
+    col = _garden()
+    window, _calls = _window(col, running=lambda: ["Overwatch.exe"])
+    try:
+        game = window.strips["Game"]
+        game.where._clicked("me")  # nothing in Game yet
+        game.ears.setValue(-8)
+        window.put_app("Game", "Overwatch.exe")
+        sound = next(s for s in col.sources if s.kind == "app_audio" and s.settings.get("group") == "Game")
+        assert sound.settings["monitor"] == "only" and sound.settings["monitor_db"] == -8.0
+        voice = window.strips["Voice"]
+        voice.where._clicked("both")
+        window.put_device("Voice", "Line In")  # joins the two mics: Both, like them
+        line = next(s for s in col.sources if s.settings.get("device") == "Line In")
+        assert line.settings["monitor"] is True and voice.where.value() == "both"
+    finally:
+        window.deleteLater()
+
+
+def _outs(strip):
+    from PySide6.QtWidgets import QPushButton
+
+    return [b for b in strip.findChildren(QPushButton)  # rows from before a refill are hidden, then deleted
+            if b.accessibleName().startswith("Take ") and not b.parent().isHidden()]
+
+
+def test_a_device_added_to_a_channel_has_an_x_that_takes_it_away():
+    col = _garden()
+    window, calls = _window(col)
+    try:
+        window.put_device("Game", "Game Capture HD60 X")
+        card = next(s for s in col.sources if s.settings.get("device") == "Game Capture HD60 X")
+        game = window.strips["Game"]
+        assert any(b.accessibleName() == "Take Game Capture HD60 X out" for b in _outs(game))
+        window.take_out(f"#{card.id}")
+        assert all(s.id != card.id for s in col.sources) and calls
+    finally:
+        window.deleteLater()
+
+
+def test_each_channel_has_a_switch_that_turns_it_off_and_on():
+    col = _garden()
+    window, calls = _window(col)
+    try:
+        music = window.strips["Music"]
+        assert music.on.isChecked()
+        music.on.setChecked(False)
+        sound = col.source("m")
+        assert sound.settings["muted"] is True and calls
+        window.put_app("Music", "Tidal.exe")  # still off after a refill
+        assert not window.strips["Music"].on.isChecked()
+        window.strips["Music"].on.setChecked(True)
+        assert not col.source("m").settings.get("muted")
+    finally:
+        window.deleteLater()
+
+
 def test_browser_channel_moves_guest_and_web_page_sound_too():
     """(user 2026-12-14) a guest link's leaf and other web pages are in Browser: its stream slider moves them."""
     col = _garden()

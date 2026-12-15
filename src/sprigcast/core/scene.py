@@ -595,6 +595,9 @@ class AudioSettings(BaseModel):
     # names one; a sound whose type is gone shows under the last. Five to start; you add, rename and remove them.
     sound_types: list[dict[str, str]] = Field(default_factory=lambda: [dict(t) for t in SOUND_TYPES])
     plugins_type_added: bool = False  # the Plugins type was given to this garden once (PLUGINS_TYPE)
+    # Audio Split channels switched off: a sound added to one later starts off too, an empty one included (user
+    # 2026-12-14: "if an individual one is disabled, it starts disabled")
+    split_off: list[str] = Field(default_factory=list)
     # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True

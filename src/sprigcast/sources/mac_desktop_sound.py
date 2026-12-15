@@ -33,9 +33,47 @@ AGAIN = 9  # the helper's code for "a process left out started playing: start me
 LOOK_S = 10.0  # how often SprigCast looks for programs it started since, to leave their sound out too
 
 
-def left_out() -> list[int]:
+def split_settings(source) -> tuple:
+    """The apps Audio Split put in channels (audio/split.sync_desktop), as written on the desktop sound."""
+    settings = getattr(source, "settings", None) or {}
+    return (tuple(settings.get("split_apps") or ()), tuple(settings.get("split_pids") or ()))
+
+
+def split_pids(source, running=None) -> list[int]:
+    """The programs of the apps split off into channels (by name, theirs or a program above them, and by id),
+    each with what it started: a Mac taps everything but these too, so Spotify put in Music plays there only."""
+    apps, ids = split_settings(source)
+    if not apps and not ids:
+        return []
+    try:
+        if running is None:
+            from sprigcast.core import processes
+
+            running = processes.snapshot()
+    except OSError:
+        return []
+    from sprigcast.sources.app_audio import plain_app
+
+    wanted = {plain_app(a) for a in apps}
+    parent = {item.pid: item.parent for item in running}
+    name = {item.pid: plain_app(Path(item.name).name) for item in running}
+    roots = {int(p) for p in ids if str(p).isdigit()}
+    found = []
+    for item in running:
+        pid, seen = item.pid, set()
+        while pid and pid not in seen:
+            seen.add(pid)
+            if pid in roots or name.get(pid) in wanted:
+                found.append(item.pid)
+                break
+            pid = parent.get(pid, 0)
+    return sorted(found)
+
+
+def left_out(source=None) -> list[int]:
     """SprigCast and every program it started (its page helper, sound players): their sound never goes back into
-    the stream. A Mac echoed SprigCast's own listening about 0.4 s late (Maple, 0.6 build 5)."""
+    the stream. A Mac echoed SprigCast's own listening about 0.4 s late (Maple, 0.6 build 5). With a source, the
+    apps Audio Split put in channels too (split_pids)."""
     own = os.getpid()
     try:
         from sprigcast.core import processes
@@ -55,6 +93,8 @@ def left_out() -> list[int]:
             if child not in found:
                 found.append(child)
                 waiting.append(child)
+    if source is not None:
+        found += [pid for pid in split_pids(source, running) if pid not in found]
     return sorted(found)
 
 
@@ -93,15 +133,21 @@ class EngineDevice:
     programs SprigCast started is looked at on a thread of its own every LOOK_S; one seen on two looks in a row
     joins it, and the new text makes the engine start the helper again with it left out."""
 
-    def __init__(self):
-        self._pids = left_out()
+    def __init__(self, source=None):
+        self.source = source
+        self._split = split_settings(source)
+        self._pids = left_out(source)
         self._seen: set[int] = set()
         self._looked = time.monotonic()
         self._looking = False
+        self._split_was: list[int] = split_pids(source) if source is not None else []
 
     def text(self, helper: Path) -> str:
         now = time.monotonic()
-        if not self._looking and now - self._looked >= LOOK_S:
+        split = split_settings(self.source)
+        soon = split != self._split  # Audio Split moved an app: look at once, not in up to LOOK_S
+        if not self._looking and (soon or now - self._looked >= LOOK_S):
+            self._split = split
             self._looking, self._looked = True, now
             threading.Thread(target=self._look, name="desktop-sound-look", daemon=True).start()
         args = ["helper", str(helper)]
@@ -111,11 +157,17 @@ class EngineDevice:
 
     def _look(self) -> None:
         try:
-            now = set(left_out())
-            new, self._seen = (now - set(self._pids)) & self._seen, now - set(self._pids)
+            split = set(split_pids(self.source)) if self.source is not None else set()
+            now = set(left_out(self.source))
+            own = set(self._pids) - set(self._split_was)  # SprigCast's programs already left out
+            new, self._seen = (now - own - split) & self._seen, now - own - split
             if new:
                 log.info("desktop sound: SprigCast started %d more program(s), leaving their sound out too", len(new))
-                self._pids = sorted((set(self._pids) & now) | new)  # the ones that have ended drop off
+            if split != set(self._split_was):
+                log.info("desktop sound: leaving out %d program(s) of the apps in channels", len(split))
+            # the ones that have ended drop off; split-off apps join (and leave) at once
+            self._split_was = sorted(split)
+            self._pids = sorted((own & now) | new | split)
         finally:
             self._looking = False
 
@@ -130,7 +182,7 @@ def engine_device(source) -> str:
         raise RuntimeError(f"{HELPER} not found in the app")
     found = source.__dict__.get("_engine_device")
     if found is None:
-        found = source.__dict__["_engine_device"] = EngineDevice()
+        found = source.__dict__["_engine_device"] = EngineDevice(source)
     return found.text(helper)
 
 
@@ -174,7 +226,7 @@ def _capture(source, helper: Path, say_once) -> int | None:
 
     from sprigcast.sources.audio import CHANNELS, SAMPLE_RATE
 
-    pids = left_out()
+    pids = left_out(source)
     args = [str(helper)]
     for pid in pids:
         args += ["--exclude-pid", str(pid)]
@@ -261,7 +313,7 @@ def _stop_when_asked(source, proc, pids: set[int] | None = None, again: threadin
         if pids is not None and again is not None and time.monotonic() - looked >= LOOK_S:
             looked = time.monotonic()
             # Only a program seen on two looks in a row: short runs (ps itself, a quick tool) come and go.
-            now = set(left_out()) - pids - {proc.pid}
+            now = set(left_out(source)) - pids - {proc.pid}
             new, seen = now & seen, now
             if new:
                 log.info("%s: desktop sound: SprigCast started %d more program(s), leaving their sound out too",

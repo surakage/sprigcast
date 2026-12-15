@@ -514,6 +514,21 @@ def close_reason(user: bool, app=None) -> str:
     return "SprigCast closed itself (Quit, Clear all my data, or an app's request)"
 
 
+def _split_desktop(collection) -> None:
+    """Desktop sound leaves out what app sounds catch (audio/split.sync_desktop), kept right before each send so a
+    change made anywhere (Audio Split, the Sound card, an undo) splits the sound the same way."""
+    try:
+        from sprigcast.audio import split
+
+        changed = split.sync_desktop(collection)
+    except Exception:  # noqa: BLE001 (never stops a send)
+        log.exception("audio split: desktop sound couldn't be kept in step")
+        return
+    if changed:
+        log.info("audio split: desktop sound now leaves out %s",
+                 ", ".join(split.split_off(collection)["split_apps"]) or "nothing")
+
+
 def _show_sprigcast_to_captures(window) -> None:
     """A screen or window capture's Show SprigCast reaches SprigCast's open windows as soon as it's set (and when
     it's taken off or its capture removed, the Privacy setting is back). Checked on every send to the engine."""
@@ -1004,6 +1019,7 @@ class MainWindow(QMainWindow):
         apps.setIcon(line_icon("monitor"))
         menu.addMenu(apps)
         self._fill_app_sound_menu(apps)  # the names + Add uses (user, 2026-11-20)
+        apps.aboutToShow.connect(lambda m=apps: self._fill_app_sound_menu(m))  # Audio Split may have changed
         menu.addAction(line_icon("note"), tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
         # (user 2026-12-05) Audio Input / Audio Output open a list of devices, like Application Audio: one click
         # adds it, no picker window
@@ -1069,9 +1085,15 @@ class MainWindow(QMainWindow):
         return self.collection.plugins_folder(self.build_canvas)
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
+        """The Sound types to add, but the ones switched off in Audio Split (split.type_offered)."""
+        from sprigcast.audio import split
         from sprigcast.sources.app_audio import sound_types
 
-        for kind in sound_types():
+        menu.clear()
+        kinds = [k for k in sound_types() if split.type_offered(self.collection, k.key)]
+        if not kinds:
+            menu.addAction(tt("All types are off in Audio Split")).setEnabled(False)
+        for kind in kinds:
             action = menu.addAction(literal(tr(kind.name)))
             action.setToolTip(tr(kind.hint))
             action.triggered.connect(lambda _=False, k=kind.key: self._add_app_sound(k))
@@ -5036,6 +5058,7 @@ class MainWindow(QMainWindow):
         """The collection to the engine: only the blooms on air when nothing else changed since the last send (a
         switch: the engine skips comparing every source in the switch frame), else a whole copy."""
         _show_sprigcast_to_captures(self)
+        _split_desktop(self.collection)
         dump = self.collection.model_dump()
         last = getattr(self, "_engine_dump", None)
         if last is not None and dump["active_scenes"] != last["active_scenes"]:
@@ -6374,20 +6397,19 @@ class MainWindow(QMainWindow):
 
     def _add_app_sound(self, key: str) -> None:
         """A type of sound (Games, Music, Voice chat...) on its own row, catching only its apps."""
-        from sprigcast.sources.app_audio import TYPES
+        from sprigcast.audio import split
 
-        same = next((c for c in self.collection.sources
-                     if c.kind == "app_audio" and c.settings.get("preset") == key), None)
+        same = split.type_sound(self.collection, key)  # Audio Split's channel for this type counts too
         if same is not None:
             self.statusBar().showMessage(tr("{name} is already in Sound. Change its apps there.", name=repr(same.name)), 6000)
             if self.mode == "build":
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
             return
-        kind = TYPES[key]
-        config = SourceConfig(id=self.collection.new_id(f"sound-{key}"), kind="app_audio", name=kind.name,
-                              settings={"preset": key, "apps": [], "volume_db": 0.0, "muted": False})
-        self.collection.sources.append(config)
+        if not split.type_offered(self.collection, key):  # off in Audio Split: not added (a Stream Deck key...)
+            self.statusBar().showMessage(tr("That type is off in Audio Split. Turn it on there first."), 6000)
+            return
+        config = split.add_type_sound(self.collection, key)
         self._changed()
         self._refresh_audio()
         self._refresh_scenes()
@@ -6424,6 +6446,16 @@ class MainWindow(QMainWindow):
         if "device" not in changes and ("apps" in changes or "auto_game" in changes):
             changes["device"] = ""  # picking apps takes the sound from apps again, not an output
         settings = {**config.settings, **changes}
+        if "apps" in changes:
+            settings.pop("apps_own", None)  # picked here: none picked means its usual apps again
+            from sprigcast.audio import split
+            from sprigcast.sources.app_audio import TYPES
+
+            kind = TYPES.get(str(settings.get("preset", "")))
+            if not changes["apps"] and kind is not None and kind.apps:  # but not ones Audio Split put elsewhere
+                keep = split.usual_left(self.collection, kind.key, but=source_id)
+                if len(keep) < len(kind.apps):
+                    settings.update(apps=keep, apps_own=True)
         if "apps" in changes and "auto_game" not in config.settings:  # picking apps by hand: just those
             from sprigcast.sources.app_audio import follows_game
 

@@ -141,6 +141,16 @@ class Strip(QFrame):
         title.setObjectName("stripName")
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 15px; background: transparent;")
         top.addWidget(title, 1)
+        # (user 2026-12-14 "ability to toggle on and off") the whole channel on or off: stream and headphones
+        from sprigcast.app.live_stage import Switch
+
+        self.on = Switch()
+        self.on.setObjectName("stripOn")
+        self.on.setChecked(split.is_on(window.collection, channel.name))
+        self.on.setToolTip(tr("Turn {name} on or off, on the stream and in your headphones", name=channel.name))
+        self.on.setAccessibleName(tr("{name} on", name=channel.name))
+        self.on.toggled.connect(lambda on: self.owner.set_on(self.name, on))
+        top.addWidget(self.on)
         add = QPushButton()
         add.setObjectName("stripAdd")
         add.setIcon(icons.tile_icon("add", "green", 24))
@@ -177,6 +187,10 @@ class Strip(QFrame):
                                 name=channel.name))
         self.stream.valueChanged.connect(self._stream_moved)
         self.ears.valueChanged.connect(self._ears_moved)
+        # mid-drag only the sound follows; the garden is saved once, when the knob is let go (a drag saved and
+        # copied the whole garden on every 1 dB step, 117 times for one pull down and back up)
+        self.stream.sliderReleased.connect(self.owner.drag_done)
+        self.ears.sliderReleased.connect(self.owner.drag_done)
         col.addLayout(pair)
 
         # (creator list M3) its mics and instruments heard straight from their capture while you hear them
@@ -246,15 +260,22 @@ class Strip(QFrame):
             if item.widget() is not None:
                 item.widget().hide()
                 item.widget().deleteLater()
+        self.where.set_value(channel.mode)  # an app or device that came in can change it
         self._lights(channel.mode)
         inputs = self.owner.instruments(self.name)
         self.low_delay_row.setVisible(bool(inputs))
         self.low_delay.blockSignals(True)
         self.low_delay.setChecked(bool(inputs) and all(s.settings.get("monitor_low_delay") for s in inputs))
         self.low_delay.blockSignals(False)
+        self.on.blockSignals(True)
+        self.on.setChecked(split.is_on(self.owner.collection, self.name))
+        self.on.blockSignals(False)
+        moved = set(channel.moved_in)  # × on these: back where they start (a device + added: taken away)
         rows = [(app_name(a), "appsound", a) for a in channel.apps]
-        rows += [(self.owner.device_name(d), "mic", None) for d in channel.devices]
-        rows += [(name, "sound", None) for name in channel.others]  # browser pages, media, plugin sounds
+        rows += [(self.owner.device_name(d), "mic", f"#{sid}" if sid in moved else None)
+                 for d, sid in zip(channel.devices, channel.device_ids)]
+        rows += [(name, "sound", f"#{sid}" if sid in moved else None)  # browser pages, media, plugin sounds
+                 for name, sid in zip(channel.others, channel.other_ids)]
         if self.owner.follows_game(channel.name):
             rows.insert(0, (tr("Game in front"), "gamepad", None))
         for text, icon, app in rows:
@@ -291,7 +312,7 @@ class Strip(QFrame):
             out.setCursor(Qt.CursorShape.PointingHandCursor)
             out.setToolTip(tr("Take {app} out of {name}", app=text, name=self.name))
             out.setAccessibleName(tr("Take {app} out", app=text))
-            out.clicked.connect(lambda _=False, a=app: self.owner.take_out(a))
+            out.clicked.connect(lambda _=False, a=app: self.owner.take_out(a))  # "#id": a device or page
             line.addWidget(out)
         return row
 
@@ -303,11 +324,11 @@ class Strip(QFrame):
 
     def _stream_moved(self, value: int) -> None:
         self.stream_value.setText(_db_text(value))
-        self.owner.set_stream(self.name, float(value))
+        self.owner.set_stream(self.name, float(value), dragging=self.stream.isSliderDown())
 
     def _ears_moved(self, value: int) -> None:
         self.ears_value.setText(_db_text(value))
-        self.owner.set_headphones(self.name, float(value))
+        self.owner.set_headphones(self.name, float(value), dragging=self.ears.isSliderDown())
 
 
 class AudioSplitWindow(CardDialog):
@@ -316,9 +337,15 @@ class AudioSplitWindow(CardDialog):
 
     def __init__(self, collection, parent: QWidget | None = None, *, changed: Callable[[], None] | None = None,
                  running: Callable[[], list[str]] | None = None, inputs: Callable[[], list[str]] | None = None,
-                 names: list[str] | None = None):
+                 names: list[str] | None = None, moving: Callable[[], None] | None = None):
         self.collection = collection
         self.changed = changed or (lambda: None)
+        self.moving = moving or self.changed  # mid-drag: the sound hears it, nothing is saved yet
+        self._dragged = False  # a drag changed something: drag_done saves it
+        # Each channel's levels when its stream slider first moved: (slider then, {sound id: volume_db then}).
+        # Every move is measured from these, so a sound pushed against -60 or +12 gets its own level back when
+        # the slider comes up again (Mic -3 and Mic 2 -9 pulled to the bottom and back came back as 0 and 0).
+        self._stream_from: dict[str, tuple[float, dict[str, float]]] = {}
         self.running = running or (lambda: [])
         self.inputs = inputs or (lambda: [])
         if names is None:
@@ -378,6 +405,7 @@ class AudioSplitWindow(CardDialog):
                 item.widget().hide()
                 item.widget().deleteLater()
         self.strips = {}
+        self._stream_from = {}
         for channel in split.channels(self.collection, self.names):
             strip = Strip(self, channel)
             self.strips[channel.name] = strip
@@ -389,6 +417,7 @@ class AudioSplitWindow(CardDialog):
 
     def refill(self) -> None:
         """What's in each channel again, after an app moved (the sliders stay as they are)."""
+        self._stream_from = {}  # who is in a channel changed: levels are measured from now
         for channel in split.channels(self.collection, self.names):
             strip = self.strips.get(channel.name)
             if strip is None:
@@ -438,19 +467,27 @@ class AudioSplitWindow(CardDialog):
         if strip is not None:
             strip._lights(mode)
 
-    def set_stream(self, name: str, db: float) -> None:
+    def set_stream(self, name: str, db: float, dragging: bool = False) -> None:
         """The channel's stream volume: its sounds move together, each keeping its own level beside the others."""
         sounds = self._members(name)
         if not sounds:
             return
-        step = db - float(sounds[0].settings.get("volume_db", 0.0) or 0.0)
-        if not step:
-            return
+        start = self._stream_from.get(name)
+        if start is None or set(start[1]) != {s.id for s in sounds}:
+            start = self._stream_from[name] = (
+                float(sounds[0].settings.get("volume_db", 0.0) or 0.0),
+                {s.id: float(s.settings.get("volume_db", 0.0) or 0.0) for s in sounds})
+        lead, levels = start
+        step = db - lead
         low, high = STREAM_DB
+        moved = False
         for sound in sounds:
-            now = float(sound.settings.get("volume_db", 0.0) or 0.0)
-            sound.settings = {**sound.settings, "volume_db": round(min(high, max(low, now + step)), 1)}
-        self.changed()
+            level = round(min(high, max(low, levels[sound.id] + step)), 1)
+            if float(sound.settings.get("volume_db", 0.0) or 0.0) != level:
+                sound.settings = {**sound.settings, "volume_db": level}
+                moved = True
+        if moved:
+            self._tell(dragging)
 
     def set_low_delay(self, name: str, on: bool) -> None:
         """Low Delay on every mic and instrument in the channel (settings "monitor_low_delay")."""
@@ -461,26 +498,69 @@ class AudioSplitWindow(CardDialog):
             log.info("audio split: low delay %s for %s", "on" if on else "off", name)
             self.changed()
 
-    def set_headphones(self, name: str, db: float) -> None:
+    def set_headphones(self, name: str, db: float, dragging: bool = False) -> None:
         if split.set_headphones(self.collection, name, db):
+            self._tell(dragging)
+
+    def _tell(self, dragging: bool) -> None:
+        if dragging:
+            self._dragged = True
+            self.moving()
+        else:
             self.changed()
 
+    def drag_done(self) -> None:
+        """A slider let go: what the drag changed is saved once."""
+        if self._dragged:
+            self._dragged = False
+            self.changed()
+
+    def done(self, result: int) -> None:  # noqa: D102 (closed mid-drag: the drag is still saved)
+        self.drag_done()
+        super().done(result)
+
     def put_app(self, name: str, app: str) -> None:
+        empty = not self._members(name)
         split.add_app(self.collection, name, app)
+        self._as_picked(name, empty)
         log.info("audio split: %s put in %s", plain_app(app), name)
         self.changed()
         self.refill()
 
     def put_device(self, name: str, device: str) -> None:
+        empty = not self._members(name)
         split.add_device(self.collection, name, device)
+        self._as_picked(name, empty)
         log.info("audio split: a device put in %s", name)
         self.changed()
         self.refill()
 
+    def _as_picked(self, name: str, empty: bool) -> None:
+        """The first sound in an empty channel goes where its strip says and at its headphone volume: Me picked
+        on an empty Game channel, then a game added, sent the game to the stream (the rest join in split.py)."""
+        strip = self.strips.get(name)
+        if not empty or strip is None:
+            return
+        split.set_mode(self.collection, name, strip.where.value() or "stream")
+        split.set_headphones(self.collection, name, float(strip.ears.value()))
+        split.set_on(self.collection, name, strip.on.isChecked())
+
     def take_out(self, app: str) -> None:
-        split.remove_app(self.collection, app)
+        """× on an app (out of every channel: desktop sound has it again), or on "#id", a device, page or plugin's
+        sound (back where it starts; a device + added is taken away)."""
+        if app.startswith("#"):
+            gone = split.send_home(self.collection, app[1:]) is None
+            log.info("audio split: a sound %s", "taken away" if gone else "sent back to its own channel")
+        else:
+            split.remove_app(self.collection, app)
+            log.info("audio split: %s taken out", plain_app(app))
         self.changed()
         self.refill()
+
+    def set_on(self, name: str, on: bool) -> None:
+        split.set_on(self.collection, name, on)  # an empty channel changes only split_off: saved all the same
+        log.info("audio split: %s %s", name, "on" if on else "off")
+        self.changed()
 
     def add_menu(self, strip: Strip, button: QPushButton) -> None:
         """+ on a strip: the apps open now (each says the channel it's in) and the recording devices."""
@@ -519,7 +599,11 @@ def open_audio_split(window) -> AudioSplitWindow:
         window._changed()
         window._refresh_audio_soon()
 
-    card = AudioSplitWindow(window.collection, window, changed=changed, running=lambda: list(running_apps() or []),
+    def moving() -> None:
+        window._changed(save=False)  # the engine gets the newest garden at most once a frame; saved on let go
+
+    card = AudioSplitWindow(window.collection, window, changed=changed, moving=moving,
+                            running=lambda: list(running_apps() or []),
                             inputs=lambda: [d.name for d in list_audio_devices(loopback=False, rescan=False)])
     modal(card)
     return card

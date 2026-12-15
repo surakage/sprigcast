@@ -37,6 +37,10 @@ class Channel:
     devices: list[str] = field(default_factory=list)  # device names its device sounds take (a sound's name for
     #                                                     the system default device, never "default")
     others: list[str] = field(default_factory=list)  # names of its other sounds: browser pages, media, plugins
+    device_ids: list[str] = field(default_factory=list)  # the sound of each of devices, in the same order
+    other_ids: list[str] = field(default_factory=list)  # the sound of each of others
+    moved_in: list[str] = field(default_factory=list)  # ids of its devices and others that start elsewhere: × sends
+    #                                                   each back there (send_home)
     mode: str = "stream"  # "stream" | "me" | "both": what most of its sounds do (mixed says they differ)
     mixed: bool = False  # its sounds go to different places; picking one sets them all
     headphone_db: float = 0.0  # the first sound's; set_headphones sets them all
@@ -158,8 +162,13 @@ def channels(collection: SceneCollection, names: list[str] | tuple[str, ...] = (
             channel.apps.extend(a for a in sorted(wanted_apps(settings)) if a not in channel.apps)
         elif source.kind in SOUND_KINDS:
             channel.devices.append(_device_name(source))
+            channel.device_ids.append(source.id)
         else:
             channel.others.append(source.name)
+            channel.other_ids.append(source.id)
+        if not (source.kind == "app_audio" and not settings.get("device")) and (
+                settings.get("split_made") or sound_home(source.name, source.kind) != name):
+            channel.moved_in.append(source.id)
     for name, seen in modes.items():
         channel = out[name]
         channel.mode = max(MODES, key=lambda m: (seen.count(m), m == seen[0]))  # most of them; ties: the first
@@ -207,6 +216,29 @@ def _picked(source: SourceConfig) -> list[str]:
     return apps or sorted(wanted_apps(source.settings))
 
 
+def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> None:
+    """A sound that just came into a channel goes where the channel goes (Stream, Me or Both) at its headphone
+    volume, and stays off in a channel that's off, like a Wave Link channel. An app put in a Me channel used to start on the stream (monitor off) and
+    the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
+    others = [s for s in _members(collection, channel) if s.id != sound.id]
+    switched = [s for s in others if s.kind != "audio_output"]  # what says on or off (is_on)
+    off = all(s.settings.get("muted") for s in switched) if switched else channel in collection.audio.split_off
+    if not others:
+        if off:  # an empty channel switched off: off too
+            sound.settings = {**sound.settings, "muted": True}
+        return
+    settings = dict(sound.settings)
+    routed = [s for s in others if s.kind != "audio_output"]
+    if routed and sound.kind != "audio_output":  # desktop sound already plays on your speakers: it stays Stream
+        seen = [mode_of(s) for s in routed]
+        mode = max(MODES, key=lambda m: (seen.count(m), m == seen[0]))  # as channels() shows it
+        settings["monitor"] = {"stream": False, "me": "only", "both": True}[mode]
+    settings["monitor_db"] = monitor_db(others[0])
+    if off and sound.kind != "audio_output":
+        settings["muted"] = True  # into a channel that's off: off too
+    sound.settings = settings
+
+
 def remove_app(collection: SceneCollection, app: str, keep: str | None = None) -> list[str]:
     """Take an app out of every channel (but `keep`). Returns the ids of the sounds changed."""
     plain, changed = plain_app(app), []
@@ -218,6 +250,7 @@ def remove_app(collection: SceneCollection, app: str, keep: str | None = None) -
         if "auto_game" not in settings:
             settings["auto_game"] = follows_game(source.settings)  # a Games sound keeps the game in front
         settings["apps"] = [a for a in _picked(source) if plain_app(a) != plain]
+        settings["apps_own"] = True  # the last one out leaves none, not the type's usual apps
         source.settings = settings
         changed.append(source.id)
     return changed
@@ -234,18 +267,72 @@ def add_app(collection: SceneCollection, channel: str, app: str) -> SourceConfig
         taken = preset != "custom" and any(s.kind == "app_audio" and s.settings.get("preset") == preset
                                            for s in others)  # that type is in another channel already
         sound = SourceConfig(id=collection.new_id(f"sound-{preset}"), kind="app_audio", name=channel,
-                             settings={"preset": "custom" if taken else preset, "apps": [app], "group": channel,
+                             settings={"preset": "custom" if taken else preset, "apps": [app], "apps_own": True,
+                                       "group": channel,
                                        "auto_game": False, "volume_db": 0.0, "muted": False})
         if channel == "Game" and not taken:
             sound.settings["auto_game"] = True  # the Game channel also catches the full-screen game in front
         collection.sources.append(sound)
+        _join(collection, channel, sound)
         return sound
     if plain_app(app) not in wanted_apps(sound.settings):
         settings = dict(sound.settings)
         if "auto_game" not in settings:
             settings["auto_game"] = follows_game(sound.settings)
         settings["apps"] = [*_picked(sound), app]
+        settings["apps_own"] = True
         sound.settings = settings
+    return sound
+
+
+def type_sound(collection: SceneCollection, key: str) -> SourceConfig | None:
+    """The Application sound already playing a Sound type (Games, Music, Voice chat...): one of that type, or the
+    one Audio Split made for its channel."""
+    channel = CHANNEL_OF_PRESET.get(key)
+    return next((s for s in collection.sources if s.kind == "app_audio" and not s.settings.get("device")
+                 and not s.settings.get("capture_of") and not s.settings.get("pids")
+                 and (s.settings.get("preset") == key or (channel is not None and channel_of(s) == channel))), None)
+
+
+def type_offered(collection: SceneCollection, key: str) -> bool:
+    """Whether Sound → + → Application Audio lists this type: not while its channel is off in Audio Split (user
+    2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not show up
+    in the list"). A type with no channel of its own is always listed."""
+    channel = CHANNEL_OF_PRESET.get(key)
+    return channel is None or is_on(collection, channel)
+
+
+def usual_left(collection: SceneCollection, key: str, but: str | None = None) -> list[str]:
+    """A Sound type's usual apps but the ones another app sound (not `but`) catches: Spotify moved to Game
+    stays in Game, not in Music too."""
+    from sprigcast.sources.app_audio import TYPES
+
+    elsewhere: set[str] = set()
+    for source in collection.sources:
+        if source.kind == "app_audio" and not source.settings.get("device") and source.id != but:
+            elsewhere |= wanted_apps(source.settings)
+    return [a for a in TYPES[key].apps if plain_app(a) not in elsewhere]
+
+
+def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
+    """Sound → + → an Application sound of a type: it plays that type's channel as Audio Split has it (user
+    2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"). So its usual apps
+    but the ones Audio Split put in another channel (Spotify moved to Game stays in Game, not in both), at the
+    channel's Stream / Me / Both and on or off. Returns the new sound; call type_sound first."""
+    from sprigcast.sources.app_audio import TYPES
+
+    kind = TYPES[key]
+    channel = CHANNEL_OF_PRESET.get(key)
+    usual = list(kind.apps)
+    keep = usual_left(collection, key)
+    settings = {"preset": key, "apps": [], "volume_db": 0.0, "muted": False}
+    if channel is not None:
+        settings["group"] = channel
+    if len(keep) < len(usual):  # some of its usual apps are in other channels: the rest, as a list of its own
+        settings.update(apps=keep, apps_own=True, auto_game=bool(kind.auto_game))
+    sound = SourceConfig(id=collection.new_id(f"sound-{key}"), kind="app_audio", name=kind.name, settings=settings)
+    collection.sources.append(sound)
+    _join(collection, channel_of(sound), sound)
     return sound
 
 
@@ -254,20 +341,27 @@ def add_device(collection: SceneCollection, channel: str, device: str, output: b
     what plays on an output. A sound already taking that device moves; else a new one is made."""
     kind = "audio_output" if output else "audio_input"
     sound = next((s for s in collection.sources if s.kind == kind and s.settings.get("device") == device), None)
-    if sound is None:
+    new = sound is None
+    if new:
         if collection.audio.global_sources is None:  # pin the global devices before a new one joins
             collection.audio.global_sources = collection.global_device_ids()
         sound = SourceConfig(id=collection.new_id("sound"), kind=kind, name=device,
-                             settings={"device": device, "volume_db": 0.0, "muted": False})
+                             settings={"device": device, "volume_db": 0.0, "muted": False, "split_made": True})
         collection.sources.append(sound)
+    joins = new or channel_of(sound) != channel
     sound.settings = {**sound.settings, "group": channel}
+    if joins:
+        _join(collection, channel, sound)
     return sound
 
 
 def move_sound(collection: SceneCollection, source_id: str, channel: str) -> SourceConfig:
     """Move one sound (an app sound, a device, a capture's own sound) to another channel."""
     sound = collection.source(source_id)
+    moved = channel_of(sound) != channel
     sound.settings = {**sound.settings, "group": channel}
+    if moved:
+        _join(collection, channel, sound)
     return sound
 
 
@@ -302,6 +396,117 @@ def set_headphones(collection: SceneCollection, channel: str, db: float) -> list
     return changed
 
 
+def is_on(collection: SceneCollection, channel: str) -> bool:
+    """A channel is on while any of its sounds plays (not muted: an Application sound muted in Sound turns its
+    channel off here too); an empty channel as it was switched last."""
+    sounds = _switched(collection, channel)
+    if not sounds:
+        return channel not in collection.audio.split_off
+    return any(not s.settings.get("muted") for s in sounds)
+
+
+def _switched(collection: SceneCollection, channel: str) -> list[SourceConfig]:
+    """The sounds that say whether a channel is on: its members but desktop sound, which sits in Game for
+    everything else (muting it in Sound mustn't switch Game off, or Games leaves Application Audio)."""
+    return [s for s in _members(collection, channel) if s.kind != "audio_output"]
+
+
+def tidy_split_off(collection: SceneCollection) -> bool:
+    """Keep split_off in step with channels that have sounds (one unmuted in Sound and then deleted mustn't leave
+    its channel reading off). Returns whether it changed."""
+    now = list(collection.audio.split_off)
+    for channel in {channel_of(s) for s in collection.sources if s.kind != "audio_output" and has_sound(collection, s)}:
+        if not channel:
+            continue
+        sounds = _switched(collection, channel)
+        if not sounds:
+            continue
+        on = any(not s.settings.get("muted") for s in sounds)
+        if on and channel in now:
+            now.remove(channel)
+        elif not on and channel not in now:
+            now.append(channel)
+    if now == collection.audio.split_off:
+        return False
+    collection.audio.split_off = now
+    return True
+
+
+def set_on(collection: SceneCollection, channel: str, on: bool) -> list[str]:
+    """Turn a channel on or off: every sound in it unmuted or muted, on the stream and in your headphones. Its
+    apps stay out of desktop sound while it's off (split_off), so off is silent. Returns the ids changed."""
+    changed = []
+    off = [c for c in collection.audio.split_off if c != channel]
+    collection.audio.split_off = off if on else [*off, channel]
+    for sound in _members(collection, channel):
+        if bool(sound.settings.get("muted")) == (not on):
+            continue
+        sound.settings = {**sound.settings, "muted": not on}
+        changed.append(sound.id)
+    return changed
+
+
+def send_home(collection: SceneCollection, source_id: str) -> SourceConfig | None:
+    """× on a device, web page or plugin's sound in a channel: a device + made is taken away again (None), unless
+    a bloom shows it; anything else goes back to the channel it starts in (a mic to Voice, a page to Browser), as
+    before it was moved. Its own Sound type is forgotten."""
+    sound = collection.source(source_id)
+    shown = any(item.source == source_id for scene in collection.scenes for item in scene.items)
+    if sound.settings.get("split_made") and not shown:
+        collection.sources = [s for s in collection.sources if s.id != source_id]
+        if collection.audio.global_sources is not None:
+            collection.audio.global_sources = [i for i in collection.audio.global_sources if i != source_id]
+        return None
+    settings = {k: v for k, v in sound.settings.items() if k != "group"}
+    sound.settings = settings
+    _join(collection, channel_of(sound), sound)
+    return sound
+
+
+def split_off(collection: SceneCollection) -> dict:
+    """What the other sounds catch by app, for desktop sound to leave out: {"split_apps": the app names (plain_app,
+    A to Z), "split_pids": programs caught by id, "split_game": whether one follows the game in front}. Muted or
+    headphones-only sounds count too: their apps are theirs, on or off, not desktop sound's."""
+    apps: set[str] = set()
+    pids: set[int] = set()
+    game = False
+    for source in collection.sources:
+        if source.kind != "app_audio" or source.settings.get("device"):
+            continue
+        settings = source.settings or {}
+        from sprigcast.sources.app_audio import wanted_pids
+
+        caught = wanted_pids(settings)
+        if caught:
+            pids |= caught
+            continue
+        apps |= wanted_apps(settings)
+        game = game or follows_game(settings)
+    return {"split_apps": sorted(apps), "split_pids": sorted(pids), "split_game": game}
+
+
+def sync_desktop(collection: SceneCollection) -> list[str]:
+    """Desktop sound on the default output is everything else: what app sounds catch is written on it to leave
+    out (sources/audio.py), so an app put in a channel plays there and only there (user 2026-12-14: "actually
+    splitting the audio and having them play in the correct type"). Returns the ids changed."""
+    tidy_split_off(collection)
+    wanted = split_off(collection)
+    changed = []
+    for source in collection.sources:
+        if source.kind != "audio_output" or str((source.settings or {}).get("device", "default")) != "default":
+            continue
+        now = {key: source.settings.get(key) for key in wanted}
+        if not any(wanted.values()):
+            if any(now.values()):  # nothing split off any more: plain desktop sound again
+                source.settings = {k: v for k, v in source.settings.items() if k not in wanted}
+                changed.append(source.id)
+            continue
+        if now != wanted:
+            source.settings = {**source.settings, **wanted}
+            changed.append(source.id)
+    return changed
+
+
 def capture_channel(capture: SourceConfig) -> str | None:
     """Where a capture's own sound starts: Game for a game or window capture and for a game capture card (HD60,
     4K60, Live Gamer...); None (its own row, by what it is) for a camera-style capture such as a Cam Link."""
@@ -313,6 +518,7 @@ def capture_channel(capture: SourceConfig) -> str | None:
     return "Game" if capture.kind == "camera" and is_capture_card(name) else None
 
 
-__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "auto_group", "capture_channel",
-           "channel_of", "channels", "has_sound", "mode_of", "move_sound", "pick_list", "remove_app",
-           "set_headphones", "set_mode", "suggested_channel"]
+__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "add_type_sound", "auto_group", "capture_channel",
+           "channel_of", "channels", "has_sound", "is_on", "mode_of", "move_sound", "pick_list", "remove_app",
+           "send_home", "set_headphones", "set_mode", "set_on", "split_off", "suggested_channel", "sync_desktop",
+           "type_sound"]
