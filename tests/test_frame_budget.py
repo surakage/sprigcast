@@ -119,3 +119,40 @@ def test_on_battery_or_hot_previews_slow_down_and_come_back(tmp_path):
     assert lines[3].startswith("hot 15 15 | engine: the computer says it is getting hot")
     assert lines[4] == "same 0"
     assert lines[5].startswith("back 60 0 | engine: plugged in and cool again")
+
+
+BURST = r"""
+#include "frame_budget.h"
+#include <cstdio>
+int main() {
+    sc::FrameBudget b;
+    double t = 0;
+    auto run = [&](double ms, double seconds, unsigned late_every = 0) {
+        for (int i = 0; t < seconds; ++i, t += 1.0 / 60) {
+            if (b.feed(ms, 16.7, late_every && i % late_every == 0 ? 1 : 0, t))
+                std::printf("%.2f step %d\n", t, b.step());
+        }
+    };
+    run(5, 3.2);
+    run(5.2, 4.9, 10);  // two seconds of late frames at 5 ms of 16.7 (the computer paused): nothing changes
+    run(5, 20);
+    run(5.2, 26, 10);  // late second after second: one step, after three of them
+    return 0;
+}
+"""
+
+
+def test_a_second_or_two_of_late_frames_doesnt_hold_previews_back(tmp_path):
+    """Maple, Mac build 13: helpers starting 30 s after launch made 6-7 frames late for two seconds while drawing took
+    5 ms of 16.7; previews eased 30 -> 15. Late frames count only after three seconds in a row of them."""
+    compiler = shutil.which("g++")
+    if compiler is None:
+        pytest.skip("no g++")
+    (tmp_path / "burst.cpp").write_text(BURST)
+    exe = tmp_path / "burst"
+    subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(CORE), str(tmp_path / "burst.cpp"),
+                    "-o", str(exe)], check=True)
+    lines = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.splitlines()
+    times = [float(line.split()[0]) for line in lines]
+    assert times and all(t > 21.5 for t in times), lines  # nothing for the 2 s burst; up only on the third late second
+    assert lines[0].endswith("step 1"), lines
