@@ -93,3 +93,36 @@ def test_the_chat_bot_window_has_the_tab(monkeypatch):
     finally:
         w._keep_later.stop()
         w.deleteLater()
+
+
+def test_the_spam_bot_list_shows_adds_missing_defaults_and_bans_undo(page, monkeypatch):
+    """User 2026-12-15: "check all the known bot account phrases and add them as a default list n ban them when
+    read in chat": the list is on the page to edit, newer defaults can be put back, and each ban has Undo."""
+    from sprigcast.chat import automod
+
+    one = automod.one()
+    assert "bot_phrases" in page.lists and "streamboo" in page.lists["bot_phrases"].toPlainText()
+    page.lists["bot_phrases"].setPlainText("streamboo")
+    page.keep()
+    assert automod.one().get()["bot_phrases"] == ["streamboo"]
+    # Root's missing()/bans()/undo(), as the page uses them
+    monkeypatch.setattr(automod.AutoMod, "missing", lambda self, key: [
+        w for w in automod.DEFAULTS.get(key, []) if w not in self.settings.get(key, [])], raising=False)
+    undone = []
+    monkeypatch.setattr(automod.AutoMod, "bans", lambda self: [
+        {"id": "b1", "when": 0, "platform": "kick", "user": "botliva_42", "rule": "bot", "text": "bot liva"}],
+        raising=False)
+    monkeypatch.setattr(automod.AutoMod, "undo", lambda self, ban_id: undone.append(ban_id) or True, raising=False)
+    page.run = lambda job, back: back(job(), None)
+    page.fill()
+    assert not page.add_missing.isHidden() and "Add Missing Defaults" in page.add_missing.text()
+    page.add_missing.click()
+    assert one.get()["bot_phrases"][0] == "streamboo" and "botliva" in one.get()["bot_phrases"]
+    assert page.add_missing.isHidden()
+    assert not page.recent.isHidden() and "(1)" in page.recent.text()
+    from sprigcast.app.automod_page import BansDialog
+
+    pop = BansDialog(one.bans(), page.run, page.say, page)
+    assert len(pop.undo_buttons) == 1
+    pop.undo_buttons[0].click()
+    assert undone == ["b1"] and pop.undo_buttons[0].text() == "Unbanned"

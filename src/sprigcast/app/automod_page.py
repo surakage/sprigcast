@@ -13,17 +13,18 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
-from sprigcast.app.card import combo, section
+from sprigcast.app.card import CardDialog, combo, section
 from sprigcast.app.leaf_pops import _number
 from sprigcast.app.rewards_window import TEXT_BOX, _switch_row
 from sprigcast.core.lang import tr, tt
 
 # Each rule as the page names it, its tip, and the numbers or list beside it ((key, unit) or a list key)
 RULES = (
-    ("bot", "Spam Bots", "Lines that sell viewers and followers, the ones bot accounts post", ()),
+    ("bot", "Spam Bots", "Lines that sell viewers and followers, the ones bot accounts post",
+     ("bot_phrases", "bot_sales")),
     ("word", "Blocked Words", "Whole words or phrases, one per line or split by commas", ("words",)),
     ("site", "Blocked Sites", "Links to these sites (and their subdomains)", ("sites",)),
     ("first_link", "First-Time Chatter Links", "A link in someone's first line in your chat", ()),
@@ -40,6 +41,10 @@ ACTIONS = (("observe", "Only Hide It on Stream"), ("warn", "Warn in Chat"), ("de
            ("timeout", "Time Them Out"), ("ban", "Ban Them"))
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 NAME = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
+# (user 2026-12-15 "check all the known bot account phrases and add them as a default list n ban them when read in
+# chat", plus StreamBridge Chat Guard's Kick AI list) the spam bot lists, each with a line saying what it does
+LIST_TITLES = {"bot_phrases": "Ban at Once", "bot_sales": "Ban Only With a Link or Seller Name, Else Delete"}
+RECENT_BANS = 20  # rows in Recent Bans
 
 
 def _mod():
@@ -79,10 +84,13 @@ def _unit(words: str) -> QLabel:
 class AutoModPage(QWidget):
     """The Auto Mod tab. `say(text, warn)` puts a note beside Done (the window's own)."""
 
-    def __init__(self, say=None, parent: QWidget | None = None):
+    def __init__(self, say=None, parent: QWidget | None = None, run=None):
         super().__init__(parent)
         self.setStyleSheet("background: transparent;")
         self.say = say or (lambda *_a, **_k: None)
+        from sprigcast.app.rewards_window import _Runner
+
+        self.run = run or _Runner(self)  # Undo's unban is a web call: on a worker, its answer back here
         self._filling = False
         self.switches: dict[str, Any] = {}  # rule -> its switch
         self.numbers: dict[str, Any] = {}  # number key -> its box
@@ -132,6 +140,10 @@ class AutoModPage(QWidget):
                 line.addStretch(1)
                 box.addLayout(line)
             for key in (e for e in extra if isinstance(e, str)):
+                if key not in _mod().DEFAULTS:  # a list the backend doesn't keep yet (Root's bot_sales)
+                    continue
+                if key in LIST_TITLES:
+                    box.addWidget(_unit(LIST_TITLES[key]))
                 edit = _words_box()
                 edit.setPlaceholderText(tr("One per line, or split by commas"))
                 edit.textChanged.connect(self.changed)
@@ -142,6 +154,12 @@ class AutoModPage(QWidget):
                     box.addWidget(self.show_words, 0, Qt.AlignmentFlag.AlignLeft)
                     edit.hide()
                 box.addWidget(edit)
+            if rule == "bot":
+                self.add_missing = _reveal_button()
+                self.add_missing.setToolTip(tr("Puts back SprigCast's newest spam bot lines that your lists don't "
+                                               "have yet. Your own lines stay."))
+                self.add_missing.clicked.connect(self._add_missing)
+                box.addWidget(self.add_missing, 0, Qt.AlignmentFlag.AlignLeft)
             box.addSpacing(4)
         box.addStretch(1)
         outer.addWidget(_scroller(inner), 1)
@@ -226,6 +244,12 @@ class AutoModPage(QWidget):
         self.counts.setWordWrap(True)
         self.counts.setStyleSheet(QUIET)
         box.addWidget(self.counts)
+        # (Laurel's list 2026-12-15: "log every ban with the message and a one-click undo") its own pop-up: a
+        # section of rows here pushed the window past small screens
+        self.recent = _reveal_button()
+        self.recent.setToolTip(tr("Who Auto Mod banned, why, and Undo for each"))
+        self.recent.clicked.connect(self.open_bans)
+        box.addWidget(self.recent, 0, Qt.AlignmentFlag.AlignLeft)
         side.addWidget(frame)
         side.addStretch(1)
         row.addLayout(side, 5)
@@ -256,6 +280,8 @@ class AutoModPage(QWidget):
             self.show_words.setText(tr("Show and Edit the List ({count})", count=len(s["words"])))
         finally:
             self._filling = False
+        self._fill_missing()
+        self._fill_bans()
         self._show_parts()
         self.try_it()
 
@@ -291,6 +317,7 @@ class AutoModPage(QWidget):
                 if widget is not None:
                     widget.setEnabled(rules[rule])
         self.bot_ban.setEnabled(rules["bot"])
+        self.add_missing.setEnabled(rules["bot"])
         self.show_words.setEnabled(rules["word"])
         action = self.action.currentData()
         self.timeout_row.setVisible(action == "timeout")
@@ -300,6 +327,41 @@ class AutoModPage(QWidget):
         self.action.setEnabled(acting)
         self.action.setToolTip("" if acting else tr("Turn on Act on the Platform first: until then a matched line "
                                                      "is only kept off your stream"))
+
+    def _missing(self) -> dict[str, list[str]]:
+        """The default spam bot lines each list doesn't have (Root's AutoMod.missing; none before it's there)."""
+        one = _mod().one()
+        if not hasattr(one, "missing"):
+            return {}
+        return {key: list(one.missing(key)) for key in ("bot_phrases", "bot_sales", "sites") if key in one.settings}
+
+    def _fill_missing(self) -> None:
+        count = sum(len(v) for v in self._missing().values())
+        self.add_missing.setText(tr("Add Missing Defaults ({count})", count=count))
+        self.add_missing.setVisible(count > 0)
+
+    def _add_missing(self) -> None:
+        self.keep()  # what's on the page first
+        one = _mod().one()
+        missing = self._missing()
+        s = one.get()
+        one.apply({key: list(s[key]) + words for key, words in missing.items()})
+        self.fill()
+        self.say(tr("Added {count} spam bot lines", count=sum(len(v) for v in missing.values())))
+
+    def _bans(self) -> list[dict]:
+        one = _mod().one()
+        return list(one.bans()) if hasattr(one, "bans") else []  # Root's ban log; nothing before it's there
+
+    def _fill_bans(self) -> None:
+        self.recent.setVisible(hasattr(_mod().AutoMod, "bans"))
+        self.recent.setText(tr("Recent Bans ({count})", count=len(self._bans())))
+
+    def open_bans(self) -> None:
+        from sprigcast.app.modal import modal
+
+        modal(BansDialog(self._bans()[:RECENT_BANS], self.run, self.say, self))
+        self._fill_bans()
 
     def _reveal_words(self) -> None:
         self.show_words.hide()
@@ -350,3 +412,77 @@ class AutoModPage(QWidget):
             what = "Ban Them"
         self.verdict.setText(tr("Caught: {rules}. {what}.", rules=", ".join(names), what=tt(what)))
         self.verdict.setStyleSheet(NAME + f"color: {theme.LIVE_TEXT};")
+
+
+class BansDialog(CardDialog):
+    """Recent Bans: who Auto Mod banned, on which place, for which rule (the line itself on hover), each with
+    Undo. Undo's unban is a web call: `run(job, back)` does it on a worker and answers here."""
+
+    def __init__(self, bans: list[dict], run, say, parent: QWidget | None = None):
+        from sprigcast.app.chat_bot_window import _scroller
+
+        super().__init__(tr("Recent Bans"), parent, width=560)
+        self.add_close()
+        self.run, self.say = run, say
+        self.undo_buttons: list[QPushButton] = []
+        if not bans:
+            self.body.addWidget(_unit("No bans yet. Each one shows here with Undo."))
+        else:
+            inner = QWidget()
+            rows = QVBoxLayout(inner)
+            rows.setContentsMargins(0, 0, 8, 0)
+            rows.setSpacing(8)
+            for ban in bans:
+                rows.addLayout(self._row(ban))
+            rows.addStretch(1)
+            area = _scroller(inner)
+            area.setMinimumHeight(min(len(bans), 6) * 40)
+            self.body.addWidget(area, 1)
+        self.add_buttons(tr("Close"), cancel=None, close=True).clicked.connect(self.accept)
+
+    def _row(self, ban: dict) -> QHBoxLayout:
+        from sprigcast.app import platform_logos
+        from sprigcast.app.chat_bot_window import SMALL_PILL
+
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(platform_logos.tile(str(ban.get("platform", "")), 20))
+        logo.setStyleSheet("background: transparent;")
+        line.addWidget(logo)
+        name = str(ban.get("user", ""))
+        words = QLabel()
+        words.setTextFormat(Qt.TextFormat.PlainText)
+        words.setText(name)
+        words.setStyleSheet(NAME)
+        words.setToolTip(str(ban.get("text", "")))  # the line that got them banned
+        line.addWidget(words)
+        rule = str(ban.get("rule", ""))
+        why = _unit(_mod().RULE_WORDS.get(rule, rule))
+        why.setToolTip(str(ban.get("text", "")))
+        line.addWidget(why, 1)
+        undo = QPushButton(tr("Undo"))
+        undo.setStyleSheet(theme.button_style(16, "6px 20px") + theme.CANCEL_COLORS + SMALL_PILL)
+        undo.setCursor(Qt.CursorShape.PointingHandCursor)
+        undo.setAutoDefault(False)
+        undo.setAccessibleName(tr("Undo the ban on {name}", name=name))
+        undo.clicked.connect(lambda _=False, b=ban, u=undo: self._undo(b, u))
+        self.undo_buttons.append(undo)
+        line.addWidget(undo)
+        return line
+
+    def _undo(self, ban: dict, button: QPushButton) -> None:
+        button.setEnabled(False)
+        button.setText(tr("Undoing…"))
+        name = str(ban.get("user", ""))
+
+        def back(done, _error) -> None:
+            if done:
+                button.setText(tr("Unbanned"))
+                self.say(tr("{name} is unbanned", name=name))
+            else:
+                button.setEnabled(True)
+                button.setText(tr("Undo"))
+                self.say(tr("Couldn't unban {name}. Try again from the platform's own chat.", name=name), warn=True)
+
+        self.run(lambda: _mod().one().undo(ban.get("id")), back)

@@ -4679,5 +4679,19 @@
  "Mac CPU": "Processeur du Mac",
  "Chat Message Only": "Message dans le chat seulement",
  "On Stage": "Sur scène",
- "Show the Card": "Afficher la carte"
+ "Show the Card": "Afficher la carte",
+ "Ban at Once": "Bannir tout de suite",
+ "Ban Only With a Link or Seller Name, Else Delete": "Bannir seulement avec un lien ou un nom de vendeur, sinon supprimer",
+ "Add Missing Defaults ({count})": "Ajouter les valeurs par défaut manquantes ({count})",
+ "Puts back SprigCast's newest spam bot lines that your lists don't have yet. Your own lines stay.": "Remet les dernières lignes de bots de spam de SprigCast que vos listes n'ont pas encore. Vos propres lignes restent.",
+ "Added {count} spam bot lines": "{count} lignes de bots de spam ajoutées",
+ "Recent Bans": "Bannissements récents",
+ "Recent Bans ({count})": "Bannissements récents ({count})",
+ "Who Auto Mod banned, why, and Undo for each": "Qui Auto Mod a banni, pourquoi, et Annuler pour chacun",
+ "No bans yet. Each one shows here with Undo.": "Aucun bannissement pour l'instant. Chacun apparaît ici avec Annuler.",
+ "Undoing…": "Annulation…",
+ "Unbanned": "Débanni",
+ "Undo the ban on {name}": "Annuler le bannissement de {name}",
+ "{name} is unbanned": "{name} n'est plus banni",
+ "Couldn't unban {name}. Try again from the platform's own chat.": "Impossible de débannir {name}. Réessayez depuis le chat de la plateforme."
 }
