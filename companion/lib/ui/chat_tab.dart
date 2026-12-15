@@ -13,6 +13,7 @@ import '../api/model.dart';
 import 'chat_look.dart';
 import 'event_look.dart';
 import 'theme.dart';
+import '../log.dart';
 
 class ChatTab extends StatefulWidget {
   const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper()});
@@ -56,7 +57,8 @@ class _ChatTabState extends State<ChatTab> {
     // the status line: how each place's chat is doing, looked at again every 30 s while this tab is open; viewers
     // about once a minute while live (SprigCast reads them at most once a minute anyway)
     _look = Timer.periodic(const Duration(seconds: 30), (t) {
-      if (m.link != Link.connected) return;
+      // viewers and reading places are only shown here: out of sight, no asking the PC
+      if (m.link != Link.connected || PhoneLog.away.value) return;
       m.refreshReading();
       if (t.tick.isEven) m.refreshViewers();
     });
@@ -756,7 +758,9 @@ class _UptimeState extends State<_Uptime> {
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!PhoneLog.away.value) setState(() {});
+    });
   }
 
   @override

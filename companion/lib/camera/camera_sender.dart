@@ -755,7 +755,8 @@ class CameraSender extends ChangeNotifier {
     final sender = _soundSender;
     if (screen || !mic || sender == null) return;
     _meter = Timer.periodic(const Duration(milliseconds: 150), (_) async {
-      if (state != Sending.live) return;
+      // the bar is only seen in the app: out of sight, no stats calls 7 times a second
+      if (state != Sending.live || PhoneLog.away.value) return;
       try {
         for (final r in await sender.getStats()) {
           final v = r.values['audioLevel'];
