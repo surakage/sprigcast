@@ -4729,5 +4729,7 @@
  "Someone caught this many times within this long is timed out.": "Quelqu'un repéré autant de fois dans ce délai est exclu temporairement.",
  "times within": "fois en",
  "Timed out for": "Exclu pendant",
- "Whole words or phrases you don't want in your chat": "Mots ou phrases entiers dont vous ne voulez pas dans votre chat"
+ "Whole words or phrases you don't want in your chat": "Mots ou phrases entiers dont vous ne voulez pas dans votre chat",
+ "Ready and Paused": "Prêts et en pause",
+ "Paused clips save memory and the graphics card. They come back when you go live or record.": "Les clips en pause économisent la mémoire et la carte graphique. Ils reviennent quand vous passez en direct ou enregistrez."
 }
