@@ -458,6 +458,43 @@ class GoLiveSetup extends StatelessWidget {
             key: const Key('camera60Note'),
             style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
           ),
+        SizedBox(height: 12),
+        // user 2026-12-15 (phone list): a stream that has to last, e.g. hours on battery
+        Semantics(
+          toggled: setup.longStream,
+          child: InkWell(
+            key: const Key('longStream'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setup.setLongStream(!setup.longStream),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.battery_charging_full_rounded, size: 22, color: Canopy.text),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Long Stream',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                        ),
+                        Text(
+                          'Eases off sooner when the phone warms up or the battery drops to 20%, so it lasts for '
+                          'hours',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: 10),
+                  CanopyToggle(value: setup.longStream),
+                ],
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
