@@ -254,3 +254,35 @@ def test_open_guest_link_shows_the_link_in_use_or_makes_one(monkeypatch):
         assert card.session.room == "xyz" and card.link.text() == Other.guest_url
     finally:
         card.hide()
+
+
+def test_card_logs_the_leaf_page_the_guest_device_and_how_the_call_went(monkeypatch, caplog):
+    import logging
+
+    no_reads(monkeypatch)
+    clock = Clock()
+    window = Window()
+    card = cs.GuestLinkCard(window, clock=clock)
+    caplog.set_level(logging.INFO, logger="sprigcast.app.co_stream_card")
+    card._show_state({"state": "waiting", "here": False, "host": False, "words": guest.words("waiting")})
+    clock.now += 12
+    card._show_state({"state": "waiting", "here": False, "host": True, "words": guest.words("waiting")})
+    card._show_state({"state": "asking", "here": True, "host": True, "device": "Android, Chrome",
+                      "words": guest.words("asking", "Moss")})
+    detail = "connected: host/srflx udp, 40 ms; pc host 2 srflx 1; guest host 1 srflx 1"
+    for _ in range(3):  # said once, not on every read
+        card._show_state({"state": "connected", "here": True, "host": True, "device": "Android, Chrome",
+                          "detail": detail, "words": guest.words("connected", "Moss")})
+    text = caplog.text
+    assert "page isn't on the link yet" in text and "page is on the link (12 s after" in text
+    assert "asks to join (Android, Chrome)" in text and "screen off; Android, Chrome)" in text
+    assert text.count("call " + detail) == 1
+    assert "Moss" not in text and "k" * 32 not in text  # no names or keys in logs
+
+
+def test_card_says_the_guest_waits_on_a_missing_guest_leaf(monkeypatch):
+    no_reads(monkeypatch)
+    window = Window()
+    card = cs.GuestLinkCard(window)
+    card._show_state({"state": "no_leaf", "here": True, "host": False, "words": guest.words("no_leaf", "Moss")})
+    assert "Add to This Bloom" in card.status.text() and window.ended == 0
