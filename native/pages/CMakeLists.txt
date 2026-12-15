@@ -8,6 +8,10 @@
 # Everything the helper needs lands in one folder (build/out): the helper, libcef and CEF's resources.
 cmake_minimum_required(VERSION 3.25)
 project(SprigCastPages C CXX)
+if(APPLE)
+    # main_mac.mm (the Mac app class). Enabled here, before any target: enabled later, CMake leaves its rules out.
+    enable_language(OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,7 +63,6 @@ elseif(OS_LINUX)
 elseif(OS_MAC)
     # An app bundle, as CEF needs on the Mac: SprigCastPages.app with the CEF framework and its helper apps
     # (pages, graphics, network...) in Contents/Frameworks. Background-only (LSUIElement): no Dock icon.
-    enable_language(OBJCXX)
     set(CEF_APP "${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.app")
     set(EXECUTABLE_NAME "${CEF_TARGET}")
     set(PRODUCT_NAME "${CEF_TARGET}")
