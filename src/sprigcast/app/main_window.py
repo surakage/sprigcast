@@ -1130,7 +1130,7 @@ class MainWindow(QMainWindow):
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
         from sprigcast import extension_link
 
-        extension_link.start()  # the Twitch extension: sends while paired and live (Settings → Connections)
+        extension_link.start()  # the Twitch extension: sends while paired and live (Tools → Twitch Extension)
         from sprigcast import reward_blooms
 
         reward_blooms.start()  # Tools > Rewards > Show In: rewards on only in the blooms picked
@@ -4251,6 +4251,8 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "phone", tt("Phone Companion…")).triggered.connect(lambda: self.open_phone_chat())
         # (user 2026-12-14) one place for the guest link: make it, its QR code, let the guest in, add them, end it
         entry(tools_menu, "link", tt("Guest Link…")).triggered.connect(lambda: self.open_guest_link())
+        # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": pairing lives here too
+        entry(tools_menu, "people", tt("Twitch Extension…")).triggered.connect(lambda: self.open_twitch_extension())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -11003,6 +11005,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.help_window import open_help
 
         open_help(self, words)
+
+    def open_twitch_extension(self):
+        """Tools → Twitch Extension: pair the SprigCast Twitch extension (app/extension_card.py)."""
+        from sprigcast.app.extension_card import open_twitch_extension
+
+        return open_twitch_extension(self)
 
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""

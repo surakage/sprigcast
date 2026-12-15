@@ -1,4 +1,5 @@
-"""Settings → Connections → Twitch extension: pair the SprigCast Twitch extension (extension_link), no plugin needed.
+"""Tools → Twitch Extension (and the same card in Settings → Connections): pair the SprigCast Twitch extension
+(extension_link), no plugin needed. The extension's setup page on Twitch sends streamers to Tools → Twitch Extension.
 
 Not paired: the 6-letter code from the extension's setup page on Twitch, and Connect. Paired: what viewers see, and
 Disconnect. Chat Walkers' own Twitch Extension card pairs the same link; whichever is used, both show it paired.
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSize
 from sprigcast import extension_link
 from sprigcast.app import theme
 from sprigcast.app.badged import BadgedGroup
+from sprigcast.app.card import CardDialog
 from sprigcast.core.lang import tr, tt
 
 WAIT_MS = 300  # Connect takes a moment: the card looks again this often
@@ -116,3 +118,26 @@ class ExtensionCard(BadgedGroup):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self.refresh()  # paired in Chat Walkers' card meanwhile, or the helper said something new
+
+
+class ExtensionWindow(CardDialog):
+    """Tools → Twitch Extension: the pairing card on its own, left open beside the app while you get a code on Twitch."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(tt("Twitch Extension"), parent, width=580)
+        self.add_close()
+        self.card = ExtensionCard()
+        self.card.setTitle(tr("Pair With Your Channel"))  # the window's heading already says "Twitch Extension"
+        self.body.addWidget(self.card)
+
+
+def open_twitch_extension(window) -> ExtensionWindow:
+    """Tools → Twitch Extension: one window (not modal), so the code can be read off the Twitch page meanwhile."""
+    card = getattr(window, "_extension_window", None)
+    if card is None:
+        card = window._extension_window = ExtensionWindow(window)
+    card.card.refresh()
+    card.show()
+    card.raise_()
+    card.activateWindow()
+    return card
