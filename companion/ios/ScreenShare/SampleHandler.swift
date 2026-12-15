@@ -323,7 +323,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     let control = PhoneLiveBridge.control()
     if control["mute"] as? Bool == true { stream.setMuted(true) }
     if control["pause"] as? Bool == true { stream.setPaused(true) }
-    if control["lock"] as? Bool == true { stream.setLocked(true) }
+    if control["lock"] as? Bool == true {
+      if let card = PhoneLiveBridge.lockCard() { stream.setLockCard(card) }
+      stream.setLocked(true)
+    }
     let center = CFNotificationCenterGetDarwinNotifyCenter()
     let me = Unmanaged.passUnretained(self).toOpaque()
     CFNotificationCenterAddObserver(
@@ -348,7 +351,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let control = PhoneLiveBridge.control()
         handler.live?.setMuted(control["mute"] as? Bool ?? false)
         handler.live?.setPaused(control["pause"] as? Bool ?? false)
-        handler.live?.setLocked(control["lock"] as? Bool ?? false)
+        let lock = control["lock"] as? Bool ?? false
+        // the lock card is read only when a lock starts (Dart redraws it after each unlock)
+        if lock, handler.live?.isLocked == false, let card = PhoneLiveBridge.lockCard() { handler.live?.setLockCard(card) }
+        handler.live?.setLocked(lock)
       }, PhoneLiveBridge.controlNote as CFString, nil, .deliverImmediately)
     guard stream.start() else {
       live = nil

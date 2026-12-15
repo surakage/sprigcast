@@ -28,6 +28,8 @@ final class PhoneLiveChannel {
   private static var standBy: CIImage?
   /// The Technical Difficulties card for the native away pause (Dart sends it at Go Live start: "standByAway").
   private static var standByAway: CIImage?
+  /// The Privacy Lock card ("lockCard"): shown while locked, never replaced by Stand By or away cards.
+  private static var lockCard: CIImage?
   // Screen mode (the extension streams)
   private static var screenOn = false
   private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
@@ -85,7 +87,10 @@ final class PhoneLiveChannel {
         result(nil)
       case "pause":
         let on = (args["on"] as? Bool) ?? false
-        if !on { camera?.stream.setCard(Self.standBy) }  // back from an away pause: the streamer's own card again
+        if !on {
+          camera?.away = false
+          camera?.stream.setCard(Self.standBy)  // back from an away pause: the streamer's own card again
+        }
         camera?.stream.setPaused(on)
         if screenOn { PhoneLiveBridge.setControl(pause: on) }
         result(nil)
@@ -105,12 +110,24 @@ final class PhoneLiveChannel {
         camera?.stream.setLocked(on)
         if screenOn { PhoneLiveBridge.setControl(lock: on) }
         result(on)
+      case "lockCard":
+        // the Privacy Lock card (Dart draws it at start and after each unlock); shown only while locked
+        if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
+          let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)
+        {
+          Self.lockCard = card
+          camera?.stream.setLockCard(card)
+          PhoneLiveBridge.saveLockCard(rgba: data.data, width: w, height: h)  // for a Screen stream's extension
+        }
+        result(nil)
       case "standByAway":
         if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
           let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)
         {
           Self.standByAway = card
           camera?.awayCard = card
+          // the Privacy Break card is resent on each mic change: if the away pause is on now, the latest goes out
+          if camera?.away == true { camera?.stream.setCard(card) }
         }
         result(nil)
       case "flip":
@@ -210,6 +227,7 @@ final class PhoneLiveChannel {
     camera = cam
     if let standBy = Self.standBy { cam.stream.setCard(standBy) }
     cam.awayCard = Self.standByAway
+    if let lockCard = Self.lockCard { cam.stream.setLockCard(lockCard) }
     cam.begin { id, error in
       if let error {
         camera = nil
@@ -343,6 +361,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private var ended = false
   /// Technical Difficulties card shown by [awayPause] (nil: the Stand By card or the plain picture).
   var awayCard: CIImage?
+  /// The leave-the-app pause is on (cleared by Dart's pause {on:false}).
+  var away = false
   /// The mic while iOS holds the camera (app off the screen): keeps the stream's sound going, and keeps the app
   /// running (background audio), so the places still get the Stand By card or the last picture.
   private let awayMic = AwayMic()
@@ -534,7 +554,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// even if Dart is suspended before its own pause lands. Coming back is Dart's job (its "Camera Back In" count).
   private func awayPause(_ why: String) {
     guard !ended else { return }
-    if let awayCard { stream.setCard(awayCard) }
+    away = true
+    if let awayCard { stream.setCard(awayCard) }  // under a Privacy Lock the lock card stays on
     stream.setPaused(true)
     PhoneLog.write("go live: \(why); picture paused until the streamer is back")
   }

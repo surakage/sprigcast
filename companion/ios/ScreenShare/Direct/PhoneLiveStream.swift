@@ -99,6 +99,8 @@ final class PhoneLiveStream {
   /// setLocked(false) ends it, a pause coming back never does. The stream stays connected.
   private var locked = false
   private var paused: Bool { userPaused || locked }
+  /// Read off the work queue: a hint for when to load the lock card, not a gate.
+  var isLocked: Bool { locked }
   private var ended = false
   // pictures (on [work] unless said)
   private var busyEncoding = false  // set on the caller's thread
@@ -297,17 +299,32 @@ final class PhoneLiveStream {
   /// Pause: viewers see a dark picture, the sound keeps going.
   /// Stand By card (camera pause): goes out in place of the camera at the normal frame rate, fitted into the stream
   /// with #0A0E0C around it. Nil: the plain picture, 2 a second.
-  private var card: CIImage?
+  private var pauseCard: CIImage?
+  /// Privacy Lock card (Dart "lockCard"): shown while locked; a Stand By or away card never replaces it.
+  private var lockCard: CIImage?
+  /// The card that goes out while paused: the lock card while locked, else the Stand By / away card.
+  private var card: CIImage? { locked ? (lockCard ?? pauseCard) : pauseCard }
 
   func setCard(_ image: CIImage?) {
     work.async { [weak self] in
-      guard let self, self.card !== image else { return }
-      self.card = image
+      guard let self, self.pauseCard !== image else { return }
+      self.pauseCard = image
       if let image {
         ShareLog.write("go live: stand by card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
       }
-      // already paused: the new card goes out now
-      if self.paused, let image { _ = self.video.encodeCard(image, time: self.nextStillTime()) }
+      // already paused (and not locked): the new card goes out now
+      if self.paused, !self.locked, let image { _ = self.video.encodeCard(image, time: self.nextStillTime()) }
+    }
+  }
+
+  func setLockCard(_ image: CIImage?) {
+    work.async { [weak self] in
+      guard let self, self.lockCard !== image else { return }
+      self.lockCard = image
+      if let image {
+        ShareLog.write("go live: privacy lock card ready (\(Int(image.extent.width))x\(Int(image.extent.height)))")
+      }
+      if self.locked, let card = self.card { _ = self.video.encodeCard(card, time: self.nextStillTime()) }
     }
   }
 
@@ -692,6 +709,23 @@ enum PhoneLiveBridge {
 
   static func clearControl() {
     if let file = url("phone-live-control.json") { try? FileManager.default.removeItem(at: file) }
+  }
+
+  // MARK: Privacy Lock card (app writes, extension reads; raw RGBA after an 8-byte width/height header)
+
+  static func saveLockCard(rgba: Data, width: Int, height: Int) {
+    guard let file = url("phone-live-lock.rgba"), width > 0, height > 0 else { return }
+    var head = Data()
+    withUnsafeBytes(of: UInt32(width).littleEndian) { head.append(contentsOf: $0) }
+    withUnsafeBytes(of: UInt32(height).littleEndian) { head.append(contentsOf: $0) }
+    try? (head + rgba).write(to: file, options: .atomic)
+  }
+
+  static func lockCard() -> CIImage? {
+    guard let file = url("phone-live-lock.rgba"), let data = try? Data(contentsOf: file), data.count > 8 else { return nil }
+    let w = data.prefix(4).enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+    let h = data.dropFirst(4).prefix(4).enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
+    return PhoneLiveStream.card(rgba: Data(data.dropFirst(8)), width: w, height: h)
   }
 
   // MARK: Running (the extension is streaming: the app needn't keep itself awake)
