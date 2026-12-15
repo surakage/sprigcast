@@ -268,6 +268,9 @@ class ReadyCheckState extends State<ReadyCheck> {
       return;
     }
     if (!mounted) return;
+    if (!GoSetup.camerasOnly(widget.setup.source) && !widget.setup.screenWarned) {
+      if (!await showScreenWarning(context, widget.setup) || !mounted) return;
+    }
     // user 2026-12-10: every stream is one landscape box, whichever way the phone is held; the picture fits inside it
     // (soft blurred sides) and Camera follows turns, so the whole picture is always on stream
     const upright = false;
@@ -1835,3 +1838,111 @@ class StreamEnded extends StatelessWidget {
 
 /// What the phone calls its battery saver: Low Power Mode on iPhone, Battery Saver on Android.
 String get saverName => GoSetup.iPhone ? 'Low Power Mode' : 'Battery Saver';
+
+/// Before a Screen or Both stream: viewers see everything on the screen (user 2026-12-15 "do all"). Answers true for
+/// Go Live; Don't Show Again keeps it away from the next starts.
+Future<bool> showScreenWarning(BuildContext context, GoSetup setup) async {
+  var never = false;
+  final go = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Canopy.panel,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    builder: (context) => StatefulBuilder(
+      builder: (context, setSheet) {
+        Widget line(IconData icon, String words) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: Canopy.standBy),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  words,
+                  style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        );
+        return SafeArea(
+          child: SingleChildScrollView(
+            key: const Key('screenWarning'),
+            padding: EdgeInsets.fromLTRB(20, 18, 20, snug(context) ? 12 : 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Viewers See Your Whole Screen',
+                  style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Everything that shows on it goes on stream, so check before you open:',
+                  style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 14),
+                line(Icons.sms_rounded, 'Messages and pop-ups'),
+                line(Icons.home_rounded, 'Addresses, maps and receipts'),
+                line(Icons.account_balance_rounded, 'Passwords, bank and shopping apps'),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(color: Canopy.privacy, borderRadius: BorderRadius.circular(14)),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.lock_rounded, color: Colors.white, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          // iPhone has no notification buttons (Hawthorn 1866)
+                          GoSetup.iPhone
+                              ? 'Tap Lock to hide it all at once'
+                              : 'Tap Lock (or Privacy Lock in the notification) to hide it all at once',
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  key: const Key('screenWarningNever'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setSheet(() => never = !never),
+                  child: Row(
+                    children: [
+                      Checkbox(value: never, onChanged: (v) => setSheet(() => never = v == true)),
+                      Text(
+                        'Don\'t Show Again',
+                        style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CanopyButton.job(
+                  Canopy.save,
+                  key: const Key('screenWarningGo'),
+                  label: 'Go Live',
+                  big: true,
+                  onTap: () => Navigator.of(context).pop(true),
+                ),
+                const SizedBox(height: 8),
+                CanopyButton(
+                  key: const Key('screenWarningNo'),
+                  label: 'Not Yet',
+                  onTap: () => Navigator.of(context).pop(false),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  if (go == true && never) setup.setScreenWarned();
+  PhoneLog.add('go live: screen warning ${go == true ? 'ok' : 'not yet'}${go == true && never ? ', not again' : ''}');
+  return go == true;
+}

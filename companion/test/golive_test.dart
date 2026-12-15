@@ -693,6 +693,37 @@ void main() {
         live.dispose();
       });
 
+      testWidgets('the whole-screen warning fits and Don\'t Show Again keeps it away, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        bool? answer;
+        await show(
+          tester,
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () async => answer = await showScreenWarning(context, s!),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golscreenwarn');
+        await tester.tap(find.byKey(const Key('screenWarningNever')));
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(const Key('screenWarningGo')));
+        await tester.tap(find.byKey(const Key('screenWarningGo')));
+        await tester.pumpAndSettle();
+        expect((answer, s!.screenWarned), (true, true));
+        final kept = await tester.runAsync(() => const FlutterSecureStorage().read(key: 'golive.screen.warned'));
+        expect(kept, 'yes');
+      });
+
       testWidgets('Privacy Lock: one tap locks, only a hold unlocks, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
@@ -744,6 +775,37 @@ void main() {
       }
     }
   }
+
+  testWidgets('Screen: the whole-screen warning comes first, Not Yet starts nothing', (tester) async {
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({
+        'golive.key.kick': 'sk_9',
+        'golive.on.kick': 'on',
+        'golive.source': 'screen',
+      });
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), (
+      call,
+    ) async {
+      calls.add(call.method);
+      return call.method == 'allow' ? {'camera': true, 'mic': true} : null;
+    });
+    final live = PhoneLive();
+    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
+    await tester.tap(find.byKey(const Key('goLive')));
+    await tester.pumpAndSettle();
+    expect(find.text('Viewers See Your Whole Screen'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('screenWarningNo')));
+    await tester.pumpAndSettle();
+    expect(calls, ['allow']);
+    expect((live.live, s.screenWarned), (false, false));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
+    live.dispose();
+  });
 
   testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
     final s = await tester.runAsync(() async {
@@ -818,6 +880,9 @@ void main() {
     expect(find.text('Turn On in the Sheet'), findsOneWidget);
     expect(find.text('Pop-ups'), findsNothing);
     await tester.tap(find.byKey(const Key('goLive')));
+    await tester.pumpAndSettle();
+    // the whole-screen warning first
+    await tester.tap(find.byKey(const Key('screenWarningGo')));
     await tester.pumpAndSettle();
     expect(calls, ['allow', 'start']);
     expect(find.text('Your Screen Is Live'), findsOneWidget);
