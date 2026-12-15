@@ -6305,7 +6305,8 @@ class MainWindow(QMainWindow):
         # "Always show" keeps one listed anyway.
         away = self.collection.sounds_off_here() | self.collection.sounds_off_air()
         self._audio_on_air = dict(self.collection.active_scenes)
-        self.live_side.show_sound([i for i in items if i.id not in away or i.pinned])
+        listed = [i for i in items if i.id not in away or i.pinned]
+        self.live_side.show_sound(listed, len(items) - len(listed))
         if hasattr(self, "sound_strips"):
             by_id = {item.id: item for item in items}
             self.sound_strips.show_sound([by_id[s.id] for s in ordered], kinds, tags)

@@ -363,12 +363,16 @@ class SoundCard(QWidget):
 
     # Data ---------------------------------------------------------------------------------
 
-    def show_sound(self, sounds: list) -> None:
-        """Sound items (or old-style (id, name, muted) tuples)."""
+    def show_sound(self, sounds: list, waiting: int = 0) -> None:
+        """Sound items (or old-style (id, name, muted) tuples). `waiting`: sounds the garden has that aren't
+        listed because none of their blooms is on air, so the empty card says that rather than "No mic or
+        desktop audio yet" (Maple, Mac build 13: a Test garden with both in sprigs not on air)."""
+        self._waiting = waiting
         items = [s if isinstance(s, Sound) else Sound(s[0], s[1], bool(s[2])) for s in sounds]
         self.sounds = {s.id: s for s in items}
         # Muting changes colours in place (_show_muted): rebuilding every row for it froze the window.
-        shape = (tuple((s.id, s.name, s.group, s.pinned) for s in items), tuple(GROUP_COLOURS.items()))
+        shape = (tuple((s.id, s.name, s.group, s.pinned) for s in items), tuple(GROUP_COLOURS.items()),
+                 waiting if not items else 0)
         if shape != self._shape:
             self._shape = shape
             self._build()
@@ -434,6 +438,10 @@ class SoundCard(QWidget):
                 from sprigcast.app.empty import EmptyState
 
                 self._empty = EmptyState(tr("No mic or desktop audio yet. Add them in Build with + Add."), scale=0.7)
+            waiting = getattr(self, "_waiting", 0)
+            self._empty.label.setText(
+                tr("No sound on air. Your {count} sounds show here once a bloom they're in is on air.", count=waiting)
+                if waiting else tr("No mic or desktop audio yet. Add them in Build with + Add."))
             self.body.addWidget(self._empty)
             self._empty.show()
             for group, part in old_parts.items():  # unused rows wait in the spare pile

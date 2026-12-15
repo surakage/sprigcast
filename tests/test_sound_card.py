@@ -300,3 +300,17 @@ def test_live_shows_main_types_and_folds_the_rest_under_more(app, tmp_path):
     card.set_editing(True)  # Edit shows every type
     assert not card.parts["SFX"]["box"].isHidden()
     QSettings().remove(sc.MAIN_KEY)
+
+
+def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
+    """Maple, Mac build 13: Mic and Desktop audio sat in sprigs with no bloom on air, and the card said "No mic or
+    desktop audio yet" though the garden had both."""
+    from sprigcast.app.sound_card import Sound, SoundCard
+
+    card = SoundCard(lambda sid, ch: None, lambda sid: None)
+    card.show_sound([], waiting=2)
+    assert "once a bloom they're in is on air" in card._empty.label.text() and "2" in card._empty.label.text()
+    card.show_sound([])
+    assert card._empty.label.text().startswith("No mic or desktop audio yet")
+    card.show_sound([Sound("mic", "Mic", group="Voice")], waiting=1)
+    assert card._empty.isHidden()
