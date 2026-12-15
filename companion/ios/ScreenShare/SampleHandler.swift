@@ -323,6 +323,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     let control = PhoneLiveBridge.control()
     if control["mute"] as? Bool == true { stream.setMuted(true) }
     if control["pause"] as? Bool == true { stream.setPaused(true) }
+    if control["lock"] as? Bool == true { stream.setLocked(true) }
     let center = CFNotificationCenterGetDarwinNotifyCenter()
     let me = Unmanaged.passUnretained(self).toOpaque()
     CFNotificationCenterAddObserver(
@@ -347,6 +348,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let control = PhoneLiveBridge.control()
         handler.live?.setMuted(control["mute"] as? Bool ?? false)
         handler.live?.setPaused(control["pause"] as? Bool ?? false)
+        handler.live?.setLocked(control["lock"] as? Bool ?? false)
       }, PhoneLiveBridge.controlNote as CFString, nil, .deliverImmediately)
     guard stream.start() else {
       live = nil

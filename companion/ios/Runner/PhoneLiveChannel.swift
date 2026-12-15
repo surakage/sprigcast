@@ -98,6 +98,13 @@ final class PhoneLiveChannel {
           camera?.stream.setCard(card)
         }
         result(nil)
+      case "lock":
+        // Privacy Lock: card + silence until lock {on:false}; the away pause and its return never unlock it
+        let on = (args["on"] as? Bool) ?? false
+        if !on { camera?.stream.setCard(Self.standBy) }  // the streamer's own Stand By card again
+        camera?.stream.setLocked(on)
+        if screenOn { PhoneLiveBridge.setControl(lock: on) }
+        result(on)
       case "standByAway":
         if let data = args["rgba"] as? FlutterStandardTypedData, let w = args["width"] as? Int, let h = args["height"] as? Int,
           let card = PhoneLiveStream.card(rgba: data.data, width: w, height: h)

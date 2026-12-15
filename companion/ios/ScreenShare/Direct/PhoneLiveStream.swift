@@ -94,7 +94,11 @@ final class PhoneLiveStream {
   private var zero: Double?
   private var config: Data?
   private var muted = false
-  private var paused = false
+  private var userPaused = false  // the streamer's own pause (Stand By) or the leave-the-app pause
+  /// Privacy Lock (Briar PR 1865): card or plain picture AND silence (mic and phone sound) until unlocked; only
+  /// setLocked(false) ends it, a pause coming back never does. The stream stays connected.
+  private var locked = false
+  private var paused: Bool { userPaused || locked }
   private var ended = false
   // pictures (on [work] unless said)
   private var busyEncoding = false  // set on the caller's thread
@@ -268,21 +272,24 @@ final class PhoneLiveStream {
   func sound(_ sample: CMSampleBuffer) {
     work.async { [weak self] in
       guard let self else { return }
-      if self.kind == "camera", self.muted { return }  // nothing goes in: the filler sends silence
+      if self.locked || (self.kind == "camera" && self.muted) { return }  // nothing goes in: the filler sends silence
       self.audio.encode(sample)
     }
   }
 
   /// Screen only: the mic (ReplayKit's .audioMic, when the streamer turned it on in the Start Broadcast sheet).
   func mic(_ sample: CMSampleBuffer) {
-    work.async { [weak self] in self?.audio.mixIn(sample) }
+    work.async { [weak self] in
+      guard let self, !self.locked else { return }
+      self.audio.mixIn(sample)
+    }
   }
 
   func setMuted(_ on: Bool) {
     work.async { [weak self] in
       guard let self else { return }
       self.muted = on
-      self.audio.micOn = !on
+      self.audio.micOn = !on && !self.locked
       ShareLog.write(on ? "go live: mic muted" : "go live: mic on")
     }
   }
@@ -319,8 +326,9 @@ final class PhoneLiveStream {
 
   func setPaused(_ on: Bool) {
     work.async { [weak self] in
-      guard let self, self.paused != on else { return }
-      self.paused = on
+      guard let self, self.userPaused != on else { return }
+      self.userPaused = on
+      if self.locked { return }  // the lock holds the picture whatever the pause says
       ShareLog.write(
         on ? (self.card != nil ? "go live: picture paused, stand by card on" : "go live: picture paused (plain picture)")
           : "go live: picture back")
@@ -331,6 +339,23 @@ final class PhoneLiveStream {
       } else {
         _ = on ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
       }
+    }
+  }
+
+  func setLocked(_ on: Bool) {
+    work.async { [weak self] in
+      guard let self, self.locked != on else { return }
+      self.locked = on
+      self.audio.micOn = !on && !self.muted
+      ShareLog.write(on ? "go live: privacy lock on (picture held, sound silent)" : "go live: privacy lock off")
+      self.video.keyframeNext()
+      let time = self.nextStillTime()
+      if self.paused, let card = self.card {
+        _ = self.video.encodeCard(card, time: time)
+      } else {
+        _ = self.paused ? self.video.cover(text: " ", turns: 0, time: time) : self.video.repeatLast(time: time)
+      }
+      self.onEvent?(["type": "locked", "on": on, "from": "app"])
     }
   }
 
@@ -413,11 +438,11 @@ final class PhoneLiveStream {
     // slow and busy for a meter).
     if tick % 2 == 0 {
       if kind == "camera" {
-        let level = muted ? 0 : audio.meter
+        let level = muted || locked ? 0 : audio.meter
         audio.meter = 0
         onEvent?(["type": "level", "level": Double(level)])
       } else {
-        let level = muted ? 0 : audio.micMeter
+        let level = muted || locked ? 0 : audio.micMeter
         audio.micMeter = 0
         onLevel?(level)
       }
@@ -649,10 +674,11 @@ enum PhoneLiveBridge {
 
   // MARK: Control (app writes, extension reads)
 
-  static func setControl(mute: Bool? = nil, pause: Bool? = nil) {
+  static func setControl(mute: Bool? = nil, pause: Bool? = nil, lock: Bool? = nil) {
     var now = control()
     if let mute { now["mute"] = mute }
     if let pause { now["pause"] = pause }
+    if let lock { now["lock"] = lock }
     if let file = url("phone-live-control.json"), let data = try? JSONSerialization.data(withJSONObject: now) {
       try? data.write(to: file, options: .atomic)
     }
