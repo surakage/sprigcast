@@ -476,6 +476,10 @@ class Page : public CefClient,
       key.windows_key_code = num("code");
       key.native_key_code = num("native");
       key.character = key.unmodified_character = static_cast<char16_t>(num("char"));
+#if defined(_WIN32)
+      // On Windows a typed letter (WM_CHAR) carries the letter itself here, not the key.
+      if (key.type == KEYEVENT_CHAR) key.windows_key_code = num("char");
+#endif
       host->SendKeyEvent(key);
     }
   }
