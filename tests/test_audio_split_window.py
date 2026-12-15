@@ -241,3 +241,19 @@ def test_linked_sliders_move_together_keeping_their_gap():
     finally:
         window.deleteLater()
         QSettings().remove("audio_split/linked/Voice")
+
+
+def test_a_split_sound_is_heard_as_its_channel_says_in_one_place():
+    """(user 2026-12-15 "would this not be doubling it up") its own pop-up says where it's set, not a second pick."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_pop import SoundPop
+
+    QApplication.instance() or QApplication([])
+    pop = SoundPop(Sound(id="v", name="Voice Chat", monitor=True, split="Voice"), lambda *a: None, lambda *a: None)
+    try:
+        assert not pop.tune.hear_pick.isVisibleTo(pop) and pop.split_row.isVisibleTo(pop)
+        assert "Voice" in pop.split_note.text() and "headphones" in pop.split_note.text()
+        pop.show_sound(Sound(id="mic", name="Mic"))
+        assert pop.tune.hear_pick.isVisibleTo(pop) and not pop.split_row.isVisibleTo(pop)
+    finally:
+        pop.deleteLater()
