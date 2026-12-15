@@ -14,6 +14,7 @@ import '../api/model.dart';
 import '../deck/deck.dart';
 import 'form.dart';
 import 'theme.dart';
+import '../log.dart';
 
 class DeckTab extends StatefulWidget {
   const DeckTab({super.key, required this.model, this.keeper = const DeckKeeper(), this.turn = true});
@@ -74,7 +75,7 @@ class _DeckTabState extends State<DeckTab> {
     });
     // Go Live and Record keys count their time
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && (m.live || m.recording)) setState(() {});
+      if (mounted && !PhoneLog.away.value && (m.live || m.recording)) setState(() {});
     });
   }
 
