@@ -4698,6 +4698,7 @@
  "Open Audio Split…": "Abrir Audio dividido…",
  "Recording Devices": "Dispositivos de grabación",
  "Put apps in a channel in Tools → Audio Split first": "Pon apps en un canal en Herramientas → Audio dividido primero",
+ "No sound on air. Your {count} sounds show here once a bloom they're in is on air.": "No hay sonido al aire. Tus {count} sonidos aparecen aquí cuando un bloom donde están sale al aire.",
  "Ban at Once": "Banear al instante",
  "Ban Only With a Link or Seller Name, Else Delete": "Banear solo con un enlace o nombre de vendedor; si no, borrar",
  "Add Missing Defaults ({count})": "Añadir los predeterminados que faltan ({count})",

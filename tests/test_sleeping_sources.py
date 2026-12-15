@@ -716,3 +716,17 @@ def test_a_camera_added_live_off_screen_is_not_opened(monkeypatch):
     monkeypatch.setattr(module, "create_source", make)
     engine._sync_sources(FakeCompositor())
     assert engine._sources["cam"].log == ["sleep"] and engine._sources["cam"].asleep
+
+
+def test_a_web_page_with_its_eye_off_sleeps_at_once_and_opens_fresh_when_shown():
+    """(user 2026-12-15) the eye works like a bloom switch for web pages: off sleeps the page now, on loads it again."""
+    engine, col = _engine()
+    fake = FakeCompositor()
+    engine._sources["game"].eye_off_sleeps_now = True
+    engine._tick(fake, 100.0)
+    col.scenes[0].items[0].visible = False
+    engine._tick(fake, 100.5)
+    assert engine._sources["game"].asleep  # no 5 s wait
+    col.scenes[0].items[0].visible = True
+    engine._tick(fake, 101.0)
+    assert engine._sources["game"].log == ["sleep", "wake"]

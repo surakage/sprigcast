@@ -1227,7 +1227,7 @@ class Engine:
         self._start_leaf_moves(old, new)
         self._collection = new
         self._warm_stingers(new)
-        self.mixer.bloom_out = new.sounds_off_here()  # sound per bloom, as blooms switch
+        self.mixer.bloom_out = new.sounds_quiet_now()  # sound per bloom, and sounds of blooms off air
         self._follow_blooms()
         self._reload_on_air(went_on_air)
 
@@ -1814,7 +1814,7 @@ class Engine:
         names = {c.id: c.name for c in self._collection.sources}
         listen.set_sounds([(sid, names.get(sid, sid)) for sid, s in self._sources.items()
                            if hasattr(s, "read_block") and sid in names])  # what plugins can listen to
-        self.mixer.bloom_out = self._collection.sounds_off_here()  # sound per bloom, as blooms switch
+        self.mixer.bloom_out = self._collection.sounds_quiet_now()  # sound per bloom, and sounds of blooms off air
         followed = {  # sounds a Ducking filter listens to
             str(f.settings.get("sound_id")) for s in self._collection.sources for f in s.filters
             if f.kind == "ducking" and f.enabled and f.settings.get("sound_id")}
@@ -2193,7 +2193,9 @@ class Engine:
                     waking_spent += time.perf_counter() - began
             elif not source.asleep and now - self._last_shown.setdefault(source_id, now) >= (
                     self._camera_wait.get(source_id, CAMERA_SLEEP_AFTER) if source.kind == "camera"
-                    else UNTAKEN_SLEEP_AFTER if source_id in unseen else SLEEP_AFTER if source_id in shown else 0.0):
+                    else UNTAKEN_SLEEP_AFTER if source_id in unseen
+                    else 0.0 if getattr(source, "eye_off_sleeps_now", False)
+                    else SLEEP_AFTER if source_id in shown else 0.0):
                 self._sleep_now(source_id, source, compositor, now)
             else:
                 continue

@@ -1793,9 +1793,10 @@ class LiveSide(QWidget):
 
     # Sound --------------------------------------------------------------------------------
 
-    def show_sound(self, sources: list) -> None:
-        """Sound items for every audio source shown in Live (see app/sound_card.py)."""
-        self.sound.show_sound(sources)
+    def show_sound(self, sources: list, waiting: int = 0) -> None:
+        """Sound items for every audio source shown in Live (see app/sound_card.py); `waiting` are left out
+        because no bloom they're in is on air."""
+        self.sound.show_sound(sources, waiting)
 
     def set_levels(self, levels: dict[str, tuple[float, float]]) -> None:
         self.sound.set_levels(levels)

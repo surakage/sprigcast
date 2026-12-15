@@ -626,6 +626,13 @@ def _lighter_hint(collection) -> str:
 MUSIC_KBPS = 320  # a recording's sound while any sound is in Music Mode (M1)
 MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app/ready.py QUIET_S, the same)
 
+
+def _page_sound_listed(settings: dict) -> bool:
+    """A web page leaf has a strip in Sound (sources/browser.sound_to_mixer)."""
+    from sprigcast.sources.browser import sound_to_mixer
+
+    return sound_to_mixer(settings)
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -6305,7 +6312,8 @@ class MainWindow(QMainWindow):
         # "Always show" keeps one listed anyway.
         away = self.collection.sounds_off_here() | self.collection.sounds_off_air()
         self._audio_on_air = dict(self.collection.active_scenes)
-        self.live_side.show_sound([i for i in items if i.id not in away or i.pinned])
+        listed = [i for i in items if i.id not in away or i.pinned]
+        self.live_side.show_sound(listed, len(items) - len(listed))
         if hasattr(self, "sound_strips"):
             by_id = {item.id: item for item in items}
             self.sound_strips.show_sound([by_id[s.id] for s in ordered], kinds, tags)
@@ -9063,6 +9071,8 @@ class MainWindow(QMainWindow):
         self._changed()
         if config.kind == "android_screen" and config.settings.get("sound", True) != before.get("sound", True):
             self._refresh_audio_soon()  # Phone sound switched: listed in Sound or not
+        if config.kind == "browser" and _page_sound_listed(config.settings) != _page_sound_listed(before):
+            self._refresh_audio_soon()  # Sound in SprigCast or Silent switched: its strip comes or goes now
         if config.kind == "android_screen" and config.settings.get("fill", True) != before.get("fill", True):
             fill = bool(config.settings.get("fill", True))
             shape = self.__dict__.get("_phone_shapes", {}).get(config.id)
