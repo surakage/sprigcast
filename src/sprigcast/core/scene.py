@@ -501,6 +501,10 @@ class RecordingSettings(BaseModel):
     keep_clips: int = 0  # keep only the newest this many clip files (0: keep all)
     voice_track: bool = True  # old setting, read once: now track 3 in audio_tracks (kept in step with it)
     audio_tracks: list[int] = Field(default_factory=lambda: [1, 3])  # which of sound tracks 1-5 recordings keep
+    # Which sound tracks a saved clip keeps, each its own track in the file so an editor shows them apart (user
+    # 2026-12-14: "if I want my game and mic only to be in the clip, so I set those tracks"): 1-5 as in Settings →
+    # Audio → Tracks, and 0 the one Clips mix (what clips kept before, and still the start).
+    clip_tracks: list[int] = Field(default_factory=lambda: [0])
     # Source record: a second file per canvas without these sources (picture and sound), e.g. no alerts.
     source_record: bool = False
     source_record_hide: list[str] = Field(default_factory=list)  # source ids left out
@@ -535,11 +539,16 @@ class RecordingSettings(BaseModel):
         tracks = sorted({t for t in self.audio_tracks if 1 <= t <= len(AUDIO_TRACKS)})
         self.audio_tracks = tracks or [1]  # a recording always has sound
         self.voice_track = 3 in self.audio_tracks
+        self.clip_tracks = sorted({t for t in self.clip_tracks if 0 <= t <= len(AUDIO_TRACKS)}) or [0]
         return self
 
     def track_ids(self) -> tuple[str, ...]:
         """The mixer tracks a recording keeps, in track order (see AUDIO_TRACKS)."""
         return tuple(AUDIO_TRACKS[t - 1] for t in self.audio_tracks)
+
+    def clip_track_ids(self) -> tuple[str, ...]:
+        """The mixer tracks a saved clip keeps, in order: "clips" (the Clips mix, 0) first, then tracks 1-5."""
+        return tuple("clips" if t == 0 else AUDIO_TRACKS[t - 1] for t in self.clip_tracks)
 
 
 # A to Z (user 2026-11-20: Voice, Game, TTS, SFX, Music, Browser and Other, alphabetical). SFX keeps the color the

@@ -920,6 +920,19 @@ class RecordingTabs(QWidget):
         only_row.addWidget(self.sound_only)
         only_row.addStretch(1)
         files_form.addRow(tt("Sound only"), only_row)
+        # Which tracks the file keeps, each its own in an editor (user 2026-12-14); also under Settings → Audio →
+        # Tracks, "In recordings": the one changed is the one kept.
+        from sprigcast.app.track_picker import TrackPicker
+
+        self.record_tracks = TrackPicker(collection, rec.audio_tracks, always=(1,))  # as Settings → Audio has it
+        self.record_tracks.setEnabled(not recording)
+        self._tracks_loaded = self.record_tracks.value()
+        self.record_tracks.setToolTip(tr("Each track picked is its own track in the file, so an editor shows them "
+                                         "apart.\nWhat goes on each track is set in Settings → Audio → Tracks."))
+        tracks_row = QHBoxLayout()
+        tracks_row.addWidget(self.record_tracks)
+        tracks_row.addStretch(1)
+        files_form.addRow(tt("Sound tracks"), tracks_row)
         # (creator list P2) each mic as its own WAV beside the recording, after its filters, for editing
         self.mic_files = Switch()
         self.mic_files.setAccessibleName(tr("Also save each mic as its own WAV (for editing)"))
@@ -1011,9 +1024,13 @@ class RecordingTabs(QWidget):
             collection.recording.split_minutes, collection.recording.split_gb = self.split.currentData()
             collection.recording.sound_only = self.sound_only.value() or "off"
             collection.recording.mic_files = self.mic_files.isChecked()
+            if self.record_tracks.value() != self._tracks_loaded:
+                collection.recording.audio_tracks = self.record_tracks.value()
+                collection.recording.voice_track = 3 in collection.recording.audio_tracks
         picked = self.clip_length.checkedId()
         collection.recording.replay_seconds = self.clip_seconds.value() if picked == 0 else picked
         collection.recording.clips_folder = self.clips_folder.text().strip()
+        collection.recording.clip_tracks = self.clip_tracks.value()
         collection.recording.clip_shapes = self.clip_shapes.checkedButton().property("shape")
         collection.recording.clips_on_start = self.clips_on_start.isChecked()
         collection.recording.clips_idle_minutes = int(self.clips_idle.currentData())
@@ -1078,6 +1095,14 @@ class RecordingTabs(QWidget):
         for name, widget in (("Length", length_row), ("Shapes", shapes), ("Ready when SprigCast opens", self.clips_on_start),
                              ("Pause when unused", self.clips_idle)):
             cells.add(tt(name), widget)
+        from sprigcast.app.track_picker import TrackPicker
+
+        self.clip_tracks = TrackPicker(collection, collection.recording.clip_tracks, with_mix=True)
+        self.clip_tracks.setToolTip(tr("Which sound a clip keeps. Clips mix is everything clips hear as one track; "
+                                       "each track picked is\nits own track in the file, so an editor shows them "
+                                       "apart (game and mic only: pick those tracks).\nWhat goes on each track "
+                                       "is set in Settings → Audio → Tracks."))
+        cells.add(tt("Sound tracks"), self.clip_tracks)
         cells.add(tt("Save clips to"), self._clips_folder_row(collection))
         return group
 

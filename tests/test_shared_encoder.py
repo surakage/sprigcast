@@ -303,3 +303,21 @@ def test_turning_clips_off_stops_the_encoder_on_its_own_thread(tmp_path, monkeyp
     rec = SharedRecording.start(pool, CANVASES[:1], tmp_path, 800, codec="libx264")
     assert replay.stop() is None and len(stopped_on) == 2  # the recording keeps the encoder
     rec.stop()
+
+
+def test_a_clip_keeps_the_tracks_picked_for_clips_each_its_own(tmp_path):
+    """User 2026-12-14: "if I want my game and mic only to be in the clip, so I set those tracks"."""
+    engine = TrackEngine()
+    engine.LEVEL = {**TrackEngine.LEVEL, "vod": 0.375}
+    pool = EncoderPool(engine)
+    pool.recording_tracks = ("recording",)
+    pool.clip_tracks = ("vod", "voice")  # tracks 2 and 3, not in recordings
+    pool.track_titles = {"vod": "Game", "voice": "Mic"}
+    replay = SharedReplay.start(pool, CANVASES[:1], tmp_path, 10, 800, codec="libx264")
+    assert pool.encoders["horizontal"].tracks == ("recording", "vod", "voice", "clips")
+    _feed(engine, time.perf_counter(), 40, pool=pool)
+    clip = replay.save()[0]
+    replay.stop()
+    got = _audio_tracks(clip)
+    assert [t for t, _ in got] == ["Game", "Mic"]
+    assert [lvl for _, lvl in got] == pytest.approx([0.38, 0.25], abs=0.02)  # encoders round a hair differently

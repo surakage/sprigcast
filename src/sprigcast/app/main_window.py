@@ -9462,7 +9462,8 @@ class MainWindow(QMainWindow):
     def _clip_key(self) -> tuple:
         """What clips are started with; a change while they're ready starts them again."""
         rec = self.collection.recording
-        return (rec.replay_seconds, rec.clip_shapes, tuple(rec.audio_tracks), tuple(self.collection.audio.track_names),
+        return (rec.replay_seconds, rec.clip_shapes, tuple(rec.audio_tracks), tuple(rec.clip_tracks),
+                tuple(self.collection.audio.track_names),
                 rec.clips_folder)
 
     def _set_encoder_tracks(self) -> None:
@@ -9470,6 +9471,7 @@ class MainWindow(QMainWindow):
         from sprigcast.core.scene import AUDIO_TRACKS
 
         self.encoders.recording_tracks = self.collection.recording.track_ids()
+        self.encoders.clip_tracks = self.collection.recording.clip_track_ids()
         audio = self.collection.audio
         self.encoders.track_titles = {t: audio.track_name(i) for i, t in enumerate(AUDIO_TRACKS, 1)}
 
@@ -9527,6 +9529,8 @@ class MainWindow(QMainWindow):
         """Canvas id -> the live stream's encoder clips may keep their seconds in ("Same as stream" on, and the
         clips track hearing exactly what the stream hears); empty when they keep their own encoder."""
         if not self.collection.recording.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
+            return {}
+        if self.collection.recording.clip_tracks != [0]:  # tracks of their own: the stream's encoder has one mix
             return {}
         streaming = self.streaming
         if streaming is None or not hasattr(streaming, "encoders_by_canvas"):

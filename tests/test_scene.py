@@ -124,3 +124,13 @@ def test_older_plugin_sprigs_are_filed_in_the_plugins_folder():
     assert mine.folder is None and mixed.folder is None  # not only a plugin's: left where it was
     assert c.file_plugin_sprigs({"countdown"}) == 0  # once
     assert sum(f.name == "Plugins" for f in c.part_folders()) == 1
+
+
+def test_clip_tracks_start_as_the_clips_mix_and_keep_only_real_tracks():
+    from sprigcast.core.scene import RecordingSettings
+
+    assert RecordingSettings().clip_track_ids() == ("clips",)
+    rec = RecordingSettings(clip_tracks=[3, 9, 1, 3])
+    assert rec.clip_tracks == [1, 3] and rec.clip_track_ids() == ("recording", "voice")
+    assert RecordingSettings(clip_tracks=[]).clip_tracks == [0]
+    assert RecordingSettings(clip_tracks=[0, 2]).clip_track_ids() == ("clips", "vod")

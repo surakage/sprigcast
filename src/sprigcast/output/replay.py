@@ -140,6 +140,9 @@ class ReplayBuffer(Recorder):
                          start_time, container, out_size, encoder=encoder, tracks=tracks)
         self.canvas_id = canvas_id
         self.seconds = seconds
+        # The tracks a saved clip keeps (Settings → Recording → Clips → Sound tracks), each its own in the file.
+        # One this encoder doesn't carry is left out; none of them carried: the Clips mix.
+        self.clip_tracks: tuple[str, ...] = ("clips",)
         self._packets: deque[_Packet] = deque()
         self._keys: deque[_Packet] = deque()  # the video keyframes among _packets, oldest first
         self._newest = float("-inf")  # time of the newest video packet
@@ -459,7 +462,7 @@ class ReplayBuffer(Recorder):
         if writer is not None:
             from sprigcast import sprigcore
 
-            kinds = self.audio_kinds("clips") or ("audio",)
+            kinds = self._clip_kinds()
             try:
                 clip = writer.clip_snapshot()
             except sprigcore.NativeError as exc:
@@ -469,8 +472,11 @@ class ReplayBuffer(Recorder):
         start = next((p for p in packets if p.kind == "video" and p.keyframe), None)
         if start is None or self._templates is None:
             raise RuntimeError("nothing buffered yet")
-        return (packets[packets.index(start):], self._templates, self.audio_kinds("clips") or ("audio",),
-                start.seconds)
+        return (packets[packets.index(start):], self._templates, self._clip_kinds(), start.seconds)
+
+    def _clip_kinds(self) -> tuple[str, ...]:
+        """The packet kinds a clip keeps: its chosen tracks this encoder has, else the Clips mix, else the first."""
+        return self.audio_kinds(*self.clip_tracks) or self.audio_kinds("clips") or ("audio",)
 
 
 def audio_kind(index: int) -> str:
