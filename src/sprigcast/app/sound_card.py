@@ -133,6 +133,7 @@ class Sound:
     music: bool = False  # (creator list M1) Music Mode: stereo, no speech filters, never leads ducking
     low_delay: bool | None = None  # (creator list M3) heard straight from its capture while monitored; None: a sound
     #                                that can't (only mics and instruments can)
+    leaf_files: tuple = ()  # (leaf id, leaf name, goes in) per leaf that records on its own (Leaf Record)
     split: str | None = None  # the Audio Split channel that sets who hears it (Stream/Both/Me), while Split is on
 
 

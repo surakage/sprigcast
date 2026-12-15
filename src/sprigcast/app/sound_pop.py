@@ -404,6 +404,25 @@ class SoundPop(CardDialog):
             goes.addWidget(button)
         goes.addStretch(1)
         box.addLayout(goes)
+        # (user 2026-12-15) Leaf Record: a pill per leaf that records on its own; lit, this sound is in its file
+        self.leaf_row = QWidget()
+        self.leaf_row.setStyleSheet("background: transparent;")
+        leaf_box = QVBoxLayout(self.leaf_row)
+        leaf_box.setContentsMargins(0, 4, 0, 0)
+        leaf_box.setSpacing(6)
+        leaf_head = QLabel(tt("Leaf Record"))
+        leaf_head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        leaf_head.setFont(_label("").font())
+        leaf_box.addWidget(leaf_head)
+        from sprigcast.app.live_panel import FlowLayout
+
+        self.leaf_holder = QWidget()
+        self.leaf_holder.setStyleSheet("background: transparent;")
+        self.leaf_pills = FlowLayout(self.leaf_holder, spacing=8)
+        leaf_box.addWidget(self.leaf_holder)
+        self.leaf_buttons: dict[str, QPushButton] = {}
+        self.leaf_row.hide()
+        box.addWidget(self.leaf_row)
 
         # Filters: numbered rows, Edit in the title
         filters, box = self._box(right, "Filters")
@@ -535,6 +554,7 @@ class SoundPop(CardDialog):
         self.mute.setChecked(sound.muted)
         self.mute.blockSignals(False)
         self._mute(sound.muted)
+        self._show_leaf_files(sound)
         in_split = bool(sound.split)
         self.tune.hear_pick.setVisible(not in_split)
         self.split_row.setVisible(in_split)
@@ -552,6 +572,31 @@ class SoundPop(CardDialog):
         self._low_delay_lights(sound.monitor)
         for key in self.values:
             self._show_value(key, force=True)
+
+    def _show_leaf_files(self, sound) -> None:
+        while self.leaf_pills.count():
+            item = self.leaf_pills.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.leaf_buttons = {}
+        for leaf_id, name, on in sound.leaf_files:
+            pill = QPushButton()
+            pill.setText(name)
+            pill.setObjectName("goesPill")
+            pill.setCheckable(True)
+            pill.setChecked(on)
+            pill.setAutoDefault(False)
+            pill.setStyleSheet(goes_pill())
+            pill.setCursor(Qt.CursorShape.PointingHandCursor)
+            pill.setToolTip(tr("Lit: {sound} is heard in {leaf}'s own file. With nothing sent to it, a leaf's own "
+                               "sound goes in.", sound=sound.name, leaf=name))
+            pill.clicked.connect(self._leaf_files_clicked)
+            self.leaf_pills.addWidget(pill)
+            self.leaf_buttons[leaf_id] = pill
+        self.leaf_row.setVisible(bool(sound.leaf_files))
+
+    def _leaf_files_clicked(self) -> None:
+        self._on_change(self.tune.sound_id, {"leaf_records": [i for i, b in self.leaf_buttons.items() if b.isChecked()]})
 
     def _to_split(self) -> None:
         """Close this and open Tools → Audio Split, where its channel says who hears it."""
