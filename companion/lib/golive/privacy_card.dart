@@ -10,12 +10,29 @@ import 'package:flutter/painting.dart';
 /// small joke. Nothing on it looks like a fault (no static, no loading bar, no "technical difficulties") and nothing
 /// hints at what the streamer is doing. Drawn ahead as one still picture, like the Stand By card.
 
-const privacyStyles = ['padlock', 'dnd', 'curtain', 'secret'];
+const privacyStyles = [
+  'padlock',
+  'dnd',
+  'curtain',
+  'secret',
+  'vault',
+  'undercover',
+  'sloth',
+  'censored',
+  'backstage',
+  'witness',
+];
 const privacyNames = {
   'padlock': 'Cool Padlock',
   'dnd': 'Do Not Disturb',
   'curtain': 'Curtain Closed',
   'secret': 'Top Secret',
+  'vault': 'The Vault',
+  'undercover': 'Undercover Plant',
+  'sloth': 'Sloth Security',
+  'censored': 'Censored',
+  'backstage': 'Backstage',
+  'witness': 'Witness Protection',
 };
 
 const privacyJokes = [
@@ -28,6 +45,17 @@ const privacyJokes = [
   "Protecting someone's privacy. Possibly a sandwich's.",
   'The camera is in a top secret meeting.',
   'Classified. Snacks may be involved.',
+  // user 2026-12-15: "add a few more for more variations and humor"
+  'Security is on it. Security is a sloth.',
+  'You saw nothing. Good job.',
+  'This scene was cut for being too classified.',
+  "Even we don't know what's behind this card.",
+  'Please enjoy this very professional rectangle.',
+  'Privacy mode: because the internet never forgets.',
+  'The plant in the trench coat will take your questions.',
+  'Authorized plants only beyond this point.',
+  'We blurred it, then hid the blur.',
+  'Nothing to see here, and we worked hard on that.',
 ];
 
 final _random = math.Random();
@@ -116,6 +144,54 @@ const _looks = {
     Color(0xffc7d6cc),
     Color(0xff2fae6b),
   ),
+  'vault': _Look(
+    Color(0xff3a4048),
+    Color(0xff1c2026),
+    Color(0xffffd35a),
+    Color(0xffffffff),
+    Color(0xffc9d0d8),
+    Color(0xff2fae6b),
+  ),
+  'undercover': _Look(
+    Color(0xff2b3a2f),
+    Color(0xff141c17),
+    Color(0xffffffff),
+    Color(0xffffffff),
+    Color(0xffc7d6cc),
+    Color(0xff2fae6b),
+  ),
+  'sloth': _Look(
+    Color(0xff2f5d46),
+    Color(0xff173224),
+    Color(0xffffd35a),
+    Color(0xffffffff),
+    Color(0xffcfe3d6),
+    Color(0xff2fae6b),
+  ),
+  'censored': _Look(
+    Color(0xff3b2a5c),
+    Color(0xff1c1230),
+    Color(0xffffffff),
+    Color(0xffffffff),
+    Color(0xffd6c8ee),
+    Color(0xff2fae6b),
+  ),
+  'backstage': _Look(
+    Color(0xff20232b),
+    Color(0xff0c0d12),
+    Color(0xffffd35a),
+    Color(0xffffffff),
+    Color(0xffcfd3dc),
+    Color(0xff2fae6b),
+  ),
+  'witness': _Look(
+    Color(0xff27415a),
+    Color(0xff121f2c),
+    Color(0xffffffff),
+    Color(0xffffffff),
+    Color(0xffc3d3e3),
+    Color(0xff2fae6b),
+  ),
 };
 
 /// Draws the card: the picture on one side (on top when tall), the words on the other.
@@ -139,6 +215,18 @@ void drawPrivacy(Canvas c, String style, String joke, double w, double h, {requi
       _curtainSign(c, art);
     case 'secret':
       _folder(c, art);
+    case 'vault':
+      _vault(c, art);
+    case 'undercover':
+      _undercover(c, art);
+    case 'sloth':
+      _sloth(c, art);
+    case 'censored':
+      _censored(c, art);
+    case 'backstage':
+      _backstage(c, art);
+    case 'witness':
+      _witness(c, art);
     default:
       _padlock(c, art);
   }
@@ -360,6 +448,311 @@ void _folder(Canvas c, Rect r) {
   tp.paint(c, Offset(-tp.width / 2, -tp.height / 2));
   c.restore();
   c.restore();
+}
+
+/// A little potted sprig (the guard in the vault, the plant behind the rope).
+void _sprig(Canvas c, Offset base, double u) {
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromCenter(center: base.translate(0, -u * 0.06), width: u * 0.16, height: u * 0.12),
+      Radius.circular(u * 0.02),
+    ),
+    _p(const Color(0xffc8703a)),
+  );
+  c.drawLine(base.translate(0, -u * 0.12), base.translate(0, -u * 0.3), _stroke(const Color(0xff2fae6b), u * 0.025));
+  for (final (dx, dy, a) in [(-1.0, 0.22, -0.6), (1.0, 0.27, 0.6)]) {
+    c.save();
+    c.translate(base.dx + dx * u * 0.05, base.dy - u * dy);
+    c.rotate(a);
+    c.drawOval(Rect.fromCenter(center: Offset.zero, width: u * 0.14, height: u * 0.07), _p(const Color(0xff5fdd97)));
+    c.restore();
+  }
+}
+
+/// A round bank vault door with its wheel, and a tiny sprig standing guard.
+void _vault(Canvas c, Rect r) {
+  final s = _square(r, 0.84);
+  final u = s.width;
+  final centre = s.center.translate(-u * 0.06, -u * 0.02);
+  c.drawCircle(centre.translate(u * 0.015, u * 0.025), u * 0.42, _p(const Color(0x66000000)));
+  c.drawCircle(centre, u * 0.42, _p(const Color(0xff8c96a3)));
+  c.drawCircle(centre, u * 0.36, _p(const Color(0xffb7c0cb)));
+  for (var i = 0; i < 12; i++) {
+    final a = i * math.pi / 6;
+    c.drawCircle(centre + Offset(math.cos(a), math.sin(a)) * u * 0.39, u * 0.018, _p(const Color(0xff5d6672)));
+  }
+  final wheel = _stroke(const Color(0xff4a525c), u * 0.035);
+  c.drawCircle(centre, u * 0.13, wheel);
+  for (var i = 0; i < 3; i++) {
+    final a = i * math.pi / 3 + 0.3;
+    final d = Offset(math.cos(a), math.sin(a)) * u * 0.2;
+    c.drawLine(centre - d, centre + d, wheel);
+  }
+  c.drawCircle(centre, u * 0.04, _p(const Color(0xffffd35a)));
+  _sprig(c, Offset(s.right - u * 0.02, s.bottom), u);
+  // the guard's tiny cap
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(s.right - u * 0.08, s.bottom - u * 0.37, u * 0.12, u * 0.04),
+      Radius.circular(u * 0.01),
+    ),
+    _p(const Color(0xff1f2a44)),
+  );
+}
+
+/// A potted plant in a trench coat, a hat and a fake moustache.
+void _undercover(Canvas c, Rect r) {
+  final s = _square(r, 0.86);
+  final u = s.width;
+  final cx = s.center.dx;
+  // the pot under the coat
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx - u * 0.16, s.bottom - u * 0.16, u * 0.32, u * 0.16),
+      Radius.circular(u * 0.03),
+    ),
+    _p(const Color(0xffc8703a)),
+  );
+  // the coat
+  final coat = Path()
+    ..moveTo(cx - u * 0.2, s.top + u * 0.38)
+    ..lineTo(cx + u * 0.2, s.top + u * 0.38)
+    ..lineTo(cx + u * 0.27, s.bottom - u * 0.16)
+    ..lineTo(cx - u * 0.27, s.bottom - u * 0.16)
+    ..close();
+  c.drawPath(coat, _p(const Color(0xffb08a55)));
+  c.drawLine(
+    Offset(cx, s.top + u * 0.42),
+    Offset(cx, s.bottom - u * 0.18),
+    _stroke(const Color(0xff7d5f35), u * 0.015),
+  );
+  for (final y in [0.5, 0.6, 0.7]) {
+    c.drawCircle(Offset(cx + u * 0.04, s.top + u * y), u * 0.015, _p(const Color(0xff4a3820)));
+  }
+  c.drawLine(
+    Offset(cx - u * 0.24, s.top + u * 0.62),
+    Offset(cx + u * 0.24, s.top + u * 0.62),
+    _stroke(const Color(0xff7d5f35), u * 0.03),
+  );
+  // leafy head
+  c.drawCircle(Offset(cx, s.top + u * 0.3), u * 0.13, _p(const Color(0xff2fae6b)));
+  c.drawCircle(Offset(cx - u * 0.1, s.top + u * 0.34), u * 0.07, _p(const Color(0xff5fdd97)));
+  c.drawCircle(Offset(cx + u * 0.1, s.top + u * 0.34), u * 0.07, _p(const Color(0xff5fdd97)));
+  // the hat
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx - u * 0.22, s.top + u * 0.17, u * 0.44, u * 0.04),
+      Radius.circular(u * 0.02),
+    ),
+    _p(const Color(0xff3a2e22)),
+  );
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx - u * 0.12, s.top + u * 0.05, u * 0.24, u * 0.14),
+      Radius.circular(u * 0.03),
+    ),
+    _p(const Color(0xff4a3b2b)),
+  );
+  // sunglasses and the moustache
+  for (final dx in [-0.06, 0.06]) {
+    c.drawOval(
+      Rect.fromCenter(center: Offset(cx + u * dx, s.top + u * 0.28), width: u * 0.09, height: u * 0.05),
+      _p(const Color(0xff111318)),
+    );
+  }
+  final m = Path()
+    ..moveTo(cx, s.top + u * 0.33)
+    ..quadraticBezierTo(cx - u * 0.07, s.top + u * 0.31, cx - u * 0.1, s.top + u * 0.36)
+    ..quadraticBezierTo(cx - u * 0.04, s.top + u * 0.36, cx, s.top + u * 0.345)
+    ..quadraticBezierTo(cx + u * 0.04, s.top + u * 0.36, cx + u * 0.1, s.top + u * 0.36)
+    ..quadraticBezierTo(cx + u * 0.07, s.top + u * 0.31, cx, s.top + u * 0.33);
+  c.drawPath(m, _p(const Color(0xff2b2118)));
+}
+
+/// A sloth in a guard cap, slowly holding up a stop sign.
+void _sloth(Canvas c, Rect r) {
+  final s = _square(r, 0.88);
+  final u = s.width;
+  final head = Offset(s.left + u * 0.36, s.top + u * 0.52);
+  // body
+  c.drawOval(
+    Rect.fromCenter(center: head.translate(0, u * 0.3), width: u * 0.5, height: u * 0.42),
+    _p(const Color(0xff8a6a4f)),
+  );
+  // the slow arm up to the sign
+  c.drawLine(
+    head.translate(u * 0.18, u * 0.22),
+    Offset(s.left + u * 0.74, s.top + u * 0.4),
+    _stroke(const Color(0xff8a6a4f), u * 0.09),
+  );
+  // stop sign
+  final sc = Offset(s.left + u * 0.78, s.top + u * 0.22);
+  c.drawLine(sc, sc.translate(0, u * 0.26), _stroke(const Color(0xff9aa3ad), u * 0.025));
+  final oct = Path();
+  for (var i = 0; i < 8; i++) {
+    final a = math.pi / 8 + i * math.pi / 4;
+    final p = sc + Offset(math.cos(a), math.sin(a)) * u * 0.16;
+    i == 0 ? oct.moveTo(p.dx, p.dy) : oct.lineTo(p.dx, p.dy);
+  }
+  oct.close();
+  c.drawPath(oct, _p(const Color(0xffd6424a)));
+  c.drawPath(oct, _stroke(const Color(0xffffffff), u * 0.012));
+  final word = _text('STOP', FontWeight.w900, u * 0.085, const Color(0xffffffff));
+  word.paint(c, sc - Offset(word.width / 2, word.height / 2));
+  // head and face mask
+  c.drawCircle(head, u * 0.17, _p(const Color(0xffa98463)));
+  c.drawOval(
+    Rect.fromCenter(center: head.translate(0, u * 0.02), width: u * 0.26, height: u * 0.2),
+    _p(const Color(0xffe8d6bd)),
+  );
+  for (final dx in [-0.065, 0.065]) {
+    c.save();
+    c.translate(head.dx + u * dx, head.dy);
+    c.rotate(dx < 0 ? 0.35 : -0.35);
+    c.drawOval(Rect.fromCenter(center: Offset.zero, width: u * 0.1, height: u * 0.06), _p(const Color(0xff4a3524)));
+    c.restore();
+    // sleepy eyes
+    c.drawLine(
+      head.translate(u * dx - u * 0.02, 0),
+      head.translate(u * dx + u * 0.02, 0),
+      _stroke(const Color(0xff111318), u * 0.012),
+    );
+  }
+  c.drawCircle(head.translate(0, u * 0.05), u * 0.02, _p(const Color(0xff2b1d12)));
+  // guard cap
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(head.dx - u * 0.15, head.dy - u * 0.2, u * 0.3, u * 0.08),
+      Radius.circular(u * 0.03),
+    ),
+    _p(const Color(0xff1f2a44)),
+  );
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(head.dx - u * 0.02, head.dy - u * 0.13, u * 0.22, u * 0.035),
+      Radius.circular(u * 0.02),
+    ),
+    _p(const Color(0xff16203a)),
+  );
+  c.drawCircle(head.translate(0, -u * 0.165), u * 0.02, _p(const Color(0xffffd35a)));
+  // zzz of a very relaxed guard
+  final z = _text('z z', FontWeight.w800, u * 0.07, const Color(0xffcfe3d6));
+  z.paint(c, head.translate(-u * 0.32, -u * 0.28));
+}
+
+/// A big pixel-blur block, tied up with a bow like a present.
+void _censored(Canvas c, Rect r) {
+  final s = _square(r, 0.8);
+  final u = s.width;
+  const tiles = 6;
+  final t = u / tiles;
+  final shades = math.Random(11);
+  const colours = [0xff8e7bb8, 0xffb39ad6, 0xff6c5a94, 0xffcbb8e8, 0xff9f86c9, 0xff7a68a6];
+  for (var y = 0; y < tiles; y++) {
+    for (var x = 0; x < tiles; x++) {
+      c.drawRect(
+        Rect.fromLTWH(s.left + x * t, s.top + y * t, t + 0.5, t + 0.5),
+        _p(Color(colours[shades.nextInt(colours.length)])),
+      );
+    }
+  }
+  final ribbon = _p(const Color(0xffd6424a));
+  c.drawRect(Rect.fromLTWH(s.center.dx - u * 0.05, s.top, u * 0.1, u), ribbon);
+  c.drawRect(Rect.fromLTWH(s.left, s.center.dy - u * 0.05, u, u * 0.1), ribbon);
+  for (final dx in [-1.0, 1.0]) {
+    final loop = Path()
+      ..moveTo(s.center.dx, s.top + u * 0.02)
+      ..quadraticBezierTo(s.center.dx + dx * u * 0.3, s.top - u * 0.18, s.center.dx + dx * u * 0.08, s.top + u * 0.04);
+    c.drawPath(loop, _stroke(const Color(0xffd6424a), u * 0.06));
+  }
+  c.drawCircle(Offset(s.center.dx, s.top + u * 0.02), u * 0.05, _p(const Color(0xffb02e36)));
+}
+
+/// A velvet rope between two brass posts, and a sign: Authorized Plants Only.
+void _backstage(Canvas c, Rect r) {
+  final s = _square(r, 0.88);
+  final u = s.width;
+  final brass = _p(const Color(0xffd9a02e));
+  final floor = s.top + u * 0.92;
+  for (final x in [s.left + u * 0.12, s.right - u * 0.12]) {
+    c.drawRect(Rect.fromLTWH(x - u * 0.025, s.top + u * 0.5, u * 0.05, floor - s.top - u * 0.5), brass);
+    c.drawCircle(Offset(x, s.top + u * 0.49), u * 0.045, brass);
+    c.drawOval(Rect.fromCenter(center: Offset(x, floor), width: u * 0.18, height: u * 0.05), brass);
+  }
+  final rope = Path()
+    ..moveTo(s.left + u * 0.15, s.top + u * 0.53)
+    ..quadraticBezierTo(s.center.dx, s.top + u * 0.75, s.right - u * 0.15, s.top + u * 0.53);
+  c.drawPath(rope, _stroke(const Color(0xffa3142b), u * 0.05));
+  // the sign above
+  final sign = Rect.fromLTWH(s.left + u * 0.1, s.top + u * 0.06, u * 0.8, u * 0.3);
+  c.drawRRect(RRect.fromRectAndRadius(sign, Radius.circular(u * 0.04)), _p(const Color(0xfff4ead2)));
+  c.drawRRect(
+    RRect.fromRectAndRadius(sign.deflate(u * 0.02), Radius.circular(u * 0.03)),
+    _stroke(const Color(0xffd9a02e), u * 0.012),
+  );
+  final words = ['AUTHORIZED', 'PLANTS ONLY'];
+  final size = _fit(words, FontWeight.w900, u * 0.1, sign.width * 0.84);
+  var y = sign.top + (sign.height - size * 2.3) / 2;
+  for (final w in words) {
+    final tp = _text(w, FontWeight.w900, size, const Color(0xff20232b));
+    tp.paint(c, Offset(sign.center.dx - tp.width / 2, y));
+    y += tp.height;
+  }
+  _sprig(c, Offset(s.center.dx + u * 0.02, floor), u * 0.9);
+}
+
+/// A cactus in silhouette behind frosted glass, like a TV witness.
+void _witness(Canvas c, Rect r) {
+  final s = _square(r, 0.84);
+  final u = s.width;
+  final glass = Rect.fromLTWH(s.left, s.top + u * 0.04, u, u * 0.86);
+  c.drawRRect(RRect.fromRectAndRadius(glass, Radius.circular(u * 0.04)), _p(const Color(0xff9fb6cc)));
+  // the silhouette, softened by the glass
+  final shadow = Paint()
+    ..color = const Color(0xaa1d2b38)
+    ..maskFilter = MaskFilter.blur(BlurStyle.normal, u * 0.03);
+  final cx = s.center.dx;
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx - u * 0.08, s.top + u * 0.2, u * 0.16, u * 0.6),
+      Radius.circular(u * 0.08),
+    ),
+    shadow,
+  );
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx - u * 0.26, s.top + u * 0.36, u * 0.1, u * 0.22),
+      Radius.circular(u * 0.05),
+    ),
+    shadow,
+  );
+  c.drawRect(Rect.fromLTWH(cx - u * 0.22, s.top + u * 0.52, u * 0.16, u * 0.06), shadow);
+  c.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx + u * 0.16, s.top + u * 0.28, u * 0.1, u * 0.22),
+      Radius.circular(u * 0.05),
+    ),
+    shadow,
+  );
+  c.drawRect(Rect.fromLTWH(cx + u * 0.06, s.top + u * 0.44, u * 0.16, u * 0.06), shadow);
+  // frost streaks and the frame
+  for (var i = 0; i < 6; i++) {
+    final x = glass.left + glass.width * (0.1 + i * 0.16);
+    c.drawLine(
+      Offset(x, glass.top + u * 0.05),
+      Offset(x + u * 0.12, glass.bottom - u * 0.05),
+      _stroke(const Color(0x33ffffff), u * 0.03),
+    );
+  }
+  c.drawRRect(RRect.fromRectAndRadius(glass, Radius.circular(u * 0.04)), _stroke(const Color(0xff5d6f82), u * 0.025));
+  final tag = _text('IDENTITY HIDDEN', FontWeight.w900, u * 0.065, const Color(0xffffffff));
+  final box = Rect.fromCenter(
+    center: Offset(cx, glass.bottom + u * 0.06),
+    width: tag.width + u * 0.08,
+    height: tag.height + u * 0.02,
+  );
+  c.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(u * 0.02)), _p(const Color(0xffd6424a)));
+  tag.paint(c, Offset(cx - tag.width / 2, box.top + u * 0.01));
 }
 
 void _words(Canvas c, Rect r, _Look look, String title, String status, String mic, String joke, bool tall) {
