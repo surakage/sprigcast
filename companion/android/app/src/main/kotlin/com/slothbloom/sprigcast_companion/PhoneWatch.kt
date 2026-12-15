@@ -42,7 +42,54 @@ object PhoneWatch {
     var hot = false
         private set
     private var saver = false
+    /** Long Stream: battery at 20% or less and not charging. */
+    var low = false
+        private set
+    private var thermal = 0
     private var stepped = false
+    private var lowReceiver: BroadcastReceiver? = null
+
+    /**
+     * Long Stream (user 2026-12-15, a Go Live pick): steps down sooner so a stream lasts for hours, at the phone's
+     * "moderate" heat instead of "severe", and when the battery is at 20% or less and not charging.
+     */
+    @Volatile
+    var longStream = false
+        set(on) {
+            field = on
+            main.post { rejudge() }
+        }
+
+    private fun hotAt(status: Int): Boolean =
+        status >= if (longStream) PowerManager.THERMAL_STATUS_MODERATE else PowerManager.THERMAL_STATUS_SEVERE
+
+    @Synchronized
+    private fun rejudge() {
+        if (users == 0) return
+        hot = hotAt(thermal)
+        val app = context
+        if (longStream && app != null && lowReceiver == null) watchLow(app)
+        if (!longStream) low = false
+        changed()
+    }
+
+    private fun watchLow(context: Context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (level < 0 || scale <= 0) return
+                val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                val now = longStream && !charging && level * 100 / scale <= 20
+                if (now == low) return
+                low = now
+                changed()
+            }
+        }
+        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        lowReceiver = receiver
+    }
     private var thermalListener: Any? = null
     private var saverReceiver: BroadcastReceiver? = null
     private var batteryReceiver: BroadcastReceiver? = null
@@ -71,15 +118,16 @@ object PhoneWatch {
     val steppedDown: Boolean get() = stepped
 
     private fun changed() {
-        val now = hot || saver
+        val now = hot || saver || low
         if (now == stepped) return
         stepped = now
         val why = when {
             hot -> "Your phone is warm, so sharing is lighter until it cools down."
             saver -> "Battery Saver is on, so sharing is lighter."
+            low -> "Your battery is low, so the stream is lighter to last longer."
             else -> ""
         }
-        AppLog.i(TAG, "step down $now (hot $hot, saver $saver)")
+        AppLog.i(TAG, "step down $now (hot $hot, saver $saver, low battery $low, long stream $longStream)")
         onStepDown?.invoke(now, why)
     }
 
@@ -87,12 +135,14 @@ object PhoneWatch {
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val listener = PowerManager.OnThermalStatusChangedListener { status ->
-                hot = status >= PowerManager.THERMAL_STATUS_SEVERE
+                thermal = status
+                hot = hotAt(status)
                 changed()
             }
             power.addThermalStatusListener(context.mainExecutor, listener)
             thermalListener = listener
-            hot = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+            thermal = power.currentThermalStatus
+            hot = hotAt(thermal)
         }
         saver = power.isPowerSaveMode
         val receiver = object : BroadcastReceiver() {
@@ -138,6 +188,10 @@ object PhoneWatch {
         thermalListener = null
         saverReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
         saverReceiver = null
+        lowReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
+        lowReceiver = null
+        low = false
+        thermal = 0
         wifiCallback?.let {
             try {
                 (context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)

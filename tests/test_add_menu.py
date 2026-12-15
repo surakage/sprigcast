@@ -386,7 +386,7 @@ def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
         w._pick_bloom("a")
         session = w.start_guest_link()
         leaf = session.source_id
-        assert col.source(leaf).settings["group"] == "Browser"
+        assert col.source(leaf).settings["group"] == "Web Pages"
         w._pick_bloom("b")
         assert w.add_guest_here() is True and w.add_guest_here() is False
         assert any(i.source == leaf for s in col.scenes for i in s.items if s.id != "a")

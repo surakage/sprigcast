@@ -320,6 +320,7 @@ class MainActivity : FlutterActivity() {
                                 kbps = call.argument<Int>("kbps") ?: 4500,
                                 front = call.argument<Boolean>("front") != false,
                                 mic = mic && call.argument<Boolean>("mic") != false,
+                                longStream = call.argument<Boolean>("longStream") == true,
                             )
                             result.success(mapOf("textureId" to id, "faceOverlay" to PhoneLive.faceOverlay))
                         } catch (e: Exception) {

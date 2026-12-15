@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../guest/guest_call.dart';
 import 'scanner_error.dart';
+import 'form.dart';
 import 'theme.dart';
 
 class GuestScreen extends StatefulWidget {
@@ -124,15 +125,14 @@ class _GuestScreenState extends State<GuestScreen> {
       ),
       body: SafeArea(
         child: LayoutBuilder(
-          builder: (context, box) {
-            // sideways or a tablet: the column keeps a readable width, centred
-            final side = box.maxWidth > 640 ? (box.maxWidth - 640) / 2 : 0.0;
-            final base = snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24);
-            return ListView(
-              padding: base.add(EdgeInsets.symmetric(horizontal: side)),
-              children: c == null ? _askLink() : _greenRoom(c),
-            );
-          },
+          builder: (context, box) => ListView(
+            padding: readablePadding(
+              context,
+              snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24),
+              width: box.maxWidth,
+            ),
+            children: c == null ? _askLink() : _greenRoom(c),
+          ),
         ),
       ),
     );

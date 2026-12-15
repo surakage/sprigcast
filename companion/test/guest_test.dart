@@ -36,6 +36,7 @@ class FakeSocket implements WebSocketChannel {
   @override
   final FakeSink sink = FakeSink();
   Uri? url;
+  int opens = 0;
   @override
   Stream get stream => incoming.stream;
   void say(Map<String, dynamic> m) => incoming.add(jsonEncode(m));
@@ -106,14 +107,22 @@ class _Sender implements RTCRtpSender {
   dynamic noSuchMethod(Invocation i) => null;
 }
 
-({GuestCall call, FakeSocket socket, List<FakePeer> peers, FakeStream media}) makeCall({int connectS = 20}) {
+({GuestCall call, FakeSocket socket, List<FakePeer> peers, FakeStream media}) makeCall({
+  int connectS = 20,
+  int retryS = 30,
+  int iceWaitMs = 5000,
+}) {
   final socket = FakeSocket();
   final peers = <FakePeer>[];
   final media = FakeStream();
   final call = GuestCall(
     room,
     connectS: connectS,
-    socket: (u) => socket..url = u,
+    retryS: retryS,
+    iceWaitMs: iceWaitMs,
+    socket: (u) => socket
+      ..url = u
+      ..opens += 1,
     peer: (c) async => peers.last..config = c,
     media: (_) async => media,
   );
@@ -256,6 +265,66 @@ void main() {
     expect(t.call.sameWifi, isTrue);
     expect(t.call.note, guestSameWifi);
     expect(t.call.tipLines, guestSameWifiTips);
+    t.call.dispose();
+  });
+
+  test('user 2026-12-15: a call that was on and drops tries again for 30 s, then says so', () async {
+    final t = makeCall(retryS: 1);
+    await t.call.join('Fern');
+    t.socket.say({'type': 'ready', 'stun': 'stun:x'});
+    await flush();
+    t.peers.last.onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateConnected);
+    expect(t.call.state, GuestState.live);
+
+    // the guest server link closes: trying again, same name
+    await t.socket.incoming.close();
+    await flush();
+    expect(t.call.state, GuestState.connecting);
+    expect(t.call.retrying, isTrue);
+    expect(t.call.note, guestTryingAgain);
+    // after the 1 s wait (clamped to what is left) it opens again and says its name
+    await Future.delayed(const Duration(milliseconds: 1100));
+    expect(t.socket.opens, 2);
+    expect(t.socket.sentJson.where((m) => m['type'] == 'name' && m['name'] == 'Fern'), hasLength(2));
+    // still no link when time is up: the old words
+    await Future.delayed(const Duration(milliseconds: 200));
+    expect(t.call.state, GuestState.ended);
+    expect(t.call.note, contains('Tap Join'));
+    t.call.dispose();
+  });
+
+  test('a live call that loses its link gets a new offer and comes back', () async {
+    final t = makeCall(iceWaitMs: 0);
+    await t.call.join('Fern');
+    t.socket.say({'type': 'ready', 'stun': 'stun:x'});
+    await flush();
+    t.peers.last.onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateConnected);
+    final first = t.peers.last;
+    t.peers.add(FakePeer());
+    first.onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateDisconnected);
+    expect(t.call.note, guestTryingAgain);
+    await Future.delayed(const Duration(milliseconds: 20));
+    expect(first.closed, isTrue);
+    expect(t.socket.sentJson.where((m) => m['type'] == 'offer'), hasLength(2));
+    expect(t.peers.last.config!['iceServers'], [
+      {'urls': 'stun:x'},
+    ]);
+    t.peers.last.onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateConnected);
+    expect(t.call.state, GuestState.live);
+    expect(t.call.retrying, isFalse);
+
+    // a failed link after being on is a blip too, not a blocked network
+    t.peers.add(FakePeer());
+    t.peers[1].onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateFailed);
+    await flush();
+    expect(t.call.state, GuestState.connecting);
+    expect(t.call.tips, isFalse);
+    expect(t.socket.sentJson.where((m) => m['type'] == 'offer'), hasLength(3));
+
+    // Leave stops trying
+    t.call.leave();
+    expect(t.call.state, GuestState.ended);
+    expect(t.call.retrying, isFalse);
     t.call.dispose();
   });
 

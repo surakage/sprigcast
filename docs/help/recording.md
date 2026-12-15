@@ -11,7 +11,7 @@ opens: settings:Recording
 
 Press **Record** in the header. Recording runs beside your stream, or on its own.
 
-Each recording picks its own sound tracks. A **source record** makes a second recording without the sources you pick, such as alerts.
+Each recording picks its own sound tracks. A **leaf record** makes a second recording without the leaves you pick, such as alerts.
 
 If your drive is nearly full, SprigCast tells you before it starts.
 
