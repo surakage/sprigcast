@@ -102,6 +102,73 @@ const tablets = <Phone>[
   ),
   (name: 'split-window', size: Size(507, 900), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
   (name: 'flip-tabletop', size: Size(412, 915), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (
+    name: 'ipad-13-upright',
+    size: Size(1024, 1366),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'ipad-air', size: Size(820, 1180), safe: EdgeInsets.only(top: 24, bottom: 20), platform: TargetPlatform.iOS),
+  (
+    name: 'ipad-air-sideways',
+    size: Size(1180, 820),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-mini-sideways',
+    size: Size(1133, 744),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-split-half',
+    size: Size(678, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-split-third',
+    size: Size(375, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-split-two-thirds',
+    size: Size(981, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-upright-split-big',
+    size: Size(639, 1366),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-upright-split-small',
+    size: Size(384, 1366),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-slide-over',
+    size: Size(320, 980),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-stage-small',
+    size: Size(700, 520),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-stage-wide',
+    size: Size(960, 600),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
 ];
 
 /// The half-open fold of 'flip-tabletop', across the middle.
@@ -276,7 +343,9 @@ void main() {
             await tester.pump(const Duration(milliseconds: 50));
           }
           // Chat has its own pane there (side by side, or below a tabletop fold), not a tab
-          final wide = phone.size.width >= 600 || phone.name == 'flip-tabletop';
+          final tablet = phone.size.shortestSide >= 600;
+          final wide =
+              (phone.size.width >= 600 && (!tablet || phone.size.width >= 720)) || phone.name == 'flip-tabletop';
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree

@@ -333,7 +333,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final media = MediaQuery.of(context);
     final shape = Shape.of(media);
     // the Deck turns the phone sideways and takes the whole width (no Chat pane beside it), unless a hinge splits it
-    final wide = shape.wide && !(tab == 4 && shape.hinge == null);
+    // a tablet's side rail takes 92 points: Chat gets its own pane only when the tab still has room beside it
+    // (iPad 13" Split View big side, 639 wide: rail + one page with a Chat tab)
+    final roomBeside = !shape.form.tablet || media.size.width >= Shape.tabletPanesFrom;
+    final wide = shape.wide && roomBeside && !(tab == 4 && shape.hinge == null);
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
     final shown = [
@@ -496,6 +499,9 @@ class Shape {
 
   static const wideFrom = 600.0;
   static const shortUnder = 520.0;
+
+  /// A tablet's width from which the tab and Chat sit side by side next to the rail.
+  static const tabletPanesFrom = 720.0;
 
   static Shape of(MediaQueryData media) {
     final size = media.size;
