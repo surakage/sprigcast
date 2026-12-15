@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import urllib.error
+from typing import ClassVar
 
 import pytest
 
@@ -274,3 +275,78 @@ def test_end_without_waiting_removes_the_leaf_now_and_tells_the_server_on_a_work
     while not calls and time.monotonic() < deadline:
         time.sleep(0.01)
     assert calls and calls[0][0] == "DELETE"
+
+
+def test_state_says_when_the_guest_is_in_but_the_guest_leaf_is_not():
+    session = guest.Session(**{k: ROOM[k] for k in ("room", "key", "guest_url", "host_url")})
+    path = ("GET", "/v1/rooms/abcdefghijklmnop")
+    body = {"state": "waiting", "guest": "Moss", "here": True, "host": False, "device": "Android, Chrome",
+            "detail": ""}
+    read = guest.state(session, opener=opener_for({path: (body, 200)}))
+    assert read["state"] == "no_leaf" and "Add to This Bloom" in read["words"] and "Moss" in read["words"]
+    assert read["device"] == "Android, Chrome" and read["host"] is False
+    quiet = guest.Quiet(0.0)
+    assert not quiet.seen(read, 999.0)  # someone is waiting: never turned off for being idle
+    for older in ({"state": "waiting", "guest": "Moss", "here": True},  # a Worker too old to say
+                  {"state": "waiting", "here": False, "host": False}):  # nobody here yet: plain waiting
+        assert guest.state(session, opener=opener_for({path: (older, 200)}))["state"] == "waiting"
+    on = guest.state(session, opener=opener_for({path: ({"state": "connected", "here": True, "host": True,
+                                                          "detail": "connected: host/host udp, 3 ms"}, 200)}))
+    assert on["state"] == "connected" and on["detail"] == "connected: host/host udp, 3 ms"
+
+
+class FakeConnection:
+    made: ClassVar[list] = []
+
+    def __init__(self, host, timeout=None):
+        self.host, self.sent, self.closed = host, [], False
+        FakeConnection.made.append(self)
+
+    def request(self, method, path, headers=None):
+        if getattr(self, "drop_next", False):
+            self.drop_next = False
+            raise ConnectionResetError("server closed it")
+        self.sent.append((method, path, dict(headers or {})))
+
+    def getresponse(self):
+        class R:
+            status, will_close = 200, False
+
+            def read(self):
+                return json.dumps({"state": "waiting"}).encode()
+        return R()
+
+    def close(self):
+        self.closed = True
+
+
+def test_status_reads_keep_one_connection_open(monkeypatch):
+    import http.client
+    import urllib.request
+
+    FakeConnection.made = []
+    monkeypatch.setattr(http.client, "HTTPSConnection", FakeConnection)
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
+    monkeypatch.setattr(guest, "_kept", guest._Kept())
+    session = guest.Session(**{k: ROOM[k] for k in ("room", "key", "guest_url", "host_url")})
+    for _ in range(5):
+        assert guest.state(session)["state"] == "waiting"
+    assert len(FakeConnection.made) == 1  # one handshake, not one every POLL_S
+    conn = FakeConnection.made[0]
+    assert [s[:2] for s in conn.sent] == [("GET", "/v1/rooms/abcdefghijklmnop")] * 5
+    assert conn.sent[0][2]["x-host-key"] == "k" * 32
+    conn.drop_next = True  # the server closed it meanwhile: opened again once, the read still answers
+    assert guest.state(session)["state"] == "waiting"
+    assert len(FakeConnection.made) == 2 and conn.closed
+    guest._kept.close()
+    assert FakeConnection.made[1].closed
+
+
+def test_status_reads_go_through_a_set_proxy(monkeypatch):
+    """A kept connection goes direct, so with a proxy set the reads stay on urlopen (which uses it)."""
+    import urllib.request
+
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://proxy:8080"})
+    assert not guest._plain_network()
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"http": "http://proxy:8080"})
+    assert guest._plain_network()

@@ -29,6 +29,12 @@ the guest left) ends itself, so a link the streamer forgot doesn't stay open. A 
 keeps it on. For ten minutes after, `GET /v1/rooms/<room>` answers `404 {"error": "ended", "why": "idle"}` and
 the guest page says the link turned off because nobody joined.
 
+**For SprigCast's log** (2026-12-15): `GET /v1/rooms/<room>` also says `host` (SprigCast's guest leaf has its page
+on the link; a call can't start without it), `device` (the guest's kind of device and browser, e.g. "Android,
+Chrome") and `detail` (from the host page: how the call connected, e.g. "connected: host/srflx udp, 40 ms; pc host 2
+srflx 1; guest host 1 srflx 1", or what each side could offer when it failed). Candidate kinds and protocol only,
+never addresses; both are cut short and stripped to plain letters. SprigCast logs each once, when it changes.
+
 **No TURN relay, on purpose** (it costs money): on a network that blocks direct calls (some work, school and
 phone networks) the call can't connect. After 20 seconds, or as soon as the browser gives up, the guest sees
 "Couldn't connect: this network blocks direct calls." with tips (another network, VPN off, phone hotspot), and

@@ -495,3 +495,35 @@ test("guest page: asks to be let in, keeps the pass for this link, and can ask a
   assert.ok(GUEST_PAGE.includes("sessionStorage") && GUEST_PAGE.includes("pass: pass()"));
   assert.ok(GUEST_PAGE.includes(JSON.stringify(REFUSED_WHY)) && GUEST_PAGE.includes('again("Ask again")'));
 });
+
+test("logs: state says whether SprigCast's page is on the link, the guest's device and how the call went", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeAsking(env);
+  let state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.host, false); // the guest leaf's page hasn't reached the link yet
+  const host = await hostOn(env, room, key);
+  state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.host, true);
+  const guest = await join(env, room, "guest");
+  await say(host.object, guest.server, { type: "name", name: "Moss", device: "Android, Chrome <script>" + "x".repeat(60) });
+  state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.ok(state.device.startsWith("Android, Chrome script"));
+  assert.ok(state.device.length <= 40 && !state.device.includes("<"));
+  await say(host.object, guest.server, { type: "detail", detail: "a guest can't set it" });
+  assert.equal((await (await hostCall(env, room, key, "", "GET")).json()).detail, "");
+  await hostCall(env, room, key, "admit");
+  await say(host.object, host.server, { type: "detail", detail: "connected: host/srflx udp, 40 ms; pc host 2 srflx 1; guest host 1 srflx 1" });
+  state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.detail, "connected: host/srflx udp, 40 ms; pc host 2 srflx 1; guest host 1 srflx 1");
+  await say(host.object, host.server, { type: "detail", detail: "<b>hi</b>\u0000" });
+  assert.equal((await (await hostCall(env, room, key, "", "GET")).json()).detail, "bhi/b");
+  await host.object.ready(); // a new call starts: the last call's detail goes
+  assert.equal((await (await hostCall(env, room, key, "", "GET")).json()).detail, "");
+});
+
+test("logs: both pages count the ways each side offered, by kind only, and the host reports how it went", () => {
+  assert.ok(HOST_PAGE.includes("howItWent(mine, s)"));
+  assert.ok(HOST_PAGE.includes('type: "detail"'));
+  assert.ok(GUEST_PAGE.includes("device: device()"));
+  for (const page of [GUEST_PAGE, HOST_PAGE]) assert.ok(page.includes("count(peer.theirs, data.candidate)"));
+});
