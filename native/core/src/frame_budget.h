@@ -7,7 +7,9 @@
 // Up a step: frames took over UP_SHARE of their time on average over the last second, or frames ran late in it
 // while drawing took at least LATE_SHARE of their time. Frames that run late while drawing takes almost nothing
 // are late for another reason (the system woke the frame thread late: an idle Mac, build 9, eased previews 30 ->
-// 15 -> 10 a second with frames at 0.4 ms), and fewer previews wouldn't help them.
+// 15 -> 10 a second with frames at 0.4 ms), and fewer previews wouldn't help them. Late frames count only after
+// LATE_WINDOWS seconds in a row of them: a burst of a second or two is the whole computer pausing (Maple, Mac build
+// 13: helpers starting 30 s after launch eased previews 30 -> 15 with frames at 5 ms of 16.7), not drawing.
 // Down a step: under DOWN_SHARE for a while. That while doubles (up to MAX_CALM_S) each time a step down had to be
 // taken back within a minute, so a PC on the edge isn't switched back and forth. Off: SPRIGCAST_NO_FRAME_BUDGET=1.
 #pragma once
@@ -27,6 +29,7 @@ class FrameBudget {
     static constexpr double UP_SHARE = 0.85;
     static constexpr double DOWN_SHARE = 0.5;
     static constexpr double LATE_SHARE = 0.25;
+    static constexpr int LATE_WINDOWS = 3;
     static constexpr double WINDOW_S = 1.0;
     static constexpr double CALM_S = 10.0;
     static constexpr double MAX_CALM_S = 320.0;
@@ -61,7 +64,10 @@ class FrameBudget {
         late_ = 0;
         last_avg_ = avg;
         const double share = avg / period_ms;
-        if ((share > UP_SHARE || (late_frames > 0 && share >= LATE_SHARE)) && step_ < STEPS) {
+        const bool late_now = late_frames > 0 && share >= LATE_SHARE;
+        late_windows_ = late_now ? late_windows_ + 1 : 0;
+        if ((share > UP_SHARE || late_windows_ >= LATE_WINDOWS) && step_ < STEPS) {
+            late_windows_ = 0;
             if (now - stepped_down_at_ < BOUNCE_S) calm_s_ = std::min(MAX_CALM_S, calm_s_ * 2);  // went back up soon
             ++step_;
             calm_since_ = -1;
@@ -122,6 +128,7 @@ class FrameBudget {
     int step_ = 0, floor_ = 0;
     double window_start_ = -1, sum_ms_ = 0, last_avg_ = 0;
     uint64_t frames_ = 0, late_ = 0;
+    int late_windows_ = 0;  // seconds in a row with frames late while drawing took LATE_SHARE or more
     double calm_since_ = -1, calm_s_ = CALM_S, stepped_down_at_ = -1e9;
     std::string what_;
 };
