@@ -6368,7 +6368,17 @@ class MainWindow(QMainWindow):
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
             music=bool(st.get("music_mode", False)),
+            split=self._split_channel(config),
         )
+
+    def _split_channel(self, config) -> str | None:
+        """(user 2026-12-15 "would this not be doubling it up") a sound Audio Split holds is heard as its channel
+        says: its own pop-up points there rather than showing a second Monitor pick."""
+        from sprigcast.audio import split
+
+        if not split.split_enabled(self.collection) or not split.split_member(config):
+            return None
+        return split.channel_of(config)
 
     def _sound_source_text(self, config) -> str | None:
         """The inspector's Source card: the apps, device or file a sound comes from (None: nothing to change)."""

@@ -114,14 +114,16 @@ def test_every_mixer_sound_is_in_a_channel_and_a_mixed_channel_shows_what_most_d
     assert game.mode == "both" and game.mixed and "desk" in game.sounds  # desktop sound has no say in it
     split.set_mode(col, "Game", "me")
     assert col.source("desk").settings.get("monitor") is None  # desktop sound already plays on your speakers
-    assert not split.channels(col, ["Game"])[0].mixed
+    assert col.source("g1").settings["monitor"] == "only" and col.source("g3").settings["monitor"] == "only"
+    assert col.source("g2").settings["monitor"] is True  # a device only in the Game type: Audio Split leaves it
 
 
 def test_a_sound_moved_in_goes_where_the_channel_goes():
     col = _col(
-        SourceConfig(id="a", kind="audio_input", name="Mic", settings={"device": "Mic", "group": "Voice",
+        SourceConfig(id="a", kind="audio_input", name="Mic", settings={"device": "Mic", "group": "Voice", "in_split": True,
                                                                          "monitor": "only", "monitor_db": -5.0}),
-        SourceConfig(id="b", kind="audio_input", name="Cam mic", settings={"device": "Cam mic", "group": "Other"}),
+        SourceConfig(id="b", kind="audio_input", name="Cam mic", settings={"device": "Cam mic", "group": "Other",
+                                                                           "in_split": True}),
     )
     split.move_sound(col, "b", "Voice")
     assert col.source("b").settings["monitor"] == "only" and col.source("b").settings["monitor_db"] == -5.0
@@ -233,10 +235,10 @@ def test_a_type_switched_off_in_audio_split_is_not_listed_to_add():
     # User 2026-12-15: only channels with something in them are offered
     assert not split.type_offered(col, "music")
     split.add_app(col, "Music", "Spotify.exe")
-    split.add_type_sound(col, "games")  # follows the game in front: something in it
-    assert split.type_offered(col, "music") and split.type_offered(col, "games")
+    split.add_type_sound(col, "games")  # follows the game in front, but games come with a game capture now
+    assert split.type_offered(col, "music") and not split.type_offered(col, "games")
     split.set_on(col, "Music", False)
-    assert not split.type_offered(col, "music") and split.type_offered(col, "games")
+    assert not split.type_offered(col, "music")
     split.set_on(col, "Music", True)
     assert split.type_offered(col, "music")
 
@@ -247,7 +249,7 @@ def test_a_channel_stays_on_when_only_desktop_sound_is_muted_and_off_goes_away_w
     desktop = SourceConfig(id="desk", kind="audio_output", name="Desktop Audio", settings={"device": "default", "muted": True})
     col = _col(desktop)
     split.add_type_sound(col, "games")
-    assert split.channel_of(desktop) == "Game" and split.is_on(col, "Game") and split.type_offered(col, "games")
+    assert split.channel_of(desktop) == "Game" and split.is_on(col, "Game")
     music = split.add_type_sound(col, "music")
     split.add_app(col, "Music", "Spotify.exe")
     split.set_on(col, "Music", False)
@@ -291,3 +293,34 @@ def test_the_pick_list_comes_in_groups_playing_games_then_open_apps():
     assert [title for title, _rows in groups] == ["Playing Sound Now", "Games", "Other Apps Open"]
     assert [row[0] for row in groups[0][1]] == ["Discord.exe", "Spotify.exe"] and groups[0][1][1][1] == "Music"
     assert [title for title, _rows in split.pick_groups(col, [("Notepad.exe", "open")])] == ["Other Apps Open"]
+
+
+def test_audio_split_is_music_sfx_tts_and_voice_with_only_what_you_put_in():
+    """User 2026-12-15: "music, SFX, TTS and Voice should be the only ones and the options should all be blank",
+    "the audio splitter is for outside audio like applications on the computer"."""
+    mic = SourceConfig(id="mic", kind="audio_input", name="NVIDIA Broadcast", settings={"device": "NVIDIA Broadcast"})
+    wave = SourceConfig(id="wl", kind="audio_input", name="Music", settings={"device": "Music (Elgato Wave:3)",
+                                                                             "group": "Music"})
+    page = SourceConfig(id="pg", kind="browser", name="Alerts", settings={"url": "x", "sound": "mixer"})
+    col = _col(mic, wave, page)
+    shown = split.split_channels(col)
+    assert [c.name for c in shown] == ["Music", "SFX", "TTS", "Voice"]
+    assert all(not c.sounds for c in shown)  # nothing until you add it
+    split.add_app(col, "Music", "Spotify.exe")
+    split.add_device(col, "Voice", "Wave Link Stream")
+    shown = {c.name: c for c in split.split_channels(col)}
+    assert shown["Music"].apps == ["spotify"] and shown["Voice"].devices == ["Wave Link Stream"]
+    assert {split.type_offered(col, k) for k in ("games", "browser")} == {False}
+
+
+def test_one_switch_turns_all_of_audio_split_off_and_back_as_it_was():
+    col = _col()
+    music = split.add_app(col, "Music", "Spotify.exe")
+    sfx = split.add_app(col, "SFX", "Soundpad.exe")
+    sfx.settings = {**sfx.settings, "muted": True}  # off before
+    split.set_split_on(col, False)
+    assert music.settings["muted"] and sfx.settings["muted"] and not split.type_offered(col, "music")
+    assert split.split_off(col)["split_apps"] == []  # desktop sound has Spotify again
+    split.set_split_on(col, True)
+    assert not music.settings["muted"] and sfx.settings["muted"]  # each as it was
+    assert "spotify" in split.split_off(col)["split_apps"] and split.type_offered(col, "music")

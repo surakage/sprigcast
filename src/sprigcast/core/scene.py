@@ -604,6 +604,9 @@ class AudioSettings(BaseModel):
     # Audio Split's channels were emptied once (user 2026-12-15: "start all sounds in the splitter blank ... so
     # that the user can set up what they want"): an Application sound of a type catches only the apps put in it.
     split_blank: bool = False
+    # Audio Split's one switch (user 2026-12-15: "one universal toggle to disable the splitter entirely and enable
+    # it"): off, its apps go back into desktop sound and their own sounds are silent (audio/split.py set_split_on)
+    split_on: bool = True
     web_pages_named: bool = False  # the Browser type was renamed Web Pages once (user 2026-12-15)
     # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
