@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -153,13 +154,20 @@ def day_folder(folder: Path, when: datetime | None = None) -> Path:
     return path
 
 
-def keep_newest(folder: Path, keep: int, types: tuple[str, ...]) -> list[Path]:
+DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def keep_newest(folder: Path, keep: int, types: tuple[str, ...], days_only: bool = False) -> list[Path]:
     """Delete all but the newest `keep` files of these types under folder (0 keeps everything), then any
-    day folders left empty. Returns what was deleted."""
+    day folders left empty. Returns what was deleted. days_only: just what's in its day folders (2026-12-14/...),
+    for a folder you picked yourself, where other videos of yours may be kept too."""
     if keep <= 0 or not Path(folder).is_dir():
         return []
     files = []
     for path in Path(folder).rglob("*"):
+        if days_only and not (len(path.relative_to(folder).parts) > 1 and DAY_FOLDER.fullmatch(
+                path.relative_to(folder).parts[0])):
+            continue
         if path.is_file() and path.suffix.lower() in types:
             try:
                 files.append((path.stat().st_mtime, path))
@@ -173,7 +181,8 @@ def keep_newest(folder: Path, keep: int, types: tuple[str, ...]) -> list[Path]:
             gone.append(path)
         except OSError as exc:  # open in another app: try again next time
             log.info("couldn't tidy %s: %s", path, exc)
-    for sub in sorted((p for p in Path(folder).iterdir() if p.is_dir()), reverse=True):
+    for sub in sorted((p for p in Path(folder).iterdir() if p.is_dir()
+                       and (not days_only or DAY_FOLDER.fullmatch(p.name))), reverse=True):
         try:
             sub.rmdir()  # only works when empty
         except OSError:
