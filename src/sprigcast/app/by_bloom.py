@@ -109,8 +109,9 @@ class FileTile(QFrame):
         words.addWidget(self.detail)
         words.addStretch(1)
         row.addLayout(words, 1)
-        self.change = QPushButton()
-        self.change.setStyleSheet(theme.button_style(12, "5px 12px"))
+        from sprigcast.app.card import browse_look
+
+        self.change = browse_look(QPushButton())  # a file pick: the app's one Browse look
         self.change.setCursor(Qt.CursorShape.PointingHandCursor)
         self.change.setAutoDefault(False)
         self.change.clicked.connect(choose)
@@ -298,8 +299,9 @@ class ByBloom(QFrame):
             path.setStyleSheet(FIELD_STYLE)
             path.setMinimumHeight(34)
             path.setCursorPosition(0)
-            button = QPushButton(tt("Choose…"))
-            button.setStyleSheet(CHIP)
+            from sprigcast.app.card import browse_look
+
+            button = browse_look(QPushButton(tt("Choose…")))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def choose_file() -> None:
@@ -436,8 +438,9 @@ class PictureCard:
             path = dialog.line_edit("Pick an image")
             path.setText(str(settings.get("path", "") or ""))
             path.setCursorPosition(0)
-            button = QPushButton(tt("Choose…"))
-            button.setStyleSheet(CHIP)
+            from sprigcast.app.card import browse_look
+
+            button = browse_look(QPushButton(tt("Choose…")))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def choose() -> None:

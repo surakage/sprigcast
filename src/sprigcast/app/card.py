@@ -59,7 +59,15 @@ def browse_pill(words: str = "Browse…"):
 
     from sprigcast.app import icons
 
-    button = QPushButton(tt(words))
+    return browse_look(QPushButton(tt(words)))
+
+
+def browse_look(button):
+    """Any file or folder pick button (Browse…, Choose…, Change) in browse_pill's look, keeping its words."""
+    from PySide6.QtCore import QSize
+
+    from sprigcast.app import icons
+
     button.setIcon(icons.icon("folder", theme.TEXT_BRIGHT, 16))
     button.setIconSize(QSize(16, 16))
     button.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
