@@ -156,3 +156,47 @@ def test_a_page_loads_again_when_its_leaf_is_shown_again():
     engine._refresh_shown(opened | {"video", "gone"})  # one with no reload, one that isn't there: left alone
     assert engine._sources["chat"].reloads == 1 and engine._sources["alerts"].reloads == 0
     assert engine._eye_opened(shown, shown) == set()
+
+
+def test_web_page_card_sound_is_one_pick_of_three(app):
+    from sprigcast.app.web_page_dialog import WebPageDialog
+
+    d = WebPageDialog("Alerts", {"url": "https://example.com"})
+    assert d.sound_tabs["sprigcast"].isChecked()
+    d.sound_tabs["speakers"].setChecked(True)
+    v = d.values()
+    assert not v["audio_to_mixer"] and not v["mute"]
+    d.sound_tabs["off"].setChecked(True)
+    assert d.values()["mute"]
+    # A page made Silent before keeps where its sound went, for when it's turned back on.
+    d = WebPageDialog("Alerts", {"url": "https://example.com", "mute": True, "audio_to_mixer": True})
+    assert d.sound_tabs["off"].isChecked() and d.values()["audio_to_mixer"]
+
+
+def test_web_page_card_common_sizes_and_zoom(app):
+    from sprigcast.app.web_page_dialog import WebPageDialog
+
+    d = WebPageDialog("Chat", {"url": "https://example.com", "zoom": 1.25})
+    assert d.values()["zoom"] == 1.25
+    at = next(i for i in range(d.size_pick.count()) if d.size_pick.itemData(i) == (400, 700))
+    d.size_pick.setCurrentIndex(at)
+    d.size_pick.activated.emit(at)
+    v = d.values()
+    assert (v["width"], v["height"]) == (400, 700) and d.size_pick.currentIndex() == 0
+    assert WebPageDialog("New", {"url": "https://"}).values()["zoom"] == 1.0
+
+
+def test_a_pasted_link_gets_https():
+    from sprigcast.app.web_page_dialog import link_text
+
+    assert link_text("  streamelements.com/overlay/abc ") == "https://streamelements.com/overlay/abc"
+    assert link_text("http://127.0.0.1:8080/x") == "http://127.0.0.1:8080/x"
+    assert link_text("") == "" and link_text("about:blank") == "about:blank"
+
+
+def test_page_zoom_goes_in_as_css():
+    from sprigcast.sources.browser import page_css
+
+    assert page_css({"css": "body { color: red }"}) == "body { color: red }"
+    assert "zoom: 1.5" in page_css({"css": "", "zoom": 1.5})
+    assert page_css({"zoom": "bad"}) == ""

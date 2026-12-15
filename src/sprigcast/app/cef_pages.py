@@ -96,7 +96,7 @@ def page_spec(settings: dict[str, Any]) -> dict[str, Any]:
                 "scale": float(settings.get("scale", 1.0) or 1.0), "mute": False, "to_mixer": False,
                 "popups_here": True, "scripts": []}
     scripts = [_top_only(browser_host.shim()), browser_host.MEDIA_JS]
-    css = str(settings.get("css", "") or "")
+    css = browser.page_css(settings)
     if css.strip():
         scripts.append(_top_only(browser_host.css_script(css)))
     scripts.append(_top_only(NET_JS))
