@@ -4693,5 +4693,9 @@
  "Mac CPU": "CPU del Mac",
  "Chat Message Only": "Solo mensaje en el chat",
  "On Stage": "En escena",
- "Show the Card": "Mostrar la tarjeta"
+ "Show the Card": "Mostrar la tarjeta",
+ "Set Up First": "Configúralo antes",
+ "Open Audio Split…": "Abrir Audio dividido…",
+ "Recording Devices": "Dispositivos de grabación",
+ "Put apps in a channel in Tools → Audio Split first": "Pon apps en un canal en Herramientas → Audio dividido primero"
 }

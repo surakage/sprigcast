@@ -587,7 +587,8 @@ class AudioSplitWindow(CardDialog):
             menu.addAction(tr("No apps with sound are open")).setEnabled(False)
         devices = self.inputs()
         if devices:
-            sub = menu.addMenu(icons.tile_icon("mic", None, 18), tt("Devices"))
+            menu.heading(tt("Devices"))  # its own group, like the app groups above
+            sub = menu.addMenu(icons.tile_icon("mic", None, 18), tt("Recording Devices"))
             for device in devices:
                 sub.addAction(self.device_name(device)).triggered.connect(
                     lambda _=False, d=device: self.put_device(strip.name, d))
