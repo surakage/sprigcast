@@ -141,6 +141,16 @@ class Strip(QFrame):
         title.setObjectName("stripName")
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 15px; background: transparent;")
         top.addWidget(title, 1)
+        # (user 2026-12-14 "ability to toggle on and off") the whole channel on or off: stream and headphones
+        from sprigcast.app.live_stage import Switch
+
+        self.on = Switch()
+        self.on.setObjectName("stripOn")
+        self.on.setChecked(split.is_on(window.collection, channel.name))
+        self.on.setToolTip(tr("Turn {name} on or off, on the stream and in your headphones", name=channel.name))
+        self.on.setAccessibleName(tr("{name} on", name=channel.name))
+        self.on.toggled.connect(lambda on: self.owner.set_on(self.name, on))
+        top.addWidget(self.on)
         add = QPushButton()
         add.setObjectName("stripAdd")
         add.setIcon(icons.tile_icon("add", "green", 24))
@@ -257,9 +267,15 @@ class Strip(QFrame):
         self.low_delay.blockSignals(True)
         self.low_delay.setChecked(bool(inputs) and all(s.settings.get("monitor_low_delay") for s in inputs))
         self.low_delay.blockSignals(False)
+        self.on.blockSignals(True)
+        self.on.setChecked(split.is_on(self.owner.collection, self.name))
+        self.on.blockSignals(False)
+        moved = set(channel.moved_in)  # × on these: back where they start (a device + added: taken away)
         rows = [(app_name(a), "appsound", a) for a in channel.apps]
-        rows += [(self.owner.device_name(d), "mic", None) for d in channel.devices]
-        rows += [(name, "sound", None) for name in channel.others]  # browser pages, media, plugin sounds
+        rows += [(self.owner.device_name(d), "mic", f"#{sid}" if sid in moved else None)
+                 for d, sid in zip(channel.devices, channel.device_ids)]
+        rows += [(name, "sound", f"#{sid}" if sid in moved else None)  # browser pages, media, plugin sounds
+                 for name, sid in zip(channel.others, channel.other_ids)]
         if self.owner.follows_game(channel.name):
             rows.insert(0, (tr("Game in front"), "gamepad", None))
         for text, icon, app in rows:
@@ -296,7 +312,7 @@ class Strip(QFrame):
             out.setCursor(Qt.CursorShape.PointingHandCursor)
             out.setToolTip(tr("Take {app} out of {name}", app=text, name=self.name))
             out.setAccessibleName(tr("Take {app} out", app=text))
-            out.clicked.connect(lambda _=False, a=app: self.owner.take_out(a))
+            out.clicked.connect(lambda _=False, a=app: self.owner.take_out(a))  # "#id": a device or page
             line.addWidget(out)
         return row
 
@@ -523,11 +539,24 @@ class AudioSplitWindow(CardDialog):
             return
         split.set_mode(self.collection, name, strip.where.value() or "stream")
         split.set_headphones(self.collection, name, float(strip.ears.value()))
+        split.set_on(self.collection, name, strip.on.isChecked())
 
     def take_out(self, app: str) -> None:
-        split.remove_app(self.collection, app)
+        """× on an app (out of every channel: desktop sound has it again), or on "#id", a device, page or plugin's
+        sound (back where it starts; a device + added is taken away)."""
+        if app.startswith("#"):
+            gone = split.send_home(self.collection, app[1:]) is None
+            log.info("audio split: a sound %s", "taken away" if gone else "sent back to its own channel")
+        else:
+            split.remove_app(self.collection, app)
+            log.info("audio split: %s taken out", plain_app(app))
         self.changed()
         self.refill()
+
+    def set_on(self, name: str, on: bool) -> None:
+        if split.set_on(self.collection, name, on):
+            log.info("audio split: %s %s", name, "on" if on else "off")
+            self.changed()
 
     def add_menu(self, strip: Strip, button: QPushButton) -> None:
         """+ on a strip: the apps open now (each says the channel it's in) and the recording devices."""

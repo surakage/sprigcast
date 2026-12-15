@@ -8,6 +8,7 @@ Discord, Games follows the full-screen app in front, and so on.
 Settings:
     preset     "games" | "music" | "sfx" | "tts" | "voice" | "browser" | "custom"
     apps       exe names to catch (case doesn't matter); empty = the preset's usual apps
+    apps_own   apps is the list as Audio Split left it: empty means no apps, not the usual ones
     pids       instead of apps: process ids to catch, each with everything it started. An app that launches a
                program for a moment (StreamBridge's raid clip Edge window, with its own profile) catches just
                that one, not every program with the same name (the streamer's own Edge tabs).
@@ -105,7 +106,7 @@ for _t in SOUND_TYPES:
 def wanted_apps(settings: dict[str, Any]) -> set[str]:
     """The app names this sound catches (plain_app: lower case, no ".exe")."""
     apps = [plain_app(a) for a in settings.get("apps") or [] if str(a).strip()]
-    if apps:
+    if apps or settings.get("apps_own"):  # Audio Split took the last one out: none (Spotify came back with 18 more)
         return set(apps)
     kind = TYPES.get(str(settings.get("preset", "")))
     return {plain_app(a) for a in kind.apps} if kind else set()
@@ -129,7 +130,7 @@ def follows_game(settings: dict[str, Any]) -> bool:
     if "auto_game" in settings:
         return bool(settings["auto_game"])
     kind = TYPES.get(str(settings.get("preset", "")))
-    return bool(kind and kind.auto_game and not settings.get("apps"))
+    return bool(kind and kind.auto_game and not settings.get("apps") and not settings.get("apps_own"))
 
 
 def describe(settings: dict[str, Any]) -> str:
@@ -322,6 +323,65 @@ def tree(processes: list[tuple[int, int, str]], root: int) -> set[int]:
         found.add(pid)
         todo.extend(children.get(pid, ()))
     return found
+
+
+def rest_targets(processes: list[tuple[int, int, str]], playing: set[int], leave_apps: set[str],
+                 leave_pids: set[int], own: int) -> dict[int, str]:
+    """pid -> exe of what desktop sound catches as "everything else" once Audio Split has split apps off: each
+    program playing sound (`playing`: its sound session's process) but SprigCast and what it started, and the apps
+    another sound catches (by name, theirs or a program above them: Chrome's sound comes from a chrome.exe under
+    chrome.exe) or by id (the game in front, an app's own programs). One capture covers a program's tree, so a
+    program under another one kept is left to that one, and one with a split-off app under it is left out rather
+    than heard twice. Windows' process loopback leaves out just one tree, so a
+    plain "all but these" capture can't be had: Spotify put in Music played in Desktop (Game) too.
+    """
+    parent = {pid: up for pid, up, _name in processes}
+    name = {pid: n for pid, _up, n in processes}
+    leave = {plain_app(a) for a in leave_apps}
+    mine = tree(processes, own)
+    gone = set(mine)
+    for pid in leave_pids:
+        gone |= tree(processes, pid)
+
+    def left_out(pid: int) -> bool:
+        seen = set()
+        while pid and pid not in seen:
+            seen.add(pid)
+            if pid in gone or plain_app(name.get(pid, "")) in leave:
+                return True
+            pid = parent.get(pid, 0)
+        return False
+
+    kept = {pid for pid in playing if pid > 0 and pid in name and not left_out(pid)}
+
+    def under_kept(pid: int) -> bool:
+        seen, up = {pid}, parent.get(pid, 0)
+        while up and up not in seen:
+            if up in kept:
+                return True
+            seen.add(up)
+            up = parent.get(up, 0)
+        return False
+
+    split_off = {pid for pid in playing if pid in name and left_out(pid) and pid not in mine}
+    out = {}
+    for pid in sorted(kept):
+        if under_kept(pid):
+            continue
+        if split_off & tree(processes, pid):  # catching it would catch a split-off app again (a launcher's game)
+            continue
+        out[pid] = name[pid]
+    return out
+
+
+def playing_processes() -> set[int] | None:
+    """The processes with a sound session on any output now (Windows' audio sessions: what the volume mixer
+    lists), or None where that can't be asked."""
+    if sys.platform != "win32":
+        return None
+    from sprigcast.audio.default_device import session_pids
+
+    return session_pids()
 
 
 def _other_apps() -> list[str]:
@@ -522,7 +582,8 @@ class AppAudioSource(Source):
 
     def update(self, settings: dict[str, Any]) -> None:
         moved = settings.get("device") != self.settings.get("device")
-        changed = any(settings.get(k) != self.settings.get(k) for k in ("apps", "pids", "preset", "auto_game"))
+        changed = any(settings.get(k) != self.settings.get(k)
+                      for k in ("apps", "apps_own", "pids", "preset", "auto_game"))
         super().update(settings)
         if moved:  # from apps to an output or back, or another output: start again
             self.stop()

@@ -514,6 +514,21 @@ def close_reason(user: bool, app=None) -> str:
     return "SprigCast closed itself (Quit, Clear all my data, or an app's request)"
 
 
+def _split_desktop(collection) -> None:
+    """Desktop sound leaves out what app sounds catch (audio/split.sync_desktop), kept right before each send so a
+    change made anywhere (Audio Split, the Sound card, an undo) splits the sound the same way."""
+    try:
+        from sprigcast.audio import split
+
+        changed = split.sync_desktop(collection)
+    except Exception:  # noqa: BLE001 (never stops a send)
+        log.exception("audio split: desktop sound couldn't be kept in step")
+        return
+    if changed:
+        log.info("audio split: desktop sound now leaves out %s",
+                 ", ".join(split.split_off(collection)["split_apps"]) or "nothing")
+
+
 def _show_sprigcast_to_captures(window) -> None:
     """A screen or window capture's Show SprigCast reaches SprigCast's open windows as soon as it's set (and when
     it's taken off or its capture removed, the Privacy setting is back). Checked on every send to the engine."""
@@ -5029,6 +5044,7 @@ class MainWindow(QMainWindow):
         """The collection to the engine: only the blooms on air when nothing else changed since the last send (a
         switch: the engine skips comparing every source in the switch frame), else a whole copy."""
         _show_sprigcast_to_captures(self)
+        _split_desktop(self.collection)
         dump = self.collection.model_dump()
         last = getattr(self, "_engine_dump", None)
         if last is not None and dump["active_scenes"] != last["active_scenes"]:
@@ -6371,6 +6387,8 @@ class MainWindow(QMainWindow):
         if "device" not in changes and ("apps" in changes or "auto_game" in changes):
             changes["device"] = ""  # picking apps takes the sound from apps again, not an output
         settings = {**config.settings, **changes}
+        if "apps" in changes:
+            settings.pop("apps_own", None)  # picked here: none picked means its usual apps again
         if "apps" in changes and "auto_game" not in config.settings:  # picking apps by hand: just those
             from sprigcast.sources.app_audio import follows_game
 

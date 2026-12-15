@@ -124,3 +124,63 @@ def test_a_sound_moved_in_goes_where_the_channel_goes():
     col.source("b").settings["monitor"] = True
     split.move_sound(col, "b", "Voice")
     assert col.source("b").settings["monitor"] is True
+
+
+def test_taking_the_last_app_out_of_a_channel_leaves_it_empty():
+    """The last app out of Music brought its 18 usual apps back (user 2026-12-14: "delete and add is bugged")."""
+    music = SourceConfig(id="m", kind="app_audio", name="Music", settings={"preset": "music", "apps": ["Spotify.exe"]})
+    col = _col(music)
+    assert wanted_apps(music.settings) == {"spotify"}
+    split.remove_app(col, "Spotify.exe")
+    assert wanted_apps(music.settings) == set() and music.settings["apps_own"] is True
+    assert split.channels(col, ["Music"])[0].apps == []
+
+
+def test_a_device_put_in_a_channel_can_be_taken_out_again():
+    from sprigcast.core.scene import Scene, SceneItem
+
+    mic = SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "Wave XLR"})
+    col = _col(mic)
+    home = split.channel_of(mic)
+    split.add_device(col, "Game", "Wave XLR")
+    assert split.channel_of(mic) == "Game" and "mic" in split.channels(col, ["Game"])[0].moved_in
+    back = split.send_home(col, "mic")
+    assert back is mic and split.channel_of(mic) == home and "group" not in mic.settings
+    card = split.add_device(col, "Game", "Game Capture HD60 X")
+    assert card.settings["split_made"] is True
+    assert split.send_home(col, card.id) is None and all(s.id != card.id for s in col.sources)
+    shown = split.add_device(col, "Game", "Elgato 4K60")  # a bloom shows it: kept, just sent home
+    col.scenes.append(Scene(id="s", name="Live", canvas="horizontal", items=[SceneItem(source=shown.id)]))
+    assert split.send_home(col, shown.id) is shown
+
+
+def test_a_channel_turns_off_and_on_and_new_sounds_follow_it():
+    col = _col()
+    first = split.add_app(col, "Game", "valorant.exe")
+    card = split.add_device(col, "Game", "Game Capture HD60 X")
+    assert split.is_on(col, "Game") and split.is_on(col, "Voice")  # an empty channel is on
+    assert sorted(split.set_on(col, "Game", False)) == sorted([first.id, card.id])
+    assert not split.is_on(col, "Game") and split.set_on(col, "Game", False) == []
+    mic = split.add_device(col, "Game", "Wave XLR")
+    assert mic.settings["muted"] is True  # joined an off channel: off too
+    split.set_on(col, "Game", True)
+    assert split.is_on(col, "Game") and not any(s.settings.get("muted") for s in (first, card, mic))
+
+
+def test_apps_in_channels_are_left_out_of_desktop_sound():
+    """Spotify put in Music also played in Desktop (everything else), so Me or off didn't take it off the stream."""
+    desk = SourceConfig(id="desk", kind="audio_output", name="Desktop", settings={"device": "default"})
+    card = SourceConfig(id="out2", kind="audio_output", name="Speakers", settings={"device": "{0.0.0}.{abc}"})
+    col = _col(desk, card)
+    assert split.sync_desktop(col) == [] and "split_apps" not in desk.settings
+    split.add_app(col, "Music", "Spotify.exe")
+    split.add_app(col, "Voice", "Discord.exe")
+    assert split.sync_desktop(col) == ["desk"] and "split_apps" not in card.settings
+    assert desk.settings["split_apps"] == ["discord", "spotify"] and desk.settings["split_pids"] == []
+    assert split.sync_desktop(col) == []  # nothing new: nothing changed
+    split.set_on(col, "Music", False)
+    split.sync_desktop(col)
+    assert "spotify" in desk.settings["split_apps"]  # off is silent, not back in desktop sound
+    split.remove_app(col, "Spotify.exe")
+    split.remove_app(col, "Discord.exe")
+    assert split.sync_desktop(col) == ["desk"] and "split_apps" not in desk.settings

@@ -684,6 +684,14 @@ def leaves_out_sprigcast(settings: dict[str, Any]) -> bool:
     return str(settings.get("device", DEFAULT)) == DEFAULT and windows_build() >= 19041
 
 
+SPLIT_KEYS = ("split_apps", "split_pids", "split_game")  # written by audio/split.sync_desktop
+
+
+def splits_off(settings: dict[str, Any]) -> bool:
+    """Audio Split put apps in channels: this desktop sound leaves them out (everything else)."""
+    return bool(settings.get("split_apps") or settings.get("split_pids") or settings.get("split_game"))
+
+
 @register("audio_output")
 class DesktopAudioSource(_WasapiSource):
     loopback = True
@@ -692,8 +700,21 @@ class DesktopAudioSource(_WasapiSource):
         super().__init__(source_id, settings)
         self.leaves_out_sprigcast = leaves_out_sprigcast(settings)  # read by audio/native_mixer.py
         self._others = None  # the open "everything but SprigCast" capture (sources/app_audio._ProcessCapture)
+        # Windows with apps split off: the programs playing sound but those, caught one by one (rest_targets)
+        self.rest = self.leaves_out_sprigcast and sys.platform == "win32" and splits_off(settings)
+        self._rest_apps: tuple[int, ...] = ()
+        self._rest_reader = None  # Python's catch of them (an AppAudioSource by pids) when the engine doesn't
+        self._game: tuple[int, str] | None = None  # the game in front, kept while you alt-tab (as App sound does)
+
+    @property
+    def engine_apps(self) -> tuple[int, ...] | None:
+        """The programs the engine reads (sprigcore.APPS) as everything else; None when not split."""
+        return self._rest_apps if self.rest else None
 
     def read_block(self, n: int) -> np.ndarray:
+        if self.rest:
+            reader = self._rest_reader
+            return reader.read_block(n) if reader is not None else np.zeros((n, CHANNELS), dtype=np.float32)
         if self.leaves_out_sprigcast and sys.platform == "win32":
             others = self._others
             return others.ring.read(n) if others is not None else np.zeros((n, CHANNELS), dtype=np.float32)
@@ -701,12 +722,24 @@ class DesktopAudioSource(_WasapiSource):
 
     def needs_new(self, settings: dict[str, Any]) -> bool:
         """To or from the Windows default: a new source opens in the other way of capturing."""
-        return leaves_out_sprigcast(settings) != self.leaves_out_sprigcast
+        if leaves_out_sprigcast(settings) != self.leaves_out_sprigcast:
+            return True
+        return sys.platform == "win32" and self.leaves_out_sprigcast and splits_off(settings) != self.rest
+
+    def update(self, settings: dict[str, Any]) -> None:
+        split_changed = any(settings.get(k) != self.settings.get(k) for k in SPLIT_KEYS)
+        super().update(settings)
+        if split_changed:
+            self._restart.set()  # look again at once (a Mac's helper starts again leaving the new apps out)
 
     def native_capture(self) -> tuple[str, bool | int]:
         """Leaving SprigCast out on Windows: the engine reads everything but SprigCast's own sound itself
         (sprigcore.OTHERS). Python's reader of it took 60-75% of a core on a 4 GB PC whenever a pop-up opened while
         live (Mikedog151, 2026-12-04, report SC-2MHNVN)."""
+        if self.rest:
+            from sprigcast.sprigcore import APPS
+
+            return ("", APPS)  # the engine reads engine_apps, kept by _run_rest
         if self.leaves_out_sprigcast and sys.platform == "win32":
             from sprigcast.sprigcore import OTHERS
 
@@ -718,7 +751,83 @@ class DesktopAudioSource(_WasapiSource):
             return (mac_desktop_sound.engine_device(self), OTHERS)
         return super().native_capture()
 
+    def _rest_scan(self) -> dict[int, str]:
+        """pid -> exe of everything else now: each program with a sound session but SprigCast and the apps split
+        off (and the game in front while a channel follows it)."""
+        import os
+
+        from sprigcast.sources import app_audio
+
+        processes = app_audio.running_processes()
+        playing = app_audio.playing_processes()
+        if playing is None:
+            return {}
+        leave = {int(p) for p in self.settings.get("split_pids") or [] if str(p).lstrip("-").isdigit()}
+        if self.settings.get("split_game"):
+            alive = {pid for pid, _p, _n in processes}
+            front = app_audio.fullscreen_app()
+            if front is not None:
+                self._game = front
+            if self._game is not None and self._game[0] in alive:
+                leave.add(self._game[0])
+            else:
+                self._game = None
+        return app_audio.rest_targets(processes, playing, set(self.settings.get("split_apps") or []), leave,
+                                      os.getpid())
+
+    def _run_rest(self) -> None:
+        """Everything else on Windows: scanned every couple of seconds; the engine reads the programs (APPS), or
+        Python's App sound reader does when the engine hands it back."""
+        from sprigcast.sources import app_audio
+
+        app_audio._com_init()
+        said = None
+        try:
+            while not self._stop.is_set():
+                self._restart.clear()
+                try:
+                    found = self._rest_scan()
+                except Exception as exc:  # noqa: BLE001 (asking Windows must never stop the sound)
+                    log.info("audio %s: everything-else scan failed: %s", self.id, exc)
+                    found = None
+                if found is not None:
+                    self._rest_apps = tuple(sorted(found))
+                    names = sorted({n[:-4] if n.lower().endswith(".exe") else n for n in found.values()},
+                                   key=str.lower)
+                    self.status = ("capturing everything else: " + ", ".join(names)) if names else \
+                        "capturing everything else (nothing playing now)"
+                    if names != said:
+                        log.info("audio %s: everything else is %s (split off: %s)", self.id,
+                                 ", ".join(names) or "nothing", ", ".join(self.settings.get("split_apps") or []))
+                        said = names
+                self._rest_python(not self._engine_has_it)
+                self._restart.wait(app_audio.SCAN_SECONDS)
+        finally:
+            self._rest_python(False)
+
+    def _rest_python(self, on: bool) -> None:
+        """Python catches the programs itself while the engine doesn't (on), with App sound's reader by pids."""
+        reader = self._rest_reader
+        if not on:
+            if reader is not None:
+                self._rest_reader = None
+                reader.stop()
+            return
+        from sprigcast.sources.app_audio import AppAudioSource
+
+        settings = {"pids": list(self._rest_apps), "auto_game": False, "apps_own": True}
+        if reader is None:
+            reader = AppAudioSource(f"{self.id}-rest", settings)
+            reader.engine_captures(False)
+            reader.start()
+            self._rest_reader = reader
+        elif reader.settings.get("pids") != settings["pids"]:
+            reader.update(settings)
+
     def _run(self) -> None:
+        if self.rest:
+            self._run_rest()
+            return
         if not self.leaves_out_sprigcast:
             super()._run()
             return

@@ -109,3 +109,74 @@ def default_endpoint(render: bool) -> tuple[str, str] | None:
     finally:
         for obj in (store, device, enumerator):
             _release(obj)
+
+
+IID_IAudioSessionManager2 = _GUID.of("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
+IID_IAudioSessionControl2 = _GUID.of("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+DEVICE_STATE_ACTIVE = 1
+SESSION_EXPIRED = 2  # AudioSessionState: the program closed its sound
+
+
+def session_pids() -> set[int] | None:
+    """The process of every sound session on every active output (what Windows' volume mixer lists, open or
+    idle), or None if Windows can't be asked. Audio Split's "everything else" desktop sound catches these, less
+    the apps split off (sources/app_audio.rest_targets). The system sounds session (process 0) is left out: no
+    process loopback can catch it."""
+    if sys.platform != "win32" or not _com_ready():
+        return None
+    ole32 = ctypes.oledll.ole32  # type: ignore[attr-defined]
+    enumerator, devices = ctypes.c_void_p(), ctypes.c_void_p()
+    found: set[int] = set()
+    try:
+        ole32.CoCreateInstance(ctypes.byref(CLSID_MMDeviceEnumerator), None, CLSCTX_ALL,
+                               ctypes.byref(IID_IMMDeviceEnumerator), ctypes.byref(enumerator))
+        _method(enumerator, 3, ctypes.c_int, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))(
+            enumerator, E_RENDER, DEVICE_STATE_ACTIVE, ctypes.byref(devices))  # EnumAudioEndpoints
+        count = ctypes.c_uint32()
+        _method(devices, 3, ctypes.POINTER(ctypes.c_uint32))(devices, ctypes.byref(count))
+        for index in range(count.value):
+            found |= _device_sessions(devices, index)
+        return found
+    except OSError as exc:  # Windows audio not running
+        log.debug("sound sessions: %s", exc)
+        return None
+    finally:
+        for obj in (devices, enumerator):
+            _release(obj)
+
+
+def _device_sessions(devices: ctypes.c_void_p, index: int) -> set[int]:
+    device, manager, sessions = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    found: set[int] = set()
+    try:
+        _method(devices, 4, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))(devices, index, ctypes.byref(device))
+        _method(device, 3, ctypes.POINTER(_GUID), ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+            device, ctypes.byref(IID_IAudioSessionManager2), CLSCTX_ALL, None, ctypes.byref(manager))  # Activate
+        _method(manager, 5, ctypes.POINTER(ctypes.c_void_p))(manager, ctypes.byref(sessions))  # GetSessionEnumerator
+        count = ctypes.c_int()
+        _method(sessions, 3, ctypes.POINTER(ctypes.c_int))(sessions, ctypes.byref(count))
+        for i in range(count.value):
+            control, control2 = ctypes.c_void_p(), ctypes.c_void_p()
+            try:
+                _method(sessions, 4, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(sessions, i, ctypes.byref(control))
+                state = ctypes.c_int()
+                _method(control, 3, ctypes.POINTER(ctypes.c_int))(control, ctypes.byref(state))  # GetState
+                if state.value == SESSION_EXPIRED:
+                    continue
+                _method(control, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                    control, ctypes.byref(IID_IAudioSessionControl2), ctypes.byref(control2))  # QueryInterface
+                pid = ctypes.c_uint32()
+                _method(control2, 14, ctypes.POINTER(ctypes.c_uint32))(control2, ctypes.byref(pid))  # GetProcessId
+                if pid.value:
+                    found.add(int(pid.value))
+            except OSError as exc:  # a session closing meanwhile (or a multi-process session: no single pid)
+                log.debug("sound session %d: %s", i, exc)
+            finally:
+                for obj in (control2, control):
+                    _release(obj)
+    except OSError as exc:
+        log.debug("sound sessions of output %d: %s", index, exc)
+    finally:
+        for obj in (sessions, manager, device):
+            _release(obj)
+    return found

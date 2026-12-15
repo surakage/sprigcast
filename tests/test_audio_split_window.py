@@ -159,3 +159,41 @@ def test_an_app_put_in_a_me_channel_stays_in_your_headphones():
         assert line.settings["monitor"] is True and voice.where.value() == "both"
     finally:
         window.deleteLater()
+
+
+def _outs(strip):
+    from PySide6.QtWidgets import QPushButton
+
+    return [b for b in strip.findChildren(QPushButton)  # rows from before a refill are hidden, then deleted
+            if b.accessibleName().startswith("Take ") and not b.parent().isHidden()]
+
+
+def test_a_device_added_to_a_channel_has_an_x_that_takes_it_away():
+    col = _garden()
+    window, calls = _window(col)
+    try:
+        window.put_device("Game", "Game Capture HD60 X")
+        card = next(s for s in col.sources if s.settings.get("device") == "Game Capture HD60 X")
+        game = window.strips["Game"]
+        assert any(b.accessibleName() == "Take Game Capture HD60 X out" for b in _outs(game))
+        window.take_out(f"#{card.id}")
+        assert all(s.id != card.id for s in col.sources) and calls
+    finally:
+        window.deleteLater()
+
+
+def test_each_channel_has_a_switch_that_turns_it_off_and_on():
+    col = _garden()
+    window, calls = _window(col)
+    try:
+        music = window.strips["Music"]
+        assert music.on.isChecked()
+        music.on.setChecked(False)
+        sound = col.source("m")
+        assert sound.settings["muted"] is True and calls
+        window.put_app("Music", "Tidal.exe")  # still off after a refill
+        assert not window.strips["Music"].on.isChecked()
+        window.strips["Music"].on.setChecked(True)
+        assert not col.source("m").settings.get("muted")
+    finally:
+        window.deleteLater()

@@ -1,0 +1,51 @@
+"""Desktop sound with apps split off (Audio Split): everything else, caught program by program on Windows."""
+
+from __future__ import annotations
+
+import sys
+
+from sprigcast.sources import app_audio, audio
+from sprigcast.sources.app_audio import rest_targets
+
+
+def test_everything_else_leaves_out_sprigcast_split_apps_and_their_programs():
+    own = 100
+    processes = [(own, 1, "SprigCast.exe"), (101, own, "QtWebEngineProcess.exe"),
+                 (200, 1, "chrome.exe"), (201, 200, "chrome.exe"),
+                 (300, 1, "Spotify.exe"), (400, 1, "Discord.exe"),
+                 (500, 1, "Steam.exe"), (501, 500, "eldenring.exe"), (600, 1, "vlc.exe")]
+    playing = {101, 201, 300, 400, 501, 600, 0, 999}
+    got = rest_targets(processes, playing, {"Spotify.exe", "discord"}, set(), own)
+    assert got == {201: "chrome.exe", 501: "eldenring.exe", 600: "vlc.exe"}
+    # The game in front split off by id: its launcher isn't caught either, or the game would be heard twice
+    got = rest_targets(processes, playing | {500}, set(), {501}, own)
+    assert 501 not in got and 500 not in got and 300 in got and 101 not in got
+    # Chrome by name: its pages' programs below it go too
+    assert 201 not in rest_targets(processes, playing, {"chrome"}, set(), own)
+
+
+def test_a_program_under_one_already_caught_is_left_to_it():
+    processes = [(10, 1, "game.exe"), (11, 10, "helper.exe")]
+    assert rest_targets(processes, {10, 11}, set(), set(), 5) == {10: "game.exe"}
+
+
+def test_desktop_sound_with_apps_split_off_hands_the_engine_programs(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    import sprigcast.winver as winver
+
+    monkeypatch.setattr(winver, "windows_build", lambda: 22631)
+    plain = {"device": "default"}
+    split = {"device": "default", "split_apps": ["spotify"], "split_pids": [], "split_game": False}
+    source = audio.DesktopAudioSource("desk", split)
+    assert source.rest and source.engine_apps == ()
+    from sprigcast.sprigcore import APPS
+
+    assert source.native_capture() == ("", APPS)
+    assert source.needs_new(plain) and not source.needs_new({**split, "split_apps": ["spotify", "discord"]})
+    assert audio.DesktopAudioSource("d2", plain).engine_apps is None and not audio.DesktopAudioSource("d2", plain).rest
+    monkeypatch.setattr(app_audio, "running_processes", lambda: [(1, 0, "x"), (7, 1, "Spotify.exe"),
+                                                               (8, 1, "vlc.exe")])
+    monkeypatch.setattr(app_audio, "playing_processes", lambda: {7, 8})
+    assert source._rest_scan() == {8: "vlc.exe"}
+    monkeypatch.setattr(app_audio, "playing_processes", lambda: None)  # can't ask Windows: catch nothing new
+    assert source._rest_scan() == {}
