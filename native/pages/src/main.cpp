@@ -436,6 +436,7 @@ class Page : public CefClient,
   void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override {}
 
   void OnAudioStreamError(CefRefPtr<CefBrowser>, const CefString& message) override {
+    if (closing_ || g_quitting) return;  // the page (or the program) is ending: its sound ends with it
     Log(30, "browser source " + id_ + ": its sound stopped: " + message.ToString());
   }
 
