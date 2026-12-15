@@ -120,7 +120,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Recordings folder", "Recording", False), ("File type", "Recording", False), ("Repot as MP4", "Recording", False),
     ("Recording size", "Recording", False), ("Recording bitrate", "Recording", False),
     ("Same as stream", "Recording", False), ("Record when I go live", "General", False),
-    ("Split files", "Recording", False), ("Source record", "Recording", False), ("Recording encoder", "Recording", False),
+    ("Split files", "Recording", False), ("Leaf record", "Recording", False), ("Recording encoder", "Recording", False),
     ("Recording quality", "Recording", False), ("Space", "Recording", False), ("Keep screenshots", "Recording", False),
     ("File names", "Recording", True), ("Audio bitrate (recordings)", "Recording", True),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),

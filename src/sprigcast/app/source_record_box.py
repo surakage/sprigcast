@@ -1,4 +1,4 @@
-"""Settings → Recording: Source record, a second file without the sources you pick."""
+"""Settings → Recording: Leaf record (was Source record), a second file without the leaves you pick."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def summary(names: list[str]) -> str:
 
 class SourceRecordBox(QGroupBox):
     def __init__(self, collection: SceneCollection):
-        super().__init__(tt("Source record"))
+        super().__init__(tt("Leaf record"))
         from sprigcast.app.chat_bot_window import _pill
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.output_page import _hint
@@ -52,7 +52,7 @@ class SourceRecordBox(QGroupBox):
         box.setContentsMargins(12, 0, 12, 4)  # the group box itself keeps room for its title
         box.setSpacing(10)
         # (user 2026-12-15 "a short description on source record") what it is, on the page
-        box.addWidget(_hint(tr("Saves a second file next to the recording without the sources you pick, "
+        box.addWidget(_hint(tr("Saves a second file next to the recording without the leaves you pick, "
                                "e.g. game and camera with no alerts or music. It uses one more encoder.")))
         self.on = Switch()
         self.on.setAccessibleName(tr("Also record a copy without"))
@@ -88,7 +88,7 @@ class SourceRecordBox(QGroupBox):
     def _say(self) -> None:
         names = [name for name, _ids, _sound in self.choices if name in self.left_out]
         self.said.setText(summary(names))
-        self.pick.setText(tr("Pick Sources ({count})", count=len(names)) if names else tr("Pick Sources"))
+        self.pick.setText(tr("Pick Leaves ({count})", count=len(names)) if names else tr("Pick Leaves"))
 
     def _toggled(self, on: bool) -> None:
         self.pick.setEnabled(on)
@@ -131,7 +131,7 @@ class SourcePickDialog(CardDialog):
         tip.setWordWrap(True)
         tip.setStyleSheet(quiet)
         self.body.addWidget(tip)
-        self.find = search_field("Find a source")
+        self.find = search_field("Find a leaf")
         self.find.textChanged.connect(self._filter)
         self.find.setVisible(len(items) > self.SHOW_ROWS)
         self.body.addWidget(self.find)

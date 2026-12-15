@@ -134,7 +134,7 @@ def test_the_box_sums_up_and_the_pop_up_picks():
     col.recording.source_record = True
     col.recording.source_record_hide = ["alerts", "gone"]
     box = SourceRecordBox(col)
-    assert box.said.text() == "Left out: alerts" and box.pick.text() == "Pick Sources (1)"
+    assert box.said.text() == "Left out: alerts" and box.pick.text() == "Pick Leaves (1)"
     pop = box.picker()
     assert pop.find.isVisibleTo(pop) and set(pop.switches) >= {"game", "Mic", "Clip 0"}
     pop.find.setText("clip 1")
