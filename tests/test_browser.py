@@ -23,7 +23,7 @@ def test_without_a_host_it_says_so_and_stays_see_through():
     browser.set_host(None)
     source = BrowserSource("b", {"url": "https://example.com", "width": 640, "height": 360})
     source.start()
-    assert "WebEngine" in source.status
+    assert "page helper" in source.status
     assert source.size == (640, 360)
     frame = source.video_frame()
     assert frame is not None and frame[..., 3].max() == 0

@@ -128,6 +128,21 @@ New-Item -ItemType Directory -Force $captionsDir | Out-Null
 Get-ChildItem (Join-Path $build "captions\out") -File | Where-Object { $_.Extension -in ".exe", ".dll", ".txt" -and $_.Name -notlike "*parakeet*" } |
     Copy-Item -Destination $captionsDir
 
+# 2b2'. Web pages (native/pages, SprigCastPages): CEF on the pinned stable Chromium (native/pages/cef.json), in
+#       engine\pages, where app/cef_pages.py looks. Qt WebEngine is then left out of the download (prune.py).
+#       Only US English page texts are kept (other languages fall back to it), as with Qt WebEngine before.
+$cef = (& $python (Join-Path $root "native\pages\cef_pin.py") url windows64).Split(" ")
+if ($LASTEXITCODE -ne 0 -or $cef.Count -ne 2) { throw "CEF's build index didn't answer" }
+cmake -S (Join-Path $root "native\pages") -B (Join-Path $build "pages") -A x64 "-DCEF_URL=$($cef[0])" "-DCEF_SHA1=$($cef[1])"
+cmake --build (Join-Path $build "pages") --config Release
+if ($LASTEXITCODE -ne 0) { throw "The web page helper didn't build" }
+$pagesDir = Join-Path $engineDir "pages"
+if (Test-Path $pagesDir) { Remove-Item -Recurse -Force $pagesDir }
+Copy-Item -Recurse (Join-Path $build "pages\out") $pagesDir
+Get-ChildItem (Join-Path $pagesDir "locales") -File | Where-Object { $_.Name -ne "en-US.pak" } | Remove-Item -Force
+Get-ChildItem $pagesDir -File | Where-Object { $_.Extension -in ".lib", ".pdb", ".exp", ".ilk" } | Remove-Item -Force
+"{0:N0} MB" -f ((Get-ChildItem -Recurse -File $pagesDir | Measure-Object Length -Sum).Sum / 1MB) | ForEach-Object { "Web page helper (CEF): $_" }
+
 # 2b3. Android Screen's phone sound helper (android/sound, SprigCast's own Java), compiled with the Android SDK the
 #      build machine has (GitHub's Windows runners come with one) into the small jar SprigCast copies to a phone.
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }

@@ -586,6 +586,27 @@ _videos: PageVideos | None = None
 _interceptors: list = []
 
 
+def for_cef() -> PageVideos | None:
+    """The converter's server for pages on CEF (native/pages), made once; None when it's off or can't start.
+    SprigCastPages sends a page's media requests by it the same way as install()'s interceptor (VideoRoute)."""
+    global _videos
+    if os.environ.get("SPRIGCAST_PAGE_VIDEO_OFF"):
+        return None
+    if _videos is None:
+        try:
+            from PySide6.QtCore import QStandardPaths
+
+            cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+            if not cache:
+                return None
+            _videos = PageVideos(Path(cache) / "page-videos")
+            log.info("page videos: MP4s pages can't play are converted (port %d)", _videos.port)
+        except Exception:
+            log.exception("page videos: not started")
+            return None
+    return _videos
+
+
 def install(profile, base: str | None) -> bool:
     """Send the profile's media requests by the server (once per profile). False when it isn't needed (the page
     engine plays H.264) or can't be (no folder, the server didn't start)."""

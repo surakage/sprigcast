@@ -76,6 +76,35 @@ rm -rf "$site/sprigcast/engine/captions"
 mkdir -p "$site/sprigcast/engine/captions"
 cp -R "$build/captions/out/." "$site/sprigcast/engine/captions/"
 rm -f "$site/sprigcast/engine/captions/"*parakeet*
+# 2b2'. Web pages (native/pages, SprigCastPages): CEF on the pinned stable Chromium (native/pages/cef.json), in
+#       sprigcast/engine/pages, where app/cef_pages.py looks; Qt WebEngine is then left out (prune_linux.py,
+#       prune_mac.py). On a Mac it is SprigCastPages.app (CEF's framework and helper apps inside), for this Mac's chip.
+mkdir -p "$site/sprigcast/engine"
+rm -rf "$site/sprigcast/engine/pages"
+if [ "$system" = linux ]; then
+  cef_platform=linux64; [ "$arch" = arm64 ] && cef_platform=linuxarm64
+  read -r cef_url cef_sha1 < <("$python" "$root/native/pages/cef_pin.py" url "$cef_platform")
+  cmake -S "$root/native/pages" -B "$build/pages" -DCMAKE_BUILD_TYPE=Release -DCEF_URL="$cef_url" -DCEF_SHA1="$cef_sha1"
+  cmake --build "$build/pages" --config Release -j 4
+  cp -R "$build/pages/out" "$site/sprigcast/engine/pages"
+  find "$site/sprigcast/engine/pages/locales" -type f ! -name en-US.pak -delete
+  strip --strip-unneeded "$site/sprigcast/engine/pages/libcef.so" "$site/sprigcast/engine/pages/SprigCastPages"
+else
+  cef_arch="$arch"
+  cef_platform=macosarm64; [ "$cef_arch" = x86_64 ] && cef_platform=macosx64
+  read -r cef_url cef_sha1 < <("$python" "$root/native/pages/cef_pin.py" url "$cef_platform")
+  cmake -S "$root/native/pages" -B "$build/pages" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$cef_arch" \
+    -DCEF_URL="$cef_url" -DCEF_SHA1="$cef_sha1"
+  cmake --build "$build/pages" --config Release -j 4
+  mkdir -p "$site/sprigcast/engine/pages"
+  cp -R "$build/pages/out/SprigCastPages.app" "$site/sprigcast/engine/pages/"
+  cp "$build/pages/out/LICENSE.txt" "$site/sprigcast/engine/pages/"
+  # Only US English page texts (other languages fall back to it), as on Windows and Linux
+  find "$site/sprigcast/engine/pages/SprigCastPages.app/Contents/Frameworks/Chromium Embedded Framework.framework/Resources" \
+    -maxdepth 1 -type d -name '*.lproj' ! -name 'en.lproj' ! -name 'en_US.lproj' ! -name 'Base.lproj' -exec rm -rf {} +
+fi
+echo "Web page helper (CEF): $(du -sh "$site/sprigcast/engine/pages" | cut -f1)"
+
 # 2b'. The engine's parts without Direct3D (native/core: player, mixer, sound filters, writers) in sprigcast/engine,
 #      where sprigcore.parts_path() looks: sound, files, recordings and streams run on the engine's threads.
 cmake -S "$root/native/core" -B "$build/core" -DCMAKE_BUILD_TYPE=Release

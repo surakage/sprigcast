@@ -102,7 +102,8 @@ def plays_no_sound(pid: int, name: str) -> bool:
     to its audio service, so only that one (and the page helper) is left out. Leaving out each new renderer
     restarted the desktop sound tap 12 times in 37 min, mostly on entering a garden full of plugins (Maple,
     build 13). Anything whose command line can't be read is left out, as before."""
-    if Path(name).name != "QtWebEngineProcess":
+    base = Path(name).name
+    if base != "QtWebEngineProcess" and not base.startswith("SprigCastPages Helper"):  # Qt WebEngine's, CEF's
         return False
     if pid not in _silent:
         args = program_args(pid)

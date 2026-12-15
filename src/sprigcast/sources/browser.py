@@ -215,7 +215,7 @@ class BrowserSource(Source):
         if self._phone_direct() is not None:
             return  # the engine reads the phone's own stream: no page
         if _host is None:
-            self.status = "Browser sources need Qt WebEngine"
+            self.status = "Web pages need SprigCast's page helper, which isn't installed"
             return
         if not page_url(self.settings):
             # Nothing to show: no Chromium page (each costs tens of MB). The preview draws a placeholder.

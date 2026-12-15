@@ -40,6 +40,12 @@ EXTRA = [
      "Web page sources and web panels. The full list of Chromium's parts and licenses is at "
      "https://source.chromium.org/chromium/chromium/src/+/main:LICENSE and in Qt WebEngine's attributions "
      "(https://doc.qt.io/qt-6/qtwebengine-licensing.html)."),
+    ("CEF, the Chromium Embedded Framework (inside SprigCastPages)", "BSD 3-clause",
+     "Web page leaves and web panels on Windows and Linux are drawn by SprigCastPages, built with CEF's own "
+     "unmodified binary release (Copyright (c) 2008-2026 Marshall A. Greenblatt). CEF's license is LICENSE.txt "
+     "in the pages folder of SprigCast's engine folder; Chromium's own parts and licenses are listed at "
+     "https://source.chromium.org/chromium/chromium/src/+/main:LICENSE . Source: "
+     "https://github.com/chromiumembedded/cef ."),
     ("adb (Android platform-tools)", "Apache 2.0 / Android SDK terms",
      "Not shipped with SprigCast: downloaded from Google on request, for Android Screen, into SprigCast's app "
      "data with Google's NOTICE.txt beside it. It runs as a separate program. Terms: "

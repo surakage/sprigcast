@@ -125,7 +125,7 @@ def test_only_the_qt_sprigcast_uses_stays(tmp_path):
 
 
 def test_the_mac_keeps_the_same_qt_modules_as_windows():
-    assert {"QtCore", "QtWidgets", "QtWebEngineWidgets", "QtWebEngineQuick", "QtSvg"} <= prune_mac.QT_MODULES
+    assert {"QtCore", "QtWidgets", "QtWebEngineWidgets", "QtWebEngineQuick", "QtSvg"} <= prune_mac.QT_MODULES | prune_mac.WEB_MODULES
     assert prune_mac.QML_KEEP["QtWebEngine"] is True
 
 

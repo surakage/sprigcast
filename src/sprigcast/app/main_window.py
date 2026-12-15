@@ -4544,7 +4544,7 @@ class MainWindow(QMainWindow):
 
     def _edit_custom_docks(self) -> None:
         if not custom_docks.web_engine_available():
-            msgbox.warning(self, tr("SprigCast"), tr("Web panels need Qt WebEngine, which isn't installed."))
+            msgbox.warning(self, tr("SprigCast"), tr("Web panels need SprigCast's page helper, which isn't installed."))
             return
         dialog = custom_docks.CustomDocksDialog(custom_docks.load(), self)
         if modal(dialog):
@@ -5122,7 +5122,10 @@ class MainWindow(QMainWindow):
         self._sync_push_key()
         if getattr(self, "_audio_on_air", None) != self.collection.active_scenes:
             self._audio_shown = None  # another bloom on air: Live's Sound card lists its sounds
-            self._refresh_audio_soon()
+        # Every edit: a leaf with sound added or taken out of a bloom brings or takes its strip (Dew, 0.6 test
+        # build 14: a new web page had no strip until Silent was switched; a removed one stayed, meter stuck).
+        # Debounced 100 ms, and _refresh_audio redoes nothing when what it shows is the same.
+        self._refresh_audio_soon()
         self._chat_sources_changed()
         control = getattr(self, "control", None)
         if control is not None:
@@ -6313,15 +6316,16 @@ class MainWindow(QMainWindow):
         ordered = sorted(sounds, key=lambda s: s.name.lower())  # A to Z, like the Sound list on the left
         kinds = {s.id: s.kind for s in ordered}
         tags = {s.id: self._plays_in_tag(s) for s in ordered}
-        shown = (items, kinds, tags, self.collection.audio.ducking, hasattr(self, "sound_strips"),
-                 tuple(GROUP_COLOURS.items()))
-        if shown == getattr(self, "_audio_shown", None):
-            return  # nothing changed (Save in Settings redid every strip, holding SprigCast up ~0.7 s while live)
-        self._audio_shown = shown
         # Live lists the sounds of the blooms on air: one placed only in other blooms, or picked to play in
         # other blooms only, waits for them (user 2026-11-20: Starting Soon's music showed on Ending Soon).
         # "Always show" keeps one listed anyway.
         away = self.collection.sounds_off_here() | self.collection.sounds_off_air()
+        here = self._sounds_here_now()
+        shown = (items, kinds, tags, self.collection.audio.ducking, hasattr(self, "sound_strips"),
+                 tuple(GROUP_COLOURS.items()), frozenset(away), here)
+        if shown == getattr(self, "_audio_shown", None):
+            return  # nothing changed (Save in Settings redid every strip, holding SprigCast up ~0.7 s while live)
+        self._audio_shown = shown
         self._audio_on_air = dict(self.collection.active_scenes)
         listed = [i for i in items if i.id not in away or i.pinned]
         self.live_side.show_sound(listed, len(items) - len(listed))
@@ -6335,6 +6339,16 @@ class MainWindow(QMainWindow):
         """Live's "Mic first" switch: ducking on or off (amounts stay as set in the Ducking window)."""
         self.collection.audio.ducking = on
         self._changed()
+
+    def _sounds_here_now(self):
+        """The sounds in the bloom the Sound card's "Plays in" names (None: no bloom picked), so a leaf taken out
+        of that bloom drops its strip there too."""
+        if not hasattr(self, "sound_strips"):
+            return None
+        bloom_id = getattr(self, "last_bloom_id", None)
+        if not any(s.id == bloom_id for s in self.collection.scenes):
+            return None
+        return frozenset(self.collection.sounds_in(bloom_id))
 
     @property
     def last_bloom_id(self) -> str | None:
