@@ -5276,6 +5276,15 @@ class MainWindow(QMainWindow):
         self._dock_canvas()
         self.chat_panel.shutdown()
         forgetting = getattr(self, "_forgetting", False)  # Clear all my data: save nothing on the way out
+        if not forgetting:
+            from sprigcast.chat import automod
+
+            made = automod._ONE.get("it")  # only when chat was read: Auto Mod's regulars seen since the last save
+            if made is not None:
+                try:
+                    made.save_regulars()
+                except Exception:  # noqa: BLE001
+                    pass
         if forgetting:
             timer = getattr(self, "_save_timer", None)
             if timer is not None:
