@@ -60,14 +60,27 @@ class _BigIcons(QProxyStyle):
         return super().pixelMetric(metric, option, widget)
 
 
+_LINE_ICONS: dict[tuple, QIcon] = {}
+
+
 def line_icon(name: str, size: int = 17) -> QIcon:
-    """A pack line icon for a menu row: muted, and in the picked row's ink while it is picked."""
+    """A pack line icon for a menu row: muted, and in the picked row's ink while it is picked. Drawn once per name,
+    size, theme colours and screen scales, then kept: painted afresh (16 pictures each) on every open, the Sound
+    strip menus froze the window 1.4 and 2.6 s on a 4 GB AMD E2 PC (user's report, build 13, 2026-12-13)."""
+    ratios = icons._screen_ratios()
+    key = (name, size, theme.MUTED, theme.SELECT_TEXT, ratios)
+    made = _LINE_ICONS.get(key)
+    if made is not None:
+        return made
     made = QIcon()
-    for mode, colour in ((QIcon.Mode.Normal, theme.MUTED), (QIcon.Mode.Active, theme.SELECT_TEXT),
-                         (QIcon.Mode.Selected, theme.SELECT_TEXT), (QIcon.Mode.Disabled, theme.MUTED)):
-        for ratio in (1.0, 1.5, 2.0, 3.0):
-            made.addPixmap(icons.pixmap(f"pack:{name}" if name in icon_pack.KIND else name, colour, size, ratio),
-                           mode)
+    drawn = f"pack:{name}" if name in icon_pack.KIND else name
+    for colour, modes in ((theme.MUTED, (QIcon.Mode.Normal, QIcon.Mode.Disabled)),
+                          (theme.SELECT_TEXT, (QIcon.Mode.Active, QIcon.Mode.Selected))):
+        for ratio in ratios:  # only the scales of the screens attached (and 100%), as icons.icon draws
+            picture = icons.pixmap(drawn, colour, size, ratio)  # one picture for both modes of that ink
+            for mode in modes:
+                made.addPixmap(picture, mode)
+    _LINE_ICONS[key] = made
     return made
 
 
