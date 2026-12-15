@@ -132,3 +132,24 @@ def test_music_mode_has_a_switch_and_fades_what_it_turns_off(app):
     pop, _changes = _pop(Sound(id="gtr", name="Guitar", group="Voice", music=True))
     assert pop.music.isChecked() and not pop.mono.isEnabled()
     pop.close()
+
+
+def test_a_sound_is_sent_to_a_leaf_record_from_its_goes_to():
+    """(user 2026-12-15) Leaf Record: a pill per leaf that records on its own, lit when this sound is in its file."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_pop import SoundPop
+
+    QApplication.instance() or QApplication([])
+    sent = []
+    pop = SoundPop(Sound(id="mic", name="Mic", leaf_files=(("card", "Cam Link", False), ("web", "Webcam", True))),
+                   lambda sid, changes: sent.append((sid, changes)), lambda *a: None)
+    try:
+        assert pop.leaf_row.isVisibleTo(pop) and pop.leaf_buttons["web"].isChecked()
+        pop.leaf_buttons["card"].click()
+        assert sent[-1] == ("mic", {"leaf_records": ["card", "web"]})
+        pop.show_sound(Sound(id="mic", name="Mic"))
+        assert not pop.leaf_row.isVisibleTo(pop)
+    finally:
+        pop.deleteLater()

@@ -2137,6 +2137,7 @@ class MainWindow(QMainWindow):
                     stand_by_menu.fill(menu, config, lambda sid=item.source: self._stand_by_changed(sid),
                                        lambda now: popups.ask_text(self, tr("Stand By Card"), tr("Your own line"),
                                                                    now, "Save"))
+                self._add_leaf_record(menu, config)
             # By how often it's used (user, 2026-11-20): the item's own settings first, then Transform and
             # Order, then looks, then the rarer moves, and Remove last.
             if menu.actions():
@@ -6360,7 +6361,15 @@ class MainWindow(QMainWindow):
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
             music=bool(st.get("music_mode", False)),
+            leaf_files=self._leaf_files(config),
         )
+
+    def _leaf_files(self, config) -> tuple:
+        """(leaf id, name, goes in) for each leaf that records on its own: the sound's pills under Goes To."""
+        from sprigcast.app import leaf_record
+
+        return tuple((leaf.id, leaf.name, any(s.id == config.id for s in leaf_record.sounds_in(self.collection, leaf.id)))
+                     for leaf in leaf_record.recorded(self.collection))
 
     def _sound_source_text(self, config) -> str | None:
         """The inspector's Source card: the apps, device or file a sound comes from (None: nothing to change)."""
@@ -8485,6 +8494,39 @@ class MainWindow(QMainWindow):
         # In the log (Dew 2026-12-08: a leaf's show / hide left no trace): which kind of leaf, never its name
         log.info("leaf %s %s by hand (%s, %d twin%s)", item.source, "shown" if visible else "hidden",
                  config.kind if config is not None else "?", len(twins), "" if len(twins) == 1 else "s")
+
+    def _add_leaf_record(self, menu, config) -> None:
+        """(user 2026-12-15) Leaf Record: this leaf records its own file next to the recording, for editing."""
+        from sprigcast.app import leaf_record
+
+        if not leaf_record.can_record(config):
+            return
+        on = leaf_record.is_on(config)
+        toggle = menu.addAction(tt("Leaf Record"))
+        toggle.setCheckable(True)
+        toggle.setChecked(on)
+        recording = getattr(self, "recording", None) is not None
+        if recording:
+            toggle.setEnabled(False)
+            toggle.setToolTip(tr("Stop the recording to change this."))
+        elif not on and not leaf_record.room_for_one_more(self.collection):
+            toggle.setEnabled(False)
+            toggle.setToolTip(tr("{count} leaves record on their own already, the most this PC's encoder takes.",
+                                 count=leaf_record.most()))
+        else:
+            toggle.setToolTip(tr("Records this leaf on its own, next to the recording, for editing. Send a sound to "
+                                 "it from that sound's Goes To."))
+        toggle.toggled.connect(lambda now, sid=config.id: self._set_leaf_record(sid, now))
+
+    def _set_leaf_record(self, source_id: str, on: bool) -> None:
+        from sprigcast.app import leaf_record
+
+        config = self.collection.source(source_id)
+        leaf_record.set_on(config, on)
+        log.info("leaf %s records on its own: %s", source_id, "on" if on else "off")
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
+        self._refresh_audio_soon()  # its pill under every sound's Goes To
 
     def _stand_by_changed(self, source_id: str) -> None:
         """Stand By switched or its card changed: saved (the engine reads the leaf's settings), Inside row tag updated."""
