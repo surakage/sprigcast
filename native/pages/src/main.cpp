@@ -938,6 +938,9 @@ std::string CacheFolder(CefRefPtr<CefCommandLine> line) {
   char base[MAX_PATH * 2];
   DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", base, sizeof base);
   if (n && n < sizeof base) return std::string(base) + "\\Slothbloom\\SprigCast\\pages";
+#elif defined(__APPLE__)
+  if (const char* home = std::getenv("HOME"))
+    return std::string(home) + "/Library/Application Support/Slothbloom/SprigCast/pages";
 #else
   if (const char* home = std::getenv("HOME")) return std::string(home) + "/.cache/Slothbloom/SprigCast/pages";
 #endif
@@ -993,6 +996,9 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
 
 }  // namespace
 
+// The Mac's main (src/main_mac.mm) sets up Cocoa first, then comes here.
+int SprigCastPagesRun(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) { return RunHelper(args, line); }
+
 #if defined(_WIN32)
 int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   CefMainArgs args(instance);
@@ -1000,7 +1006,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   line->InitFromString(::GetCommandLineW());
   return RunHelper(args, line);
 }
-#else
+#elif !defined(__APPLE__)
 int main(int argc, char* argv[]) {
   CefMainArgs args(argc, argv);
   CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();

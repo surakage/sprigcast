@@ -30,7 +30,8 @@ EXE = "SprigCastPages.exe" if sys.platform == "win32" else "SprigCastPages"
 
 def bundled() -> Path | None:
     """SprigCastPages as the download carries it (sprigcast/engine/pages, packaging/build_*)."""
-    path = Path(__file__).resolve().parents[1] / "engine" / "pages" / EXE
+    pages = Path(__file__).resolve().parents[1] / "engine" / "pages"
+    path = pages / "SprigCastPages.app" / "Contents" / "MacOS" / EXE if sys.platform == "darwin" else pages / EXE
     return path if path.is_file() else None
 
 

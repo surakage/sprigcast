@@ -32,6 +32,14 @@ jobs:
           - os: ubuntu-24.04
             platform: linux64
             program: build/pages/out/SprigCastPages
+          - os: macos-latest
+            platform: macosarm64
+            arch: arm64
+            program: build/pages/out/SprigCastPages.app/Contents/MacOS/SprigCastPages
+          - os: macos-15-intel
+            platform: macosx64
+            arch: x86_64
+            program: build/pages/out/SprigCastPages.app/Contents/MacOS/SprigCastPages
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -72,11 +80,17 @@ jobs:
           cmake -S native/pages -B build/pages -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
           cmake --build build/pages
+      - name: Build (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S native/pages -B build/pages -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+            -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
+          cmake --build build/pages -j 4
       - name: Size
         shell: bash
         run: |
           du -sh build/pages/out
-          du -a -BM build/pages/out | sort -n | tail -12
+          du -ak build/pages/out | sort -n | tail -12
       - name: SprigCast side
         shell: bash
         env:

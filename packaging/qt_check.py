@@ -17,7 +17,25 @@ Item { WebEngineView { id: view } WebChannel { id: channel } }
 """
 
 
+def cef_check() -> int | None:
+    """Pages on CEF (SprigCastPages in the build): Qt WebEngine is meant to be gone, so only the program is looked
+    for. None when this build's pages still run on Qt WebEngine."""
+    from sprigcast.app import cef_pages
+
+    path = cef_pages.bundled()
+    if path is None:
+        return None
+    import importlib.util
+
+    left = [m for m in ("PySide6.QtWebEngineCore", "PySide6.QtQuick") if importlib.util.find_spec(m) is not None]
+    print(f"web pages: CEF ({path})" + (f"; Qt parts still here: {left}" if left else ""))
+    return 1 if left else 0
+
+
 def main() -> int:
+    on_cef = cef_check()
+    if on_cef is not None:
+        return on_cef
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
     from PySide6.QtCore import QTimer, QUrl

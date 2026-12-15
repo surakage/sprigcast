@@ -108,9 +108,9 @@ def role(name: str, cmdline: list[str], is_root: bool) -> str:
         return "SprigCast"
     low = name.lower()
     text = " ".join(cmdline).lower()
-    if "qtwebengineprocess" in low:
-        return "page renderers"
-    if "browser_helper" in text:
+    if "qtwebengineprocess" in low or (low.startswith("sprigcastpages") and "--type=" in text):
+        return "page renderers"  # Chromium's own processes (Qt WebEngine's, or CEF's under SprigCastPages)
+    if "browser_helper" in text or low.startswith("sprigcastpages"):
         return "page helper"
     if low.startswith("sprigcastcapture"):
         return "capture helper"
