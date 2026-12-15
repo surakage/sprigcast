@@ -325,6 +325,18 @@ def tree(processes: list[tuple[int, int, str]], root: int) -> set[int]:
     return found
 
 
+# Programs that play other sound again (a mic you listen to, a mix): caught as "everything else" they brought the
+# mic and every app back into desktop sound (user 2026-12-15, with Elgato Wave Link and NVIDIA Broadcast running).
+SOUND_REPLAYERS = ("wavelink", "elgato wave link", "nvidia broadcast", "nvbroadcast", "voicemeeter", "voicemod",
+                   "steelseriessonar", "audiorelay", "vb-audio", "equalizerapo", "fxsound")
+
+
+def replays_sound(exe: str) -> bool:
+    """A sound router or effects app (SOUND_REPLAYERS): what it plays is other sound again, never its own."""
+    plain = plain_app(exe)
+    return any(plain.startswith(r) for r in SOUND_REPLAYERS)
+
+
 def rest_targets(processes: list[tuple[int, int, str]], playing: set[int], leave_apps: set[str],
                  leave_pids: set[int], own: int) -> dict[int, str]:
     """pid -> exe of what desktop sound catches as "everything else" once Audio Split has split apps off: each
@@ -337,7 +349,7 @@ def rest_targets(processes: list[tuple[int, int, str]], playing: set[int], leave
     """
     parent = {pid: up for pid, up, _name in processes}
     name = {pid: n for pid, _up, n in processes}
-    leave = {plain_app(a) for a in leave_apps}
+    leave = {plain_app(a) for a in leave_apps} | {plain_app(n) for n in name.values() if replays_sound(n)}
     mine = tree(processes, own)
     gone = set(mine)
     for pid in leave_pids:
@@ -435,6 +447,51 @@ def running_apps() -> list[str]:
                                                                       "applicationframehost.exe"}:
             names[name.lower()] = name
     return sorted(names.values(), key=str.lower)
+
+
+# Where game launchers keep their games: a program run from under one of these is a game (user 2026-12-15: "pick up
+# games played from steam, and other applications that utilizes sound on the pc easier").
+GAME_FOLDERS = ("\\steamapps\\common\\", "\\epic games\\", "\\gog galaxy\\games\\", "\\gog games\\",
+                "\\xboxgames\\", "\\windowsapps\\microsoft.", "\\riot games\\", "\\ea games\\",
+                "\\ubisoft game launcher\\games\\", "\\battle.net\\", "\\itch\\apps\\")
+GAME_HELPERS = ("steam", "steamwebhelper", "epicgameslauncher", "galaxyclient", "riotclientservices", "eadesktop",
+                "upc", "battle.net", "itch")  # the launchers themselves: apps, not games
+
+
+def is_game_path(path: str) -> bool:
+    low = "\\" + str(path).replace("/", "\\").lower()
+    if plain_app(low.rsplit("\\", 1)[-1]) in GAME_HELPERS:
+        return False
+    return any(folder in low for folder in GAME_FOLDERS)
+
+
+def apps_to_pick() -> list[tuple[str, str]]:
+    """(exe, "playing" | "game" | "open") for Audio Split's +: what plays sound now first, then games (run from a
+    launcher's games folder: Steam, Epic, GOG, Xbox, Riot, EA, Ubisoft, Battle.net, itch), then other open apps.
+    A game playing sound is a game. Off Windows: the open apps."""
+    if sys.platform != "win32":
+        return [(name, "open") for name in running_apps()]
+    from sprigcast.sources.win32_enum import process_path
+
+    processes = running_processes()
+    playing = playing_processes() or set()
+    windowed = {plain_app(n) for n in running_apps()}
+    skip = {"explorer", "textinputhost", "applicationframehost", "sprigcast", "python", "pythonw", "audiodg",
+            "svchost", "system", "shellexperiencehost", "searchhost", "startmenuexperiencehost"}
+    out: dict[str, tuple[str, str]] = {}
+    for pid, _parent, name in processes:
+        plain = plain_app(name)
+        if plain in skip or replays_sound(name) or pid == os.getpid():
+            continue
+        plays, shown = pid in playing, plain in windowed
+        if not plays and not shown:
+            continue
+        group = "game" if is_game_path(process_path(pid)) else ("playing" if plays else "open")
+        rank = {"playing": 0, "game": 1, "open": 2}
+        had = out.get(plain)
+        if had is None or rank[group] < rank[had[1]]:
+            out[plain] = (name, group)
+    return sorted(out.values(), key=lambda v: ({"playing": 0, "game": 1, "open": 2}[v[1]], v[0].lower()))
 
 
 def fullscreen_app() -> tuple[int, str] | None:

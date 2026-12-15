@@ -186,9 +186,11 @@ def suggested_channel(app: str) -> str:
     return "Game"
 
 
-def pick_list(collection: SceneCollection, running: list[str]) -> list[tuple[str, str, str]]:
+def pick_list(collection: SceneCollection, running: list) -> list[tuple[str, str, str]]:
     """The "pick your apps" list: (app as shown, channel it is in now or "", channel suggested), A to Z.
-    `running` is sources/app_audio.running_apps() (asked by the window, off the UI thread if it likes)."""
+    `running` is sources/app_audio.running_apps() (asked by the window, off the UI thread if it likes), or
+    (app, group) pairs from apps_to_pick: then grouped as those come (pick_groups)."""
+    running = [r[0] if isinstance(r, tuple) else r for r in running]
     caught = {}
     for source in collection.sources:
         if source.kind == "app_audio" and not source.settings.get("device"):
@@ -200,6 +202,19 @@ def pick_list(collection: SceneCollection, running: list[str]) -> list[tuple[str
         if plain in {"sprigcast", "python", "pythonw"}:
             continue
         out.append((app, caught.get(plain, ""), suggested_channel(app)))
+    return out
+
+
+def pick_groups(collection: SceneCollection, picks: list[tuple[str, str]]) -> list[tuple[str, list]]:
+    """Audio Split's + list in groups, each A to Z: ("Playing Sound Now", ...), ("Games", ...), ("Other Apps
+    Open", ...), from app_audio.apps_to_pick(); empty groups left out. Each entry as pick_list gives it."""
+    group_of = {plain_app(app): group for app, group in picks}
+    rows = pick_list(collection, picks)
+    out = []
+    for key, title in (("playing", "Playing Sound Now"), ("game", "Games"), ("open", "Other Apps Open")):
+        mine = [row for row in rows if group_of.get(plain_app(row[0]), "open") == key]
+        if mine:
+            out.append((title, mine))
     return out
 
 
@@ -299,7 +314,15 @@ def type_offered(collection: SceneCollection, key: str) -> bool:
     2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not show up
     in the list"). A type with no channel of its own is always listed."""
     channel = CHANNEL_OF_PRESET.get(key)
-    return channel is None or is_on(collection, channel)
+    return channel is None or (is_on(collection, channel) and holds_apps(collection, channel))
+
+
+def holds_apps(collection: SceneCollection, channel: str) -> bool:
+    """Whether apps were put in a channel (or it follows the game in front): only those are offered in Sound → +
+    → Application Audio, not every type (user 2026-12-15: "only the ones that have things added will show up as
+    an option to add so that it only shows what is needed and not just a long list")."""
+    return any(s.kind == "app_audio" and not s.settings.get("device") and not s.settings.get("capture_of")
+               and (wanted_apps(s.settings) or follows_game(s.settings)) for s in _members(collection, channel))
 
 
 def usual_left(collection: SceneCollection, key: str, but: str | None = None) -> list[str]:
@@ -315,21 +338,18 @@ def usual_left(collection: SceneCollection, key: str, but: str | None = None) ->
 
 
 def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
-    """Sound → + → an Application sound of a type: it plays that type's channel as Audio Split has it (user
-    2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"). So its usual apps
-    but the ones Audio Split put in another channel (Spotify moved to Game stays in Game, not in both), at the
-    channel's Stream / Me / Both and on or off. Returns the new sound; call type_sound first."""
+    """Sound → + → an Application sound of a type: it is that type's Audio Split channel, and starts empty (user
+    2026-12-15: "start all sounds in the splitter blank ... so that the user can set up what they want"). It plays
+    only the apps put in the channel, at the channel's Stream / Me / Both and on or off. Games still follow the
+    full-screen game in front. Returns the new sound; call type_sound first."""
     from sprigcast.sources.app_audio import TYPES
 
     kind = TYPES[key]
     channel = CHANNEL_OF_PRESET.get(key)
-    usual = list(kind.apps)
-    keep = usual_left(collection, key)
-    settings = {"preset": key, "apps": [], "volume_db": 0.0, "muted": False}
+    settings = {"preset": key, "apps": [], "apps_own": True, "auto_game": bool(kind.auto_game), "volume_db": 0.0,
+                "muted": False}
     if channel is not None:
         settings["group"] = channel
-    if len(keep) < len(usual):  # some of its usual apps are in other channels: the rest, as a list of its own
-        settings.update(apps=keep, apps_own=True, auto_game=bool(kind.auto_game))
     sound = SourceConfig(id=collection.new_id(f"sound-{key}"), kind="app_audio", name=kind.name, settings=settings)
     collection.sources.append(sound)
     _join(collection, channel_of(sound), sound)
@@ -518,7 +538,7 @@ def capture_channel(capture: SourceConfig) -> str | None:
     return "Game" if capture.kind == "camera" and is_capture_card(name) else None
 
 
-__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "add_type_sound", "auto_group", "capture_channel",
+__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "add_type_sound", "auto_group", "holds_apps", "capture_channel",
            "channel_of", "channels", "has_sound", "is_on", "mode_of", "move_sound", "pick_list", "remove_app",
            "send_home", "set_headphones", "set_mode", "set_on", "split_off", "suggested_channel", "sync_desktop",
            "type_sound"]
