@@ -6,7 +6,7 @@ download: Qt WebEngine's Chromium 140 stops YouTube at one minute on the PC (22 
 drives either one; this module is the Python half: where the program is, how it is started, and what each page
 is to be (page_spec), worked out here so the program itself holds no SprigCast rules.
 
-For now it is only used when SPRIGCAST_PAGES_HELPER names the program (the build checks and Dew's PC trial).
+Used whenever the download carries it (Windows and Linux; the Mac next) or SPRIGCAST_PAGES_HELPER names it.
 """
 
 from __future__ import annotations
@@ -22,13 +22,26 @@ log = logging.getLogger(__name__)
 
 HELPER_ENV = "SPRIGCAST_PAGES_HELPER"
 MOST_FPS = 60  # CEF's own top rate for pages drawn off screen
+PANEL_FPS = 30  # a web panel (chat, activity feed) is read, not streamed
+
+
+EXE = "SprigCastPages.exe" if sys.platform == "win32" else "SprigCastPages"
+
+
+def bundled() -> Path | None:
+    """SprigCastPages as the download carries it (sprigcast/engine/pages, packaging/build_*)."""
+    path = Path(__file__).resolve().parents[1] / "engine" / "pages" / EXE
+    return path if path.is_file() else None
 
 
 def helper_path() -> Path | None:
-    """SprigCastPages when it is there to use, else None (pages stay on Qt WebEngine)."""
+    """SprigCastPages when it is there to use, else None (pages on Qt WebEngine, where a build still has it).
+    SPRIGCAST_PAGES_HELPER names another copy (the checks), or "qt" to stay on Qt WebEngine."""
     named = os.environ.get(HELPER_ENV, "").strip()
-    if not named:
+    if named.lower() == "qt":
         return None
+    if not named:
+        return bundled()
     path = Path(named)
     if path.is_file():
         return path
@@ -76,6 +89,11 @@ def page_spec(settings: dict[str, Any]) -> dict[str, Any]:
     from sprigcast.app.page_requests import NET_JS
     from sprigcast.sources import browser
 
+    if settings.get("panel"):  # a web panel (app/custom_docks.py): a plain browser page, its sound on the desktop
+        return {"url": browser.page_url(settings), "width": max(1, int(settings.get("width", 400))),
+                "height": max(1, int(settings.get("height", 600))), "fps": PANEL_FPS,
+                "scale": float(settings.get("scale", 1.0) or 1.0), "mute": False, "to_mixer": False,
+                "popups_here": True, "scripts": []}
     scripts = [_top_only(browser_host.shim()), browser_host.MEDIA_JS]
     css = str(settings.get("css", "") or "")
     if css.strip():

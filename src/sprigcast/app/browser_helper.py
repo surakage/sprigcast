@@ -185,6 +185,8 @@ class RemoteHost:
         self.command = command or helper_command()
         self._asks = 0
         self._answers: dict[int, tuple[threading.Event, list]] = {}  # eval ask number -> (answered, [ok, payload])
+        self._cursors: dict[str, int] = {}  # source id -> Chromium's cursor type over it (cef_view)
+        self._interacting: dict[str, Any] = {}  # source id -> its Interact window (CEF pages)
         self.state_of = None  # callable: what pages see in window.sprigcast (set by the window)
         self._state: dict[str, Any] = {}
         self._wanted: dict[str, dict] = {}  # source id -> settings of each open page
@@ -255,6 +257,15 @@ class RemoteHost:
             self._reader.start()
             if self._state:
                 self._send({"op": "state", "state": self._state})
+            if self.cef is not None:
+                from sprigcast.app import page_video
+
+                videos = page_video.for_cef()  # MP4 clips this Chromium can't play, converted (as on Qt)
+                if videos is not None:
+                    self._send({"op": "videos", "port": videos.port, "secret": videos.secret})
+                from sprigcast.app import guest
+
+                self._send({"op": "local_ips", "urls": [guest.SERVER]})  # as browser_host.guest_calls_on_home_wifi
             return True
 
     def _send(self, message: dict) -> None:
@@ -378,6 +389,8 @@ class RemoteHost:
                     self._notes.pop(source_id, None)
         elif kind == "console":  # SprigCastPages: what a page said in its console, for SprigCast to word
             self._console(source_id, str(header.get("text", "")), int(header.get("level", logging.INFO)))
+        elif kind == "cursor":
+            self._cursors[source_id] = int(header.get("type", 0))
         elif kind == "result":
             with self._lock:
                 waiting = self._answers.get(int(header.get("ask", 0)))
@@ -527,6 +540,7 @@ class RemoteHost:
             self._sounds.pop(source_id, None)
             self._notes.pop(source_id, None)
             self._asked.pop(source_id, None)
+            self._cursors.pop(source_id, None)
             slot = self._frames.pop(source_id, None)
         if slot is not None:
             slot.close()
@@ -586,12 +600,33 @@ class RemoteHost:
     def reload(self, source_id: str) -> None:
         self._send({"op": "reload", "id": source_id})
 
+    def input(self, source_id: str, event: dict[str, Any]) -> None:
+        """A click, key or scroll for a CEF page from a window showing it (app/cef_view.py)."""
+        if self.cef is not None and source_id in self._wanted:
+            self._send({"op": "input", "id": source_id, **event})
+
+    def cursor_of(self, source_id: str) -> int:
+        return self._cursors.get(source_id, 0)
+
     def interact(self, source_id: str, settings: dict[str, Any], title: str, parent=None):
-        """The page on screen to click in. It's the helper's window, so Windows is told it may come forward."""
+        """The page on screen to click in. It's the helper's window, so Windows is told it may come forward.
+        A CEF page is shown in SprigCast's own window instead (app/cef_view.py), the same page the stream shows."""
         if source_id not in self._wanted:
             self.open(source_id, settings)
         elif not self._ensure():
             return None
+        if self.cef is not None:
+            from sprigcast.app.cef_view import CefInteractWindow
+
+            window = self._interacting.get(source_id)
+            if window is None:
+                window = self._interacting[source_id] = CefInteractWindow(self, source_id, title, parent)
+                spec = self._open_message(source_id, settings)["page"]
+                window.size_to(spec["width"], spec["height"])
+            window.show()
+            window.raise_()
+            window.activateWindow()
+            return window
         if sys.platform == "win32" and self.proc is not None:
             try:
                 import ctypes

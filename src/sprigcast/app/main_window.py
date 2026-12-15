@@ -4542,7 +4542,7 @@ class MainWindow(QMainWindow):
 
     def _edit_custom_docks(self) -> None:
         if not custom_docks.web_engine_available():
-            msgbox.warning(self, tr("SprigCast"), tr("Web panels need Qt WebEngine, which isn't installed."))
+            msgbox.warning(self, tr("SprigCast"), tr("Web panels need SprigCast's page helper, which isn't installed."))
             return
         dialog = custom_docks.CustomDocksDialog(custom_docks.load(), self)
         if modal(dialog):

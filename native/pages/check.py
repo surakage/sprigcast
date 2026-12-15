@@ -33,10 +33,12 @@ from sprigcast.app.browser_helper import RemoteHost
 OUT = Path(os.environ.get("SPRIGCAST_CHECK_OUT", "pages-check"))
 TONE_PAGE = """data:text/html,<html><body style="margin:0;background:%23ff0000">
 <div style="position:absolute;left:100px;top:100px;width:200px;height:200px;background:%230000ff"></div>
+<input id="typed" style="position:absolute;left:400px;top:20px;width:100px">
 <script>
 const ctx = new AudioContext(); const o = ctx.createOscillator(); const g = ctx.createGain();
 g.gain.value = 0.3; o.frequency.value = 440; o.connect(g); g.connect(ctx.destination); o.start();
 window.toneState = () => ctx.state;
+window.clicks = 0; document.addEventListener("mousedown", () => window.clicks++);
 </script></body></html>"""
 WATCH = r"""(() => {
   const v = document.querySelector('video');
@@ -140,6 +142,25 @@ def basic(host: RemoteHost) -> list[str]:
     ok, same = host.eval("check-1", "typeof window.toneState")
     if not ok or same != "function":
         wrong.append("Silent reloaded the page (it shouldn't)")
+    # Interact and web panels: a click and typing reach the page
+    host.input("check-1", {"type": "focus", "on": True})
+    host.input("check-1", {"type": "down", "x": 200, "y": 200, "button": 0, "clicks": 1, "mods": 0})
+    host.input("check-1", {"type": "up", "x": 200, "y": 200, "button": 0, "clicks": 1, "mods": 0})
+    host.input("check-1", {"type": "down", "x": 450, "y": 30, "button": 0, "clicks": 1, "mods": 0})
+    host.input("check-1", {"type": "up", "x": 450, "y": 30, "button": 0, "clicks": 1, "mods": 0})
+    for ch in "hi":
+        host.input("check-1", {"type": "key", "kind": "down", "code": ord(ch.upper()), "native": 0, "mods": 0})
+        host.input("check-1", {"type": "key", "kind": "char", "char": ord(ch), "code": ord(ch.upper()), "native": 0,
+                               "mods": 0})
+        host.input("check-1", {"type": "key", "kind": "up", "code": ord(ch.upper()), "native": 0, "mods": 0})
+    time.sleep(0.5)
+    ok, clicks = host.eval("check-1", "window.clicks")
+    _, typed = host.eval("check-1", "document.getElementById('typed').value")
+    say(f"clicks {clicks}, typed {typed!r}")
+    if clicks != 2:
+        wrong.append(f"clicks didn't reach the page ({clicks})")
+    if typed != "hi":
+        wrong.append(f"typing didn't reach the page ({typed!r})")
     host.pause("check-1", True)
     time.sleep(1)
     host.pause("check-1", False)

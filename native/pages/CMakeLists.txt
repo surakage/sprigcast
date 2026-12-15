@@ -34,6 +34,7 @@ add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
 set(CEF_TARGET SprigCastPages)
 set(CEF_TARGET_OUT_DIR ${CMAKE_BINARY_DIR}/out)
 set(SOURCES src/main.cpp)
+file(COPY "${CEF_ROOT}/LICENSE.txt" DESTINATION "${CEF_TARGET_OUT_DIR}")  # CEF's licence goes with it
 
 if(OS_WINDOWS)
     ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")

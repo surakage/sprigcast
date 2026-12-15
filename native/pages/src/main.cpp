@@ -15,6 +15,7 @@
 // (app/cef_pages.page_spec) and sends it in "page" with each open, so this program holds no SprigCast rules of its
 // own beyond drawing, sound and keeping a page alive.
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -45,6 +46,8 @@
 #include "include/cef_command_line.h"
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_parser.h"
+#include "include/cef_request_context.h"
+#include "include/cef_resource_request_handler.h"
 #include "include/cef_version.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
@@ -260,11 +263,89 @@ std::string PageState(const std::string& id, bool visible) {
   return CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
 }
 
+// ---- Page videos (app/page_video.py): MP4s this Chromium can't play go by SprigCast's converter ----------------
+
+std::mutex g_videos_lock;
+std::string g_videos_base;  // "http://127.0.0.1:<port>/<secret>/v?u=", empty while SprigCast has no converter
+int g_videos_port = 0;
+
+std::string Lower(std::string text) {
+  for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return text;
+}
+
+bool EndsWith(const std::string& text, const char* end) {
+  size_t n = std::strlen(end);
+  return text.size() >= n && text.compare(text.size() - n, n, end) == 0;
+}
+
+std::string Escape(const std::string& text) {  // as Python's urllib.parse.quote(url, safe="")
+  static const char* hex = "0123456789ABCDEF";
+  std::string out;
+  for (unsigned char c : text) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += static_cast<char>(c);
+    } else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 15];
+    }
+  }
+  return out;
+}
+
+bool LooksMp4File(const std::string& url) {
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) return false;
+  std::string path = CefURIDecode(CefString(&parts.path), true, UU_SPACES).ToString();
+#if defined(_WIN32)
+  if (path.size() > 2 && path[0] == '/' && path[2] == ':') path = path.substr(1);
+#endif
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) return false;
+  unsigned char head[12] = {0};
+  size_t got = std::fread(head, 1, sizeof head, f);
+  std::fclose(f);
+  if (got < 8) return false;
+  std::string box(reinterpret_cast<char*>(head) + 4, 4);
+  return box == "ftyp" || box == "moov" || box == "mdat" || box == "free" || box == "wide" || box == "skip";
+}
+
+// The same choice as page_video.wanted(): MP4s by name anywhere, anything on this computer's own servers (overlay
+// apps keep clips under names without a file type), never the converter itself.
+std::string VideoRoute(const std::string& url) {
+  std::string base;
+  int port;
+  {
+    std::lock_guard<std::mutex> lock(g_videos_lock);
+    base = g_videos_base;
+    port = g_videos_port;
+  }
+  if (base.empty()) return std::string();
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) return std::string();
+  std::string scheme = Lower(CefString(&parts.scheme).ToString());
+  std::string host = Lower(CefString(&parts.host).ToString());
+  std::string path = Lower(CefURIDecode(CefString(&parts.path), true, UU_SPACES).ToString());
+  int url_port = std::atoi(CefString(&parts.port).ToString().c_str());
+  if (scheme != "http" && scheme != "https" && scheme != "file") return std::string();
+  bool local = host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1";
+  if (local && url_port == port) return std::string();
+  bool mp4 = EndsWith(path, ".mp4") || EndsWith(path, ".m4v") || EndsWith(path, ".mov") || EndsWith(path, ".m4a");
+  if (scheme == "file") return mp4 && LooksMp4File(url) ? base + Escape(url) : std::string();
+  if (mp4) return base + Escape(url);
+  for (const char* plays : {".webm", ".mp3", ".ogg", ".oga", ".opus", ".wav", ".flac", ".m3u8", ".mpd", ".ts", ".aac"})
+    if (EndsWith(path, plays)) return std::string();
+  return local ? base + Escape(url) : std::string();
+}
+
 // ---- What a page is to be (cef_pages.page_spec) ---------------------------------------------------------------
 
 struct Spec {
   std::string url;
   int width = 800, height = 600, fps = 30;
+  double scale = 1.0;  // a panel on a 150% screen is drawn at 1.5x its size, sharp
+  bool popups_here = false;  // a web panel opens a page's new windows (sign-ins) in place, never a hidden window
   bool mute = false, to_mixer = true;
   std::vector<std::string> scripts;  // run in each new document before its own, in order
 
@@ -276,6 +357,9 @@ struct Spec {
     if (d->GetType("height") == VTYPE_INT) s.height = std::max(1, d->GetInt("height"));
     if (d->GetType("fps") == VTYPE_INT) s.fps = std::clamp(d->GetInt("fps"), 1, kMostFps);
     if (d->GetType("mute") == VTYPE_BOOL) s.mute = d->GetBool("mute");
+    if (d->GetType("scale") == VTYPE_DOUBLE) s.scale = std::clamp(d->GetDouble("scale"), 0.5, 4.0);
+    if (d->GetType("scale") == VTYPE_INT) s.scale = std::clamp(static_cast<double>(d->GetInt("scale")), 0.5, 4.0);
+    if (d->GetType("popups_here") == VTYPE_BOOL) s.popups_here = d->GetBool("popups_here");
     if (d->GetType("to_mixer") == VTYPE_BOOL) s.to_mixer = d->GetBool("to_mixer");
     if (d->GetType("scripts") == VTYPE_LIST) {
       CefRefPtr<CefListValue> list = d->GetList("scripts");
@@ -303,6 +387,7 @@ class Page : public CefClient,
              public CefLifeSpanHandler,
              public CefLoadHandler,
              public CefRequestHandler,
+             public CefResourceRequestHandler,
              public CefJSDialogHandler,
              public CefPermissionHandler,
              public CefDevToolsMessageObserver {
@@ -324,7 +409,8 @@ class Page : public CefClient,
     spec_ = spec;
     if (!browser_) return;  // made in a moment with the new spec (OnAfterCreated)
     auto host = browser_->GetHost();
-    if (spec.width != old.width || spec.height != old.height) host->WasResized();
+    if (spec.scale != old.scale) host->NotifyScreenInfoChanged();
+    if (spec.width != old.width || spec.height != old.height || spec.scale != old.scale) host->WasResized();
     if (spec.fps != old.fps) host->SetWindowlessFrameRate(spec.fps);
     Mute();
   }
@@ -360,6 +446,40 @@ class Page : public CefClient,
     if (message) evals_[message] = ask;
   }
 
+  // A click, key or scroll from a window showing this page (Interact, a web panel): x, y in the page's own units.
+  void Input(CefRefPtr<CefDictionaryValue> m) {
+    if (!browser_) return;
+    auto host = browser_->GetHost();
+    auto num = [&](const char* key) {
+      return m->GetType(key) == VTYPE_INT ? m->GetInt(key) : m->GetType(key) == VTYPE_DOUBLE ? static_cast<int>(m->GetDouble(key)) : 0;
+    };
+    std::string type = m->GetString("type").ToString();
+    CefMouseEvent mouse;
+    mouse.x = num("x");
+    mouse.y = num("y");
+    mouse.modifiers = static_cast<uint32_t>(num("mods"));
+    if (type == "move" || type == "leave") {
+      host->SendMouseMoveEvent(mouse, type == "leave");
+    } else if (type == "down" || type == "up") {
+      int b = num("button");
+      host->SendMouseClickEvent(mouse, b == 2 ? MBT_RIGHT : b == 1 ? MBT_MIDDLE : MBT_LEFT, type == "up",
+                                std::max(1, num("clicks")));
+    } else if (type == "wheel") {
+      host->SendMouseWheelEvent(mouse, num("dx"), num("dy"));
+    } else if (type == "focus") {
+      host->SetFocus(m->GetType("on") == VTYPE_BOOL && m->GetBool("on"));
+    } else if (type == "key") {
+      CefKeyEvent key;
+      std::string kind = m->GetString("kind").ToString();
+      key.type = kind == "up" ? KEYEVENT_KEYUP : kind == "char" ? KEYEVENT_CHAR : KEYEVENT_RAWKEYDOWN;
+      key.modifiers = static_cast<uint32_t>(num("mods"));
+      key.windows_key_code = num("code");
+      key.native_key_code = num("native");
+      key.character = key.unmodified_character = static_cast<char16_t>(num("char"));
+      host->SendKeyEvent(key);
+    }
+  }
+
   void Close(bool remake = false) {
     remake_ = remake;
     closing_ = true;
@@ -385,7 +505,7 @@ class Page : public CefClient,
   void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override { rect = CefRect(0, 0, spec_.width, spec_.height); }
 
   bool GetScreenInfo(CefRefPtr<CefBrowser>, CefScreenInfo& info) override {
-    info.device_scale_factor = 1.0f;
+    info.device_scale_factor = static_cast<float>(spec_.scale);
     info.rect = info.available_rect = CefRect(0, 0, spec_.width, spec_.height);
     return true;
   }
@@ -461,11 +581,21 @@ class Page : public CefClient,
     return true;
   }
 
+  bool OnCursorChange(CefRefPtr<CefBrowser>, CefCursorHandle, cef_cursor_type_t type, const CefCursorInfo&) override {
+    if (type != cursor_) {
+      cursor_ = type;
+      Emit("{\"kind\":\"cursor\",\"id\":" + Quote(id_) + ",\"type\":" + std::to_string(static_cast<int>(type)) + "}");
+    }
+    return true;
+  }
+
   // CefLifeSpanHandler
-  bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
+  bool OnBeforePopup(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>, int, const CefString& url, const CefString&,
                      cef_window_open_disposition_t, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
                      CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
-    return true;  // no new windows from a page leaf
+    // No new windows from a page leaf; a web panel goes to the new page itself (a sign-in it asked for)
+    if (spec_.popups_here && !url.empty()) browser->GetMainFrame()->LoadURL(url);
+    return true;
   }
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
@@ -541,6 +671,23 @@ class Page : public CefClient,
     Later(2.0, [](Page* page) {
       if (page->browser_) page->browser_->Reload();
     });
+  }
+
+  CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+                                                                 CefRefPtr<CefRequest>, bool is_navigation, bool,
+                                                                 const CefString&, bool&) override {
+    if (is_navigation) return nullptr;
+    std::lock_guard<std::mutex> lock(g_videos_lock);
+    return g_videos_base.empty() ? nullptr : this;
+  }
+
+  // CefResourceRequestHandler (on Chromium's network thread): a lookup, nothing that waits but a file's first bytes
+  ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
+                                   CefRefPtr<CefCallback>) override {
+    if (request->GetResourceType() != RT_MEDIA) return RV_CONTINUE;
+    std::string target = VideoRoute(request->GetURL().ToString());
+    if (!target.empty()) request->SetURL(target);
+    return RV_CONTINUE;
   }
 
   // CefJSDialogHandler: no alert/confirm/prompt boxes from a page nobody is looking at
@@ -637,6 +784,7 @@ class Page : public CefClient,
   CefRefPtr<CefRegistration> observer_;
   FrameBlock* block_ = nullptr;
   bool block_failed_ = false;
+  cef_cursor_type_t cursor_ = CT_POINTER;
   bool showing_ = false;  // pictures are kept once the page's own address starts loading
   bool paused_ = false;
   std::atomic<bool> closing_{false};
@@ -711,6 +859,25 @@ void Handle(std::string line) {
   } else if (op == "state") {
     g_state = message->GetType("state") == VTYPE_DICTIONARY ? message->GetDictionary("state")->Copy(false) : nullptr;
     for (auto& [_, each] : g_pages) each->PushState();
+  } else if (op == "input") {
+    if (page) page->Input(message);
+  } else if (op == "local_ips") {
+    // Pages at these addresses see this computer's home-network address in calls (the Guest link's host page,
+    // so a guest on the same Wi-Fi connects straight across it); every other page keeps it hidden.
+    CefRefPtr<CefListValue> urls = message->GetType("urls") == VTYPE_LIST ? message->GetList("urls")->Copy()
+                                                                         : CefListValue::Create();
+    CefRefPtr<CefValue> value = CefValue::Create();
+    value->SetList(urls);
+    CefString error;
+    if (!CefRequestContext::GetGlobalContext()->SetPreference("webrtc.local_ips_allowed_urls", value, error))
+      Log(20, "guest link: its page can't share this PC's home address (" + error.ToString() + ")");
+  } else if (op == "videos") {
+    std::lock_guard<std::mutex> lock(g_videos_lock);
+    g_videos_port = message->GetType("port") == VTYPE_INT ? message->GetInt("port") : 0;
+    std::string secret = message->GetString("secret").ToString();
+    g_videos_base = g_videos_port && !secret.empty()
+                        ? "http://127.0.0.1:" + std::to_string(g_videos_port) + "/" + secret + "/v?u="
+                        : std::string();
   } else if (op == "eval") {
     int ask = message->GetType("ask") == VTYPE_INT ? message->GetInt("ask") : 0;
     if (page) {

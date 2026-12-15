@@ -74,8 +74,27 @@ def preset_url(preset: str, channel: str) -> str:
     return PRESETS[preset][1].format(channel=channel.strip().lower()) if channel.strip() else ""
 
 
+def _cef_host():
+    """SprigCastPages' host when pages run on CEF (app/cef_pages.py): web panels are pages there too."""
+    from sprigcast.sources import browser
+
+    host = browser._host
+    return host if getattr(host, "cef", None) is not None else None
+
+
+def _on_cef() -> bool:
+    from sprigcast.app import cef_pages
+
+    return cef_pages.helper_path() is not None
+
+
+_panels_made = 0
+
+
 def import_web_engine() -> bool:
     """Qt WebEngine imported now (it wants to be before the QApplication when there are web panels)."""
+    if _on_cef():
+        return True  # web panels are drawn by SprigCastPages: no Qt WebEngine to load
     try:
         from PySide6 import QtWebEngineWidgets  # noqa: F401
     except ImportError:
@@ -88,6 +107,8 @@ def web_engine_available() -> bool:
     Panels → Web panels on the PC while live (2026-11-18); it's imported when a web panel is first made."""
     import importlib.util
 
+    if _on_cef():
+        return True
     try:
         return importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None
     except (ImportError, ValueError):
@@ -184,11 +205,15 @@ class WebDockBody(QWidget):
     def ensure_loaded(self) -> None:
         if self.view is not None:
             return
+        host = _cef_host()
+        if host is not None:
+            self._load_on_cef(host)
+            return
         try:
             from PySide6.QtWebEngineCore import QWebEnginePage
             from PySide6.QtWebEngineWidgets import QWebEngineView
         except ImportError:
-            self.placeholder.setText(tr("Web docks need Qt WebEngine, which isn't installed."))
+            self.placeholder.setText(tr("Web panels need SprigCast's page helper, which isn't installed."))
             return
         if own_window():
             from PySide6.QtGui import QWindow
@@ -260,13 +285,49 @@ class WebDockBody(QWidget):
         if self.view is not None and self._host is not None and getattr(self, "_settled", False):
             self.view.setGeometry(0, 0, max(1, self._host.width()), max(1, self._host.height()))
 
+    # On CEF (SprigCastPages): the panel's page is a page there, shown by a CefView -------------------------
+
+    def _load_on_cef(self, host) -> None:
+        from sprigcast.app.cef_view import CefView
+
+        global _panels_made
+        _panels_made += 1
+        self._cef = host
+        self._cef_id = f"panel-{_panels_made}"
+        self._cef_size = (max(1, self.width()), max(1, self.height()), self.devicePixelRatioF())
+        self.view = CefView(host, self._cef_id, follow=True, on_resize=self._cef_resized, parent=self)
+        self._layout.removeWidget(self.placeholder)
+        self.placeholder.hide()
+        self._layout.addWidget(self.view)
+        self.destroyed.connect(lambda *_a, host=host, page=self._cef_id: host.close(page))
+        if self.url and self.url != "about:blank":
+            self._cef_open()
+
+    def _cef_settings(self) -> dict:
+        w, h, scale = self._cef_size
+        return {"url": self.url, "width": w, "height": h, "scale": scale, "panel": True}
+
+    def _cef_open(self) -> None:
+        self._cef.open(self._cef_id, self._cef_settings())
+
+    def _cef_resized(self, w: int, h: int, scale: float) -> None:
+        if (w, h, scale) == self._cef_size:
+            return
+        self._cef_size = (w, h, scale)
+        if self.url and self.url != "about:blank":
+            self._cef_open()
+
     def set_url(self, url: str) -> None:
         self.url = url
-        if self.view is not None:
+        if getattr(self, "_cef", None) is not None:
+            self._cef_open()
+        elif self.view is not None:
             self.view.setUrl(QUrl(url))
 
     def reload(self) -> None:
-        if self.view is not None:
+        if getattr(self, "_cef", None) is not None:
+            self._cef.reload(self._cef_id)
+        elif self.view is not None:
             self.view.reload()
 
 

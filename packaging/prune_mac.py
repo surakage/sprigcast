@@ -35,7 +35,8 @@ def windows_list(name: str):
                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name)
 
 
-QT_MODULES: set[str] = windows_list("QT_MODULES")
+# The Mac's web pages still run on Qt WebEngine (SprigCastPages comes to the Mac next): its modules stay.
+QT_MODULES: set[str] = windows_list("QT_MODULES") | windows_list("WEB_MODULES")
 QML_KEEP: dict[str, bool] = windows_list("QML_KEEP")
 QT_PLUGINS: set[str] = windows_list("QT_PLUGINS")
 

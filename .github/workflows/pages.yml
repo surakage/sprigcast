@@ -13,9 +13,11 @@ on:
   push:
     branches: [main]
     paths: ["native/pages/**", ".github/workflows/pages.yml", "src/sprigcast/app/cef_pages.py",
+            "src/sprigcast/app/cef_view.py", "src/sprigcast/app/custom_docks.py", "src/sprigcast/app/page_video.py",
             "src/sprigcast/app/browser_helper.py", "tests/test_cef_pages.py"]
   pull_request:
     paths: ["native/pages/**", ".github/workflows/pages.yml", "src/sprigcast/app/cef_pages.py",
+            "src/sprigcast/app/cef_view.py", "src/sprigcast/app/custom_docks.py", "src/sprigcast/app/page_video.py",
             "src/sprigcast/app/browser_helper.py", "tests/test_cef_pages.py"]
 
 jobs:
@@ -34,30 +36,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Newest stable CEF
+      - name: CEF build (the pinned one, native/pages/cef.json, or the one asked for)
         id: cef
         shell: bash
         env:
           WANTED: ${{ inputs.cef_version }}
         run: |
-          python3 - "${{ matrix.platform }}" <<'EOF'
-          import json, os, sys, urllib.request
-          platform = sys.argv[1]
-          index = json.load(urllib.request.urlopen("https://cef-builds.spotifycdn.com/index.json", timeout=60))
-          wanted = os.environ.get("WANTED", "").strip()
-          for build in index[platform]["versions"]:
-              if (wanted and build["cef_version"] == wanted) or (not wanted and build.get("channel") == "stable"):
-                  minimal = next(f for f in build["files"] if f["type"] == "minimal")
-                  break
-          else:
-              sys.exit(f"no CEF build {wanted or 'stable'} for {platform}")
-          print(f"CEF {build['cef_version']} (Chromium {build['chromium_version']})")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"url=https://cef-builds.spotifycdn.com/{minimal['name']}\n")
-              out.write(f"sha1={minimal['sha1']}\n")
-              out.write(f"version={build['cef_version']}\n")
-              out.write(f"chromium={build['chromium_version']}\n")
+          if [ -n "$WANTED" ]; then
+            python3 - "$WANTED" <<'EOF'
+          import json, sys
+          path = "native/pages/cef.json"
+          pin = json.load(open(path)); pin["version"] = sys.argv[1]; json.dump(pin, open(path, "w"), indent=2)
           EOF
+          fi
+          read -r url sha1 < <(python3 native/pages/cef_pin.py url "${{ matrix.platform }}")
+          version=$(python3 -c "import json; print(json.load(open('native/pages/cef.json'))['version'])")
+          echo "CEF $version"
+          { echo "url=$url"; echo "sha1=$sha1"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
       - name: Linux parts
         if: runner.os == 'Linux'
         run: |
@@ -84,9 +79,12 @@ jobs:
           du -a -BM build/pages/out | sort -n | tail -12
       - name: SprigCast side
         shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
           uv sync --frozen
-          uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser_helper.py -rs
+          uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser_helper.py \
+            tests/test_page_sound_toggles.py tests/test_browser.py -rs
       - name: Pictures, sound and toggles
         shell: bash
         env:

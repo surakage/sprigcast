@@ -133,3 +133,100 @@ def test_start_host_needs_no_qt_webengine_when_the_cef_program_is_there(helper_n
     finally:
         host.shutdown()
         browser.set_host(None)
+
+
+def test_a_web_panel_is_a_plain_page_with_its_sound_on_the_desktop():
+    spec = cef_pages.page_spec({"url": "https://dashboard.test/feed", "width": 380, "height": 700, "scale": 1.5,
+                                "panel": True})
+    assert spec["scripts"] == [] and spec["to_mixer"] is False and spec["popups_here"] is True
+    assert spec["scale"] == 1.5 and spec["fps"] == cef_pages.PANEL_FPS
+
+
+def test_the_bundled_program_is_used_unless_told_qt(monkeypatch, tmp_path):
+    monkeypatch.delenv(cef_pages.HELPER_ENV, raising=False)
+    monkeypatch.setattr(cef_pages, "bundled", lambda: tmp_path / "SprigCastPages.exe")
+    assert cef_pages.helper_path() == tmp_path / "SprigCastPages.exe"
+    monkeypatch.setenv(cef_pages.HELPER_ENV, "qt")
+    assert cef_pages.helper_path() is None
+
+
+def test_clicks_keys_and_cursors_go_by_the_pipe(helper_named):
+    host = RemoteHost()
+    host._wanted["browser-1"] = {}
+    sent = []
+    host._send = sent.append
+    host.input("browser-1", {"type": "down", "x": 3, "y": 4, "button": 0, "clicks": 1, "mods": 0})
+    host.input("browser-9", {"type": "down", "x": 3, "y": 4})  # not open: nothing
+    assert sent == [{"op": "input", "id": "browser-1", "type": "down", "x": 3, "y": 4, "button": 0, "clicks": 1,
+                     "mods": 0}]
+    host._on_message({"kind": "cursor", "id": "browser-1", "type": 2}, b"")
+    assert host.cursor_of("browser-1") == 2 and host.cursor_of("browser-9") == 0
+
+
+def test_keys_are_told_to_chromium_as_windows_key_codes():
+    from PySide6.QtCore import Qt
+
+    from sprigcast.app import cef_view
+
+    assert cef_view.virtual_key(Qt.Key.Key_A) == ord("A")
+    assert cef_view.virtual_key(Qt.Key.Key_5) == ord("5")
+    assert cef_view.virtual_key(Qt.Key.Key_F5) == 0x74
+    assert cef_view.virtual_key(Qt.Key.Key_Backspace) == 0x08
+    assert cef_view.virtual_key(Qt.Key.Key_Return) == 0x0D
+    assert cef_view.modifiers(Qt.KeyboardModifier.ShiftModifier) == cef_view.SHIFT
+
+
+def test_interact_on_cef_opens_the_same_page_in_sprigcasts_window(helper_named):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.cef_view import CefInteractWindow
+
+    QApplication.instance() or QApplication([])
+
+    host = RemoteHost()
+    host._ensure = lambda: True
+    sent = []
+    host._send = sent.append
+    window = host.interact("browser-1", {"url": "https://a.test", "width": 640, "height": 360}, "Alerts")
+    try:
+        assert isinstance(window, CefInteractWindow)
+        assert window.view.size().width() == 640 and window.view.size().height() == 360
+        assert host.interact("browser-1", {"url": "https://a.test"}, "Alerts") is window  # one per page
+        assert not any(m.get("op") == "interact" for m in sent)  # no window in the helper
+    finally:
+        window.close()
+
+
+def test_a_web_panel_on_cef_opens_its_page_in_the_program_and_closes_it_with_the_panel(helper_named):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import custom_docks
+    from sprigcast.app.cef_view import CefView
+    from sprigcast.sources import browser
+
+    app = QApplication.instance() or QApplication([])
+    host = RemoteHost()
+    calls = []
+    host.open = lambda page, settings: calls.append(("open", page, settings))
+    host.close = lambda page: calls.append(("close", page))
+    browser.set_host(host)
+    try:
+        assert custom_docks.web_engine_available()
+        body = custom_docks.WebDockBody("https://feed.test")
+        body.resize(300, 500)
+        body.ensure_loaded()
+        assert isinstance(body.view, CefView)
+        opened = [c for c in calls if c[0] == "open"]
+        assert opened and opened[-1][2]["panel"] is True and opened[-1][2]["url"] == "https://feed.test"
+        body.set_url("https://other.test")
+        assert calls[-1][2]["url"] == "https://other.test"
+        page = opened[-1][1]
+        body.deleteLater()
+        del body
+        from PySide6.QtCore import QCoreApplication, QEvent
+
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        assert ("close", page) in calls
+    finally:
+        browser.set_host(None)
