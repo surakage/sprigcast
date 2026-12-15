@@ -124,7 +124,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Recording quality", "Recording", False), ("Space", "Recording", False), ("Keep screenshots", "Recording", False),
     ("File names", "Recording", True), ("Audio bitrate (recordings)", "Recording", True),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
-    ("Replay buffer", "Recording/Clips", False),
+    ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
     ("Sound devices", "Audio/Devices", False), ("Mic", "Audio/Devices", False), ("Desktop sound", "Audio/Devices", False),
     ("Tracks", "Audio/Tracks", False), ("Advanced audio", "Audio/Sounds", False), ("Ducking", "Audio/Sounds", False),
     ("Volume", "Audio/Sounds", False), ("Balance", "Audio/Sounds", False),

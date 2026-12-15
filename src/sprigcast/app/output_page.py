@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QLabel,
+    QLineEdit,
     QSizePolicy,
     QSpinBox,
     QTabWidget,
@@ -56,6 +57,7 @@ def _combo(choices: dict[str, str], value: str) -> QComboBox:
 
 
 CLIP_LENGTHS = (15, 30, 45, 60)
+CLIP_CUSTOM = (5, 600)  # Custom: your own seconds, up to 10 minutes (user 2026-12-14: past the 60 s cap)
 
 
 def _hint(text: str) -> QLabel:
@@ -1009,7 +1011,9 @@ class RecordingTabs(QWidget):
             collection.recording.split_minutes, collection.recording.split_gb = self.split.currentData()
             collection.recording.sound_only = self.sound_only.value() or "off"
             collection.recording.mic_files = self.mic_files.isChecked()
-        collection.recording.replay_seconds = self.clip_length.checkedId()
+        picked = self.clip_length.checkedId()
+        collection.recording.replay_seconds = self.clip_seconds.value() if picked == 0 else picked
+        collection.recording.clips_folder = self.clips_folder.text().strip()
         collection.recording.clip_shapes = self.clip_shapes.checkedButton().property("shape")
         collection.recording.clips_on_start = self.clips_on_start.isChecked()
         collection.recording.clips_idle_minutes = int(self.clips_idle.currentData())
@@ -1028,11 +1032,29 @@ class RecordingTabs(QWidget):
         outer = QVBoxLayout(group)
         cells = HeadedCells()
         outer.addWidget(cells)
-        current = min(CLIP_LENGTHS, key=lambda n: abs(n - collection.recording.replay_seconds))
-        lengths = Segmented([(n, f"{n} s") for n in CLIP_LENGTHS], current)
+        seconds_now = collection.recording.replay_seconds
+        current = seconds_now if seconds_now in CLIP_LENGTHS else 0  # 0: Custom, your own seconds
+        lengths = Segmented([*((n, f"{n} s") for n in CLIP_LENGTHS), (0, "Custom")], current)
         self.clip_length = lengths.group
         for seconds, button in lengths.buttons.items():
             self.clip_length.setId(button, seconds)
+        self.clip_seconds = QSpinBox()
+        self.clip_seconds.setRange(*CLIP_CUSTOM)
+        self.clip_seconds.setSuffix(" s")
+        self.clip_seconds.setValue(max(CLIP_CUSTOM[0], min(CLIP_CUSTOM[1], seconds_now)) if current == 0 else 90)
+        self.clip_seconds.setToolTip(tr("Your own clip length, 5 to 600 seconds (10 minutes).\n"
+                                        "Longer clips use more disk space while clips are ready."))
+        self.clip_seconds.setAccessibleName(tr("Clip length in seconds"))
+        self.clip_seconds.setVisible(current == 0)
+        lengths.picked.connect(lambda value: (self.clip_seconds.setVisible(value == 0),
+                                              value == 0 and self.clip_seconds.setFocus()))
+        length_row = QWidget()
+        length_line = QHBoxLayout(length_row)
+        length_line.setContentsMargins(0, 0, 0, 0)
+        length_line.setSpacing(8)
+        length_line.addWidget(lengths)
+        length_line.addWidget(self.clip_seconds)
+        length_line.addStretch(1)
         shapes = Segmented([("both", "Both"), ("horizontal", "Horizontal"), ("vertical", "Vertical")],
                            collection.recording.clip_shapes)
         shapes.setToolTip(tr("Both: two files from the same moment, one wide and one tall.\n"
@@ -1053,10 +1075,45 @@ class RecordingTabs(QWidget):
         snug_combo(self.clips_idle)
         self.clips_idle.setToolTip(tr("While nothing is streamed or recorded and no clip is saved, clips pause to\n"
                                    "save memory and the graphics card. They come back when you go live or record."))
-        for name, widget in (("Length", lengths), ("Shapes", shapes), ("Ready when SprigCast opens", self.clips_on_start),
+        for name, widget in (("Length", length_row), ("Shapes", shapes), ("Ready when SprigCast opens", self.clips_on_start),
                              ("Pause when unused", self.clips_idle)):
             cells.add(tt(name), widget)
+        cells.add(tt("Save clips to"), self._clips_folder_row(collection))
         return group
+
+    def _clips_folder_row(self, collection: SceneCollection) -> QWidget:
+        """Save clips to: a folder of your own, or (empty) the recordings folder's Clips (user 2026-12-14)."""
+        from PySide6.QtWidgets import QFileDialog
+
+        from sprigcast.app.lowend import recordings_folder
+
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        self.clips_folder = QLineEdit(collection.recording.clips_folder)
+        self.clips_folder.setPlaceholderText(str(recordings_folder(collection) / "Clips"))
+        self.clips_folder.setToolTip(tr("Empty: the Clips folder inside your recordings folder"))
+        self.clips_folder.setAccessibleName(tr("Clips folder"))
+        self.clips_folder.setMinimumWidth(320)
+        line.addWidget(self.clips_folder, 1)
+        browse = QPushButton(tt("Browse…"))
+        browse.setAutoDefault(False)
+
+        def pick() -> None:
+            start = self.clips_folder.text().strip() or self.clips_folder.placeholderText()
+            path = QFileDialog.getExistingDirectory(self, tr("Save clips to"), start)
+            if path:
+                self.clips_folder.setText(path)
+
+        browse.clicked.connect(pick)
+        line.addWidget(browse)
+        default = QPushButton(tt("Use Default"))
+        default.setAutoDefault(False)
+        default.setToolTip(tr("Back to the Clips folder inside your recordings folder"))
+        default.clicked.connect(self.clips_folder.clear)
+        line.addWidget(default)
+        return row
 
 
 class HeadedCells(QWidget):

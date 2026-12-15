@@ -48,7 +48,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 10, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 11, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
           "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
@@ -1562,12 +1562,12 @@ class InstantReplaySource(Source):
     # Save This Replay ------------------------------------------------------------------------------------------
 
     def _clips_folder(self) -> Path:
-        from sprigcast.app.lowend import recordings_folder
+        from sprigcast.app.lowend import clips_folder
 
         col = getattr(self.engine, "_collection", None) or _main_collection()
         if col is None:
             raise RuntimeError("no blooms open")
-        return recordings_folder(col) / "Clips"
+        return clips_folder(col)
 
     def _clip_path(self, name: str) -> Path:
         safe = re.sub(r'[\\/:*?"<>|]+', " ", name).strip() or "Instant replay"

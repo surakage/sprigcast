@@ -487,7 +487,10 @@ class RecordingSettings(BaseModel):
     canvases: list[str] = Field(default_factory=lambda: ["horizontal", "vertical"])  # which canvases to record
     bitrate_kbps: int = 12000
     container: Literal["mkv", "mp4", "mov"] = "mkv"  # MOV: a Mac's own (QuickTime), offered there only
-    replay_seconds: int = 30  # clip length (15, 30, 45 or 60 in Settings); saved clips land in the recordings folder
+    # Clip length: 15, 30, 45 or 60 in Settings, or your own (Custom, 5 to 600 s: user 2026-12-14 "type in your own
+    # seconds right now the max default to 60s")
+    replay_seconds: int = 30
+    clips_folder: str = ""  # where saved clips go; empty: the recordings folder's Clips (user 2026-12-14)
     clip_shapes: Literal["horizontal", "vertical", "both"] = "both"  # which canvases a clip saves
     clips_on_start: bool = False  # keep clips ready from the moment SprigCast opens
     # Clips kept ready with nothing streamed or recorded pause after this many minutes without a clip
