@@ -194,6 +194,22 @@ def test_the_next_start_notices_an_unclean_exit(tmp_path):
     assert crash_report.check(tmp_path, log, events=lambda: "").summary().startswith("No error was recorded")
 
 
+def test_windows_signing_out_is_not_a_crash(tmp_path):
+    """Dew build 13: after a Windows sign-out the next start said "closed unexpectedly" and asked about safe mode."""
+    import json
+
+    from sprigcast.app import crash_report
+
+    log = tmp_path / "crash.log"
+    log.write_text("", encoding="utf-8")
+    assert crash_report.check(tmp_path, log, events=lambda: "") is None
+    crash_report.session_ending(tmp_path)  # Windows asked to end the session, then ended SprigCast
+    mark = json.loads((tmp_path / "running.json").read_text())
+    (tmp_path / "running.json").write_text(json.dumps({**mark, "pid": 7}))
+    assert crash_report.check(tmp_path, log, events=lambda: "") is None
+    assert "closed unexpectedly" not in log.read_text()
+
+
 def test_a_second_launch_brings_the_first_forward(qapp):
     from PySide6.QtCore import QElapsedTimer
 
