@@ -5,6 +5,7 @@
 // To also save a picture of each tab:  SHOTS=/some/folder flutter test test/fit_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
@@ -86,6 +87,113 @@ const sideways = <Phone>[
     platform: TargetPlatform.android,
   ),
 ];
+
+// Tablets and split-screen windows (user 2026-12-15: "tablet looks like it was built for that"): tabs down the side,
+// Chat beside the tab; a narrow split window is a phone. Plus a flip phone half open on a table (fold across).
+const tablets = <Phone>[
+  (name: 'tablet-upright', size: Size(800, 1280), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tablet-sideways', size: Size(1280, 800), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'ipad-mini', size: Size(744, 1133), safe: EdgeInsets.only(top: 24, bottom: 20), platform: TargetPlatform.iOS),
+  (
+    name: 'ipad-13-sideways',
+    size: Size(1366, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'split-window', size: Size(507, 900), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  // user 2026-12-15 "make sure this is updated for android tablets as well": small 8" (Tab A, Lenovo M8), big 14.6"
+  // (Tab S Ultra), and a floating / desktop window, both ways where they turn
+  (name: 'tab-8-upright', size: Size(600, 960), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-8-sideways', size: Size(960, 600), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-ultra-upright', size: Size(924, 1478), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-ultra-sideways', size: Size(1478, 924), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-split-half', size: Size(640, 800), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  // iPad Pro 12.9 with Display Zoom "Larger Text" (the user's iPad): Flutter sees 768x1024 points
+  (
+    name: 'ipad-zoomed-upright',
+    size: Size(768, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-zoomed-sideways',
+    size: Size(1024, 768),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'desktop-window', size: Size(1024, 700), safe: EdgeInsets.zero, platform: TargetPlatform.android),
+  (name: 'flip-tabletop', size: Size(412, 915), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (
+    name: 'ipad-13-upright',
+    size: Size(1024, 1366),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'ipad-air', size: Size(820, 1180), safe: EdgeInsets.only(top: 24, bottom: 20), platform: TargetPlatform.iOS),
+  (
+    name: 'ipad-air-sideways',
+    size: Size(1180, 820),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-mini-sideways',
+    size: Size(1133, 744),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-split-half',
+    size: Size(678, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-split-third',
+    size: Size(375, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-split-two-thirds',
+    size: Size(981, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-upright-split-big',
+    size: Size(639, 1366),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-13-upright-split-small',
+    size: Size(384, 1366),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-slide-over',
+    size: Size(320, 980),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-stage-small',
+    size: Size(700, 520),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-stage-wide',
+    size: Size(960, 600),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+];
+
+/// The half-open fold of 'flip-tabletop', across the middle.
+const tabletopFold = Rect.fromLTWH(0, 448, 412, 18);
 
 // Share holds Camera and Screen (user 2026-12-12 overhaul): its tab, then the pick at its top
 const tabs = ['Home', 'Chat', 'Camera', 'Screen'];
@@ -182,7 +290,7 @@ void main() {
     await loadFonts();
   });
 
-  for (final phone in [...iPhones, ...androids, ...sideways]) {
+  for (final phone in [...iPhones, ...androids, ...sideways, ...tablets]) {
     for (final dark in [true, false]) {
       for (final textScale in [1.0, 1.5]) {
         // the bigger text size only on the smallest and the most common phone, to keep the run short
@@ -210,6 +318,15 @@ void main() {
             bottom: phone.safe.bottom * 3,
           );
           tester.view.viewPadding = tester.view.padding;
+          if (phone.name == 'flip-tabletop') {
+            tester.view.displayFeatures = [
+              ui.DisplayFeature(
+                bounds: tabletopFold, // MediaQuery hands these on as they are: screen points
+                type: DisplayFeatureType.fold,
+                state: DisplayFeatureState.postureHalfOpened,
+              ),
+            ];
+          }
           tester.platformDispatcher.textScaleFactorTestValue = textScale;
           addTearDown(tester.view.reset);
           addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -246,7 +363,36 @@ void main() {
           for (var i = 0; i < 5; i++) {
             await tester.pump(const Duration(milliseconds: 50));
           }
-          final wide = phone.size.width >= 600; // Chat has its own pane there, not a tab
+          // Chat has its own pane side by side there, not a tab; upright screens (a half-open flip too) keep the tab
+          final tablet = phone.size.shortestSide >= 600;
+          final wide =
+              phone.size.width >= 600 && (!tablet || (phone.size.width >= 720 && phone.size.width > phone.size.height));
+          // a tablet on its side gives Chat room for its full words (user 2026-12-15 iPad: "the chat is still
+          // squeezed in landscape")
+          if (wide && tablet && phone.size.width >= 960 && textScale == 1.0) {
+            expect(find.text('Events Only'), findsOneWidget, reason: '${phone.name}: Chat is narrow');
+          }
+          // the line between the page and Chat drags, stops at 380 for the page and 320 for Chat, and a double tap puts it back
+          if (wide && phone.name == 'ipad-zoomed-sideways' && dark) {
+            final grip = find.byKey(const Key('paneGrip'));
+            final before = tester.getTopLeft(grip).dx;
+            await tester.drag(grip, const Offset(-300, 0));
+            await tester.pump();
+            final moved = tester.getTopLeft(grip).dx;
+            expect(moved, lessThan(before));
+            expect(moved - 92, greaterThanOrEqualTo(379)); // the tablet rail is 92 wide
+            if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-page.png');
+            await tester.drag(grip, const Offset(900, 0));
+            await tester.pump();
+            expect(phone.size.width - tester.getTopRight(grip).dx, greaterThanOrEqualTo(319));
+            if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-chat.png');
+            await tester.tap(grip);
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.tap(grip);
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(tester.getTopLeft(grip).dx, closeTo(before, 1));
+            expect(tester.takeException(), isNull);
+          }
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree

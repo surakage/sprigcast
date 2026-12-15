@@ -472,6 +472,32 @@ def test_instant_replay_keeping_a_camera_is_drawn_by_the_engine_in_a_slot_of_its
     assert engine._native.views == {}
 
 
+def test_a_source_tap_hands_one_source_at_its_own_size_from_a_slot_of_its_own():
+    """Source record per source (Root, 2026-12-15): a capture card or camera into a file of its own, at its own size
+    with its looks on, drawn by the engine in a slot of its own and nothing drawn when no tap is set."""
+    engine, fake = _engine(), FakeCompositor()
+    engine._collection.sources.append(SourceConfig(id="card", kind="color", name="Card",
+                                                   settings={"width": 47, "height": 20}))
+    got = []
+    name = engine.add_source_tap("card", got.append, nv12_size=(48, 20))
+    assert engine.views[name] == ("h", "own", "card")  # the first enabled canvas's rate
+    _run(engine, fake)
+    assert not any(r.startswith("view:") for r in fake.rendered) and engine.readbacks == 0
+    canvas, scene = engine._native.views[name]
+    assert [(item.source, item.x, item.y, item.scale) for item in scene.items] == [("card", 0.0, 0.0, 1.0)]
+    assert engine._native.outputs[f"view:{name}"] == ([((48, 20), False)], "bicubic")
+    assert got and all(f.canvas_id == f"view:{name}" and f.fmt == "nv12" for f in got)
+    # Its own size once the source says it (until then the canvas's, so the scene wakes the source), made even
+    canvas, _scene = engine._view_scene(name, {"card": (47, 20)})
+    assert (canvas.width, canvas.height) == (48, 20) and canvas.fps == 60
+    assert engine._view_scene(name)[0] is canvas  # asked without sizes: the same one
+    engine._last_sizes = {"card": (47, 20)}
+    assert engine.source_size("card") == (47, 20) and engine.source_size("nope") is None
+    engine.remove_source_tap(name, got.append)
+    _run(engine, fake, seconds=0.1)
+    assert engine._native.views == {} and name not in engine.views
+
+
 def test_a_projector_watching_a_view_is_drawn_by_the_engine():
     """User 2026-12-01: nothing else may slow SprigCast down the way Filters did. A projector (full-size RGBA, a
     screen) had Python's compositor draw the whole picture every frame; the engine draws it in a slot of its own

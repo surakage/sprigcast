@@ -665,10 +665,10 @@ class ChatBotWindow(CardDialog):
         self.pages.addWidget(self._points_page())
         self.pages.addWidget(self._leaders_page())
         self.pages.addWidget(self._ignore_page())
-        from sprigcast.app.automod_page import AutoModPage
-
-        self.automod = AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
-        self.pages.addWidget(self.automod)
+        # Auto Mod, the biggest page, is made the first time it's opened (Dew build 14: Chat Bot took 1.1 s to open)
+        self._automod = None
+        self._automod_spot = QWidget()
+        self.pages.addWidget(self._automod_spot)
         self.body.addWidget(self.pages)
         self.tabs.group.idClicked.connect(self.show_page)
 
@@ -694,8 +694,23 @@ class ChatBotWindow(CardDialog):
 
     # Pages ------------------------------------------------------------------------------------------------
 
+    @property
+    def automod(self):
+        """The Auto Mod page, made on first use and put in its place among the pages."""
+        if self._automod is None:
+            from sprigcast.app.automod_page import AutoModPage
+
+            self._automod = AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
+            spot = self.pages.indexOf(self._automod_spot)
+            self.pages.insertWidget(spot, self._automod)
+            self.pages.removeWidget(self._automod_spot)
+            self._automod_spot.deleteLater()
+        return self._automod
+
     def show_page(self, index: int) -> None:
         self.tabs.group.button(index).setChecked(True)
+        if PAGES[index][0] == "automod":
+            self.automod  # noqa: B018 (made now, the first time)
         self.pages.setCurrentIndex(index)
         if PAGES[index][0] == "leaders":
             self.fill_leaders()
@@ -1915,7 +1930,7 @@ class ChatBotWindow(CardDialog):
     def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
         if self._keep_later.isActive():
             self._keep_settings()
-        if self.automod._keep_later.isActive():  # Auto Mod's last change, kept now
+        if self._automod is not None and self._automod._keep_later.isActive():  # Auto Mod's last change, kept now
             self.automod.keep()
         self._poll.stop()
         self.code = None

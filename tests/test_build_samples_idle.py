@@ -86,3 +86,24 @@ def test_empty_captions_are_marked_clear_at_their_own_size():
         assert isinstance(frame, Clear) and frame.shape[0] > 2 and frame.shape[1] > 2
     finally:
         source.stop()
+
+
+def test_samples_painted_after_a_garden_switch_are_spread_over_polls(monkeypatch):
+    """Dew, build 14: a garden switch painted every plugin's sample at once on the window's thread (345 ms)."""
+    import time as clock
+    from types import SimpleNamespace
+
+    from sprigcast.app import main_window
+
+    def slow(kind, settings):
+        clock.sleep(main_window.SAMPLE_BUDGET_MS / 1000 + 0.002)
+        return f"sample of {kind}"
+
+    monkeypatch.setattr(main_window, "sample_image", slow)
+    ids = ("a", "b", "c")
+    window = SimpleNamespace(
+        source_statuses={i: "idle" for i in ids}, source_idle=frozenset(ids),
+        collection=SimpleNamespace(sources=[SimpleNamespace(id=i, kind=f"k{i}", name=i, settings={}) for i in ids]),
+        _build_drawn_sources=lambda: set(ids))
+    seen = [set(main_window.MainWindow._idle_samples(window)) for _ in ids]
+    assert seen == [{"a"}, {"a", "b"}, {"a", "b", "c"}]  # one more each poll, the painted ones kept

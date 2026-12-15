@@ -65,6 +65,10 @@ class GoSetup extends ChangeNotifier {
   String mode = 'pc';
   String source = 'camera'; // camera | screen | both
   String quality = goDefaultQuality;
+
+  /// Long Stream (user 2026-12-15): steps down sooner (moderate heat, battery 20% and not charging) so a stream
+  /// lasts for hours. Off by default.
+  bool longStream = false;
   final Map<String, String> keys = {};
   final Map<String, String> servers = {}; // only when the streamer set their own
   final Set<String> on = {};
@@ -189,6 +193,7 @@ class GoSetup extends ChangeNotifier {
       await checkTwoCameras();
       if (source == 'cameras' && !twoCameras) source = 'camera';
       quality = all['golive.quality'] ?? goDefaultQuality;
+      longStream = all['golive.long'] == 'on';
       for (final p in goPlaces) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
@@ -244,6 +249,12 @@ class GoSetup extends ChangeNotifier {
   void setSource(String s) {
     source = s;
     _keep('golive.source', s);
+    notifyListeners();
+  }
+
+  void setLongStream(bool on) {
+    longStream = on;
+    _keep('golive.long', on ? 'on' : 'off');
     notifyListeners();
   }
 
@@ -437,7 +448,8 @@ class PhoneLive extends ChangeNotifier {
   double heatC = 0;
   String health = 'good';
 
-  /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), or '' (full quality).
+  /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), 'battery' (Long
+  /// Stream: battery low), or '' (full quality).
   String lighter = '';
 
   /// Warm: the pictures a second the phone eased to (0 when it didn't say).
@@ -619,6 +631,7 @@ class PhoneLive extends ChangeNotifier {
         'kbps': q.kbps,
         'front': front = true,
         'mic': !muted,
+        'longStream': setup.longStream,
         'line': 'Live on ${setup.picked.map((p) => p.name).join(', ')}',
         'places': [
           for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},

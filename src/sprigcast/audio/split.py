@@ -27,6 +27,10 @@ PRESET_OF = {"Game": "games", "Music": "music", "SFX": "sfx", "TTS": "tts", "Voi
 CHANNEL_OF_PRESET = {preset: name for name, preset in PRESET_OF.items()}
 MODES = ("stream", "me", "both")  # where a channel goes: the stream only, your headphones only, or both
 CAPTURE_CARD_NOTE = "Capture cards start in Game. Move it if it isn't a game."
+# Audio Split is for outside apps on the PC (user 2026-12-15): web pages already send their own sound and a game
+# capture brings its game's, so the channels are only these, and Application Audio offers the same four.
+SPLIT_CHANNELS = ("Music", "SFX", "TTS", "Voice")
+SPLIT_PRESETS = tuple(PRESET_OF[name] for name in SPLIT_CHANNELS)
 
 
 @dataclass
@@ -142,15 +146,34 @@ def _device_name(source: SourceConfig) -> str:
     return source.name if device.casefold() in ("", "default") else device
 
 
-def channels(collection: SceneCollection, names: list[str] | tuple[str, ...] = ()) -> list[Channel]:
+def split_member(source: SourceConfig) -> bool:
+    """A sound Audio Split holds: an Application sound catching apps you put in, or a device you added with +.
+    Mics, desktop sound, web pages, plugins and a capture's own sound stay in Sound only (user 2026-12-15: "the
+    audio splitter is for outside audio like applications on the computer", "the user should be the only one")."""
+    settings = source.settings or {}
+    if source.kind == "app_audio" and not settings.get("device"):
+        return not settings.get("capture_of") and not settings.get("pids")
+    return source.kind in SOUND_KINDS and bool(settings.get("split_made") or settings.get("in_split"))
+
+
+def split_channels(collection: SceneCollection) -> list[Channel]:
+    """Audio Split's channels: Music, SFX, TTS and Voice, each with only what you put in it."""
+    return channels(collection, SPLIT_CHANNELS, only=SPLIT_CHANNELS)
+
+
+def channels(collection: SceneCollection, names: list[str] | tuple[str, ...] = (),
+             only: tuple[str, ...] | None = None) -> list[Channel]:
     """Every channel with its sounds: the names given (the Sound types, A to Z) first, then any other a sound is
-    in. A channel with no sounds is still listed when named, so apps can be added to it."""
+    in. A channel with no sounds is still listed when named, so apps can be added to it. `only`: just these
+    channels, with just Audio Split's own sounds (split_member)."""
     out = {name: Channel(name) for name in names}
     modes: dict[str, list[str]] = {}
     for source in collection.sources:
         if not has_sound(collection, source):
             continue
         name = channel_of(source)
+        if only is not None and (name not in only or not split_member(source)):
+            continue
         channel = out.setdefault(name, Channel(name))
         if not channel.sounds:
             channel.headphone_db = monitor_db(source)
@@ -235,6 +258,8 @@ def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> Non
     """A sound that just came into a channel goes where the channel goes (Stream, Me or Both) at its headphone
     volume, and stays off in a channel that's off, like a Wave Link channel. An app put in a Me channel used to start on the stream (monitor off) and
     the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
+    if not split_member(sound):
+        return  # a sound only in that Sound type: Audio Split doesn't set it
     others = [s for s in _members(collection, channel) if s.id != sound.id]
     switched = [s for s in others if s.kind != "audio_output"]  # what says on or off (is_on)
     off = all(s.settings.get("muted") for s in switched) if switched else channel in collection.audio.split_off
@@ -314,7 +339,37 @@ def type_offered(collection: SceneCollection, key: str) -> bool:
     2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not show up
     in the list"). A type with no channel of its own is always listed."""
     channel = CHANNEL_OF_PRESET.get(key)
-    return channel is None or (is_on(collection, channel) and holds_apps(collection, channel))
+    if key not in SPLIT_PRESETS or channel is None:
+        return False  # games come with a game capture, web pages bring their own sound (user 2026-12-15)
+    return split_enabled(collection) and is_on(collection, channel) and holds_apps(collection, channel)
+
+
+def split_enabled(collection: SceneCollection) -> bool:
+    """Audio Split's one switch."""
+    return bool(getattr(collection.audio, "split_on", True))
+
+
+def set_split_on(collection: SceneCollection, on: bool) -> list[str]:
+    """Audio Split on or off as a whole. Off: every sound it holds goes silent (how each was is kept in
+    "split_held") and desktop sound has its apps again; on: each comes back as it was. Returns the ids changed."""
+    if split_enabled(collection) == bool(on):
+        return []
+    collection.audio.split_on = bool(on)
+    changed = []
+    for sound in collection.sources:
+        if not split_member(sound) or not has_sound(collection, sound):
+            continue
+        settings = dict(sound.settings)
+        if on:
+            if "split_held" not in settings:
+                continue
+            settings["muted"] = bool(settings.pop("split_held"))
+        else:
+            settings["split_held"] = bool(settings.get("muted"))
+            settings["muted"] = True
+        sound.settings = settings
+        changed.append(sound.id)
+    return changed
 
 
 def holds_apps(collection: SceneCollection, channel: str) -> bool:
@@ -368,8 +423,8 @@ def add_device(collection: SceneCollection, channel: str, device: str, output: b
         sound = SourceConfig(id=collection.new_id("sound"), kind=kind, name=device,
                              settings={"device": device, "volume_db": 0.0, "muted": False, "split_made": True})
         collection.sources.append(sound)
-    joins = new or channel_of(sound) != channel
-    sound.settings = {**sound.settings, "group": channel}
+    joins = new or channel_of(sound) != channel or not split_member(sound)
+    sound.settings = {**sound.settings, "group": channel, "in_split": True}  # you put it here: Audio Split holds it
     if joins:
         _join(collection, channel, sound)
     return sound
@@ -386,7 +441,10 @@ def move_sound(collection: SceneCollection, source_id: str, channel: str) -> Sou
 
 
 def _members(collection: SceneCollection, channel: str) -> list[SourceConfig]:
-    return [s for s in collection.sources if has_sound(collection, s) and channel_of(s) == channel]
+    """What Audio Split holds in a channel (split_member): Stream/Me/Both, headphones and on/off never reach a mic
+    or other sound that only shares the channel's Sound type (Bramble 2026-12-15: the plain Mic in Voice)."""
+    return [s for s in collection.sources if has_sound(collection, s) and channel_of(s) == channel
+            and split_member(s)]
 
 
 def set_mode(collection: SceneCollection, channel: str, mode: str) -> list[str]:
@@ -477,7 +535,7 @@ def send_home(collection: SceneCollection, source_id: str) -> SourceConfig | Non
         if collection.audio.global_sources is not None:
             collection.audio.global_sources = [i for i in collection.audio.global_sources if i != source_id]
         return None
-    settings = {k: v for k, v in sound.settings.items() if k != "group"}
+    settings = {k: v for k, v in sound.settings.items() if k not in ("group", "in_split")}
     sound.settings = settings
     _join(collection, channel_of(sound), sound)
     return sound
@@ -490,8 +548,11 @@ def split_off(collection: SceneCollection) -> dict:
     apps: set[str] = set()
     pids: set[int] = set()
     game = False
+    off = not split_enabled(collection)  # switched off: desktop has its apps again (a capture's own sound stays out)
     for source in collection.sources:
         if source.kind != "app_audio" or source.settings.get("device"):
+            continue
+        if off and split_member(source):
             continue
         settings = source.settings or {}
         from sprigcast.sources.app_audio import wanted_pids
@@ -538,7 +599,8 @@ def capture_channel(capture: SourceConfig) -> str | None:
     return "Game" if capture.kind == "camera" and is_capture_card(name) else None
 
 
-__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "add_type_sound", "auto_group", "holds_apps", "capture_channel",
+__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "SPLIT_CHANNELS", "SPLIT_PRESETS", "set_split_on",
+           "split_channels", "split_enabled", "split_member", "add_app", "add_device", "add_type_sound", "auto_group", "holds_apps", "capture_channel",
            "channel_of", "channels", "has_sound", "is_on", "mode_of", "move_sound", "pick_list", "remove_app",
            "send_home", "set_headphones", "set_mode", "set_on", "split_off", "suggested_channel", "sync_desktop",
            "type_sound"]

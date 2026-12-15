@@ -348,6 +348,24 @@ class SoundPop(CardDialog):
         tune.hear_pick.setStyleSheet(monitor_pick())
         tune.hear_pick.setFixedHeight(36)
         box.addWidget(tune.hear_pick)
+        # In Audio Split: its channel's Stream / Both / Me sets this, so it's said here, with the way there
+        self.split_row = QWidget()
+        self.split_row.setStyleSheet("background: transparent;")
+        split_box = QVBoxLayout(self.split_row)
+        split_box.setContentsMargins(0, 0, 0, 0)
+        split_box.setSpacing(6)
+        self.split_note = QLabel()
+        self.split_note.setWordWrap(True)
+        self.split_note.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-size: 12px;")
+        split_box.addWidget(self.split_note)
+        from sprigcast.app.chat_bot_window import _pill
+
+        self.open_split = _pill("Open Audio Split", theme.RESET_COLORS, "Who hears it is set by its channel there",
+                                small=True)
+        self.open_split.clicked.connect(self._to_split)
+        split_box.addWidget(self.open_split, 0, Qt.AlignmentFlag.AlignLeft)
+        self.split_row.hide()
+        box.addWidget(self.split_row)
         # (user 2026-12-05 "i cant change the monitor") desktop sound can't be monitored (it already plays on your
         # speakers), and the switch looked as if it could: now it's faded and says why.
         self.no_monitor = QLabel(tr("Desktop sound already plays on your speakers, so Monitor stays off."))
@@ -517,14 +535,33 @@ class SoundPop(CardDialog):
         self.mute.setChecked(sound.muted)
         self.mute.blockSignals(False)
         self._mute(sound.muted)
-        self.no_monitor.setVisible(not sound.can_monitor)
-        self.low_delay_row.setVisible(sound.low_delay is not None and sound.can_monitor)
+        in_split = bool(sound.split)
+        self.tune.hear_pick.setVisible(not in_split)
+        self.split_row.setVisible(in_split)
+        if in_split:
+            mode = "only" if sound.monitor == "only" else "on" if sound.monitor else "off"
+            heard = {"off": tr("Stream only"), "on": tr("Stream and your headphones"),
+                     "only": tr("Only your headphones")}[mode]
+            self.split_note.setText(tr("Set in Audio Split's {channel} channel: {heard}.", channel=sound.split,
+                                       heard=heard))
+        self.no_monitor.setVisible(not sound.can_monitor and not in_split)
+        self.low_delay_row.setVisible(sound.low_delay is not None and sound.can_monitor and not in_split)
         self.low_delay.blockSignals(True)
         self.low_delay.setChecked(bool(sound.low_delay))
         self.low_delay.blockSignals(False)
         self._low_delay_lights(sound.monitor)
         for key in self.values:
             self._show_value(key, force=True)
+
+    def _to_split(self) -> None:
+        """Close this and open Tools → Audio Split, where its channel says who hears it."""
+        from PySide6.QtCore import QTimer
+
+        owner = self.parentWidget().window() if self.parentWidget() is not None else None
+        opener = getattr(owner, "open_audio_split", None)
+        self.accept()
+        if opener is not None:
+            QTimer.singleShot(0, owner, opener)
 
     def _music_toggled(self, on: bool) -> None:
         self._music_fades(on)
