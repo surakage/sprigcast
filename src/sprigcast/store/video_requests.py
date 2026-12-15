@@ -15,7 +15,7 @@ player", with YouTube's own embed player) and the Now Playing card below it. The
 ends; the player shows nothing while the list is empty. Its sound is its own strip on the Sound card, kept out of
 VOD-safe places at first (music is often copyrighted on VODs), and heard in your headphones.
 
-You: Tools > Video Requests (Play/Pause, Skip, Remove, Play Now, drag to reorder), hotkeys (Pause or Play, Skip),
+You: the item's right-click > Open the List… or its settings > Open the List (Play/Pause, Skip, Remove, Play Now, drag to reorder), hotkeys (Pause or Play, Skip),
 mods' `!skip` in chat (Mods Can Skip), the Stream Deck and the Control API: vr.list, vr.add, vr.skip, vr.pause,
 vr.resume, vr.remove, vr.move, vr.playNow, vr.clear.
 
@@ -49,16 +49,17 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu, register_tool
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 5, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "Tools > Video Requests… opens again."}
+          "new": "The request list opens from the Video Requests item: right-click it, or Open the List in its "
+                 "settings. It's no longer in Tools."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -964,6 +965,7 @@ register_hotkeys(_hotkeys, _run_hotkey)
 def _menu(api, source, add):
     if source is None or source.kind != KIND:
         return
+    add("Open the List…", lambda: _open_window(api))  # (user 2026-12-15 "why is video request under tools")
     add("Pause or Play", lambda: pause(None))
     add("Skip", skip)
 
@@ -972,7 +974,7 @@ register_item_menu(_menu)
 
 
 def _open_window(api) -> None:
-    """Tools → Video Requests…: the list, Play/Pause, Skip, Play Now, Remove and the rules (app/video_requests_window.py)."""
+    """Open the List…: the list, Play/Pause, Skip, Play Now, Remove and the rules (app/video_requests_window.py)."""
     from sprigcast.app.video_requests_window import open_video_requests
 
     # api.host is the window's control view (WindowHost), not the window: the card needs the window itself, as its
@@ -980,4 +982,21 @@ def _open_window(api) -> None:
     open_video_requests(getattr(api.host, "w", None) or api.host)
 
 
-register_tool("Video Requests…", _open_window)
+def _open_from_settings(_values: dict[str, Any], _secrets: dict[str, str], dialog=None) -> None:
+    """The settings pop-up's Open the List: the window it sits over (the main window) holds the list."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.video_requests_window import open_video_requests
+
+    window = dialog.parentWidget() if dialog is not None else None
+    while window is not None and not hasattr(window, "collection"):
+        window = window.parentWidget()
+    if window is None:
+        window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "collection")), None)
+    if window is not None:
+        open_video_requests(window)
+
+
+# (user 2026-12-15 "why is video request under tools") the list belongs with its item, not in Tools: it opens from
+# the item's right-click menu (_menu) and from its settings (Open the List), so Tools stays SprigCast's own tools.
+VideoRequestsSource.card_buttons = {"Requests": (("Open the List", _open_from_settings),)}

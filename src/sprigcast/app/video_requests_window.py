@@ -1,4 +1,4 @@
-"""Tools → Video Requests (user 2026-12-08, mockup "Video Requests", user OK "make sure the design stick to the brand
+"""Video Requests list, opened from its item (right-click or its settings; user 2026-12-15 moved it out of Tools) (user 2026-12-08, mockup "Video Requests", user OK "make sure the design stick to the brand
 design"): the list of YouTube videos viewers asked for, in one V1 window.
 
 Left: Now Playing (its picture, title, who asked, how far along, Play or Pause and Skip) over Up Next (drag a row by
@@ -465,7 +465,7 @@ def _setting_row(box: QVBoxLayout, name: str, *widgets, unit: str = "", tip: str
 
 
 class VideoRequestsWindow(CardDialog):
-    """Tools → Video Requests."""
+    """The Video Requests list."""
 
     def __init__(self, parent: QWidget | None = None, host=None, run: Callable | None = None, vr=None):
         super().__init__("Video Requests", parent, width=WIDTH)
@@ -872,7 +872,7 @@ class VideoRequestsWindow(CardDialog):
 
 
 def open_video_requests(window) -> VideoRequestsWindow | None:
-    """Tools → Video Requests (the plugin adds the entry). None when the plugin isn't added."""
+    """The Video Requests list (from its item's right-click or its settings). None when the plugin isn't added."""
     from sprigcast.app.modal import modal
 
     if plugin() is None:
