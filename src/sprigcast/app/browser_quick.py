@@ -31,7 +31,7 @@ HIDDEN_TICK_MS = 1000
 RELEASE_AFTER_S = browser.RELEASE_AFTER_S  # hidden this long, a page kept running lets go of its graphics device
 STUCK_S = 1.0  # the engine took no picture for this long: a new texture
 MEMORY_S = 2.0  # how long one ask for pictures in memory lasts (SprigCast asks again while it reads them)
-RELOAD_KEYS = ("url", "file", "css", "audio_to_mixer")
+RELOAD_KEYS = ("url", "file", "css", "zoom", "audio_to_mixer")
 INJECT = {"DocumentCreation": 2, "DocumentReady": 1}  # QWebEngineScript.InjectionPoint
 _texture_form: list[str] = []  # the pointer form this PySide took for a page texture: tried first, said once
 
@@ -379,7 +379,7 @@ class QuickPage:
 
         wanted = [("sprigcast-obs", browser_host.shim(), "DocumentCreation"),
                   ("sprigcast-media", browser_host.MEDIA_JS, "DocumentCreation"),
-                  ("sprigcast-css", browser_host.css_script(str(self.settings.get("css", "") or "")), "DocumentReady")]
+                  ("sprigcast-css", browser_host.css_script(browser.page_css(self.settings)), "DocumentReady")]
         if self.sound is not None:
             from sprigcast.app.browser_audio import CAPTURE_JS, qwebchannel_js
 

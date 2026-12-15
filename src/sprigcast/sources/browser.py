@@ -42,7 +42,30 @@ DEFAULTS: dict[str, Any] = {
     "audio_to_mixer": True,
     "keep_running": False,
     "reload_on_air": False,
+    "zoom": 1.0,
 }
+
+# Page zoom choices (its settings card): smaller or bigger text and pictures in the same size of leaf.
+ZOOMS = (0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0)
+
+
+def page_zoom(settings: dict[str, Any]) -> float:
+    """The page's zoom, 1.0 for none (kept between 25% and 500%)."""
+    try:
+        zoom = float(settings.get("zoom", 1.0) or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
+    return min(5.0, max(0.25, zoom))
+
+
+def page_css(settings: dict[str, Any]) -> str:
+    """The CSS put in the page: its own Custom CSS, plus its zoom (CSS zoom, so two pages from the same site keep
+    their own zoom, which Chromium's zoom levels, kept per site, would not)."""
+    css = str(settings.get("css", "") or "")
+    zoom = page_zoom(settings)
+    if zoom != 1.0:
+        css = f"{css}\nhtml {{ zoom: {zoom:g} !important; }}"
+    return css
 
 
 def page_fps(settings: dict[str, Any]) -> int:

@@ -36,7 +36,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, combo, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
-from sprigcast.sources.browser import DEFAULT_CSS, DEFAULTS, STANDARD_FPS, page_fps
+from sprigcast.sources.browser import DEFAULT_CSS, DEFAULTS, STANDARD_FPS, ZOOMS, page_fps, page_zoom
 from sprigcast.core.lang import tr, tt
 
 SPIN_STYLE = (
@@ -83,6 +83,32 @@ def _title(text: str) -> QLabel:
     label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     return label
+
+
+# Common sizes for the Size pick: (name, width, height).
+SIZES = (
+    ("Alert box", 800, 600),
+    ("Chat", 400, 700),
+    ("Whole canvas", 1920, 1080),
+    ("Vertical canvas", 1080, 1920),
+    ("Bar across the bottom", 1920, 120),
+)
+
+# The Sound pick: (key, name, what it does).
+SOUND_CHOICES = (
+    ("sprigcast", "In SprigCast", "Its own strip in Sound: set its volume, filters and where it's heard."),
+    ("speakers", "Speakers Only", "Plays on your speakers only. Viewers hear it only if desktop sound is captured."),
+    ("off", "Off", "No sound from this page at all."),
+)
+
+
+def link_text(text: str) -> str:
+    """A pasted link as a page address: spaces trimmed, https:// added when it has no scheme ("streamelements.com/
+    overlay/..." loads instead of failing as an unknown address)."""
+    url = text.strip()
+    if url and "://" not in url and not url.startswith(("about:", "data:", "file:")) and "." in url.split("/")[0]:
+        url = "https://" + url
+    return url
 
 
 class WebPageDialog(CardDialog):
@@ -194,6 +220,15 @@ class WebPageDialog(CardDialog):
         size.addWidget(self.height_box)
         size.addStretch(1)
         grid.addLayout(size, 1, 0)
+        # Common sizes in one pick (OBS asks for numbers only): fills the two boxes, which stay yours to change.
+        self.size_pick = combo(6)
+        self.size_pick.addItem(tr("Common sizes…"), None)
+        for name, w, h in SIZES:
+            self.size_pick.addItem(tr("{name}: {w} × {h}", name=tt(name), w=w, h=h), (w, h))
+        self.size_pick.setToolTip(tr("Pick a usual size for this kind of page. You can still type your own."))
+        self.size_pick.setAccessibleName(tr("Common sizes"))
+        self.size_pick.activated.connect(self._pick_size)
+        grid.addWidget(self.size_pick, 2, 0)
         grid.addWidget(field_label("Frame rate"), 0, 1)
         rate = QHBoxLayout()
         rate.setSpacing(8)
@@ -228,16 +263,55 @@ class WebPageDialog(CardDialog):
         rate.addWidget(self.rate)
         rate.addStretch(1)
         grid.addLayout(rate, 1, 1)
+        # Page zoom: text and pictures bigger or smaller in the same size of leaf (a chat too small to read).
+        self.zoom = combo(6)
+        zoom = page_zoom(s)
+        for value in sorted({*ZOOMS, zoom}):
+            self.zoom.addItem(tr("Zoom {value}%", value=round(value * 100)), value)
+        self.zoom.setCurrentIndex(max(0, self.zoom.findData(zoom)))
+        self.zoom.setToolTip(tr("Makes the page's text and pictures bigger or smaller, like zoom in a browser."))
+        self.zoom.setAccessibleName(tr("Page zoom"))
+        self.zoom.setFont(font)
+        self.zoom.setFixedWidth(_metrics_w(self.zoom) + 10 * 2 + 30 + 6)
+        grid.addWidget(self.zoom, 2, 1)
         grid.setColumnStretch(1, 1)
         self.custom_fps.toggled.connect(self._show_fps)
         box.addLayout(grid)
         self.body.addWidget(look)
 
-        # Its sound, and how it rests.
+        # Its sound: one pick of three, instead of two switches that could fight (Sound in SprigCast + Silent).
+        sound_card, box = _section(tt("Sound"))
+        pill = QFrame()
+        pill.setObjectName("segmented")
+        pill.setStyleSheet(segmented_style())
+        row = QHBoxLayout(pill)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(2)
+        self.sound_tabs: dict[str, QPushButton] = {}
+        for key, name, tip in SOUND_CHOICES:
+            tab = QPushButton(tt(name))
+            tab.setCheckable(True)
+            tab.setAutoExclusive(True)
+            tab.setAutoDefault(False)
+            tab.setCursor(Qt.CursorShape.PointingHandCursor)
+            tab.setToolTip(tr(tip))
+            room_for_bold(tab)
+            row.addWidget(tab, 1)
+            self.sound_tabs[key] = tab
+        box.addWidget(pill)
+        self.sound_note = _muted("")
+        self.sound_note.setWordWrap(True)
+        box.addWidget(self.sound_note)
+        self._was_to_mixer = bool(s["audio_to_mixer"])
+        picked = "off" if s["mute"] else "sprigcast" if s["audio_to_mixer"] else "speakers"
+        self.sound_tabs[picked].setChecked(True)
+        for tab in self.sound_tabs.values():
+            tab.toggled.connect(lambda _on: self._show_sound())
+        self._show_sound()
+        self.body.addWidget(sound_card)
+
+        # How it rests.
         how, box = _section(tt("Behavior"))
-        self._switch_row(box, "audio_to_mixer", bool(s["audio_to_mixer"]), "Sound in SprigCast",
-                         "Its own strip under the canvas. Off: your speakers only.")
-        self._switch_row(box, "mute", bool(s["mute"]), "Silent", "No sound from this page at all.")
         self._switch_row(box, "sleep", not bool(s["keep_running"]), "Sleep while not on screen",
                          "Closes the page while it's off screen, so it uses nothing.")
         self._switch_row(box, "reload_on_air", bool(s.get("reload_on_air", False)), "Reload when on air",
@@ -267,7 +341,7 @@ class WebPageDialog(CardDialog):
         yes = self.add_buttons(tr(primary))
         self.yes = yes
         if self.wide:
-            self._two_columns((where, look), (how, css_card))
+            self._two_columns((where, look), (sound_card, how, css_card))
 
     def _two_columns(self, left_frames, right_frames) -> None:
         at = self.body.indexOf(left_frames[0])
@@ -351,6 +425,19 @@ class WebPageDialog(CardDialog):
         if value is not None:
             self.fps_box.setValue(int(value))
 
+    def _sound(self) -> str:
+        return next((key for key, tab in self.sound_tabs.items() if tab.isChecked()), "sprigcast")
+
+    def _show_sound(self) -> None:
+        self.sound_note.setText(tr(next(tip for key, _name, tip in SOUND_CHOICES if key == self._sound())))
+
+    def _pick_size(self, _index: int) -> None:
+        size = self.size_pick.currentData()
+        if size:
+            self.width_box.setValue(size[0])
+            self.height_box.setValue(size[1])
+        self.size_pick.setCurrentIndex(0)  # a pick, not a setting: the boxes say the size
+
     def _show_css(self, shown: bool) -> None:
         self.css.setVisible(shown)
         from sprigcast.app import icons
@@ -365,7 +452,8 @@ class WebPageDialog(CardDialog):
 
     def values(self) -> dict[str, Any]:
         link = self.link_tab.isChecked()
-        url = self.url.text().strip()
+        url = link_text(self.url.text())
+        sound = self._sound()
         return {
             "url": url or "https://",
             "file": "" if link else self.file.text().strip(),
@@ -374,8 +462,10 @@ class WebPageDialog(CardDialog):
             "custom_fps": self.custom_fps.isChecked(),
             "fps": self.fps_box.value() if self.custom_fps.isChecked() else STANDARD_FPS,
             "css": self.css.toPlainText(),
-            "mute": self.switches["mute"].isChecked(),
-            "audio_to_mixer": self.switches["audio_to_mixer"].isChecked(),
+            "mute": sound == "off",
+            # Off keeps where the sound went, so turning it back on lands where it was (Silent alone did).
+            "audio_to_mixer": sound != "speakers" if sound != "off" else self._was_to_mixer,
+            "zoom": float(self.zoom.currentData() or 1.0),
             "keep_running": not self.switches["sleep"].isChecked(),
             "reload_on_air": self.switches["reload_on_air"].isChecked(),
         }

@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 # Settings that need the page loaded again when they change. Size, fps and mute apply in place.
 HIDDEN_TICK_MS = 1000  # a paused page's frame timer (it grabs nothing while paused anyway)
-RELOAD_KEYS = ("url", "file", "css", "audio_to_mixer")
+RELOAD_KEYS = ("url", "file", "css", "zoom", "audio_to_mixer")
 
 SHIM = """
 (() => {
@@ -615,7 +615,7 @@ class _Page:
         wanted = [
             ("sprigcast-obs", shim(), S.InjectionPoint.DocumentCreation),
             ("sprigcast-media", MEDIA_JS, S.InjectionPoint.DocumentCreation),
-            ("sprigcast-css", css_script(str(self.settings.get("css", "") or "")), S.InjectionPoint.DocumentReady),
+            ("sprigcast-css", css_script(browser.page_css(self.settings)), S.InjectionPoint.DocumentReady),
             ("sprigcast-net", NET_JS, S.InjectionPoint.DocumentCreation),
         ]
         if self.sound is not None:
