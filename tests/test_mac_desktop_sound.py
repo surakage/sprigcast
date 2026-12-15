@@ -261,3 +261,18 @@ def test_apps_split_into_channels_are_left_out_of_desktop_sound_too(monkeypatch)
     monkeypatch.setattr(processes, "snapshot", lambda: running)
     assert set(mac_desktop_sound.left_out(source)) >= {800, 801, 950, 951}
     assert 900 not in mac_desktop_sound.left_out(source) and 800 not in mac_desktop_sound.left_out()
+
+
+def test_page_renderers_that_play_no_sound_dont_join_the_list(monkeypatch):
+    """Maple build 13: each new page renderer restarted the desktop sound tap (12 times in 37 min)."""
+    from sprigcast.core import processes
+
+    own = os.getpid()
+    args = {700: ["--type=renderer"], 701: ["--type=utility", "--utility-sub-type=audio.mojom.AudioService"],
+            702: ["--type=gpu-process"], 703: None}
+    monkeypatch.setattr(mac_desktop_sound, "program_args", lambda pid: args[pid])
+    mac_desktop_sound._silent.clear()
+    running = [processes.Running(own, 1, "python", 0)] + [
+        processes.Running(pid, own, "/x/QtWebEngineProcess", 0) for pid in args]
+    monkeypatch.setattr(processes, "snapshot", lambda: running)
+    assert mac_desktop_sound.left_out() == sorted([own, 701, 703])  # the audio service, and one that can't be read

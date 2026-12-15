@@ -70,6 +70,50 @@ def split_pids(source, running=None) -> list[int]:
     return sorted(found)
 
 
+_silent: dict[int, bool] = {}  # pid -> a page renderer (or other Chromium part) that never plays sound
+
+
+def program_args(pid: int) -> list[str] | None:
+    """A Mac program's command line (sysctl KERN_PROCARGS2), None when it can't be read."""
+    if sys.platform != "darwin":
+        return None
+    import ctypes
+    import ctypes.util
+
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        mib = (ctypes.c_int * 3)(1, 49, int(pid))  # CTL_KERN, KERN_PROCARGS2
+        size = ctypes.c_size_t(0)
+        if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or not size.value:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
+            return None
+    except (OSError, AttributeError, TypeError):
+        return None
+    raw = buf.raw[: size.value]
+    argc = int.from_bytes(raw[:4], sys.byteorder)
+    parts = [p for p in raw[4:].split(b"\0") if p][1:]  # after the program's own path
+    return [p.decode("utf-8", "replace") for p in parts[:argc]]
+
+
+def plays_no_sound(pid: int, name: str) -> bool:
+    """A web page part that never plays sound itself: Chromium's renderers, GPU and network parts hand their sound
+    to its audio service, so only that one (and the page helper) is left out. Leaving out each new renderer
+    restarted the desktop sound tap 12 times in 37 min, mostly on entering a garden full of plugins (Maple,
+    build 13). Anything whose command line can't be read is left out, as before."""
+    if Path(name).name != "QtWebEngineProcess":
+        return False
+    if pid not in _silent:
+        args = program_args(pid)
+        kind = next((a.split("=", 1)[1] for a in args or [] if a.startswith("--type=")), "")
+        sub = next((a.split("=", 1)[1] for a in args or [] if a.startswith("--utility-sub-type=")), "")
+        _silent[pid] = bool(kind) and kind != "utility" or (kind == "utility" and bool(sub) and "audio" not in sub.lower())
+        if len(_silent) > 500:
+            _silent.clear()
+    return _silent[pid]
+
+
 def left_out(source=None) -> list[int]:
     """SprigCast and every program it started (its page helper, sound players): their sound never goes back into
     the stream. A Mac echoed SprigCast's own listening about 0.4 s late (Maple, 0.6 build 5). With a source, the
@@ -88,11 +132,15 @@ def left_out(source=None) -> list[int]:
         if Path(item.name).name != HELPER:
             children.setdefault(item.parent, []).append(item.pid)
     found, waiting = [own], [own]
+    names = {item.pid: item.name for item in running}
+    walked = {own}
     while waiting:
         for child in children.get(waiting.pop(), []):
-            if child not in found:
-                found.append(child)
+            if child not in walked:
+                walked.add(child)
                 waiting.append(child)
+                if not plays_no_sound(child, names.get(child, "")):
+                    found.append(child)
     if source is not None:
         found += [pid for pid in split_pids(source, running) if pid not in found]
     return sorted(found)
