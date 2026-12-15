@@ -263,3 +263,31 @@ def test_the_connections_page_pairs_the_extension(monkeypatch):
     assert card.line.isVisibleTo(card) and "couldn't be reached" in card.line.text()
     card.disconnect_button.click()
     assert forgot == [1] and card.code_row.isVisibleTo(card)
+
+
+def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
+    """The extension's setup page on Twitch says "SprigCast: Tools → Twitch Extension" (user 2026-12-15)."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.extension_card import ExtensionCard, open_twitch_extension
+
+    link = ext.Link()
+    monkeypatch.setattr(ext, "LINK", link)
+    monkeypatch.setattr(link, "auth", lambda: "")
+    link.status = "not connected: get a code from the extension's setup page"
+    main = QWidget()
+    window = open_twitch_extension(main)
+    assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not connected"
+    assert window.card.code_row.isVisibleTo(window)
+    assert open_twitch_extension(main) is window  # opened again: the same window
+    window.close()
+
+
+def test_the_setup_page_points_at_the_tools_item():
+    from pathlib import Path
+
+    page = Path(__file__).parents[1] / "integrations/twitch-extension/frontend/config.html"
+    assert "Tools → Twitch Extension" in page.read_text(encoding="utf-8")
+    main = Path(__file__).parents[1] / "src/sprigcast/app/main_window.py"
+    assert 'tt("Twitch Extension…")' in main.read_text(encoding="utf-8")

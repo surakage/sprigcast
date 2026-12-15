@@ -1,7 +1,7 @@
 """The link between SprigCast and the SprigCast Twitch extension (integrations/twitch-extension).
 
-Paired once with a code from the extension's setup page (Settings → Connections → Twitch Extension → Connect; Chat
-Walkers' own Twitch Extension card does the same). After that, only while you're live (with or without a Chat
+Paired once with a code from the extension's setup page (Tools → Twitch Extension → Connect, the same card in
+Settings → Connections, or Chat Walkers' own Twitch Extension card). After that, only while you're live (with or without a Chat
 Walkers leaf):
     every 5 s   what viewers see (which plugins are on, this month's leaderboards, the Chat Bot's points board,
                 Streamer Punishments' list and what's owed, Break & End Guard's next break, end and raid) is sent,

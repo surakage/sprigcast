@@ -62,7 +62,7 @@ PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 19, "adds": "
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "The Twitch extension also pairs in Settings → Connections, and works without a Chat Walkers leaf."}
+          "new": "The Twitch extension also pairs in Tools → Twitch Extension, and works without a Chat Walkers leaf."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does

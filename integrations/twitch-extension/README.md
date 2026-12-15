@@ -33,8 +33,8 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch
 ## How the pieces talk
 
 1. The streamer installs the extension on Twitch. Its setup page shows a 6-letter code (it lasts 10 minutes).
-2. In SprigCast: Settings → Connections → Twitch Extension → type the code → Connect (Chat Walkers' settings have
-   the same card). SprigCast gets a key for that channel, kept like the streamer's other keys.
+2. In SprigCast: Tools → Twitch Extension → type the code → Connect (Settings → Connections and
+   Chat Walkers' settings have the same card). SprigCast gets a key for that channel, kept like the streamer's other keys.
 3. While live and paired, SprigCast sends what changed every 5 s (which plugins are on and the boards with the Chat
    Bot's points board, at most 4 KB; the Twitch viewers' Field Journals; the Chat Bot commands, at most 4 KB; and
    the Twitch viewers' points as numbers by Twitch id, no names), and collects walker picks every 10 s while a Chat
