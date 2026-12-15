@@ -27,7 +27,7 @@ RULES = (
     ("sales", "Seller's Words", "Buy viewers, cheap followers... With a link or a seller name in the same line it "
                                 "counts as a spam bot; on its own the line is only deleted, never banned",
      ("bot_sales",)),
-    ("word", "Blocked Words", "Whole words or phrases, one per line or split by commas", ("words",)),
+    ("word", "Blocked Words", "Whole words or phrases you don't want in your chat", ("words",)),
     ("site", "Blocked Sites", "Links to these sites (and their subdomains)", ("sites",)),
     ("first_link", "First-Time Chatter Links", "A link in someone's first line in your chat", ()),
     ("links", "Too Many Links", "More links in one line than this", (("max_links", "links"),)),
@@ -46,6 +46,22 @@ NAME = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; backgrou
 # (user 2026-12-15 "check all the known bot account phrases and add them as a default list n ban them when read in
 # chat", plus StreamBridge Chat Guard's Kick AI list) the spam bot lists, each with a line saying what it does
 RECENT_BANS = 20  # rows in Recent Bans
+# (user 2026-12-15 "organize it as well ... utilize spacing so it's not so cluttered", "entire mod page") the rules
+# in three cards of their own, by what they catch
+GROUPS = (("Bots and Sellers", ("bot", "sales")), ("Words and Links", ("word", "site", "first_link", "links")),
+          ("How It's Typed", ("caps", "letters", "long", "repeat")))
+LIST_NAMES = {"bot_phrases": "Spam Bot Lines", "bot_sales": "Seller's Words", "words": "Blocked Words",
+              "sites": "Blocked Sites"}
+LIST_TIPS = {
+    "bot_phrases": "A line with any of these bans its account at once. Fancy letters, accents and spaced-out "
+                   "words count too.",
+    "bot_sales": "With a link or a seller name in the same line these count as a spam bot. On their own the line "
+                 "is only deleted.",
+    "words": "Whole words or phrases. A * at the end also catches longer words (spam* catches spammer).",
+    "sites": "Links to these sites and their subdomains.",
+}
+RULE_GAP = 18  # between one rule and the next in a card
+CARD_GAP = 14  # between cards
 
 
 def _mod():
@@ -54,9 +70,9 @@ def _mod():
     return automod
 
 
-def _words_box(height: int = 80) -> QPlainTextEdit:  # 3 whole lines in Nunito, none cut in half
+def _words_box(height: int = 52) -> QPlainTextEdit:
     box = QPlainTextEdit()
-    box.setStyleSheet(TEXT_BOX)
+    box.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
     box.setFixedHeight(height)
     box.setTabChangesFocus(True)
     return box
@@ -76,6 +92,31 @@ def _reveal_button():
     return button
 
 
+def _tip(words: str) -> QLabel:
+    label = QLabel(tr(words))
+    label.setWordWrap(True)
+    label.setStyleSheet(QUIET)
+    return label
+
+
+def _column() -> QWidget:
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 10, 0)  # the scroll bar keeps clear of the cards
+    box.setSpacing(CARD_GAP)
+    return holder
+
+
+def _scroll(holder: QWidget):
+    from sprigcast.app.chat_bot_window import _scroller
+
+    holder.layout().addStretch(1)
+    area = _scroller(holder)
+    area.setStyleSheet(area.styleSheet() + theme.SCROLL_BARS)
+    return area
+
+
 def _unit(words: str) -> QLabel:
     label = QLabel(tr(words))
     label.setStyleSheet(QUIET)
@@ -83,7 +124,9 @@ def _unit(words: str) -> QLabel:
 
 
 class AutoModPage(QWidget):
-    """The Auto Mod tab. `say(text, warn)` puts a note beside Done (the window's own)."""
+    """The Auto Mod tab. `say(text, warn)` puts a note beside Done (the window's own). Two columns, each a scroll of
+    cards: the rules by what they catch at the left; what happens, who's left alone, repeat offenders and Try It
+    at the right. Lists open in their own pop-up (Edit List)."""
 
     def __init__(self, say=None, parent: QWidget | None = None, run=None):
         super().__init__(parent)
@@ -95,83 +138,40 @@ class AutoModPage(QWidget):
         self._filling = False
         self.switches: dict[str, Any] = {}  # rule -> its switch
         self.numbers: dict[str, Any] = {}  # number key -> its box
-        self.lists: dict[str, QPlainTextEdit] = {}  # list key -> its box
+        self.lists: dict[str, list[str]] = {}  # list key -> its lines, as the page will keep them
+        self.list_buttons: dict[str, QPushButton] = {}  # list key -> its Edit List button
         self._keep_later = QTimer(self)
         self._keep_later.setSingleShot(True)
         self._keep_later.setInterval(500)
         self._keep_later.timeout.connect(self.keep)
-        limits = _mod().LIMITS
+        self._limits = _mod().LIMITS
+        rules = {r[0]: r for r in RULES if r[0] in _mod().RULES}
 
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
 
-        # Rules ---------------------------------------------------------------------------------------------
-        from sprigcast.app.chat_bot_window import _scroller
-
-        frame, outer = section(tt("Rules"), 8)
-        inner = QWidget()
-        box = QVBoxLayout(inner)
-        box.setContentsMargins(0, 0, 8, 0)
-        box.setSpacing(8)
-        for rule, name, tip, extra in RULES:
-            if rule not in _mod().RULES:  # a rule the backend doesn't have yet
+        # Rules, three cards ----------------------------------------------------------------------------------
+        left = _column()
+        for title, keys in GROUPS:
+            mine = [rules[k] for k in keys if k in rules]
+            if not mine:
                 continue
-            switch = _switch_row(box, name, tip)
-            switch.toggled.connect(self.changed)
-            self.switches[rule] = switch
-            words = QLabel(tr(tip))
-            words.setWordWrap(True)
-            words.setStyleSheet(QUIET)
-            box.addWidget(words)
-            if rule == "bot":
-                self.bot_ban = _switch_row(box, "Ban Spam Bots at Once", "A spam-bot line bans its account straight "
-                                                                         "away, whatever a line gets below")
-                self.bot_ban.toggled.connect(self.changed)
-            numbers = [e for e in extra if isinstance(e, tuple)]
-            if numbers:
-                line = QHBoxLayout()
-                line.setSpacing(6)
-                for key, unit in numbers:
-                    low, high = limits[key]
-                    spin = _number(low, low, high)
-                    spin.valueChanged.connect(self.changed)
-                    self.numbers[key] = spin
-                    line.addWidget(spin)
-                    line.addWidget(_unit(unit))
-                    line.addSpacing(10)
-                line.addStretch(1)
-                box.addLayout(line)
-            for key in (e for e in extra if isinstance(e, str)):
-                if key not in _mod().DEFAULTS:  # a list the backend doesn't keep yet (Root's bot_sales)
-                    continue
-                edit = _words_box()
-                edit.setPlaceholderText(tr("One per line, or split by commas"))
-                edit.textChanged.connect(self.changed)
-                self.lists[key] = edit
-                if key == "words":  # slurs and threats: not on screen until asked for (a shared screen, a stream)
-                    self.show_words = _reveal_button()
-                    self.show_words.clicked.connect(self._reveal_words)
-                    box.addWidget(self.show_words, 0, Qt.AlignmentFlag.AlignLeft)
-                    edit.hide()
-                box.addWidget(edit)
-            if rule == "sales" or (rule == "bot" and "sales" not in _mod().RULES):
-                self.add_missing = _reveal_button()
-                self.add_missing.setToolTip(tr("Puts back SprigCast's newest spam bot lines that your lists don't "
-                                               "have yet. Your own lines stay."))
-                self.add_missing.clicked.connect(self._add_missing)
-                box.addWidget(self.add_missing, 0, Qt.AlignmentFlag.AlignLeft)
-            box.addSpacing(4)
-        box.addStretch(1)
-        outer.addWidget(_scroller(inner), 1)
-        row.addWidget(frame, 6)
+            frame, box = section(tt(title), 10)
+            for n, (rule, name, tip, extra) in enumerate(mine):
+                if n:
+                    box.addSpacing(RULE_GAP - 10)
+                self._rule(box, rule, name, tip, extra)
+            left.layout().addWidget(frame)
+        row.addWidget(_scroll(left), 6)
 
-        # What happens --------------------------------------------------------------------------------------
-        side = QVBoxLayout()
-        side.setSpacing(16)
-        frame, box = section(tt("Auto Mod"), 8)
+        # What happens ----------------------------------------------------------------------------------------
+        right = _column()
+        side = right.layout()
+        frame, box = section(tt("Auto Mod"), 10)
         self.on = _switch_row(box, "Watch Chat", "Matched lines stay off your stream and out of plugins")
         self.on.toggled.connect(self.changed)
+        box.addWidget(_tip("Matched lines stay off your stream and out of plugins."))
         places = QHBoxLayout()
         places.setSpacing(8)
         places.addWidget(_unit("Chats"))
@@ -181,9 +181,11 @@ class AutoModPage(QWidget):
         places.addWidget(self.places)
         places.addStretch(1)
         box.addLayout(places)
+        box.addSpacing(RULE_GAP - 10)
         self.act = _switch_row(box, "Act on the Platform", "Also delete, time out or ban on Twitch, YouTube and "
                                                            "Kick (your account must be a moderator there)")
         self.act.toggled.connect(self._act_turned)
+        box.addWidget(_tip("Also delete, time out or ban. Your account must be a moderator there."))
         pick = QHBoxLayout()
         pick.setSpacing(8)
         pick.addWidget(_unit("A Matched Line"))
@@ -198,7 +200,7 @@ class AutoModPage(QWidget):
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(6)
         line.addWidget(_unit("For"))
-        self.timeout_s = _number(60, *limits["timeout_s"])
+        self.timeout_s = _number(60, *self._limits["timeout_s"])
         self.timeout_s.valueChanged.connect(self.changed)
         line.addWidget(self.timeout_s)
         line.addWidget(_unit("s"))
@@ -208,10 +210,15 @@ class AutoModPage(QWidget):
         self.warning.setPlaceholderText(tr("What the warning says in chat"))
         self.warning.textChanged.connect(self.changed)
         box.addWidget(self.warning)
+        side.addWidget(frame)
+
+        frame, box = section(tt("Left Alone"), 10)
+        box.addWidget(_tip("Your mods, VIPs and known chat bots are never touched."))
         self.trust_subs = _switch_row(box, "Trust Subscribers", "Subscribers and members are left alone, like mods "
                                                                 "and VIPs always are")
         self.trust_subs.toggled.connect(self.changed)
         if "trust_regulars" in _mod().DEFAULTS:  # Root's regulars (counted by days chatted, so said that way)
+            box.addSpacing(RULE_GAP - 10)
             self.regulars = _switch_row(box, "Trust Regulars", "Anyone who chatted on this many different days "
                                                                "before today is left alone")
             self.regulars.toggled.connect(self.changed)
@@ -219,7 +226,7 @@ class AutoModPage(QWidget):
             line = QHBoxLayout(self.regular_row)
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(6)
-            spin = _number(limits["regular_streams"][0], *limits["regular_streams"])
+            spin = _number(self._limits["regular_streams"][0], *self._limits["regular_streams"])
             spin.valueChanged.connect(self.changed)
             self.numbers["regular_streams"] = spin
             line.addWidget(_unit("Chatted on"))
@@ -227,27 +234,37 @@ class AutoModPage(QWidget):
             line.addWidget(_unit("different days"))
             line.addStretch(1)
             box.addWidget(self.regular_row)
+        side.addWidget(frame)
+
+        frame, box = section(tt("Repeat Offenders"), 10)
         self.offender = _switch_row(box, "Time Out Repeat Offenders", "Someone matched this many times within this "
                                                                       "long is timed out")
         self.offender.toggled.connect(self.changed)
+        box.addWidget(_tip("Someone caught this many times within this long is timed out."))
         self.offender_row = QWidget()
-        line = QHBoxLayout(self.offender_row)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(6)
-        for key, unit in (("offender_count", "times in"), ("offender_window_s", "s, out for"),
-                          ("offender_timeout_s", "s")):
-            spin = _number(limits[key][0], *limits[key])
-            spin.valueChanged.connect(self.changed)
-            self.numbers[key] = spin
-            line.addWidget(spin)
-            line.addWidget(_unit(unit))
-        line.addStretch(1)
+        lines = QVBoxLayout(self.offender_row)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(8)
+        for parts in ((("", "offender_count", "times within"), ("", "offender_window_s", "s")),
+                      (("Timed out for", "offender_timeout_s", "s"),)):  # two short lines, never too wide
+            line = QHBoxLayout()
+            line.setSpacing(6)
+            for before, key, unit in parts:
+                if before:
+                    line.addWidget(_unit(before))
+                spin = _number(self._limits[key][0], *self._limits[key])
+                spin.valueChanged.connect(self.changed)
+                self.numbers[key] = spin
+                line.addWidget(spin)
+                line.addWidget(_unit(unit))
+            line.addStretch(1)
+            lines.addLayout(line)
         box.addWidget(self.offender_row)
         side.addWidget(frame)
 
-        frame, box = section(tt("Try It"), 8)
+        frame, box = section(tt("Try It"), 10)
         self.try_line = QPlainTextEdit()
-        self.try_line.setStyleSheet(TEXT_BOX)
+        self.try_line.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
         self.try_line.setFixedHeight(44)
         self.try_line.setTabChangesFocus(True)
         self.try_line.setPlaceholderText(tr("Type a chat line to see what Auto Mod does with it"))
@@ -261,16 +278,49 @@ class AutoModPage(QWidget):
         self.counts.setWordWrap(True)
         self.counts.setStyleSheet(QUIET)
         box.addWidget(self.counts)
-        # (Laurel's list 2026-12-15: "log every ban with the message and a one-click undo") its own pop-up: a
-        # section of rows here pushed the window past small screens
+        # (Laurel's list 2026-12-15: "log every ban with the message and a one-click undo") its own pop-up
         self.recent = _reveal_button()
         self.recent.setToolTip(tr("Who Auto Mod banned, why, and Undo for each"))
         self.recent.clicked.connect(self.open_bans)
         box.addWidget(self.recent, 0, Qt.AlignmentFlag.AlignLeft)
         side.addWidget(frame)
-        side.addStretch(1)
-        row.addLayout(side, 5)
+        row.addWidget(_scroll(right), 5)
         self.fill()
+
+    def _rule(self, box: QVBoxLayout, rule: str, name: str, tip: str, extra) -> None:
+        """One rule: its name and switch, what it catches, then its numbers or Edit List buttons."""
+        switch = _switch_row(box, name, tip)
+        switch.toggled.connect(self.changed)
+        self.switches[rule] = switch
+        box.addWidget(_tip(tip))
+        if rule == "bot":
+            self.bot_ban = _switch_row(box, "Ban Them at Once", "A spam-bot line bans its account straight away, "
+                                                                "whatever a line gets otherwise")
+            self.bot_ban.toggled.connect(self.changed)
+        numbers = [e for e in extra if isinstance(e, tuple)]
+        if numbers:
+            line = QHBoxLayout()
+            line.setSpacing(6)
+            for key, unit in numbers:
+                low, high = self._limits[key]
+                spin = _number(low, low, high)
+                spin.valueChanged.connect(self.changed)
+                self.numbers[key] = spin
+                line.addWidget(spin)
+                line.addWidget(_unit(unit))
+                line.addSpacing(10)
+            line.addStretch(1)
+            box.addLayout(line)
+        for key in (e for e in extra if isinstance(e, str)):
+            if key not in _mod().DEFAULTS:  # a list the backend doesn't keep yet
+                continue
+            # (user 2026-12-15 "do it like commands n timed action, edit list button that brings up a pop up")
+            # hateful words are only ever on screen in that pop-up
+            button = _reveal_button()
+            button.setToolTip(tr(LIST_TIPS.get(key, "Add or take away lines")))
+            button.clicked.connect(lambda _=False, k=key: self.edit_list(k))
+            self.list_buttons[key] = button
+            box.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
 
     # Settings ---------------------------------------------------------------------------------------------
 
@@ -294,12 +344,11 @@ class AutoModPage(QWidget):
                 switch.setChecked(bool(s["rules"].get(rule)))
             for key, spin in self.numbers.items():
                 spin.setValue(int(s[key]))
-            for key, edit in self.lists.items():
-                edit.setPlainText("\n".join(s[key]))
-            self.show_words.setText(tr("Show and Edit the List ({count})", count=len(s["words"])))
+            for key in self.list_buttons:
+                self.lists[key] = list(s[key])
+                self._name_list(key)
         finally:
             self._filling = False
-        self._fill_missing()
         self._fill_bans()
         self._show_parts()
         self.try_it()
@@ -313,7 +362,7 @@ class AutoModPage(QWidget):
                 "offender_timeout": self.offender.isChecked(), "bot_ban": self.bot_ban.isChecked(),
                 "rules": {rule: switch.isChecked() for rule, switch in self.switches.items()},
                 **{key: spin.value() for key, spin in self.numbers.items()},
-                **{key: edit.toPlainText() for key, edit in self.lists.items()}}
+                **{key: list(words) for key, words in self.lists.items()}}
 
     def changed(self, *_args) -> None:
         if self._filling:
@@ -335,14 +384,12 @@ class AutoModPage(QWidget):
                 continue
             for item in extra:
                 key = item[0] if isinstance(item, tuple) else item
-                widget = self.numbers.get(key) or self.lists.get(key)
+                widget = self.numbers.get(key) or self.list_buttons.get(key)
                 if widget is not None:
                     widget.setEnabled(rules[rule])
         self.bot_ban.setEnabled(rules["bot"])
-        self.add_missing.setEnabled(rules["bot"] or rules.get("sales", False))
         if hasattr(self, "regulars"):
             self.regular_row.setEnabled(self.regulars.isChecked())
-        self.show_words.setEnabled(rules["word"])
         action = self.action.currentData()
         self.timeout_row.setVisible(action == "timeout")
         self.warning.setVisible(action == "warn")
@@ -357,21 +404,23 @@ class AutoModPage(QWidget):
         one = _mod().one()
         if not hasattr(one, "missing"):
             return {}
-        return {key: list(one.missing(key)) for key in ("bot_phrases", "bot_sales", "sites") if key in one.settings}
+        return {key: list(one.missing(key)) for key in self.list_buttons if key in one.settings}
 
-    def _fill_missing(self) -> None:
-        count = sum(len(v) for v in self._missing().values())
-        self.add_missing.setText(tr("Add Missing Defaults ({count})", count=count))
-        self.add_missing.setVisible(count > 0)
+    def _name_list(self, key: str) -> None:
+        self.list_buttons[key].setText(tr("Edit List ({count})", count=len(self.lists.get(key, []))))
 
-    def _add_missing(self) -> None:
-        self.keep()  # what's on the page first
-        one = _mod().one()
-        missing = self._missing()
-        s = one.get()
-        one.apply({key: list(s[key]) + words for key, words in missing.items()})
-        self.fill()
-        self.say(tr("Added {count} spam bot lines", count=sum(len(v) for v in missing.values())))
+    def edit_list(self, key: str) -> None:
+        """Edit List: the list in its own pop-up (ListDialog); Save keeps it at once."""
+        from sprigcast.app.modal import modal
+
+        if self._keep_later.isActive():
+            self.keep()  # what's on the page first
+        dialog = ListDialog(tr(LIST_NAMES.get(key, "List")), tr(LIST_TIPS.get(key, "")), self.lists.get(key, []),
+                            self._missing().get(key, []), self)
+        if modal(dialog):
+            self.lists[key] = dialog.words()
+            self._name_list(key)
+            self.keep()
 
     def _bans(self) -> list[dict]:
         one = _mod().one()
@@ -386,11 +435,6 @@ class AutoModPage(QWidget):
 
         modal(BansDialog(self._bans()[:RECENT_BANS], self.run, self.say, self))
         self._fill_bans()
-
-    def _reveal_words(self) -> None:
-        self.show_words.hide()
-        self.lists["words"].show()
-        self.lists["words"].setFocus()
 
     def _act_turned(self, on: bool) -> None:
         """Acting on the platform deletes, times out or bans real viewers: asked first (Root's backend note)."""
@@ -517,3 +561,139 @@ class BansDialog(CardDialog):
                 self.say(tr("Couldn't unban {name}. Try again from the platform's own chat.", name=name), warn=True)
 
         self.run(lambda: _mod().one().undo(ban.get("id")), back)
+
+
+class ListDialog(CardDialog):
+    """Edit List (user 2026-12-15 "a pop up that can enter the list properly"): type a line and press Enter (or
+    Add; commas split several), find in a long list, × takes one away, Add Missing Defaults puts back SprigCast's
+    newer default lines. Save keeps it (words()); Cancel leaves the list as it was."""
+
+    SHOW_ROWS = 7
+    ROW_H = 40
+
+    def __init__(self, title: str, hint: str, words: list[str], missing: list[str], parent: QWidget | None = None):
+        from PySide6.QtWidgets import QLineEdit
+
+        from sprigcast.app.card import FIELD_STYLE
+        from sprigcast.app.chat_bot_window import _pill, _scroller
+        from sprigcast.app.sound_pickers import search_field
+
+        super().__init__(title, parent, width=560)
+        self.add_close()
+        self._words = list(words)
+        self._missing = [w for w in missing if w not in self._words]
+        self.row_widgets: dict[str, QWidget] = {}
+        if hint:
+            self.body.addWidget(_tip(hint))
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        self.entry = QLineEdit()
+        self.entry.setStyleSheet(FIELD_STYLE)
+        self.entry.setFixedHeight(36)
+        self.entry.setMaxLength(400)
+        self.entry.setPlaceholderText(tr("Type a line, then press Enter"))
+        self.entry.returnPressed.connect(self.add_typed)
+        line.addWidget(self.entry, 1)
+        self.add = _pill("Add", theme.SAVE_COLORS, "Add it to the list (commas split several)", small=True)
+        self.add.clicked.connect(self.add_typed)
+        line.addWidget(self.add)
+        self.body.addLayout(line)
+        self.find = search_field("Find in the list")
+        self.find.textChanged.connect(self._filter)
+        self.body.addWidget(self.find)
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        self.rows = QVBoxLayout(holder)
+        self.rows.setContentsMargins(0, 0, 10, 0)
+        self.rows.setSpacing(6)
+        self.area = _scroller(holder)
+        self.area.setStyleSheet(self.area.styleSheet() + theme.SCROLL_BARS)
+        self.area.setFixedHeight(self.SHOW_ROWS * self.ROW_H)
+        self.body.addWidget(self.area)
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        self.count = _unit("")
+        foot.addWidget(self.count, 1)
+        self.defaults = _reveal_button()
+        self.defaults.setToolTip(tr("Puts back SprigCast's newest default lines this list doesn't have yet. "
+                                    "Your own lines stay."))
+        self.defaults.clicked.connect(self.add_defaults)
+        foot.addWidget(self.defaults)
+        self.body.addLayout(foot)
+        self.save = self.add_buttons(tr("Save"))
+        self._fill()
+        self.entry.setFocus()
+
+    def words(self) -> list[str]:
+        return list(self._words)
+
+    def add_typed(self) -> None:
+        from sprigcast.chat import word_filter
+
+        new = [w for w in word_filter.parse(self.entry.text()) if w not in self._words]
+        self.entry.clear()
+        if new:
+            self._words.extend(new)
+            self._missing = [w for w in self._missing if w not in new]
+            self.find.clear()
+            self._fill()
+            bar = self.area.verticalScrollBar()
+            QTimer.singleShot(0, bar, lambda: bar.setValue(bar.maximum()))  # once the new row is laid out
+        self.entry.setFocus()
+
+    def add_defaults(self) -> None:
+        self._words.extend(w for w in self._missing if w not in self._words)
+        self._missing = []
+        self._fill()
+
+    def take(self, word: str) -> None:
+        if word in self._words:
+            self._words.remove(word)
+            self._fill()
+
+    def _fill(self) -> None:
+        from sprigcast.app.chat_bot_window import _remove_pill
+
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            if item.widget() is not None:
+                item.widget().setParent(None)
+                item.widget().deleteLater()
+        self.row_widgets = {}
+        for word in self._words:
+            row = QWidget()
+            row.setObjectName("listRow")
+            row.setFixedHeight(self.ROW_H - 6)
+            row.setStyleSheet(f"#listRow {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                              " border-radius: 10px; }")
+            line = QHBoxLayout(row)
+            line.setContentsMargins(12, 0, 6, 0)
+            line.setSpacing(8)
+            words = QLabel()
+            words.setTextFormat(Qt.TextFormat.PlainText)
+            words.setText(word)
+            words.setToolTip(word)
+            words.setStyleSheet(NAME)
+            line.addWidget(words, 1)
+            gone = _remove_pill("×", small=True)
+            gone.setStyleSheet(gone.styleSheet() + "QPushButton { padding: 0px 10px; border-radius: 12px;"
+                                                   " min-height: 24px; max-height: 24px; font-size: 15px; }")
+            gone.setToolTip(tr("Take it off the list"))
+            gone.setAccessibleName(tr("Take {word} off the list", word=word))
+            gone.clicked.connect(lambda _=False, w=word: self.take(w))
+            line.addWidget(gone)
+            self.rows.addWidget(row)
+            self.row_widgets[word] = row
+        if not self._words:
+            self.rows.addWidget(_unit("Nothing on the list yet."))
+        self.rows.addStretch(1)
+        self.count.setText(tr("{count} on the list", count=len(self._words)))
+        self.defaults.setText(tr("Add Missing Defaults ({count})", count=len(self._missing)))
+        self.defaults.setVisible(bool(self._missing))
+        self.find.setVisible(len(self._words) > self.SHOW_ROWS)
+        self._filter()
+
+    def _filter(self, *_args) -> None:
+        look = self.find.text().strip().lower()
+        for word, row in self.row_widgets.items():
+            row.setVisible(not look or look in word)
