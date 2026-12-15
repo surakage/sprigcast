@@ -2,6 +2,8 @@
 
 import os
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QGuiApplication  # noqa: E402
@@ -21,6 +23,7 @@ class Window(QWidget):
     def __init__(self, fail=False):
         super().__init__()
         self._guest_session, self.fail, self.made, self.ended = None, fail, [], 0
+        self.whys, self.gone, self.placed = [], [], 0
 
     def start_guest_link(self):
         if self.fail:
@@ -28,9 +31,18 @@ class Window(QWidget):
         self._guest_session = Session()
         return self._guest_session
 
-    def end_guest_link(self):
+    def end_guest_link(self, why="the streamer ended it"):
         self._guest_session = None
         self.ended += 1
+        self.whys.append(why)
+
+    def guest_link_ended(self, why):
+        self._guest_session = None
+        self.gone.append(why)
+
+    def add_guest_here(self):
+        self.placed += 1
+        return self.placed == 1
 
     def make_co_stream_bloom(self, **kw):
         self.made.append(kw)
@@ -38,6 +50,18 @@ class Window(QWidget):
 
 def no_reads(monkeypatch):
     monkeypatch.setattr(cs._Reader, "ask", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_cards_left():
+    """A card keeps reading its link while it has one: none may go on after its test (and reach the real service).
+    Stopped, not deleted: deleting a card here, under its test window, crashed a later test's clean-up (CI 2026-12-14)."""
+    yield
+    for widget in QApplication.allWidgets():
+        if isinstance(widget, cs.GuestLinkCard):
+            widget._timer.stop()
+            widget.reader = None
+    app.processEvents()
 
 
 def test_share_words():
@@ -97,3 +121,136 @@ def test_co_stream_without_the_maker_says_so():
     card = cs.CoStreamCard(window, cs.HERE, cameras=[], mics=[])
     card._make()
     assert card.error.isVisibleTo(card)
+
+
+# Tools → Guest Link (user 2026-12-14) ---------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def wait_for(check, ms=5000):
+    from PySide6.QtCore import QElapsedTimer
+
+    timer = QElapsedTimer()
+    timer.start()
+    while not check() and timer.elapsed() < ms:
+        app.processEvents()
+    return check()
+
+
+def test_card_shows_the_links_qr_code(monkeypatch):
+    no_reads(monkeypatch)
+    card = cs.GuestLinkCard(Window())
+    assert card.qr.isVisibleTo(card)
+    assert wait_for(lambda: card.qr.pixmap() is not None and not card.qr.pixmap().isNull())
+    card._end()
+    assert not card.qr.isVisibleTo(card)
+
+
+def test_a_guest_asking_to_join_is_let_in_from_the_card(monkeypatch):
+    no_reads(monkeypatch)
+    asked = []
+    monkeypatch.setattr(guest, "admit", lambda session: asked.append(("admit", session.room)) or True)
+    monkeypatch.setattr(guest, "turn_away", lambda session: asked.append(("refuse", session.room)) or True)
+    card = cs.GuestLinkCard(Window())
+    assert not card.ask_row.isVisibleTo(card)
+    card._show_state({"state": "asking", "here": True, "words": guest.words("asking", "Moss")})
+    assert card.ask_row.isVisibleTo(card) and "Moss wants to join." in card.status.text()
+    card.let_in.click()
+    assert wait_for(lambda: asked == [("admit", "abc")] and card.let_in.isEnabled())
+    card.turn_away.click()
+    assert wait_for(lambda: len(asked) == 2 and not card.ask_row.isVisibleTo(card))
+    card._show_state({"state": "connected", "here": True, "words": guest.words("connected", "Moss")})
+    assert not card.ask_row.isVisibleTo(card)
+
+
+def test_let_in_that_did_not_go_through_says_so(monkeypatch):
+    no_reads(monkeypatch)
+    monkeypatch.setattr(guest, "admit", lambda session: False)
+    card = cs.GuestLinkCard(Window())
+    card._show_state({"state": "asking", "here": True, "words": guest.words("asking")})
+    card.let_in.click()
+    assert wait_for(lambda: card.place_note.isVisibleTo(card))
+    assert "didn't go through" in card.place_note.text() and card.ask_row.isVisibleTo(card)
+
+
+def test_closed_card_comes_up_when_a_guest_asks(monkeypatch):
+    no_reads(monkeypatch)
+    card = cs.GuestLinkCard(Window())
+    card.hide()
+    assert card._timer.isActive()  # the link is still read with the card closed
+    card._show_state({"state": "asking", "here": True, "words": guest.words("asking")})
+    assert card.isVisible()
+    card.hide()
+
+
+def test_a_link_nobody_joins_turns_off_after_idle_s(monkeypatch):
+    no_reads(monkeypatch)
+    clock = Clock()
+    window = Window()
+    card = cs.GuestLinkCard(window, clock=clock)
+    clock.now += 30
+    card._show_state({"state": "waiting", "here": False, "words": guest.words("waiting")})
+    assert window.ended == 0 and "Turns off in 30 s" in card.idle_note.text()
+    clock.now += guest.IDLE_S - 30
+    card._show_state({"state": "waiting", "here": False, "words": guest.words("waiting")})
+    assert window.ended == 1 and "nobody joined" in window.whys[0]
+    assert card.session is None and card.again.isVisibleTo(card) and not card._timer.isActive()
+    assert card.status.text() == guest.words("off") and "turned off" in card.status.text()
+
+
+def test_a_link_with_its_guest_on_never_turns_off(monkeypatch):
+    no_reads(monkeypatch)
+    clock = Clock()
+    window = Window()
+    card = cs.GuestLinkCard(window, clock=clock)
+    card._show_state({"state": "connected", "here": True, "words": guest.words("connected", "Moss")})
+    clock.now += guest.IDLE_S * 10
+    card._show_state({"state": "connected", "here": True, "words": guest.words("connected", "Moss")})
+    assert window.ended == 0 and card.session is not None and not card.idle_note.isVisibleTo(card)
+
+
+def test_a_link_the_service_turned_off_takes_its_leaf_and_says_why(monkeypatch):
+    no_reads(monkeypatch)
+    window = Window()
+    card = cs.GuestLinkCard(window)
+    card._show_state({"state": "off", "words": guest.words("off")})
+    assert window.gone == ["nobody joined in time"] and window.ended == 0
+    assert card.session is None and card.status.text() == guest.words("off")
+
+
+def test_add_to_this_bloom(monkeypatch):
+    no_reads(monkeypatch)
+    window = Window()
+    card = cs.GuestLinkCard(window)
+    card._add_here()
+    assert card.place_note.text() == "Your guest is in this bloom."
+    card._add_here()
+    assert card.place_note.text() == "Your guest is already in this bloom."
+
+
+def test_open_guest_link_shows_the_link_in_use_or_makes_one(monkeypatch):
+    no_reads(monkeypatch)
+    window = Window()
+    card = cs.open_guest_link(window)
+    try:
+        assert card.session is window._guest_session
+        card._end()
+        card.hide()
+        again = cs.open_guest_link(window)  # opened again with no link: a new one at once
+        assert again is card and card.session is not None and card.link.text() == Session.guest_url
+
+        class Other(Session):
+            guest_url, room = "https://guest.slothbloom.com/g/xyz", "xyz"
+
+        window._guest_session = Other()  # one a Co-Stream bloom made meanwhile
+        cs.open_guest_link(window)
+        assert card.session.room == "xyz" and card.link.text() == Other.guest_url
+    finally:
+        card.hide()
