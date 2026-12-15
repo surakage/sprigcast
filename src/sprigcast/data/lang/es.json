@@ -4707,5 +4707,12 @@
  "Unbanned": "Desbaneado",
  "Undo the ban on {name}": "Deshacer el baneo de {name}",
  "{name} is unbanned": "{name} ya no está baneado",
- "Couldn't unban {name}. Try again from the platform's own chat.": "No se pudo desbanear a {name}. Inténtalo desde el chat de la plataforma."
+ "Couldn't unban {name}. Try again from the platform's own chat.": "No se pudo desbanear a {name}. Inténtalo desde el chat de la plataforma.",
+ "Seller's Words": "Palabras de vendedores",
+ "Trust Regulars": "Confiar en habituales",
+ "Chatted on": "Chateó en",
+ "different days": "días distintos",
+ "Lines only bot accounts post: seller names and their sales lines": "Líneas que solo publican los bots: nombres de vendedores y sus frases de venta",
+ "Buy viewers, cheap followers... With a link or a seller name in the same line it counts as a spam bot; on its own the line is only deleted, never banned": "Compra espectadores, seguidores baratos... Con un enlace o un nombre de vendedor en la misma línea cuenta como bot de spam; sola, la línea solo se borra, nunca se banea",
+ "Anyone who chatted on this many different days before today is left alone": "Quien chateó en tantos días distintos antes de hoy no se toca"
 }

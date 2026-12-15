@@ -23,8 +23,10 @@ from sprigcast.core.lang import tr, tt
 
 # Each rule as the page names it, its tip, and the numbers or list beside it ((key, unit) or a list key)
 RULES = (
-    ("bot", "Spam Bots", "Lines that sell viewers and followers, the ones bot accounts post",
-     ("bot_phrases", "bot_sales")),
+    ("bot", "Spam Bots", "Lines only bot accounts post: seller names and their sales lines", ("bot_phrases",)),
+    ("sales", "Seller's Words", "Buy viewers, cheap followers... With a link or a seller name in the same line it "
+                                "counts as a spam bot; on its own the line is only deleted, never banned",
+     ("bot_sales",)),
     ("word", "Blocked Words", "Whole words or phrases, one per line or split by commas", ("words",)),
     ("site", "Blocked Sites", "Links to these sites (and their subdomains)", ("sites",)),
     ("first_link", "First-Time Chatter Links", "A link in someone's first line in your chat", ()),
@@ -43,7 +45,6 @@ QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: t
 NAME = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
 # (user 2026-12-15 "check all the known bot account phrases and add them as a default list n ban them when read in
 # chat", plus StreamBridge Chat Guard's Kick AI list) the spam bot lists, each with a line saying what it does
-LIST_TITLES = {"bot_phrases": "Ban at Once", "bot_sales": "Ban Only With a Link or Seller Name, Else Delete"}
 RECENT_BANS = 20  # rows in Recent Bans
 
 
@@ -114,6 +115,8 @@ class AutoModPage(QWidget):
         box.setContentsMargins(0, 0, 8, 0)
         box.setSpacing(8)
         for rule, name, tip, extra in RULES:
+            if rule not in _mod().RULES:  # a rule the backend doesn't have yet
+                continue
             switch = _switch_row(box, name, tip)
             switch.toggled.connect(self.changed)
             self.switches[rule] = switch
@@ -142,8 +145,6 @@ class AutoModPage(QWidget):
             for key in (e for e in extra if isinstance(e, str)):
                 if key not in _mod().DEFAULTS:  # a list the backend doesn't keep yet (Root's bot_sales)
                     continue
-                if key in LIST_TITLES:
-                    box.addWidget(_unit(LIST_TITLES[key]))
                 edit = _words_box()
                 edit.setPlaceholderText(tr("One per line, or split by commas"))
                 edit.textChanged.connect(self.changed)
@@ -154,7 +155,7 @@ class AutoModPage(QWidget):
                     box.addWidget(self.show_words, 0, Qt.AlignmentFlag.AlignLeft)
                     edit.hide()
                 box.addWidget(edit)
-            if rule == "bot":
+            if rule == "sales" or (rule == "bot" and "sales" not in _mod().RULES):
                 self.add_missing = _reveal_button()
                 self.add_missing.setToolTip(tr("Puts back SprigCast's newest spam bot lines that your lists don't "
                                                "have yet. Your own lines stay."))
@@ -210,6 +211,22 @@ class AutoModPage(QWidget):
         self.trust_subs = _switch_row(box, "Trust Subscribers", "Subscribers and members are left alone, like mods "
                                                                 "and VIPs always are")
         self.trust_subs.toggled.connect(self.changed)
+        if "trust_regulars" in _mod().DEFAULTS:  # Root's regulars (counted by days chatted, so said that way)
+            self.regulars = _switch_row(box, "Trust Regulars", "Anyone who chatted on this many different days "
+                                                               "before today is left alone")
+            self.regulars.toggled.connect(self.changed)
+            self.regular_row = QWidget()
+            line = QHBoxLayout(self.regular_row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(6)
+            spin = _number(limits["regular_streams"][0], *limits["regular_streams"])
+            spin.valueChanged.connect(self.changed)
+            self.numbers["regular_streams"] = spin
+            line.addWidget(_unit("Chatted on"))
+            line.addWidget(spin)
+            line.addWidget(_unit("different days"))
+            line.addStretch(1)
+            box.addWidget(self.regular_row)
         self.offender = _switch_row(box, "Time Out Repeat Offenders", "Someone matched this many times within this "
                                                                       "long is timed out")
         self.offender.toggled.connect(self.changed)
@@ -269,6 +286,8 @@ class AutoModPage(QWidget):
             self.timeout_s.setValue(s["timeout_s"])
             self.warning.setPlainText(s["warning"])
             self.trust_subs.setChecked(s["trust_subs"])
+            if hasattr(self, "regulars"):
+                self.regulars.setChecked(s["trust_regulars"])
             self.offender.setChecked(s["offender_timeout"])
             self.bot_ban.setChecked(s["bot_ban"])
             for rule, switch in self.switches.items():
@@ -290,6 +309,7 @@ class AutoModPage(QWidget):
         return {"on": self.on.isChecked(), "act": self.act.isChecked(), "places": self.places.places(),
                 "action": self.action.currentData(), "timeout_s": self.timeout_s.value(),
                 "warning": self.warning.toPlainText(), "trust_subs": self.trust_subs.isChecked(),
+                **({"trust_regulars": self.regulars.isChecked()} if hasattr(self, "regulars") else {}),
                 "offender_timeout": self.offender.isChecked(), "bot_ban": self.bot_ban.isChecked(),
                 "rules": {rule: switch.isChecked() for rule, switch in self.switches.items()},
                 **{key: spin.value() for key, spin in self.numbers.items()},
@@ -311,13 +331,17 @@ class AutoModPage(QWidget):
         words while warning, the offender numbers while that's on."""
         rules = {rule: switch.isChecked() for rule, switch in self.switches.items()}
         for rule, _name, _tip, extra in RULES:
+            if rule not in rules:
+                continue
             for item in extra:
                 key = item[0] if isinstance(item, tuple) else item
                 widget = self.numbers.get(key) or self.lists.get(key)
                 if widget is not None:
                     widget.setEnabled(rules[rule])
         self.bot_ban.setEnabled(rules["bot"])
-        self.add_missing.setEnabled(rules["bot"])
+        self.add_missing.setEnabled(rules["bot"] or rules.get("sales", False))
+        if hasattr(self, "regulars"):
+            self.regular_row.setEnabled(self.regulars.isChecked())
         self.show_words.setEnabled(rules["word"])
         action = self.action.currentData()
         self.timeout_row.setVisible(action == "timeout")
@@ -410,6 +434,8 @@ class AutoModPage(QWidget):
         what = dict(ACTIONS).get(self.action.currentData(), "") if self.act.isChecked() else "Only Hide It on Stream"
         if broken[0] == "bot" and self.bot_ban.isChecked() and self.act.isChecked():
             what = "Ban Them"
+        elif broken[0] == "sales" and self.act.isChecked():
+            what = "Delete the Line"  # seller's words alone: never a ban (Root)
         self.verdict.setText(tr("Caught: {rules}. {what}.", rules=", ".join(names), what=tt(what)))
         self.verdict.setStyleSheet(NAME + f"color: {theme.LIVE_TEXT};")
 
@@ -446,10 +472,12 @@ class BansDialog(CardDialog):
 
         line = QHBoxLayout()
         line.setSpacing(8)
-        logo = QLabel()
-        logo.setPixmap(platform_logos.tile(str(ban.get("platform", "")), 20))
-        logo.setStyleSheet("background: transparent;")
-        line.addWidget(logo)
+        for place in ban.get("places") or [ban.get("platform", "")]:  # a bot is banned everywhere it was seen
+            logo = QLabel()
+            logo.setPixmap(platform_logos.tile(str(place), 20))
+            logo.setStyleSheet("background: transparent;")
+            logo.setToolTip(str(place).title())
+            line.addWidget(logo)
         name = str(ban.get("user", ""))
         words = QLabel()
         words.setTextFormat(Qt.TextFormat.PlainText)
@@ -467,6 +495,9 @@ class BansDialog(CardDialog):
         undo.setAutoDefault(False)
         undo.setAccessibleName(tr("Undo the ban on {name}", name=name))
         undo.clicked.connect(lambda _=False, b=ban, u=undo: self._undo(b, u))
+        if ban.get("undone"):
+            undo.setText(tr("Unbanned"))
+            undo.setEnabled(False)
         self.undo_buttons.append(undo)
         line.addWidget(undo)
         return line
