@@ -52,7 +52,7 @@ CAPTURE_JS = r"""
     window.addEventListener("message", (e) => {
       const m = e.data;
       if (!m || m.__sprigcast !== 1 || !bridge) return;
-      if (typeof m.audio === "string" && !gaveUp) bridge.audio(Number(m.rate) || 48000, m.audio);
+      if (typeof m.audio === "string" && !gaveUp && !window.__sprigcastQuiet) bridge.audio(Number(m.rate) || 48000, m.audio);
       else if (typeof m.desktop === "string") giveUp(m.desktop);
     });
   }
@@ -62,7 +62,7 @@ CAPTURE_JS = r"""
     if (bridge) bridge.desktop(String(why)); else setTimeout(() => giveUp(why), 100);
   };
   const send = (rate, left, right) => {
-    if (!bridge || gaveUp) return;
+    if (!bridge || gaveUp || window.__sprigcastQuiet) return;  // Silent: nothing to send
     let loud = false;
     for (let i = 0; i < left.length; i += 16) if (left[i] > 1e-4 || left[i] < -1e-4 || right[i] > 1e-4 || right[i] < -1e-4) { loud = true; break; }
     if (!loud) return;  // silence costs nothing to send
@@ -229,6 +229,7 @@ class PageSound(QObject):
         self._heard = False  # said once in the log: the first sound this page sent to the mixer
         self.on_desktop = on_desktop
         self.on_desktop_reason = ""
+        self.silent = False  # the page's Silent switch: what the page still sends is thrown away here
         self._resamplers: dict[int, object] = {}
         self._primed = False
         self._fade_in = False  # the next read after a dry run starts with a fade
@@ -238,6 +239,8 @@ class PageSound(QObject):
 
     @Slot(int, str)
     def audio(self, rate: int, data: str) -> None:
+        if self.silent:
+            return
         try:
             samples = np.frombuffer(base64.b64decode(data), dtype=np.float32).reshape(-1, 2)
         except ValueError:

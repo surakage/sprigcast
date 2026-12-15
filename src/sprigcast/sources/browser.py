@@ -144,6 +144,9 @@ class BrowserSource(Source):
     defaults = DEFAULTS
     sleeps = True
     stop_may_wait = False  # stop() only asks the window's thread to close the page: done in order, right here
+    # (user 2026-12-15) the eye works as a bloom switch does: off, the page sleeps at once (closed, or paused when
+    # kept running); on, it opens fresh. With the usual 5 s wait, an off and on in that time kept the old page.
+    eye_off_sleeps_now = True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
