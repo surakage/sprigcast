@@ -95,10 +95,13 @@ class RecordingPage(QWidget):
         from sprigcast.app.card import snug_combo, snug_number, snug_text
 
         self.folder = QLineEdit(settings.folder or default_folder)
-        browse = QPushButton(tt("Browse…"))
+        from sprigcast.app.card import browse_pill
+
+        browse = browse_pill()
         browse.clicked.connect(self._browse)
         snug_text(self.folder)  # as long as the folder's name, not the card
         row = QHBoxLayout()
+        row.setSpacing(8)
         row.addWidget(self.folder)
         row.addWidget(browse)
         row.addStretch(1)

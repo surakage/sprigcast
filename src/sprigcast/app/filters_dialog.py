@@ -285,8 +285,9 @@ class FilterForm(QWidget):
         row.setSpacing(8)
         name = QLabel()
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-        choose = QPushButton(tt("Choose…"))
-        choose.setStyleSheet(RAISED_PILL)
+        from sprigcast.app.card import browse_look
+
+        choose = browse_look(QPushButton(tt("Choose…")))  # a file pick: the app's one Browse look
         choose.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(name, 1)
         row.addWidget(choose)

@@ -2301,8 +2301,11 @@ class SettingsDialog(CardDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         layout.addWidget(edit, 1)
-        button = QPushButton(tt(text))
-        button.setStyleSheet(theme.button_style(16, "7px 14px"))
+        from sprigcast.app.card import browse_pill
+
+        button = browse_pill(text) if text in ("Browse…", tr("Browse…")) else QPushButton(tt(text))
+        if text not in ("Browse…", tr("Browse…")):
+            button.setStyleSheet(theme.button_style(16, "7px 14px"))
         button.setAutoDefault(False)  # Enter means OK, not Pick… or Browse…
         button.clicked.connect(slot)
         layout.addWidget(button)
