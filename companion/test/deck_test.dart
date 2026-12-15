@@ -122,6 +122,10 @@ void main() {
   // the old one's "back upright" came last: the app flipped back and stayed upright.
   testWidgets('the Deck stays sideways when it moves beside the rail', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
+    // a phone (a tablet turns freely, so the Deck asks for nothing there)
+    tester.view.physicalSize = const Size(892, 412) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     final asked = <List>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'SystemChrome.setPreferredOrientations') asked.add(call.arguments as List);
@@ -267,4 +271,31 @@ void main() {
       await tester.pump(const Duration(seconds: 40));
     });
   }
+
+  testWidgets('on a tablet the Deck never forces sideways or upright', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1280, 800) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final asked = <List>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setPreferredOrientations') asked.add(call.arguments as List);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final (model, _) = await connect(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: DeckTab(model: model)),
+      ),
+    );
+    await settle(tester);
+    expect(asked.where((a) => a.contains('DeviceOrientation.landscapeLeft')), isEmpty);
+    await tester.pumpWidget(MaterialApp(home: const Scaffold()));
+    await settle(tester);
+    expect(asked.where((a) => a.contains('DeviceOrientation.portraitUp')), isEmpty); // every way round
+    model.client.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 40));
+  });
 }
