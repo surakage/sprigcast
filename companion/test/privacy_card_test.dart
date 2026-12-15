@@ -39,13 +39,15 @@ void main() {
 
   test('one sheet with every card', () async {
     if (shots == null) return;
-    // wide cards in a 2x4 grid (lock and break), then the tall ones in a row
-    const cw = 640.0, ch = 360.0, tw = 270.0, th = 480.0, pad = 16.0;
-    final width = pad + 2 * (cw + pad), height = pad + 4 * (ch + pad) + th + pad;
+    // each style wide (locked, then the leave-the-app break), then every style tall, five to a row
+    const cw = 640.0, ch = 360.0, tw = 240.0, th = 427.0, pad = 16.0;
+    final n = privacyStyles.length;
+    final tallRows = (n / 5).ceil();
+    final width = pad + 2 * (cw + pad), height = pad + n * (ch + pad) + tallRows * (th + pad);
     final r = ui.PictureRecorder();
     final c = Canvas(r);
     c.drawRect(Rect.fromLTWH(0, 0, width, height), Paint()..color = const Color(0xff222222));
-    for (var i = 0; i < privacyStyles.length; i++) {
+    for (var i = 0; i < n; i++) {
       for (var k = 0; k < 2; k++) {
         c.save();
         c.translate(pad + k * (cw + pad), pad + i * (ch + pad));
@@ -61,10 +63,10 @@ void main() {
         c.restore();
       }
     }
-    for (var i = 0; i < privacyStyles.length; i++) {
+    for (var i = 0; i < n; i++) {
       c.save();
-      c.translate(pad + i * (tw + pad * 0.6), pad + 4 * (ch + pad));
-      drawPrivacy(c, privacyStyles[i], privacyJokes[i + 4], tw, th, locked: true, micOn: false);
+      c.translate(pad + (i % 5) * (tw + pad * 0.6), pad + n * (ch + pad) + (i ~/ 5) * (th + pad));
+      drawPrivacy(c, privacyStyles[i], privacyJokes[(i + 9) % privacyJokes.length], tw, th, locked: true, micOn: false);
       c.restore();
     }
     final image = await r.endRecording().toImage(width.toInt(), height.toInt());
