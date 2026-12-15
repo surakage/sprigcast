@@ -353,24 +353,23 @@ def rest_targets(processes: list[tuple[int, int, str]], playing: set[int], leave
         return False
 
     kept = {pid for pid in playing if pid > 0 and pid in name and not left_out(pid)}
+    split_off = {pid for pid in playing if pid in name and left_out(pid) and pid not in mine}
+    # A kept program whose tree holds a split-off app can't be caught whole (that app would be heard twice), so
+    # only the ones without one are caught; a program under one of those is in its capture already. One under a
+    # program left out for holding a split-off app is still caught on its own (Chrome under explorer.exe while
+    # Spotify, also under it, is split off: found on review 2026-12-15, desktop sound caught nothing).
+    whole = {pid for pid in kept if not split_off & tree(processes, pid)}
 
-    def under_kept(pid: int) -> bool:
+    def under_whole(pid: int) -> bool:
         seen, up = {pid}, parent.get(pid, 0)
         while up and up not in seen:
-            if up in kept:
+            if up in whole:
                 return True
             seen.add(up)
             up = parent.get(up, 0)
         return False
 
-    split_off = {pid for pid in playing if pid in name and left_out(pid) and pid not in mine}
-    out = {}
-    for pid in sorted(kept):
-        if under_kept(pid):
-            continue
-        if split_off & tree(processes, pid):  # catching it would catch a split-off app again (a launcher's game)
-            continue
-        out[pid] = name[pid]
+    out = {pid: name[pid] for pid in sorted(whole) if not under_whole(pid)}
     return out
 
 

@@ -47,5 +47,16 @@ def test_desktop_sound_with_apps_split_off_hands_the_engine_programs(monkeypatch
                                                                (8, 1, "vlc.exe")])
     monkeypatch.setattr(app_audio, "playing_processes", lambda: {7, 8})
     assert source._rest_scan() == {8: "vlc.exe"}
-    monkeypatch.setattr(app_audio, "playing_processes", lambda: None)  # can't ask Windows: catch nothing new
-    assert source._rest_scan() == {}
+    # Windows can't say what plays: every program but the split-off ones is caught, so nothing goes quiet
+    monkeypatch.setattr(app_audio, "playing_processes", lambda: None)
+    assert source._rest_scan() == {8: "vlc.exe"} and source._rest_blind
+
+
+def test_a_program_under_one_holding_a_split_off_app_is_still_caught():
+    """Review 2026-12-15: explorer.exe playing sound with Spotify (split off) and Chrome under it caught nothing."""
+    from sprigcast.sources.app_audio import rest_targets
+
+    processes = [(10, 1, "explorer.exe"), (20, 10, "Spotify.exe"), (30, 10, "chrome.exe"), (31, 30, "chrome.exe"),
+                 (40, 10, "game.exe"), (99, 1, "sprigcast.exe")]
+    got = rest_targets(processes, {10, 20, 31, 40}, {"spotify"}, set(), 99)
+    assert got == {31: "chrome.exe", 40: "game.exe"}

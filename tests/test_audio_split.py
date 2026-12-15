@@ -226,3 +226,17 @@ def test_a_type_switched_off_in_audio_split_is_not_listed_to_add():
     assert not split.type_offered(col, "music") and split.type_offered(col, "games")
     split.set_on(col, "Music", True)
     assert split.type_offered(col, "music")
+
+
+def test_a_channel_stays_on_when_only_desktop_sound_is_muted_and_off_goes_away_with_its_sounds():
+    """Review 2026-12-15: muting desktop sound (in Game) in Sound left Games out of Application Audio, and a sound
+    unmuted in Sound and then deleted left its channel reading off."""
+    desktop = SourceConfig(id="desk", kind="audio_output", name="Desktop Audio", settings={"device": "default", "muted": True})
+    col = _col(desktop)
+    assert split.channel_of(desktop) == "Game" and split.is_on(col, "Game") and split.type_offered(col, "games")
+    music = split.add_type_sound(col, "music")
+    split.set_on(col, "Music", False)
+    music.settings = {**music.settings, "muted": False}  # turned back on in Sound
+    split.sync_desktop(col)
+    col.sources = [s for s in col.sources if s.id != music.id]
+    assert split.is_on(col, "Music") and split.type_offered(col, "music")

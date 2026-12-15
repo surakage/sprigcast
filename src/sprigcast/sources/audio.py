@@ -705,6 +705,7 @@ class DesktopAudioSource(_WasapiSource):
         self._rest_apps: tuple[int, ...] = ()
         self._rest_reader = None  # Python's catch of them (an AppAudioSource by pids) when the engine doesn't
         self._game: tuple[int, str] | None = None  # the game in front, kept while you alt-tab (as App sound does)
+        self._rest_blind = False  # Windows couldn't list the programs playing sound (every program is caught)
 
     @property
     def engine_apps(self) -> tuple[int, ...] | None:
@@ -729,7 +730,7 @@ class DesktopAudioSource(_WasapiSource):
     def update(self, settings: dict[str, Any]) -> None:
         split_changed = any(settings.get(k) != self.settings.get(k) for k in SPLIT_KEYS)
         super().update(settings)
-        if split_changed:
+        if split_changed and (self.rest or sys.platform == "darwin"):
             self._restart.set()  # look again at once (a Mac's helper starts again leaving the new apps out)
 
     def native_capture(self) -> tuple[str, bool | int]:
@@ -760,8 +761,13 @@ class DesktopAudioSource(_WasapiSource):
 
         processes = app_audio.running_processes()
         playing = app_audio.playing_processes()
-        if playing is None:
-            return {}
+        if playing is None:  # Windows couldn't say what plays: every program counts, so nothing goes quiet
+            if not self._rest_blind:
+                log.info("audio %s: the programs playing sound can't be listed; catching every program", self.id)
+            self._rest_blind = True
+            playing = {pid for pid, _up, _name in processes}
+        else:
+            self._rest_blind = False
         leave = {int(p) for p in self.settings.get("split_pids") or [] if str(p).lstrip("-").isdigit()}
         if self.settings.get("split_game"):
             alive = {pid for pid, _p, _n in processes}

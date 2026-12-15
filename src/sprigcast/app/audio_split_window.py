@@ -554,9 +554,9 @@ class AudioSplitWindow(CardDialog):
         self.refill()
 
     def set_on(self, name: str, on: bool) -> None:
-        if split.set_on(self.collection, name, on):
-            log.info("audio split: %s %s", name, "on" if on else "off")
-            self.changed()
+        split.set_on(self.collection, name, on)  # an empty channel changes only split_off: saved all the same
+        log.info("audio split: %s %s", name, "on" if on else "off")
+        self.changed()
 
     def add_menu(self, strip: Strip, button: QPushButton) -> None:
         """+ on a strip: the apps open now (each says the channel it's in) and the recording devices."""

@@ -221,8 +221,10 @@ def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> Non
     volume, and stays off in a channel that's off, like a Wave Link channel. An app put in a Me channel used to start on the stream (monitor off) and
     the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
     others = [s for s in _members(collection, channel) if s.id != sound.id]
+    switched = [s for s in others if s.kind != "audio_output"]  # what says on or off (is_on)
+    off = all(s.settings.get("muted") for s in switched) if switched else channel in collection.audio.split_off
     if not others:
-        if channel in collection.audio.split_off:  # an empty channel switched off: off too
+        if off:  # an empty channel switched off: off too
             sound.settings = {**sound.settings, "muted": True}
         return
     settings = dict(sound.settings)
@@ -232,7 +234,7 @@ def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> Non
         mode = max(MODES, key=lambda m: (seen.count(m), m == seen[0]))  # as channels() shows it
         settings["monitor"] = {"stream": False, "me": "only", "both": True}[mode]
     settings["monitor_db"] = monitor_db(others[0])
-    if all(s.settings.get("muted") for s in others):
+    if off and sound.kind != "audio_output":
         settings["muted"] = True  # into a channel that's off: off too
     sound.settings = settings
 
@@ -389,10 +391,37 @@ def set_headphones(collection: SceneCollection, channel: str, db: float) -> list
 def is_on(collection: SceneCollection, channel: str) -> bool:
     """A channel is on while any of its sounds plays (not muted: an Application sound muted in Sound turns its
     channel off here too); an empty channel as it was switched last."""
-    sounds = _members(collection, channel)
+    sounds = _switched(collection, channel)
     if not sounds:
         return channel not in collection.audio.split_off
     return any(not s.settings.get("muted") for s in sounds)
+
+
+def _switched(collection: SceneCollection, channel: str) -> list[SourceConfig]:
+    """The sounds that say whether a channel is on: its members but desktop sound, which sits in Game for
+    everything else (muting it in Sound mustn't switch Game off, or Games leaves Application Audio)."""
+    return [s for s in _members(collection, channel) if s.kind != "audio_output"]
+
+
+def tidy_split_off(collection: SceneCollection) -> bool:
+    """Keep split_off in step with channels that have sounds (one unmuted in Sound and then deleted mustn't leave
+    its channel reading off). Returns whether it changed."""
+    now = list(collection.audio.split_off)
+    for channel in {channel_of(s) for s in collection.sources if s.kind != "audio_output" and has_sound(collection, s)}:
+        if not channel:
+            continue
+        sounds = _switched(collection, channel)
+        if not sounds:
+            continue
+        on = any(not s.settings.get("muted") for s in sounds)
+        if on and channel in now:
+            now.remove(channel)
+        elif not on and channel not in now:
+            now.append(channel)
+    if now == collection.audio.split_off:
+        return False
+    collection.audio.split_off = now
+    return True
 
 
 def set_on(collection: SceneCollection, channel: str, on: bool) -> list[str]:
@@ -452,6 +481,7 @@ def sync_desktop(collection: SceneCollection) -> list[str]:
     """Desktop sound on the default output is everything else: what app sounds catch is written on it to leave
     out (sources/audio.py), so an app put in a channel plays there and only there (user 2026-12-14: "actually
     splitting the audio and having them play in the correct type"). Returns the ids changed."""
+    tidy_split_off(collection)
     wanted = split_off(collection)
     changed = []
     for source in collection.sources:
