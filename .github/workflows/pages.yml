@@ -97,8 +97,14 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           uv sync --frozen
+          # The Qt WebEngine drawing test runs on Linux only: Qt WebEngine under Qt's offscreen platform paints
+          # nothing on a Mac (or Windows, where the test skips itself), and pages on CEF are checked in the next step.
+          skip=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            skip=(--deselect tests/test_browser_helper.py::test_a_page_is_drawn_in_the_helper_and_comes_back_after_it_stops)
+          fi
           uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser_helper.py \
-            tests/test_page_sound_toggles.py tests/test_browser.py -rs
+            tests/test_page_sound_toggles.py tests/test_browser.py -rs "${skip[@]}"
       - name: Pictures, sound and toggles
         shell: bash
         env:
