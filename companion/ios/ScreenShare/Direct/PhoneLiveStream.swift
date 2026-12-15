@@ -564,7 +564,7 @@ final class PhoneLiveStream {
           + String(format: "memory %.0f MB", DirectStream.footprintMB())
           + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
           + (paused ? ", paused" : "")
-          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time (mic hears the game at \(audio.bleedDb) dB), \(m.taps) taps cut, \(m.rubs) rubs cut" }() : ""))
+          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time (mic hears the game at \(audio.bleedDb) dB, mic opens at \(audio.micOpenDb) dBFS), \(m.taps) taps cut, \(m.rubs) rubs cut" }() : ""))
     }
   }
 
