@@ -117,3 +117,37 @@ def test_source_recording_writes_its_own_file_without_them(tmp_path):
     assert rec.errors == [] and engine.clean == {} and engine.clean_out == frozenset()
     assert "horizontal source" in rec.paths[0].name
     assert _audio_tracks(rec.paths[0]) == [("", 0.25)]
+
+
+def test_the_box_sums_up_and_the_pop_up_picks():
+    """(user 2026-12-15 "a better selection for it since that list can get extremely long") the page says what's
+    left out; the whole list, with Find, is in its own pop-up; Cancel changes nothing."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.source_record_box import SourceRecordBox
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    col.sources.append(SourceConfig(id="mic", kind="audio_input", name="Mic"))
+    for n in range(12):
+        col.sources.append(SourceConfig(id=f"m{n}", kind="media", name=f"Clip {n}"))
+    col.recording.source_record = True
+    col.recording.source_record_hide = ["alerts", "gone"]
+    box = SourceRecordBox(col)
+    assert box.said.text() == "Left out: alerts" and box.pick.text() == "Pick Sources (1)"
+    pop = box.picker()
+    assert pop.find.isVisibleTo(pop) and set(pop.switches) >= {"game", "Mic", "Clip 0"}
+    pop.find.setText("clip 1")
+    assert pop.rows["Clip 1"].isVisibleTo(pop) and pop.rows["Clip 10"].isVisibleTo(pop)
+    assert not pop.rows["game"].isVisibleTo(pop)
+    for name in ("Mic", "Clip 1", "Clip 2", "Clip 3", "Clip 4"):
+        pop.switches[name].setChecked(True)
+    assert pop.count.text() == "6 left out"
+    box.left_out = pop.chosen()
+    box._say()
+    assert box.said.text().endswith("and 2 more")
+    box.apply_to(col)
+    assert col.recording.source_record_hide[0] == "gone"  # a source not listed now is kept
+    assert set(col.recording.source_record_hide) == {"gone", "alerts", "mic", "m1", "m2", "m3", "m4"}
+    pop.clear_all()
+    assert pop.chosen() == set() and not pop.clear.isVisibleTo(pop)

@@ -408,8 +408,12 @@ def line_up_labels(root: QWidget) -> None:
                 continue
             if field.sizeHint().height() > TALL_FIELD:
                 continue
+            if not widget.text():  # a note's empty label: a wrapped note's guessed height would push it down
+                continue
             widget.setProperty(LINED_UP, True)
-            widget.setSizePolicy(widget.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Expanding)
+            # as tall as its box, not Expanding: an Expanding label took all the room a taller card beside it left,
+            # pushing its rows apart (user 2026-12-15 Recording "too much space")
+            widget.setMinimumHeight(field.sizeHint().height())
             flags = widget.alignment() & ~Qt.AlignmentFlag.AlignVertical_Mask
             widget.setAlignment(flags | Qt.AlignmentFlag.AlignVCenter)
 

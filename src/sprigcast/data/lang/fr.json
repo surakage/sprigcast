@@ -4729,5 +4729,20 @@
  "Someone caught this many times within this long is timed out.": "Quelqu'un repéré autant de fois dans ce délai est exclu temporairement.",
  "times within": "fois en",
  "Timed out for": "Exclu pendant",
- "Whole words or phrases you don't want in your chat": "Mots ou phrases entiers dont vous ne voulez pas dans votre chat"
+ "Whole words or phrases you don't want in your chat": "Mots ou phrases entiers dont vous ne voulez pas dans votre chat",
+ "Clear All": "Tout effacer",
+ "Find a source": "Chercher une source",
+ "Leave Out of the Copy": "Laisser hors de la copie",
+ "Leave nothing out": "Ne rien laisser de côté",
+ "Leave {name} out of the copy": "Laisser {name} hors de la copie",
+ "Left out: {names}": "Laissé de côté : {names}",
+ "Left out: {names} and {count} more": "Laissé de côté : {names} et {count} de plus",
+ "Nothing left out yet. Pick what the copy shouldn't have.": "Rien n'est laissé de côté pour l'instant. Choisissez ce que la copie ne doit pas avoir.",
+ "Pick Sources": "Choisir les sources",
+ "Pick Sources ({count})": "Choisir les sources ({count})",
+ "Pick what the copy leaves out": "Choisissez ce que la copie laisse de côté",
+ "Saves a second file next to the recording without the sources you pick, e.g. game and camera with no alerts or music. It uses one more encoder.": "Enregistre un second fichier à côté de l'enregistrement sans les sources choisies, p. ex. jeu et caméra sans alertes ni musique. Il utilise un encodeur de plus.",
+ "Saves one more WAV per mic next to the recording, after its filters, so an editor can fix one voice without the rest.": "Enregistre un WAV de plus par micro à côté de l'enregistrement, après ses filtres, pour qu'un logiciel de montage corrige une voix sans toucher au reste.",
+ "Switched on means it's left out of the copy. The recording itself keeps everything.": "Activé signifie qu'il est laissé hors de la copie. L'enregistrement lui-même garde tout.",
+ "{count} left out": "{count} laissé(s) de côté"
 }
