@@ -101,6 +101,27 @@ const tablets = <Phone>[
     platform: TargetPlatform.iOS,
   ),
   (name: 'split-window', size: Size(507, 900), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  // user 2026-12-15 "make sure this is updated for android tablets as well": small 8" (Tab A, Lenovo M8), big 14.6"
+  // (Tab S Ultra), and a floating / desktop window, both ways where they turn
+  (name: 'tab-8-upright', size: Size(600, 960), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-8-sideways', size: Size(960, 600), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-ultra-upright', size: Size(924, 1478), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-ultra-sideways', size: Size(1478, 924), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  (name: 'tab-split-half', size: Size(640, 800), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
+  // iPad Pro 12.9 with Display Zoom "Larger Text" (the user's iPad): Flutter sees 768x1024 points
+  (
+    name: 'ipad-zoomed-upright',
+    size: Size(768, 1024),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'ipad-zoomed-sideways',
+    size: Size(1024, 768),
+    safe: EdgeInsets.only(top: 24, bottom: 20),
+    platform: TargetPlatform.iOS,
+  ),
+  (name: 'desktop-window', size: Size(1024, 700), safe: EdgeInsets.zero, platform: TargetPlatform.android),
   (name: 'flip-tabletop', size: Size(412, 915), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
   (
     name: 'ipad-13-upright',
@@ -344,7 +365,8 @@ void main() {
           }
           // Chat has its own pane side by side there, not a tab; upright screens (a half-open flip too) keep the tab
           final tablet = phone.size.shortestSide >= 600;
-          final wide = phone.size.width >= 600 && (!tablet || phone.size.width >= 720);
+          final wide =
+              phone.size.width >= 600 && (!tablet || (phone.size.width >= 720 && phone.size.width > phone.size.height));
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree

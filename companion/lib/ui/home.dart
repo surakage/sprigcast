@@ -334,8 +334,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final shape = Shape.of(media);
     // the Deck turns the phone sideways and takes the whole width (no Chat pane beside it), unless a hinge splits it
     // a tablet's side rail takes 92 points: Chat gets its own pane only when the tab still has room beside it
-    // (iPad 13" Split View big side, 639 wide: rail + one page with a Chat tab)
-    final roomBeside = !shape.form.tablet || media.size.width >= Shape.tabletPanesFrom;
+    // (iPad 13" Split View big side, 639 wide: rail + one page with a Chat tab). Upright tablets always get one page
+    // with a Chat tab (user 2026-12-15 "in portrait make nothing overlap", "Chat side is squeezed" on an iPad
+    // upright); turned sideways, Chat sits beside the page.
+    final roomBeside =
+        !shape.form.tablet || (media.size.width >= Shape.tabletPanesFrom && media.size.width > media.size.height);
     final wide = shape.wide && roomBeside && !(tab == 4 && shape.hinge == null);
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
@@ -496,7 +499,7 @@ class Shape {
 }
 
 /// The picked tab and Chat side by side. With a hinge, each pane gets its own screen; without, Chat takes about
-/// two fifths (never under 300 or over 460 points).
+/// two fifths (never under 300 or over 460 points; on a tablet never under 360, where Chat stops being narrow).
 class _TwoPanes extends StatelessWidget {
   const _TwoPanes({required this.shape, required this.left, required this.right});
   final Shape shape;
@@ -512,7 +515,8 @@ class _TwoPanes extends StatelessWidget {
           leftWidth = hinge.left;
           gap = hinge.width;
         } else {
-          leftWidth = box.maxWidth - (box.maxWidth * 0.4).clamp(300.0, 460.0);
+          final least = shape.form.tablet ? 360.0 : 300.0;
+          leftWidth = box.maxWidth - (box.maxWidth * 0.4).clamp(least, 460.0);
           gap = 1;
         }
         return Row(
