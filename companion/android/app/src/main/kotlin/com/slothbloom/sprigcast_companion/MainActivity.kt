@@ -337,6 +337,11 @@ class MainActivity : FlutterActivity() {
                     PhoneLive.mute(call.argument<Boolean>("on") == true)
                     result.success(null)
                 }
+                "lockCard" -> {
+                    val rgba = call.argument<ByteArray>("rgba")
+                    if (rgba != null) PhoneLive.lockCard(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
+                    result.success(null)
+                }
                 "lock" -> {
                     PhoneLive.lock(call.argument<Boolean>("on") == true, "app")
                     result.success(PhoneLive.locked)

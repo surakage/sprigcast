@@ -841,7 +841,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                               child: _chip(
                                 Text(
                                   live.awayPaused
-                                      ? 'Viewers See Technical Difficulties'
+                                      ? 'Viewers See Your Privacy Break Card'
                                       : live.muted
                                       ? 'Paused · Viewers See Your Stand By Card'
                                       : 'Paused · Stand By Card On · Mic Still On',

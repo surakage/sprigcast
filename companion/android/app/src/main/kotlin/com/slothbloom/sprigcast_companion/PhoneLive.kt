@@ -291,9 +291,11 @@ object PhoneLive {
             if (on) {
                 pausedBeforeLock = gl?.paused == true
                 locked = true
+                lockCard?.let { try { gl?.standBy(it) } catch (_: Exception) {} }
                 pause(true)
             } else {
                 locked = false
+                standByCard?.let { try { gl?.standBy(it) } catch (_: Exception) {} }
                 if (!pausedBeforeLock) pause(false)
             }
             AppLog.i(TAG, "live: privacy lock ${if (on) "on" else "off"} (from the $from)")
@@ -322,7 +324,20 @@ object PhoneLive {
         bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba)) // ARGB_8888 is RGBA byte order in memory
         standByCard?.recycle()
         standByCard = bitmap
+        if (locked) return // the Privacy Lock card stays until the unlock
         try { gl?.standBy(bitmap) } catch (e: Exception) { AppLog.w(TAG, "live: stand by card not set: $e") }
+    }
+
+    /** The Privacy Lock card (Dart's privacy_card.dart, drawn ahead): "PRIVACY LOCK ON · Stream Is Fine". */
+    private var lockCard: android.graphics.Bitmap? = null
+
+    fun lockCard(rgba: ByteArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || rgba.size < w * h * 4) return
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba))
+        lockCard?.recycle()
+        lockCard = bitmap
+        if (locked) try { gl?.standBy(bitmap) } catch (_: Exception) {}
     }
 
     fun pause(on: Boolean) {

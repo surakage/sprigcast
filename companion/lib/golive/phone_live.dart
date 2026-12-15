@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../log.dart';
+import 'privacy_card.dart';
 import 'sign_in.dart';
 import 'stand_by.dart';
 
@@ -612,7 +613,8 @@ class PhoneLive extends ChangeNotifier {
       _cardW = (w * scale).round();
       _cardH = (h * scale).round();
       unawaited(readyStandBy());
-      if (GoSetup.iPhone && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
+      unawaited(_readyLockCard());
+      if (GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
       awayPaused = false;
@@ -720,6 +722,7 @@ class PhoneLive extends ChangeNotifier {
     PhoneLog.add('go live: mic ${on ? 'off' : 'on'}');
     if (on) micLevel.value = 0;
     tell(on ? 'Mic Off' : 'Mic On');
+    if (live && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard()); // its mic line follows
     // a phone without its own lock is held silent by a mute: Mic On waits for the unlock
     if (locked && !_nativeLock) return;
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
@@ -763,7 +766,8 @@ class PhoneLive extends ChangeNotifier {
     } else {
       await _lockByHand(false);
     }
-    if (!restorePause) unawaited(readyStandBy());
+    if (!restorePause || !_nativeLock) unawaited(readyStandBy());
+    unawaited(_readyLockCard()); // a fresh card and joke for the next lock
   }
 
   void _lockOn() {
@@ -785,6 +789,12 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _lockByHand(bool on) async {
     _nativeLock = false;
+    final card = _lockCard;
+    if (on && card != null) {
+      await _ch
+          .invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height})
+          .catchError((_) => null);
+    }
     if (on || !_pausedBeforeLock) await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
     await _ch.invokeMethod('mute', {'on': on || muted}).catchError((_) => null);
   }
@@ -850,24 +860,46 @@ class PhoneLive extends ChangeNotifier {
   bool awayPaused = false;
   AppLifecycleListener? _away;
 
-  /// iPhone: the Technical Difficulties card is handed over at start too ("standByAway"), so the phone's own
-  /// leave-the-app pause (Hawthorn PR 1792) shows it even when iOS suspends this side before [appAway] runs.
+  /// The Privacy Break card ("Stream Is Fine · Back Soon", and whether viewers still hear the mic), drawn ahead at
+  /// start and again when the mic changes, so leaving the app swaps it in at once. iPhone takes it as "standByAway"
+  /// too, so its own leave-the-app pause (Hawthorn PR 1792) shows it even when iOS suspends this side first.
+  /// User 2026-12-15: viewers should see a privacy break, not a broken stream ("Technical Difficulties" is gone).
+  ({Uint8List rgba, int width, int height})? _awayCard;
+  String _awayStyle = '', _lockStyle = '', _awayJoke = '', _lockJoke = '';
+
   Future<void> _readyAwayCard() async {
-    final style = technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars';
     try {
-      final card = await standByRgba(style, '', _cardW, _cardH);
-      await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
-      PhoneLog.add('go live: away card ready ($style)');
+      _awayStyle = pickPrivacyStyle(last: _awayStyle);
+      _awayJoke = nextPrivacyJoke(last: _awayJoke);
+      final card = await privacyRgba(_awayStyle, _awayJoke, _cardW, _cardH, locked: false, micOn: !muted);
+      _awayCard = card;
+      if (GoSetup.iPhone) {
+        await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+      }
+      PhoneLog.add('go live: away card ready ($_awayStyle, mic ${muted ? 'off' : 'on'})');
     } catch (e) {
       PhoneLog.add('go live: away card not handed over: $e');
     }
   }
 
-  /// Cards that say PLEASE STAND BY / Technical Difficulties.
-  static const technicalCards = ['bars', 'dark', 'light', 'static'];
+  /// The Privacy Lock card, handed to the phone ahead ("lockCard") so a lock from the notification shows it too.
+  ({Uint8List rgba, int width, int height})? _lockCard;
+
+  Future<void> _readyLockCard() async {
+    try {
+      _lockStyle = pickPrivacyStyle(last: _lockStyle);
+      _lockJoke = nextPrivacyJoke(last: _lockJoke);
+      final card = await privacyRgba(_lockStyle, _lockJoke, _cardW, _cardH, locked: true, micOn: false);
+      _lockCard = card;
+      await _ch.invokeMethod('lockCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+      PhoneLog.add('go live: lock card ready ($_lockStyle)');
+    } catch (e) {
+      PhoneLog.add('go live: lock card not handed over: $e'); // an older phone build: [_lockByHand] sends it
+    }
+  }
 
   /// Camera streams only: leaving the app (another app takes the camera, like a delivery app's receipt scan)
-  /// shows the Technical Difficulties card with the mic still on. Screen streams show other apps on purpose, so
+  /// shows the Privacy Break card with the mic still on. Screen streams show other apps on purpose, so
   /// they never pause. The notification shade only makes the app "inactive", which doesn't count.
   @visibleForTesting
   Future<void> appAway(bool away) async {
@@ -880,11 +912,17 @@ class PhoneLive extends ChangeNotifier {
       }
       if (paused) return; // already on the card (the streamer's own Stand By stays theirs)
       awayPaused = true;
-      PhoneLog.add('go live: left the app, technical difficulties card shown');
-      if (!technicalCards.contains(cardStyle) || _carding != null) {
-        await _drawCard(technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars', cardLine);
+      PhoneLog.add('go live: left the app, privacy break card shown');
+      if (_carding != null) await _carding;
+      if (_awayCard == null) await _readyAwayCard();
+      final card = _awayCard;
+      if (card != null) {
+        await _ch
+            .invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height})
+            .catchError((_) => null);
+        cardStyle = ''; // the next Stand By draws its own card again
       }
-      if (!awayPaused || !live) return; // came back while it was drawing
+      if (!awayPaused || !live) return; // came back while it was handing it over
       await pause(true);
     } else if (awayPaused) {
       // a few seconds to move a receipt or an address out of view first (or tap Stay Paused)

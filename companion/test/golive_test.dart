@@ -667,7 +667,7 @@ void main() {
         live.dispose();
       });
 
-      testWidgets('left the app: Technical Difficulties, then a countdown with Stay Paused, $name', (tester) async {
+      testWidgets('left the app: Privacy Break, then a countdown with Stay Paused, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
         final live = PhoneLive()
@@ -676,7 +676,7 @@ void main() {
           ..awayPaused = true;
         await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
         await tester.pump();
-        expect(find.text('Viewers See Technical Difficulties'), findsOneWidget);
+        expect(find.text('Viewers See Your Privacy Break Card'), findsOneWidget);
         await shot(tester, 'golaway');
         live
           ..backIn = 3
