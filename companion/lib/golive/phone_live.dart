@@ -217,6 +217,7 @@ class GoSetup extends ChangeNotifier {
       final line = all['golive.standby.line'] ?? 'joke';
       standByLine = const ['joke', 'own', 'none'].contains(line) ? line : 'joke';
       standByOwn = all['golive.standby.own'] ?? '';
+      screenWarned = all['golive.screen.warned'] == 'yes';
     } catch (_) {}
     loaded = true;
     notifyListeners();
@@ -224,6 +225,14 @@ class GoSetup extends ChangeNotifier {
 
   void _keep(String key, String? value) {
     (value == null ? _store.delete(key: key) : _store.write(key: key, value: value)).catchError((_) {});
+  }
+
+  /// Screen and Both show the "viewers see your whole screen" sheet before each start, until Don't Show Again.
+  bool screenWarned = false;
+
+  void setScreenWarned() {
+    screenWarned = true;
+    _keep('golive.screen.warned', 'yes');
   }
 
   void setMode(String m) {
