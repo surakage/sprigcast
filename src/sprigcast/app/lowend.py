@@ -374,12 +374,17 @@ def older_changes(collection: SceneCollection, apply: bool = False, hdd: bool = 
         count = f"{len(videos)} video{'s' if len(videos) != 1 else ''}"
         rows.append(("Video", f"{count} decoded on the graphics card (no picture copied up to it each frame)",
                      "Decoded on the CPU", videos_on_card))
-    if hdd and (r.container != "mkv" or r.source_record):
+    from sprigcast.output.source_record import ON, recorded_leaves
+
+    leaf_files = recorded_leaves(collection)
+    if hdd and (r.container != "mkv" or leaf_files):
         def hdd_light():
             r.container = "mkv"
-            r.source_record = False
+            for leaf in leaf_files:  # Leaf Record files: one file per leaf on top of the recording
+                leaf.settings = {k: v for k, v in leaf.settings.items() if k != ON}
+        extra = f", plus {len(leaf_files)} Leaf Record file{'s' if len(leaf_files) != 1 else ''}" if leaf_files else ""
         rows.append(("Recording", "Recordings saved as one MKV file (suits a hard drive, safe if the PC stops)",
-                     r.container.upper() + (", plus a source-record file" if r.source_record else ""), hdd_light))
+                     r.container.upper() + extra, hdd_light))
     if apply:
         for *_text, change in rows:
             change()
