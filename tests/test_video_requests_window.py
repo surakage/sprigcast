@@ -151,16 +151,18 @@ def test_without_its_leaf_the_rules_wait(vr):
     w.deleteLater()
 
 
-def test_the_plugin_brings_its_tools_entry(vr):
+def test_the_list_lives_with_its_item_not_in_tools(vr):
+    """(user 2026-12-15) "why is video request under tools": it opens from the item's right-click and its settings."""
     from sprigcast.app import video_requests_window
 
     assert video_requests_window.plugin() is vr
-    assert "Video Requests…" in [label for label, _fn in plugin_hooks.tools()]
+    assert "Video Requests…" not in [label for label, _fn in plugin_hooks.tools()]
+    assert [label for label, _fn in vr.VideoRequestsSource.card_buttons["Requests"]] == ["Open the List"]
 
 
-def test_tools_opens_the_window_through_the_real_api(vr, monkeypatch):
+def test_the_right_click_opens_the_window_through_the_real_api(vr, monkeypatch):
     """Tools > Video Requests... showed "That plugin hit a problem": the entry gave the card the window's control view
-    (WindowHost), which isn't a widget, so Qt refused it."""
+    (WindowHost), which isn't a widget, so Qt refused it. The item's right-click takes the same road now."""
     from PySide6.QtWidgets import QWidget
 
     from sprigcast.app import modal as modal_module
@@ -172,8 +174,11 @@ def test_tools_opens_the_window_through_the_real_api(vr, monkeypatch):
     window._settings_changed = lambda sources: None
     opened = []
     monkeypatch.setattr(modal_module, "modal", opened.append)
-    _label, fn = next((label, fn) for label, fn in plugin_hooks.tools() if label == "Video Requests…")
-    fn(SimpleNamespace(host=WindowHost(window)))
+    entries = []
+    source = SimpleNamespace(kind=vr.KIND)
+    vr._menu(SimpleNamespace(host=WindowHost(window)), source, lambda label, fn: entries.append((label, fn)))
+    assert entries[0][0] == "Open the List…"
+    entries[0][1]()
     assert len(opened) == 1 and isinstance(opened[0], VideoRequestsWindow)
     assert opened[0].parent() is window and opened[0].host is window
     opened[0]._timer.stop()
