@@ -107,6 +107,32 @@ void main() {
     expect(chat.on, isFalse);
   });
 
+  test('user 2026-12-15: watching now per place; a place that never says is left out, not a 0', () async {
+    var twitch = 42;
+    final chat =
+        OwnChat(
+            socket: (_) => FakeSocket(),
+            extras: ExtraEmotes(fetch: (_) async => null),
+          )
+          ..twitchCount = ((login) async => login == 'sloth' ? twitch : null)
+          ..start({'twitch': 'sloth'});
+    expect(chat.viewerTotal, isNull);
+    await chat.lookViewers();
+    expect(chat.viewers, {'twitch': 42});
+    expect(chat.viewerTotal, 42);
+    twitch = 1300;
+    await chat.lookViewers();
+    expect(chat.viewerTotal, 1300);
+    chat.stop();
+    expect(chat.viewerTotal, isNull);
+  });
+
+  test('YouTube watching now: the plain number, else the digits of the words', () {
+    expect(youtubeWatching('{"viewCount":{"videoViewCountRenderer":{"originalViewCount":"1234"}}}'), 1234);
+    expect(youtubeWatching('{"runs":[{"text":"1,234"},{"text":" watching now"}]}'), 1234);
+    expect(youtubeWatching('{}'), isNull);
+  });
+
   test('back in the app after a while, the readers connect again; a short look away changes nothing', () async {
     var opened = 0;
     final chat = OwnChat(

@@ -159,7 +159,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Widget _pill(CompanionModel m) {
     final now = DateTime.now();
-    if (m.live) return OnAirPill(label: 'LIVE ${clock(now.difference(m.liveSince!))}', filled: true);
+    // the PC's count of everyone watching, on every page (user 2026-12-15)
+    if (m.live) {
+      return OnAirPill(label: 'LIVE ${clock(now.difference(m.liveSince!))}', filled: true, viewers: m.viewers);
+    }
     if (m.recording) {
       return OnAirPill(
         label: m.recordPaused ? 'REC PAUSED' : 'REC ${clock(now.difference(m.recordSince!))}',

@@ -285,8 +285,10 @@ class ReadyCheckState extends State<ReadyCheck> {
       return;
     }
     // a phone stream reads its own chat (user 2026-12-10); a PC stream's chat comes over the link instead
+    final details = PhoneDetails(widget.setup);
     ownChat
       ..clear()
+      ..twitchCount = details.twitchViewers
       ..start(widget.setup.chatToRead);
     widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
     // the live screen takes the stream's shape, so the stream and the screen agree. iPhone Screen turns freely: iOS's
@@ -658,6 +660,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   void _own() {
+    if (ownChat.viewerTotal case final n?) mostViewers = max(mostViewers, n);
     readAloud.feed(_feed);
     _lookForEvents();
     if (mounted) setState(() {});
@@ -1018,10 +1021,67 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     child: child,
   );
 
+  /// A tap on the viewer count: how many on each place. A place that doesn't say shows a dash, never a 0.
+  void _viewersByPlace() {
+    final own = ownChat.on;
+    final rows = <(String, String)>[
+      if (own)
+        for (final p in widget.setup.picked)
+          (p.name, ownChat.viewers[p.id] == null ? '—' : shortCount(ownChat.viewers[p.id]!))
+      else
+        ('All Places, From SprigCast', widget.model?.viewers == null ? '—' : shortCount(widget.model!.viewers!)),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            key: const Key('viewersSheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Watching Now',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Canopy.bright),
+              ),
+              const SizedBox(height: 10),
+              for (final (name, count) in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          name,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Canopy.bright),
+                        ),
+                      ),
+                      Text(
+                        count,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Canopy.bright),
+                      ),
+                    ],
+                  ),
+                ),
+              if (own && widget.setup.signInFor('twitch') == null && widget.setup.picked.any((p) => p.id == 'twitch'))
+                Text(
+                  'Twitch shares its count once you sign in to Twitch under Places.',
+                  style: TextStyle(fontSize: 13, color: Canopy.muted),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _top() {
     final weak = live.health == 'weak';
     final tight = snug(context);
-    final viewers = widget.model?.viewers;
+    // the phone's own stream counts its own places (user 2026-12-15); a PC stream shows the PC's count
+    final viewers = ownChat.on ? ownChat.viewerTotal : widget.model?.viewers;
     final anyFailed = live.places.values.where((p) => p.state == 'failed' || p.state == 'retrying').toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1116,17 +1176,31 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 ),
               ),
             if (viewers != null)
-              _chip(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.people_outline_rounded, size: 15, color: Colors.white),
-                    SizedBox(width: 4),
-                    Text(
-                      '$viewers',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+              GestureDetector(
+                key: const Key('liveViewers'),
+                onTap: _viewersByPlace,
+                child: Semantics(
+                  button: true,
+                  label: viewerWords(viewers),
+                  excludeSemantics: true,
+                  child: _chip(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.people_alt_rounded, size: 15, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text(
+                          shortCount(viewers),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
           ],
