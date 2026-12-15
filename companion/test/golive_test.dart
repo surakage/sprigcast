@@ -813,6 +813,16 @@ void main() {
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), null);
   });
+  test('a warm phone says how many pictures a second it eased to', () {
+    final live = PhoneLive()..live = true;
+    live.onEvent({'type': 'lighter', 'on': true, 'why': 'hot', 'fps': 24});
+    expect((live.lighter, live.lighterFps), ('hot', 24));
+    live.onEvent({'type': 'lighter', 'on': true, 'why': 'saver', 'fps': 30});
+    expect((live.lighter, live.lighterFps), ('saver', 0));
+    live.onEvent({'type': 'lighter', 'on': false, 'why': ''});
+    expect((live.lighter, live.lighterFps), ('', 0));
+    live.dispose();
+  });
 }
 
 Future<void> show2(WidgetTester tester, Widget page) =>

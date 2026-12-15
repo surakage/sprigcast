@@ -430,6 +430,9 @@ class PhoneLive extends ChangeNotifier {
   /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), or '' (full quality).
   String lighter = '';
 
+  /// Warm: the pictures a second the phone eased to (0 when it didn't say).
+  int lighterFps = 0;
+
   /// 30 when a 60 fps camera stream runs at 30 (no 60 fps camera mode on this phone), else null.
   int? cameraFps;
   final Map<String, PlaceNow> places = {};
@@ -497,6 +500,7 @@ class PhoneLive extends ChangeNotifier {
         final next = e['on'] == true ? '${e['why'] ?? 'saver'}' : '';
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
+        lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
       case 'ended':
         endedWhy = e['why'] as String?;
         cancelled = e['cancelled'] == true;
