@@ -458,9 +458,12 @@ class HeaderDisc extends StatelessWidget {
 
 /// The pink LIVE timer pill, or an outlined pink REC pill while only recording.
 class OnAirPill extends StatelessWidget {
-  const OnAirPill({super.key, required this.label, required this.filled, this.small = false});
+  const OnAirPill({super.key, required this.label, required this.filled, this.small = false, this.viewers});
   final String label;
   final bool filled;
+
+  /// Watching now, shown small after the label (user 2026-12-15); null: no count known, nothing shown.
+  final int? viewers;
 
   /// The tally size in a list row.
   final bool small;
@@ -490,11 +493,46 @@ class OnAirPill extends StatelessWidget {
             label,
             style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: small ? 11.5 : 14),
           ),
+          if (viewers != null) ...[
+            SizedBox(width: small ? 5 : 8),
+            Semantics(
+              label: viewerWords(viewers!),
+              excludeSemantics: true,
+              child: Row(
+                key: const Key('pillViewers'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.people_alt_rounded, size: small ? 12 : 15, color: ink),
+                  SizedBox(width: 3),
+                  Text(
+                    shortCount(viewers!),
+                    style: TextStyle(
+                      color: ink,
+                      fontWeight: FontWeight.w800,
+                      fontSize: small ? 11.5 : 14,
+                      fontFeatures: const [FontFeature.tabularFigures()], // digits don't jump
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
+
+/// 950, 1.2K, 12K, 1.3M: short enough for a pill.
+String shortCount(int n) {
+  if (n < 1000) return '$n';
+  String one(double v) => v >= 10 ? '${v.round()}' : v.toStringAsFixed(1).replaceFirst('.0', '');
+  if (n < 1000000) return '${one(n / 1000)}K';
+  return '${one(n / 1000000)}M';
+}
+
+/// What a screen reader says for a count: "1 Viewer", "42 Viewers".
+String viewerWords(int n) => n == 1 ? '1 Viewer' : '$n Viewers';
 
 /// A pill-shaped pick (grey when picked, never green).
 class Chip2 extends StatelessWidget {

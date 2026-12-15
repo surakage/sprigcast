@@ -9515,7 +9515,7 @@ class MainWindow(QMainWindow):
             )
         except Exception as exc:
             log.exception("source record failed to start")
-            self.statusBar().showMessage(tr("Recording, but source record could not start: {exc}", exc=exc), 10000)
+            self.statusBar().showMessage(tr("Recording, but leaf record could not start: {exc}", exc=exc), 10000)
             return
         self.recording = WithSourceRecord(self.recording, extra)
         log.info("source record started without %d sources", len(hidden))
