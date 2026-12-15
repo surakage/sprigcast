@@ -130,16 +130,17 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(live.paused, isFalse);
 
-    // left the app: a Technical Difficulties card first, then the pause
+    // left the app: the Privacy Break card first, then the pause
     binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     for (var i = 0; i < 50 && !live.paused; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     expect(live.paused, isTrue);
     expect(live.awayPaused, isTrue);
+    // user 2026-12-15: a Privacy Break card ("Stream Is Fine"), not a broken-looking one
     expect(
-      PhoneLive.technicalCards,
-      contains(live.cardStyle),
+      PhoneLog.recent.any((l) => l.contains('privacy break card shown')),
+      isTrue,
       reason: PhoneLog.recent.where((l) => l.contains('go live')).join('\n'),
     );
     expect(calls.map((c) => c.method), containsAllInOrder(['standBy', 'pause']));

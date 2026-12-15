@@ -688,7 +688,7 @@ void main() {
         live.dispose();
       });
 
-      testWidgets('left the app: Technical Difficulties, then a countdown with Stay Paused, $name', (tester) async {
+      testWidgets('left the app: Privacy Break, then a countdown with Stay Paused, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
         final live = PhoneLive()
@@ -697,7 +697,7 @@ void main() {
           ..awayPaused = true;
         await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
         await tester.pump();
-        expect(find.text('Viewers See Technical Difficulties'), findsOneWidget);
+        expect(find.text('Viewers See Your Privacy Break Card'), findsOneWidget);
         await shot(tester, 'golaway');
         live
           ..backIn = 3
@@ -711,6 +711,42 @@ void main() {
         expect((live.paused, live.awayPaused, live.backIn), (true, false, 0));
         expect(find.byKey(const Key('pausedNote')), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 1300));
+        live.dispose();
+      });
+
+      testWidgets('Privacy Lock: one tap locks, only a hold unlocks, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        final live = PhoneLive()..live = true;
+        await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
+        await tester.pump();
+        await shot(tester, 'gollockbutton');
+        await tester.tap(find.byKey(const Key('liveLock')));
+        await tester.pump();
+        expect((live.locked, live.paused), (true, true));
+        expect(find.text('Privacy Lock On'), findsWidgets);
+        expect(find.text('Viewers Can\'t See Or Hear You'), findsOneWidget);
+        // while locked: no Stand By/Resume (nothing but the hold brings the picture back) and no second Lock
+        expect(find.byKey(const Key('liveCamera')), findsNothing);
+        expect(find.byKey(const Key('liveLock')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 1300));
+        await shot(tester, 'gollocked');
+        // a quick tap on the bar does nothing
+        await tester.tap(find.byKey(const Key('holdToUnlock')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 1100));
+        expect(live.locked, isTrue);
+        final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('holdToUnlock'))));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 600));
+        await g.up();
+        await tester.pump();
+        expect((live.locked, live.paused), (false, false));
+        expect(find.byKey(const Key('lockBanner')), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(tester.takeException(), isNull);
         live.dispose();
       });
 
@@ -813,6 +849,81 @@ void main() {
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), null);
   });
+  group('Privacy Lock', () {
+    late List<MethodCall> calls;
+    late PhoneLive live;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const ch = MethodChannel('sprigcast/phoneLive');
+    setUp(() {
+      calls = [];
+      messenger.setMockMethodCallHandler(ch, (call) async {
+        calls.add(call);
+        return call.method == 'lock' ? (call.arguments as Map)['on'] : null;
+      });
+      live = PhoneLive()
+        ..live = true
+        ..source = 'camera';
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(ch, null);
+      live.dispose();
+    });
+    String said() => calls.map((c) => '${c.method} ${c.arguments}').join(', ');
+
+    test('leaving and coming back never unlocks', () async {
+      PhoneLive.backInSeconds = Duration.zero;
+      await live.lock();
+      await live.appAway(true);
+      await live.appAway(false);
+      await live.pause(false); // a stray Resume
+      expect((live.locked, live.paused), (true, true));
+      expect(said(), 'lock {on: true}');
+      PhoneLive.backInSeconds = const Duration(seconds: 3);
+    });
+
+    test('a muted mic stays muted after unlocking', () async {
+      await live.setMuted(true);
+      await live.lock();
+      await live.unlock();
+      expect((live.locked, live.paused, live.muted), (false, false, true));
+      expect(said(), 'mute {on: true}, lock {on: true}, lock {on: false}');
+    });
+
+    test('a Stand By the streamer chose stays after unlocking', () async {
+      await live.pause(true);
+      await live.lock();
+      await live.unlock();
+      expect((live.locked, live.paused), (false, true));
+    });
+
+    test('the notification locks it from the phone side', () async {
+      live.onEvent({'type': 'locked', 'on': true, 'from': 'notification'});
+      expect((live.locked, live.paused), (true, true));
+      live.onEvent({'type': 'locked', 'on': true, 'from': 'app'}); // the echo of a tap changes nothing
+      expect(live.locked, isTrue);
+      await live.unlock();
+      expect((live.locked, live.paused), (false, false));
+    });
+
+    test('a phone build without its own lock is locked by pause and mute', () async {
+      messenger.setMockMethodCallHandler(ch, (call) async {
+        calls.add(call);
+        if (call.method == 'lock') throw MissingPluginException();
+        return null;
+      });
+      await live.lock();
+      await live.setMuted(false); // Mic On while locked: held until the unlock
+      await live.unlock();
+      expect(said(), 'lock {on: true}, pause {on: true}, mute {on: true}, pause {on: false}, mute {on: false}');
+    });
+
+    test('a stream that ends drops the lock', () async {
+      await live.lock();
+      live.onEvent({'type': 'ended', 'why': 'test'});
+      expect(live.locked, isFalse);
+    });
+  });
+
   test('a warm phone says how many pictures a second it eased to', () {
     final live = PhoneLive()..live = true;
     live.onEvent({'type': 'lighter', 'on': true, 'why': 'hot', 'fps': 24});
