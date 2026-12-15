@@ -217,11 +217,11 @@ class QuickPage:
             self._resize(w, h)
         fps = browser.page_fps(settings)
         self.timer.start(max(4, round(1000 / fps)) if not self.paused else HIDDEN_TICK_MS)
-        if any(old.get(k) != settings.get(k) for k in RELOAD_KEYS):
+        from sprigcast.app import browser_host
+
+        if browser_host.needs_reload(self, old, settings):
             self._set_up_sound()
             self._scripts()
-            from sprigcast.app import browser_host
-
             browser_host.forget_notes(self)
             url = browser.page_url(settings)
             self.root.setProperty("url", QUrl(url) if url else QUrl("about:blank"))
@@ -346,8 +346,15 @@ class QuickPage:
         self.on_card = False
 
     def _mute(self) -> None:
+        from sprigcast.app import browser_host
+
         to_mixer = self.sound is not None and not self.sound.on_desktop_reason
-        self.root.setProperty("audioMuted", bool(self.settings.get("mute", False)) or to_mixer)
+        silent = bool(self.settings.get("mute", False))
+        self.root.setProperty("audioMuted", silent or to_mixer)
+        browser_host.quiet_capture(self, silent)
+
+    def run_js(self, code: str) -> None:
+        self._call("run", code)
 
     def _set_up_sound(self) -> None:
         from sprigcast.sources.browser import sound_to_mixer
@@ -375,7 +382,7 @@ class QuickPage:
                            ("sprigcast-sound", CAPTURE_JS, "DocumentCreation")]
         self.root.setProperty("scripts", [
             {"name": name, "sourceCode": code, "injectionPoint": INJECT[point], "worldId": 0,
-             "runsOnSubFrames": name == "sprigcast-media"}
+             "runsOnSubFrames": name in ("sprigcast-media", "sprigcast-sound")}  # frames hand their sound up
             for name, code, point in wanted])
 
     def _call(self, name: str, *args) -> None:

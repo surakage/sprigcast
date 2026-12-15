@@ -483,6 +483,28 @@ def stir(page) -> None:
             arm_rest(page)
 
 
+def needs_reload(page, old: dict[str, Any], settings: dict[str, Any]) -> bool:
+    """Whether new settings load the page again. Its address, CSS and "Sound in SprigCast" do. So does turning
+    Silent off on a page whose sound should go to SprigCast but has no listener yet (it opened Silent): the listener
+    can only go in as the page loads. Left as it was, the page played on the desktop, nothing in the mixer, until
+    something else reloaded it. Turning Silent on never reloads: the listener stays and is told to send nothing."""
+    if any(old.get(k) != settings.get(k) for k in RELOAD_KEYS):
+        return True
+    return page.sound is None and browser.sound_to_mixer(settings)
+
+
+def quiet_capture(page, silent: bool) -> None:
+    """Silent: the page's sound listener sends nothing (it would still pass every sound over to be thrown away)."""
+    sound = page.sound
+    if sound is None or getattr(sound, "silent", None) == silent:
+        return
+    sound.silent = silent
+    try:
+        page.run_js(f"window.__sprigcastQuiet = {'true' if silent else 'false'}")
+    except Exception:  # the mixer throws its sound away anyway
+        log.debug("browser source %s: couldn't quiet its sound listener", page.id, exc_info=True)
+
+
 class _Painted(QObject):
     """Notices when Chromium has drawn a new picture into the view."""
 
@@ -545,7 +567,7 @@ class _Page:
             self.dirty = True
         fps = browser.page_fps(settings)
         self.timer.start(max(4, round(1000 / fps)))
-        if any(old.get(k) != settings.get(k) for k in RELOAD_KEYS):
+        if needs_reload(self, old, settings):
             self._set_up_sound()
             self._scripts()
             forget_notes(self)
@@ -556,7 +578,12 @@ class _Page:
     def _mute(self) -> None:
         """Silent on the desktop when muted, or when the mixer plays the page's sound instead."""
         to_mixer = self.sound is not None and not self.sound.on_desktop_reason
-        self.page.setAudioMuted(bool(self.settings.get("mute", False)) or to_mixer)
+        silent = bool(self.settings.get("mute", False))
+        self.page.setAudioMuted(silent or to_mixer)
+        quiet_capture(self, silent)
+
+    def run_js(self, code: str) -> None:
+        self.page.runJavaScript(code)
 
     def _set_up_sound(self) -> None:
         from sprigcast.sources.browser import sound_to_mixer
