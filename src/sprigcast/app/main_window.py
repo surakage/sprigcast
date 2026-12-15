@@ -659,7 +659,7 @@ class MainWindow(QMainWindow):
         self._report_future = None  # Export report, while it is being made on a worker
         self.plugin_report = None  # set by main.run() after loading plugins
         self.selected_scene_id: str | None = collection.active_scenes.get(collection.canvases[0].id)
-        self.last_bloom_id: str | None = self.selected_scene_id  # where a sprig's ← Back goes
+        self.last_bloom_id = self.selected_scene_id  # where a sprig's ← Back goes
         self.selected_sound_id: str | None = None  # a sound picked in Build's library
         self._leaf_clipboard: list = []  # (item, its source) pairs copied from the Leaves list (Ctrl+C)
         self._undo: list[str] = []  # earlier collections as JSON, oldest first (Edit → Undo, Ctrl+Z)
@@ -6335,6 +6335,19 @@ class MainWindow(QMainWindow):
         self.collection.audio.ducking = on
         self._changed()
 
+    @property
+    def last_bloom_id(self) -> str | None:
+        """The bloom last picked or jumped to in Build: where a sprig's ← Back goes, and the Sound panel's
+        "Plays in <bloom>"."""
+        return self.__dict__.get("_last_bloom_id")
+
+    @last_bloom_id.setter
+    def last_bloom_id(self, bloom_id: str | None) -> None:
+        changed = self.__dict__.get("_last_bloom_id") != bloom_id
+        self.__dict__["_last_bloom_id"] = bloom_id
+        if changed:  # every way there (Add To's jump too, Dew build 14) tells the Sound panel
+            self._show_sound_where()
+
     def _show_sound_where(self) -> None:
         """The Sound card's "Plays in <bloom>": the bloom you last picked in Build."""
         if not hasattr(self, "sound_strips"):
@@ -6998,6 +7011,9 @@ class MainWindow(QMainWindow):
         if target_id is not None:
             self._exit_in_place()
             self.selected_scene_id = target_id
+            target = self.collection.scene(target_id)
+            if target is not None and target.kind == "show":
+                self.last_bloom_id = target_id  # the editor jumped there: Back and Sound's "Plays in" follow
             self._show_part_editor()
             self._refresh_sources()
         scene, part = self._scene(), self.collection.scene(part_id)
