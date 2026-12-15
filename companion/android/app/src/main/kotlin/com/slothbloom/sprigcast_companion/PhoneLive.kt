@@ -176,6 +176,7 @@ object PhoneLive {
         weak = false
         rung = 0
         lighterOn = false
+        lighterHot = false
         slowTicks = 0
         wasLive = false
         mostKbps = 0
@@ -382,10 +383,13 @@ object PhoneLive {
     fun lighter(on: Boolean, hot: Boolean = false) {
         if (!running) return
         lighterOn = on
+        lighterHot = on && hot
+        // warm: fewer pictures first (60 -> 30, 30 -> 24), with a gentler bitrate cut than Battery Saver's
+        gl?.drawFps = if (lighterHot) (if (fps > 30) 30 else min(fps, 24)) else fps
         applyRung()
-        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, sending $kbps kbps")
+        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, ${gl?.drawFps ?: fps} fps, sending $kbps kbps")
         // the live screen says why the quality is lower, for as long as it is (S26 log 2026-12-11)
-        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver"))
+        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver", "fps" to (gl?.drawFps ?: fps)))
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
@@ -467,6 +471,7 @@ object PhoneLive {
     private val RUNGS get() = rungs().size
     private var rung = 0
     private var lighterOn = false
+    private var lighterHot = false
     private var slowTicks = 0
     private var wasLive = false
 
@@ -478,7 +483,8 @@ object PhoneLive {
         val short = min(width, height).toFloat()
         // Battery Saver or heat lowers the top first, and every rung below counts from that top, so each step
         // down is a real cut (a 70% rung under a 60% cap sent the same rate: S26 log 2026-12-11)
-        val top = if (lighterOn) min(targetKbps, max(targetKbps * 6 / 10, 600)) else targetKbps
+        val share = if (lighterHot) 8 else 6 // warm already draws fewer pictures, so it cuts less
+        val top = if (lighterOn) min(targetKbps, max(targetKbps * share / 10, 600)) else targetKbps
         val all = listOf(
             1f to top,
             1f to top * 7 / 10,
