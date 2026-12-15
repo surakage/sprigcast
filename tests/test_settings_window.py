@@ -221,11 +221,12 @@ def test_startup_options_are_saved(app):
 
 def test_clip_length_shapes_and_ready_on_open(app):
     col = _collection()
-    col.recording.replay_seconds = 40  # an older odd length shows as the nearest choice
+    col.recording.replay_seconds = 40  # a length of your own shows as Custom, with its seconds
     w = _window(col, tab="Clips")
     page = w.recording_tabs
     assert w.current_tab() == "Recording" and page.tabs.currentIndex() == 1
-    assert page.clip_length.checkedId() == 45 and col.recording.clip_shapes == "both"
+    assert page.clip_length.checkedId() == 0 and page.clip_seconds.value() == 40
+    assert col.recording.clip_shapes == "both"
     page.clip_length.button(15).click()
     vertical = next(b for b in page.clip_shapes.buttons() if b.property("shape") == "vertical")
     vertical.click()
@@ -1386,3 +1387,23 @@ def test_stream_place_cards_fit_their_words_and_fields_are_snug(app):
         assert box.minimumWidth() == box.maximumWidth() < 440, box  # snug, not stretched
     assert page.key.width() == page.server.width()
     w.close()
+
+
+def test_clips_can_be_any_length_and_saved_to_a_folder_of_your_own(app, tmp_path):
+    """User 2026-12-14: "type in your own seconds right now the max default to 60s" and a save folder for clips."""
+    col = _collection()
+    w = _window(col, tab="Clips")
+    page = w.recording_tabs
+    assert page.clip_length.checkedId() == 30 and page.clip_seconds.isHidden()
+    page.clip_length.button(0).click()
+    assert not page.clip_seconds.isHidden()
+    page.clip_seconds.setValue(180)
+    assert page.clips_folder.text() == "" and page.clips_folder.placeholderText().endswith("Clips")
+    page.clips_folder.setText(str(tmp_path / "My clips"))
+    assert w.apply()
+    assert (col.recording.replay_seconds, col.recording.clips_folder) == (180, str(tmp_path / "My clips"))
+    page.clip_seconds.setValue(5000)  # past 10 minutes: held at 600
+    assert w.apply() and col.recording.replay_seconds == 600
+    page.clip_length.button(45).click()
+    page.clips_folder.clear()
+    assert w.apply() and (col.recording.replay_seconds, col.recording.clips_folder) == (45, "")

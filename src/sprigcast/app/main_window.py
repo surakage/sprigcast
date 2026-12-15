@@ -9099,6 +9099,11 @@ class MainWindow(QMainWindow):
     def _recordings_folder(self) -> Path:
         return Path(self.collection.recording.folder or self._default_recordings_folder())
 
+    def _clips_folder(self) -> Path:
+        """Settings → Recording → Clips' own folder, else the recordings folder's Clips."""
+        own = (self.collection.recording.clips_folder or "").strip()
+        return Path(own) if own else self._recordings_folder() / "Clips"
+
     def _screenshot(self, shapes: list[str] | None = None, width: int | None = None, save: bool = True,
                     as_data: bool = False, background: bool = False) -> list[dict]:
         """A PNG of what's on air in each shape (or just shapes), in the recordings folder's Screenshots.
@@ -9326,7 +9331,8 @@ class MainWindow(QMainWindow):
 
         rec, root = self.collection.recording, self._recordings_folder()
         storage.keep_newest(root / "Screenshots", rec.keep_screenshots, storage.SCREENSHOT_TYPES)
-        storage.keep_newest(root / "Clips", rec.keep_clips, storage.CLIP_TYPES)
+        own = bool((rec.clips_folder or "").strip())  # a folder you picked: only SprigCast's day folders in it
+        storage.keep_newest(self._clips_folder(), rec.keep_clips, storage.CLIP_TYPES, days_only=own)
 
     def _open_recordings_folder(self) -> None:
         folder = self._recordings_folder()
@@ -9488,7 +9494,8 @@ class MainWindow(QMainWindow):
     def _clip_key(self) -> tuple:
         """What clips are started with; a change while they're ready starts them again."""
         rec = self.collection.recording
-        return (rec.replay_seconds, rec.clip_shapes, tuple(rec.audio_tracks), tuple(self.collection.audio.track_names))
+        return (rec.replay_seconds, rec.clip_shapes, tuple(rec.audio_tracks), tuple(self.collection.audio.track_names),
+                rec.clips_folder)
 
     def _set_encoder_tracks(self) -> None:
         """New encoders carry the sound tracks recordings keep (Settings → Audio), named as set there."""
@@ -9508,7 +9515,7 @@ class MainWindow(QMainWindow):
         return wanted or enabled[:1]
 
     def _restart_clips_if_changed(self, before: tuple) -> None:
-        """Clip length or shapes changed in Settings while clips are ready: start again with the new ones."""
+        """Clip length, shapes or folder changed in Settings while clips are ready: start again with the new ones."""
         settings = self.collection.recording
         if self.replay is not None and before != self._clip_key():
             self._toggle_replay(False)
@@ -9533,7 +9540,7 @@ class MainWindow(QMainWindow):
                 ending.join(10)  # clips off and on again: the last encoder has stopped before the next one opens
             try:
                 self.replay = SharedReplay.start(  # clips go in Clips/<day> (output/replay.py replay_path)
-                    self.encoders, canvases, self._recordings_folder() / "Clips", settings.replay_seconds,
+                    self.encoders, canvases, self._clips_folder(), settings.replay_seconds,
                     settings.bitrate_kbps, settings.container, encoder=settings.encoder,
                     short_side=settings.short_side, stream_encoders=self._clip_stream_encoders(),
                 )

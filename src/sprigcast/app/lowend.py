@@ -252,6 +252,12 @@ def recordings_folder(collection: SceneCollection) -> Path:
     return Path(videos or Path.home() / "Videos") / "SprigCast"
 
 
+def clips_folder(collection: SceneCollection) -> Path:
+    """Where saved clips go: the folder picked in Settings → Recording → Clips, else the recordings folder's Clips."""
+    own = (collection.recording.clips_folder or "").strip()
+    return Path(own) if own else recordings_folder(collection) / "Clips"
+
+
 def light_size(width: int, height: int) -> tuple[int, int] | None:
     """The size to encode at, or None when it is already 720p or smaller."""
     from sprigcast.output.recorder import shrink_to
