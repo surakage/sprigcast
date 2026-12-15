@@ -13,9 +13,9 @@ void main() {
     cache.maximumSizeBytes = pictureCacheBytes;
     expect(cache.maximumSizeBytes, 40 << 20);
     final pic = MemoryImage(_png);
-    final done = pic.resolve(ImageConfiguration.empty);
+    pic.resolve(ImageConfiguration.empty);
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(cache.containsKey(pic) || done.key != null, isTrue);
+    expect(cache.containsKey(pic), isTrue);
     lighterAway();
     expect(cache.currentSize, 0);
     expect(PhoneLog.away.value, isFalse);
