@@ -1063,6 +1063,14 @@ class RecordingTabs(QWidget):
                                         "Longer clips use more disk space while clips are ready."))
         self.clip_seconds.setAccessibleName(tr("Clip length in seconds"))
         self.clip_seconds.setVisible(current == 0)
+        # Snug and centred beside the length pills, the same height and roundness (user 2026-12-15: "the seconds is
+        # not clipped to the edge with that long box size it properly").
+        self.clip_seconds.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pill_height = lengths.sizeHint().height()
+        self.clip_seconds.setFixedWidth(self.clip_seconds.fontMetrics().horizontalAdvance("600 s") + 44)
+        self.clip_seconds.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)  # the pills' height
+        self.clip_seconds.setStyleSheet(f"QSpinBox {{ border-radius: {pill_height // 2 - 2}px; padding: 0px; font-weight: 700; }}"
+                                        "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }")
         # The limit said where it's typed, not only in the tooltip (user 2026-12-15: "a message saying what the
         # limit is"); a number past it is shown at the limit when the box is left.
         self.clip_limit = QLabel(tr("{low} to {high} seconds", low=CLIP_CUSTOM[0],

@@ -4,7 +4,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
@@ -1451,6 +1451,11 @@ def test_the_clip_length_says_its_limit(app, tmp_path):
     w.resize(1024, 700)
     w.show()
     app.processEvents()
+    box = page.clip_seconds  # snug beside the pills, its number centred with room (user 2026-12-15)
+    assert box.alignment() & Qt.AlignmentFlag.AlignHCenter
+    assert box.height() == page.clip_length.button(0).parentWidget().height()
+    box.setValue(600)
+    assert box.lineEdit().width() >= box.fontMetrics().horizontalAdvance("600 s") + 12
     import os
 
     out = os.environ.get("SC_SHOTS")
