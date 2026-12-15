@@ -240,3 +240,13 @@ def test_a_channel_stays_on_when_only_desktop_sound_is_muted_and_off_goes_away_w
     split.sync_desktop(col)
     col.sources = [s for s in col.sources if s.id != music.id]
     assert split.is_on(col, "Music") and split.type_offered(col, "music")
+
+
+def test_a_type_sound_back_to_its_usual_apps_leaves_out_the_ones_in_other_channels():
+    """Review 2026-12-15: clearing Music's apps in Sound brought Spotify back while Audio Split had it in Game."""
+    col = _col()
+    music = split.add_type_sound(col, "music")
+    split.add_app(col, "Game", "Spotify.exe")
+    assert "spotify" not in wanted_apps(music.settings)
+    left = split.usual_left(col, "music", but=music.id)
+    assert left and all(a.lower() != "spotify.exe" for a in left)

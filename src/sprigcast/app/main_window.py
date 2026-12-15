@@ -6395,6 +6395,14 @@ class MainWindow(QMainWindow):
         settings = {**config.settings, **changes}
         if "apps" in changes:
             settings.pop("apps_own", None)  # picked here: none picked means its usual apps again
+            from sprigcast.audio import split
+            from sprigcast.sources.app_audio import TYPES
+
+            kind = TYPES.get(str(settings.get("preset", "")))
+            if not changes["apps"] and kind is not None and kind.apps:  # but not ones Audio Split put elsewhere
+                keep = split.usual_left(self.collection, kind.key, but=source_id)
+                if len(keep) < len(kind.apps):
+                    settings.update(apps=keep, apps_own=True)
         if "apps" in changes and "auto_game" not in config.settings:  # picking apps by hand: just those
             from sprigcast.sources.app_audio import follows_game
 

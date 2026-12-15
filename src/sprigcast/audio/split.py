@@ -302,6 +302,18 @@ def type_offered(collection: SceneCollection, key: str) -> bool:
     return channel is None or is_on(collection, channel)
 
 
+def usual_left(collection: SceneCollection, key: str, but: str | None = None) -> list[str]:
+    """A Sound type's usual apps but the ones another app sound (not `but`) catches: Spotify moved to Game
+    stays in Game, not in Music too."""
+    from sprigcast.sources.app_audio import TYPES
+
+    elsewhere: set[str] = set()
+    for source in collection.sources:
+        if source.kind == "app_audio" and not source.settings.get("device") and source.id != but:
+            elsewhere |= wanted_apps(source.settings)
+    return [a for a in TYPES[key].apps if plain_app(a) not in elsewhere]
+
+
 def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
     """Sound → + → an Application sound of a type: it plays that type's channel as Audio Split has it (user
     2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"). So its usual apps
@@ -311,12 +323,8 @@ def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
 
     kind = TYPES[key]
     channel = CHANNEL_OF_PRESET.get(key)
-    elsewhere: set[str] = set()
-    for source in collection.sources:
-        if source.kind == "app_audio" and not source.settings.get("device"):
-            elsewhere |= wanted_apps(source.settings)
     usual = list(kind.apps)
-    keep = [a for a in usual if plain_app(a) not in elsewhere]
+    keep = usual_left(collection, key)
     settings = {"preset": key, "apps": [], "volume_db": 0.0, "muted": False}
     if channel is not None:
         settings["group"] = channel
