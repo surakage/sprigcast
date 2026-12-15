@@ -131,7 +131,7 @@ object PhoneLive {
     @Synchronized
     fun start(
         context: Context, textures: TextureRegistry, places: List<Map<String, String>>, source: String,
-        width: Int, height: Int, fps: Int, kbps: Int, front: Boolean, mic: Boolean,
+        width: Int, height: Int, fps: Int, kbps: Int, front: Boolean, mic: Boolean, longStream: Boolean = false,
     ): Long {
         stop()
         val app = context.applicationContext
@@ -224,6 +224,7 @@ object PhoneLive {
                 o.start()
             }
             PhoneWatch.sharing(app, true)
+            PhoneWatch.longStream = longStream
             stats()
             AppLog.i(TAG, "live: $source ${this.width}x${this.height} at ${this.fps} fps, ${this.kbps} kbps, ${outs.size} places")
             if (cameraFpsNote > 0) onEvent?.invoke("cameraFps", mapOf("fps" to cameraFpsNote))
@@ -246,6 +247,8 @@ object PhoneLive {
         // waited on a full encoder and Hold to End took 3 s)
         try { gl?.encoder(null) } catch (e: Exception) { AppLog.w(TAG, "encoder surface not let go: $e") }
         running = false
+        locked = false
+        ShareService.locked = false
         for (o in outs) o.stop()
         // the summary's places as they ended (it was read while they were still live)
         val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
@@ -289,6 +292,7 @@ object PhoneLive {
         videoSurface = null
         preview?.release()
         preview = null
+        PhoneWatch.longStream = false
         appContext?.let { PhoneWatch.sharing(it, false) }
         AppLog.i(TAG, "stopped")
         return ended
@@ -304,6 +308,35 @@ object PhoneLive {
 
     fun mute(on: Boolean) {
         micOn = !on
+    }
+
+    /**
+     * Privacy Lock (user 2026-12-15: "one button that locks everything instantly"): viewers get the Stand By card
+     * (or a plain picture) and silence from the mic and the phone's sound, while every place stays connected. Only
+     * an unlock in the app ends it: leaving the app, coming back, a camera loss or a reconnect never do. Unlocking
+     * puts back the pause the streamer had before (a muted mic stays muted: [micOn] is never touched).
+     */
+    @Volatile var locked = false; private set
+    private var pausedBeforeLock = false
+
+    fun lock(on: Boolean, from: String) {
+        if (!running) return
+        if (locked != on) {
+            if (on) {
+                pausedBeforeLock = gl?.paused == true
+                locked = true
+                lockCard?.let { try { gl?.standBy(it) } catch (_: Exception) {} }
+                pause(true)
+            } else {
+                locked = false
+                standByCard?.let { try { gl?.standBy(it) } catch (_: Exception) {} }
+                if (!pausedBeforeLock) pause(false)
+            }
+            AppLog.i(TAG, "live: privacy lock ${if (on) "on" else "off"} (from the $from)")
+            ShareService.locked = on
+            appContext?.let { ShareService.update(it) }
+        }
+        main.post { onEvent?.invoke("locked", mapOf("on" to on, "from" to from)) }
     }
 
     fun bubble(x: Double?, y: Double?, show: Boolean?) {
@@ -325,10 +358,24 @@ object PhoneLive {
         bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba)) // ARGB_8888 is RGBA byte order in memory
         standByCard?.recycle()
         standByCard = bitmap
+        if (locked) return // the Privacy Lock card stays until the unlock
         try { gl?.standBy(bitmap) } catch (e: Exception) { AppLog.w(TAG, "live: stand by card not set: $e") }
     }
 
+    /** The Privacy Lock card (Dart's privacy_card.dart, drawn ahead): "PRIVACY LOCK ON · Stream Is Fine". */
+    private var lockCard: android.graphics.Bitmap? = null
+
+    fun lockCard(rgba: ByteArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || rgba.size < w * h * 4) return
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba))
+        lockCard?.recycle()
+        lockCard = bitmap
+        if (locked) try { gl?.standBy(bitmap) } catch (_: Exception) {}
+    }
+
     fun pause(on: Boolean) {
+        if (!on && locked) return // only an unlock brings the picture back
         if (gl?.paused == on) return
         gl?.paused = on
         // a fresh keyframe each way (user 2026-12-10: pausing froze and stuttered on stream): after seconds of a
@@ -387,9 +434,9 @@ object PhoneLive {
         // warm: fewer pictures first (60 -> 30, 30 -> 24), with a gentler bitrate cut than Battery Saver's
         gl?.drawFps = if (lighterHot) (if (fps > 30) 30 else min(fps, 24)) else fps
         applyRung()
-        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, ${gl?.drawFps ?: fps} fps, sending $kbps kbps")
+        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else if (PhoneWatch.low) "battery low" else "Battery Saver"})" else "full quality again"}, ${gl?.drawFps ?: fps} fps, sending $kbps kbps")
         // the live screen says why the quality is lower, for as long as it is (S26 log 2026-12-11)
-        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver", "fps" to (gl?.drawFps ?: fps)))
+        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else if (PhoneWatch.low) "battery" else "saver", "fps" to (gl?.drawFps ?: fps)))
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
@@ -1010,7 +1057,8 @@ object PhoneLive {
             if (firstNs == 0L) firstNs = System.nanoTime() - BLOCK * 1_000_000_000L / RATE
             // Mic filters (user 2026-12-10 "so it does not pick up every sound"): low cut under 100 Hz (bumps,
             // hum, wind), then a gate that closes on room noise between words and opens at once for the voice.
-            val n = if (micOn) gotMic.coerceAtMost(BLOCK) else 0
+            val n = if (micOn && !locked) gotMic.coerceAtMost(BLOCK) else 0
+            if (locked) gotPhone = 0 // Privacy Lock: the phone's sound goes as silence too
             var sum = 0.0
             var top = 0.0
             for (i in 0 until BLOCK) {

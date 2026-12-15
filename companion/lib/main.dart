@@ -1,7 +1,6 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
-import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +11,7 @@ import 'golive/live_screens.dart';
 import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
 import 'log.dart';
+import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
@@ -22,8 +22,9 @@ import 'whats_new.dart' show buildLabel;
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSizeBytes = pictureCacheBytes;
-  // Upright everywhere; only the Deck tab turns the app sideways, and leaving it turns it back (user 2026-12-10)
-  SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+  // Phones: upright everywhere; only the Deck tab turns the app sideways (user 2026-12-10). Tablets and open
+  // foldables turn every way (user 2026-12-15: the layout follows the form factor).
+  restOrientation();
   PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   runApp(CompanionApp());
 }
@@ -83,7 +84,7 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     Canopy.use(look.value == 'system' ? phoneDark : look.value == 'dark');
     return MaterialApp(
       title: 'SprigCast Companion',
-      builder: fitTextToScreen,
+      builder: (context, child) => FormWatcher(child: fitTextToScreen(context, child)),
       debugShowCheckedModeBanner: false,
       theme: Canopy.theme(),
       home: Root(store: store),

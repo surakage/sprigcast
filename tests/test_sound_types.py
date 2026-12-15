@@ -41,8 +41,8 @@ def window(tmp_path, monkeypatch):
 
 
 def test_a_garden_starts_with_eight_types_a_to_z():
-    assert [t["name"] for t in AudioSettings().sound_types] == ["Browser", "Game", "Music", "Other", "Plugins", "SFX",
-                                                                 "TTS", "Voice"]
+    assert [t["name"] for t in AudioSettings().sound_types] == ["Game", "Music", "Other", "Plugins", "SFX",
+                                                                 "TTS", "Voice", "Web Pages"]
 
 
 def test_old_alerts_type_moves_to_the_new_types():
@@ -57,10 +57,10 @@ def test_old_alerts_type_moves_to_the_new_types():
         {"id": "page", "kind": "browser", "name": "Overlay", "settings": {"group": "Alerts"}},
         {"id": "pal", "kind": "app_audio", "name": "Pal", "settings": {"group": "Friends"}}]
     col = SceneCollection.model_validate(data)
-    assert [t["name"] for t in col.audio.sound_types] == ["Browser", "Game", "Music", "Other", "Plugins", "SFX",
-                                                          "TTS", "Voice", "Friends"]  # yours stay
+    assert [t["name"] for t in col.audio.sound_types] == ["Game", "Music", "Other", "Plugins", "SFX",
+                                                          "TTS", "Voice", "Web Pages", "Friends"]  # yours stay
     assert {s: col.source(s).settings["group"] for s in ("pop", "tts", "page", "pal")} == {
-        "pop": "SFX", "tts": "TTS", "page": "Browser", "pal": "Friends"}
+        "pop": "SFX", "tts": "TTS", "page": "Web Pages", "pal": "Friends"}
 
 
 def test_use_types_and_a_missing_type():
@@ -109,7 +109,7 @@ def test_types_rename_in_place_and_take_a_sound_out():
     d.save_edit()
     d.ticks["desk"].click()
     types, moves = d.result_types()
-    assert [t["name"] for t in types] == ["Browser", "Games", "Music", "Other", "Plugins", "SFX", "TTS", "Voice"]
+    assert [t["name"] for t in types] == ["Games", "Music", "Other", "Plugins", "SFX", "TTS", "Voice", "Web Pages"]
     assert moves == {"game": "Games", "desk": "Other"}
     assert d.renamed == {"Game": "Games"}
 
@@ -121,7 +121,7 @@ def test_types_remove_moves_its_sounds_back():
     types, moves = d.result_types()
     assert "Game" not in [t["name"] for t in types]
     assert moves == {"desk": "Other", "game": "Other"}
-    assert d.current == "Browser"
+    assert d.current == "Music"  # the first, A to Z
 
 
 def test_type_pill_lists_types_and_types(window):
@@ -131,8 +131,8 @@ def test_type_pill_lists_types_and_types(window):
     strips = w.sound_strips
     texts = [a.text() for a in strips.kind_menu.actions() if not a.isSeparator()]
     # (V1 mockup 40) each type's count sits at the right of its row
-    assert texts == ["All Types", "Browser\t0", "Game\t2", "Music\t0", "Other\t0", "Plugins\t0", "SFX\t0",
-                     "TTS\t0", "Voice\t1", "Types…"]
+    assert texts == ["All Types", "Game\t2", "Music\t0", "Other\t0", "Plugins\t0", "SFX\t0",
+                     "TTS\t0", "Voice\t1", "Web Pages\t0", "Types…"]
     strips.kind_actions["Game"].trigger()
     assert sorted(sid for sid, s in strips.strips.items() if s.isVisibleTo(strips)) == ["desk", "game"]
     opened = []
@@ -419,7 +419,40 @@ def test_plugin_sounds_have_their_own_type_once(tmp_path):
         assert has_sound(col, crit)  # listed in Sound now, not only Text to Speech
         # pages plugins make for their sound (raider's clip, Video Requests' player) go there too
         assert sound_home("Raider's clip", "browser") == sound_home("Video Requests player", "browser") == "Plugins"
-        assert sound_home("Overlay", "browser") == "Browser"
+        assert sound_home("Overlay", "browser") == "Web Pages"
     finally:
         for pid in ("critter_catch", "text_to_speech"):
             plugin_store.remove(tmp_path / "plugins", pid)
+
+
+def test_browser_type_is_web_pages_now_with_its_sounds_and_split_state():
+    """(user 2026-12-15 "we will be going with web pages for our app") a garden saved with Browser."""
+    data = _collection().model_dump(mode="json")
+    data["audio"]["sound_types"] = [{"name": "Browser", "color": "teal"}, {"name": "Game", "color": "blue"},
+                                    {"name": "Other", "color": "gray"}]
+    data["audio"]["split_off"] = ["Browser"]
+    data["audio"]["web_pages_named"] = False
+    data["sources"] += [{"id": "page", "kind": "browser", "name": "Overlay", "settings": {"group": "Browser"}}]
+    col = SceneCollection.model_validate(data)
+    assert [t for t in col.audio.sound_types if t["name"] == "Web Pages"] == [{"name": "Web Pages", "color": "teal"}]
+    assert "Browser" not in [t["name"] for t in col.audio.sound_types]
+    assert col.source("page").settings["group"] == "Web Pages" and col.audio.split_off == ["Web Pages"]
+    # done once: a Browser type you make yourself afterwards stays
+    again = col.model_dump(mode="json")
+    again["audio"]["sound_types"].append({"name": "Browser", "color": "gray"})
+    assert "Browser" in [t["name"] for t in SceneCollection.model_validate(again).audio.sound_types]
+
+
+def test_a_capture_sound_saved_without_a_type_goes_to_game():
+    """(user 2026-12-15) a game capture's own sound is in Game, for its filters and volume; a Cam Link's isn't."""
+    data = _collection().model_dump(mode="json")
+    data["sources"] += [
+        {"id": "gc", "kind": "game_capture", "name": "Game", "settings": {"mode": "any"}},
+        {"id": "gcs", "kind": "app_audio", "name": "Minecraft sound", "settings": {"capture_of": "gc"}},
+        {"id": "moved", "kind": "app_audio", "name": "Other sound", "settings": {"capture_of": "gc", "group": "Music"}},
+        {"id": "cam", "kind": "camera", "name": "Cam Link 4K", "settings": {"name": "Cam Link 4K"}},
+        {"id": "cams", "kind": "audio_input", "name": "Cam Link 4K sound", "settings": {"capture_of": "cam"}}]
+    col = SceneCollection.model_validate(data)
+    assert col.source("gcs").settings["group"] == "Game"
+    assert col.source("moved").settings["group"] == "Music"  # moved by you: stays
+    assert "group" not in col.source("cams").settings

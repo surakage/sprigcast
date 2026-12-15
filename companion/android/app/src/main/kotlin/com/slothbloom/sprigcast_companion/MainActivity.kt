@@ -236,6 +236,7 @@ class MainActivity : FlutterActivity() {
         call.argument<Number>("liveSince")?.let { ShareService.liveSince = it.toLong() }
         call.argument<Boolean>("sound")?.let { ShareService.sound = it }
         call.argument<Boolean>("muted")?.let { ShareService.muted = it }
+        call.argument<Boolean>("locked")?.let { ShareService.locked = it }
     }
 
     private var cameraCall: Pair<io.flutter.plugin.common.MethodCall, MethodChannel.Result>? = null
@@ -319,6 +320,7 @@ class MainActivity : FlutterActivity() {
                                 kbps = call.argument<Int>("kbps") ?: 4500,
                                 front = call.argument<Boolean>("front") != false,
                                 mic = mic && call.argument<Boolean>("mic") != false,
+                                longStream = call.argument<Boolean>("longStream") == true,
                             )
                             result.success(mapOf("textureId" to id, "faceOverlay" to PhoneLive.faceOverlay))
                         } catch (e: Exception) {
@@ -335,6 +337,15 @@ class MainActivity : FlutterActivity() {
                 "mute" -> {
                     PhoneLive.mute(call.argument<Boolean>("on") == true)
                     result.success(null)
+                }
+                "lockCard" -> {
+                    val rgba = call.argument<ByteArray>("rgba")
+                    if (rgba != null) PhoneLive.lockCard(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
+                    result.success(null)
+                }
+                "lock" -> {
+                    PhoneLive.lock(call.argument<Boolean>("on") == true, "app")
+                    result.success(PhoneLive.locked)
                 }
                 "flip" -> {
                     PhoneLive.flip()

@@ -940,6 +940,11 @@ class RecordingTabs(QWidget):
                                      "and volume, so you can fix one voice without the rest."))
         self.mic_files.setChecked(rec.mic_files)
         switch_row(files_form, tt("Each mic as its own WAV"), self.mic_files)
+        # (user 2026-12-15 "what does the each mic as its own wav toggle mean?") say it on the page, not only in a tip
+        mic_note = _hint(tr("Saves one more WAV per mic next to the recording, after its filters, "
+                            "so an editor can fix one voice without the rest."))
+        mic_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # right under its switch
+        files_form.addRow("", mic_note)
         for card in (files, picture):
             if card is not None:
                 card.setEnabled(not recording)
