@@ -309,6 +309,13 @@ final class AudioEncoder {
   private var talkLevel: Float = 0
   private var talkHold = 0
   private var duck: Float = 0.5
+  /// Game sound the mic hears from the phone's own speaker (iPad test 2026-12-15: no headphones, the game ducked
+  /// itself 95% of the time). [gameLevel] follows the game like [talkLevel] follows the mic; [bleed] is the lowest
+  /// mic/game ratio seen lately (drops at once, climbs over ~6 s), so only a voice well above the bleed counts as talking.
+  private var gameLevel: Float = 0
+  private var bleed: Float = 0.3
+  /// For the 10 s log: how loud the speaker's game is in the mic, in dB under the game itself.
+  var bleedDb: Int { Int((20 * log10(max(bleed, 0.0001))).rounded()) }
   /// Samples spent ducked / mixed since the log last asked (for the 10 s line).
   private var duckedFrames = 0, mixedFrames = 0
 
@@ -345,12 +352,23 @@ final class AudioEncoder {
     let follow = 1 - exp(-1 / (0.005 * rate)), fall = 1 - exp(-1 / (0.08 * rate))
     let down = 1 - exp(-1 / (0.005 * rate)), up = 1 - exp(-1 / (0.25 * rate))
     let hold = Int(0.6 * rate)
+    let bleedUp = 1 - exp(-1 / (6 * rate))
+    let gameFall = 1 - exp(-1 / (0.3 * rate))  // slower than the mic: covers the speaker-to-mic delay
+    let game0 = buffer.floatChannelData![0]
     var loudest: Float = 0
     for i in 0..<frames {
       let voice = i < n ? micWaiting[i] * 2 : 0  // +6 dB
       let a = abs(voice)
       talkLevel += (a - talkLevel) * (a > talkLevel ? follow : fall)
-      if talkLevel > 0.012 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -38 dBFS = talking
+      let g = abs(game0[i])
+      gameLevel += (g - gameLevel) * (g > gameLevel ? follow : gameFall)
+      if gameLevel > 0.01 {  // game audible: learn how much of it the mic picks up
+        let ratio = min(talkLevel / gameLevel, 4)
+        bleed += (ratio - bleed) * (ratio < bleed ? follow : bleedUp)
+      }
+      // about -38 dBFS = talking, and at least ~8 dB over the game the mic hears from the speaker
+      let talking = talkLevel > max(0.012, gameLevel * bleed * 2.5)
+      if talking { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }
       // -24 dB while talking, else -6 dB (user 2026-12-11: -16 dB wasn't heard as ducking under a loud game)
       let target: Float = talkHold > 0 ? 0.063 : 0.5
       duck += (target - duck) * (target < duck ? down : up)
