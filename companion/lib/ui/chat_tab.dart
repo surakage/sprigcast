@@ -167,6 +167,45 @@ class _ChatTabState extends State<ChatTab> {
     }
   }
 
+  /// Each place's chat in full words (the line above the feed shows only logos).
+  Future<void> _healthSheet(ChatHealth health) => showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Canopy.panel,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (context) => SafeArea(
+      child: Column(
+        key: const Key('chatHealthSheet'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: EdgeInsets.all(14),
+            child: Text(
+              'Chat By Place',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
+            ),
+          ),
+          for (final p in health.live)
+            ListTile(
+              leading: PlatformMark(platform: p, size: 22),
+              title: Text(
+                '${Canopy.platformName(p)}: Chat Connected',
+                style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+              ),
+            ),
+          for (final o in health.other)
+            ListTile(
+              leading: PlatformMark(platform: o.$1, size: 22),
+              title: Text(
+                o.$2,
+                style: TextStyle(fontWeight: FontWeight.w800, color: o.$3 ? Canopy.bad : Canopy.bright),
+              ),
+            ),
+          SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+
   Future<String?> _placeSheet(String title, String now) => showModalBottomSheet<String>(
     context: context,
     backgroundColor: Canopy.panel,
@@ -494,25 +533,34 @@ class _ChatTabState extends State<ChatTab> {
                     ],
                   )
                 else if (!health.isEmpty)
+                  // user 2026-12-15 (iPad): the long line was clipped, "best we shrink the wording or remove
+                  // completly": a dot and one logo per place (bright = chat reads, dim = not yet, red ring = off),
+                  // short words only while one is connecting or off; a tap tells each place's whole story
                   _StatusLine(
                     dot: health.live.isEmpty ? null : Canopy.add,
                     words: health.words,
+                    onTap: () => _healthSheet(health),
                     children: [
-                      if (health.live.isNotEmpty) ...[
-                        const TextSpan(text: 'Chat Connected · '),
-                        for (final p in health.live)
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 5),
-                              child: PlatformMark(platform: p, size: 18),
-                            ),
+                      for (final p in health.live)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: PlatformMark(platform: p, size: 18),
                           ),
-                      ],
-                      for (final (i, o) in health.other.indexed)
+                        ),
+                      for (final o in health.other)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: _DimMark(platform: o.$1, bad: o.$3),
+                          ),
+                        ),
+                      if (health.short != null)
                         TextSpan(
-                          text: '${i > 0 || health.live.isNotEmpty ? ' · ' : ''}${o.$2}',
-                          style: TextStyle(color: o.$3 ? Canopy.bad : Canopy.muted),
+                          text: health.short,
+                          style: TextStyle(color: health.anyBad ? Canopy.bad : Canopy.muted),
                         ),
                     ],
                   ),
@@ -1141,6 +1189,17 @@ class ChatHealth {
 
   bool get isEmpty => live.isEmpty && other.isEmpty;
 
+  /// Whether a place's chat is off with a reason (red).
+  bool get anyBad => other.any((o) => o.$3);
+
+  /// The few words beside the logos: only while a place is off or connecting, never the long help (that sits
+  /// behind a tap).
+  String? get short {
+    if (anyBad) return 'Chat Off On ${other.where((o) => o.$3).map((o) => Canopy.platformName(o.$1)).join(', ')}';
+    if (other.any((o) => o.$2.endsWith('Connecting…'))) return 'Connecting…';
+    return null;
+  }
+
   /// The whole line as words (screen readers, tests).
   String get words => [
     if (live.isNotEmpty) 'Chat Connected · ${live.map(Canopy.platformName).join(', ')}',
@@ -1173,14 +1232,15 @@ ChatHealth chatHealth(Map<String, dynamic> reading) {
 }
 
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.children, this.dot, this.words});
+  const _StatusLine({required this.children, this.dot, this.words, this.onTap});
   final List<InlineSpan> children;
   final Color? dot;
   final String? words;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final line = Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
       child: Row(
         children: [
@@ -1204,8 +1264,32 @@ class _StatusLine extends StatelessWidget {
               ),
             ),
           ),
+          if (onTap != null) Icon(Icons.info_outline_rounded, color: Canopy.muted, size: 18),
         ],
       ),
+    );
+    if (onTap == null) return line;
+    return InkWell(key: const Key('chatHealthLine'), onTap: onTap, child: line);
+  }
+}
+
+/// A place's logo while its chat doesn't read yet: dim, with a red ring when it is off for a reason.
+class _DimMark extends StatelessWidget {
+  const _DimMark({required this.platform, required this.bad});
+  final String platform;
+  final bool bad;
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = Opacity(opacity: 0.35, child: PlatformMark(platform: platform, size: 18));
+    if (!bad) return mark;
+    return Container(
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Canopy.bad, width: 1.5),
+      ),
+      child: mark,
     );
   }
 }

@@ -1011,6 +1011,9 @@ void main() {
   for (final (form, w, h, fold) in const [
     ('tablet-sideways', 1280.0, 800.0, null),
     ('tablet-upright', 800.0, 1280.0, null),
+    ('tab-8-upright', 600.0, 960.0, null),
+    ('tab-8-sideways', 960.0, 600.0, null),
+    ('tab-ultra-sideways', 1478.0, 924.0, null),
     ('phone-upright', 412.0, 915.0, null),
     ('fold-open', 884.0, 1104.0, Rect.fromLTWH(440, 0, 4, 1104)),
     ('flip-tabletop', 412.0, 915.0, Rect.fromLTWH(0, 448, 412, 18)),
@@ -1081,7 +1084,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
         // sideways with room: Chat in its own column; upright: Chat is its own view in the picture's place
-        expect(find.byKey(const Key('liveChatPanel')), form == 'tablet-sideways' ? findsOneWidget : findsNothing);
+        final beside = w > h && w >= 840; // Chat gets its own column only sideways with room
+        expect(find.byKey(const Key('liveChatPanel')), beside ? findsOneWidget : findsNothing);
         if (form != 'flip-tabletop') {
           // user 2026-12-15: nothing overlaps, and Hold to End is centred in its own pane
           final pane = tester.getRect(find.byKey(const Key('livePane')));
@@ -1094,7 +1098,7 @@ void main() {
             if (f.evaluate().isNotEmpty) expect(tester.getRect(f).overlaps(pic), isFalse, reason: '$k on the picture');
           }
           // upright, the Chat button swaps the picture for Chat's own view, and back
-          if (form != 'tablet-sideways') {
+          if (!beside) {
             await tester.tap(find.byKey(const Key('liveChat')));
             await tester.pump(const Duration(milliseconds: 300));
             expect(find.byKey(const Key('liveChatView')), findsOneWidget);

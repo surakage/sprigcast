@@ -155,6 +155,7 @@ class _RootState extends State<Root> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkForUpdate(context);
     });
+    PaneSplit.load(); // where the line between a page and Chat was dragged to
     widget.store.load().then((saved) {
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
