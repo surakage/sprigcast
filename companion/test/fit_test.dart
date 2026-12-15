@@ -372,6 +372,27 @@ void main() {
           if (wide && tablet && phone.size.width >= 960 && textScale == 1.0) {
             expect(find.text('Events Only'), findsOneWidget, reason: '${phone.name}: Chat is narrow');
           }
+          // the line between the page and Chat drags, stops at 380 for the page and 320 for Chat, and a double tap puts it back
+          if (wide && phone.name == 'ipad-zoomed-sideways' && dark) {
+            final grip = find.byKey(const Key('paneGrip'));
+            final before = tester.getTopLeft(grip).dx;
+            await tester.drag(grip, const Offset(-300, 0));
+            await tester.pump();
+            final moved = tester.getTopLeft(grip).dx;
+            expect(moved, lessThan(before));
+            expect(moved - 92, greaterThanOrEqualTo(379)); // the tablet rail is 92 wide
+            if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-page.png');
+            await tester.drag(grip, const Offset(900, 0));
+            await tester.pump();
+            expect(phone.size.width - tester.getTopRight(grip).dx, greaterThanOrEqualTo(319));
+            if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-chat.png');
+            await tester.tap(grip);
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.tap(grip);
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(tester.getTopLeft(grip).dx, closeTo(before, 1));
+            expect(tester.takeException(), isNull);
+          }
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
