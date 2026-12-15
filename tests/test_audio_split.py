@@ -107,8 +107,8 @@ def test_every_mixer_sound_is_in_a_channel_and_a_mixed_channel_shows_what_most_d
                SourceConfig(id="g3", kind="app_audio", name="Steam", settings={"group": "Game"}),
                SourceConfig(id="desk", kind="audio_output", name="Desktop audio"))
     col.source("b2").settings["group"] = "Music"
-    by_name = {c.name: c for c in split.channels(col, ["Browser", "Game", "Music", "Voice"])}
-    assert by_name["Browser"].others == ["Alerts page"] and by_name["Music"].others == ["Song request"]
+    by_name = {c.name: c for c in split.channels(col, ["Web Pages", "Game", "Music", "Voice"])}
+    assert by_name["Web Pages"].others == ["Alerts page"] and by_name["Music"].others == ["Song request"]
     assert by_name["Voice"].devices == ["Mic"]  # the default mic by its name, never "default"
     game = by_name["Game"]
     assert game.mode == "both" and game.mixed and "desk" in game.sounds  # desktop sound has no say in it

@@ -23,7 +23,7 @@ from sprigcast.sources.app_audio import SOUND_TYPES, follows_game, plain_app, wa
 
 SOUND_KINDS = ("app_audio", "audio_input", "audio_output")
 # A channel's app sound type (sources/app_audio.py preset) by channel name; any other channel catches "custom" apps
-PRESET_OF = {"Game": "games", "Music": "music", "SFX": "sfx", "TTS": "tts", "Voice": "voice", "Browser": "browser"}
+PRESET_OF = {"Game": "games", "Music": "music", "SFX": "sfx", "TTS": "tts", "Voice": "voice", "Web Pages": "browser"}
 CHANNEL_OF_PRESET = {preset: name for name, preset in PRESET_OF.items()}
 MODES = ("stream", "me", "both")  # where a channel goes: the stream only, your headphones only, or both
 CAPTURE_CARD_NOTE = "Capture cards start in Game. Move it if it isn't a game."
@@ -70,7 +70,7 @@ def auto_group(name: str, kind: str) -> str:
     if _MUSIC.search(name):
         return "Music"
     if kind == "browser" or re.search(r"browser", name, re.IGNORECASE):
-        return "Browser"
+        return "Web Pages"
     if _SFX.search(name):
         return "SFX"
     if _GAME.search(name) or kind == "audio_output":
@@ -83,10 +83,10 @@ PLUGIN_PAGES = ("Raider's clip", "Video Requests player")
 
 
 def sound_home(name: str, kind: str) -> str:
-    """The type a sound starts in: a plugin's (its own leaf or a page it made) in Plugins, pages in Browser, the
+    """The type a sound starts in: a plugin's (its own leaf or a page it made) in Plugins, pages in Web Pages, the
     rest by auto_group."""
     if kind == "browser":
-        return "Plugins" if name in PLUGIN_PAGES else "Browser"
+        return "Plugins" if name in PLUGIN_PAGES else "Web Pages"
     return auto_group(name, kind)
 
 

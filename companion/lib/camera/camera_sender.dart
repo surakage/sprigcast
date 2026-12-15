@@ -494,6 +494,7 @@ class CameraSender extends ChangeNotifier {
     'liveSince': liveSince?.millisecondsSinceEpoch ?? 0,
     'sound': mic && canMute,
     'muted': muted,
+    'locked': paused,
   };
 
   /// Stop or Mute from the notification or the Quick Settings tile.
@@ -504,6 +505,8 @@ class CameraSender extends ChangeNotifier {
         await stop();
       case 'mute':
         await mute(!muted);
+      case 'lock': // Privacy Lock in the notification: the same as Pause here (Resume in the app brings it back)
+        await pause(true);
     }
   }
 
@@ -715,6 +718,7 @@ class CameraSender extends ChangeNotifier {
     paused = on;
     notifyListeners();
     PhoneLog.add('${screen ? 'screen' : 'camera'}: ${on ? 'privacy pause' : 'resumed'}');
+    if (_serviceOn) _service.invokeMethod('update', _serviceWords()).catchError((_) => null);
     try {
       if (iPhone && screen) {
         await _share.invokeMethod('pause', {'on': on}); // App Group flag; showPicker clears it for each new share

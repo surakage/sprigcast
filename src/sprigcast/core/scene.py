@@ -553,10 +553,12 @@ class RecordingSettings(BaseModel):
 
 # A to Z (user 2026-11-20: Voice, Game, TTS, SFX, Music, Browser and Other, alphabetical). SFX keeps the color the
 # old Alerts type had, since most of its sounds go there.
-SOUND_TYPES = ({"name": "Browser", "color": "teal"}, {"name": "Game", "color": "blue"},
+# (user 2026-12-15) Browser is "Web Pages" now, like the leaf, still teal.
+SOUND_TYPES = ({"name": "Game", "color": "blue"},
                {"name": "Music", "color": "violet"}, {"name": "Other", "color": "gray"},
                {"name": "Plugins", "color": "brown"}, {"name": "SFX", "color": "yellow"}, {"name": "TTS", "color": "orange"},
-               {"name": "Voice", "color": "green"})
+               {"name": "Voice", "color": "green"}, {"name": "Web Pages", "color": "teal"})
+WEB_PAGES, OLD_WEB_PAGES = "Web Pages", "Browser"
 # (user 2026-12-13 "when i add a plugin that uses sounds to appear in the sound section under a plugin type") added
 # to every garden once; removing it after is yours to keep
 PLUGINS_TYPE = {"name": "Plugins", "color": "brown"}
@@ -565,10 +567,10 @@ _TTS = re.compile(r"tts|text to speech|speech|speaker\.?bot", re.IGNORECASE)
 
 
 def alerts_type_now(kind: str, name: str) -> str:
-    """Where a sound that was in the old Alerts type goes: web pages to Browser, speech to TTS, the rest SFX."""
+    """Where a sound that was in the old Alerts type goes: web pages to Web Pages, speech to TTS, the rest SFX."""
     if _TTS.search(name or ""):
         return "TTS"
-    return "Browser" if kind == "browser" else "SFX"
+    return WEB_PAGES if kind == "browser" else "SFX"
 
 
 def _new_sound_types(types: list[dict]) -> list[dict]:
@@ -604,6 +606,7 @@ class AudioSettings(BaseModel):
     # Audio Split's one switch (user 2026-12-15: "one universal toggle to disable the splitter entirely and enable
     # it"): off, its apps go back into desktop sound and their own sounds are silent (audio/split.py set_split_on)
     split_on: bool = True
+    web_pages_named: bool = False  # the Browser type was renamed Web Pages once (user 2026-12-15)
     # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True
@@ -744,6 +747,9 @@ class SceneCollection(BaseModel):
             if PLUGINS_TYPE["name"] not in {t.get("name") for t in self.audio.sound_types}:
                 self.audio.sound_types = [*self.audio.sound_types, dict(PLUGINS_TYPE)]
             self.audio.plugins_type_added = True
+        if not self.audio.web_pages_named:
+            self._name_web_pages()
+        self._capture_sounds_typed()
         if "Alerts" not in {t.get("name") for t in self.audio.sound_types}:  # its sounds move to the nearest type
             for source in self.sources:
                 if source.settings.get("group") == "Alerts":
@@ -769,6 +775,39 @@ class SceneCollection(BaseModel):
         self.transition_rules = [r for r in self.transition_rules
                                  if r.from_scene in scene_ids | {ANY} and r.to_scene in scene_ids | {ANY}]
         return self
+
+    def _capture_sounds_typed(self) -> None:
+        """(user 2026-12-15 "make sure game capture gets its own sound that automatically goes into the game type")
+        a capture's own sound saved before it had a type (a game's showed under Other by its name) gets the one
+        a new one starts in: Game for a game, window or game card capture. One you moved since keeps its type."""
+        captures = {s.id: s for s in self.sources}
+        for source in self.sources:
+            settings = source.settings or {}
+            capture = captures.get(settings.get("capture_of"))
+            if capture is None or settings.get("group"):
+                continue
+            from sprigcast.audio.split import capture_channel
+
+            group = capture_channel(capture)
+            if group:
+                source.settings = {**settings, "group": group}
+
+    def _name_web_pages(self) -> None:
+        """(user 2026-12-15 "we will be going with web pages") the Browser type, its sounds and its Audio Split
+        state are "Web Pages" now, once; a Web Pages type you made yourself already wins."""
+        names = {t.get("name") for t in self.audio.sound_types}
+        if OLD_WEB_PAGES in names:
+            if WEB_PAGES in names:
+                self.audio.sound_types = [t for t in self.audio.sound_types if t.get("name") != OLD_WEB_PAGES]
+            else:
+                self.audio.sound_types = [{**t, "name": WEB_PAGES} if t.get("name") == OLD_WEB_PAGES else t
+                                          for t in self.audio.sound_types]
+            for source in self.sources:
+                if (source.settings or {}).get("group") == OLD_WEB_PAGES:
+                    source.settings = {**source.settings, "group": WEB_PAGES}
+            self.audio.split_off = list(dict.fromkeys(WEB_PAGES if c == OLD_WEB_PAGES else c
+                                                      for c in self.audio.split_off))
+        self.audio.web_pages_named = True
 
     @staticmethod
     def _fits_folder(scene: Scene, folder: SceneFolder | None) -> bool:
