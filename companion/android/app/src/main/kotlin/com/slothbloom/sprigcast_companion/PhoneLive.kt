@@ -82,6 +82,20 @@ object PhoneLive {
     private var width = 1280
     private var height = 720
     private var fps = 30
+
+    /** 30 when a 60 fps camera stream had to run at 30 (no 60 fps camera mode), else 0. */
+    private var cameraFpsNote = 0
+
+    /** The fastest steady frame rate the front or back camera offers. */
+    private fun cameraMaxFps(context: Context, front: Boolean): Int = try {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+        val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
+            ?: manager.cameraIdList.firstOrNull()
+        if (id == null) 30 else manager.getCameraCharacteristics(id)
+            .get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+            .filter { it.lower == it.upper }.maxOfOrNull { it.upper } ?: 30
+    } catch (_: Exception) { 30 }
     private var targetKbps = 4500
     private var kbps = 4500
     private var front = true
@@ -127,6 +141,22 @@ object PhoneLive {
         this.front = front
         targetKbps = kbps
         this.kbps = kbps
+        // Honest 60 (S26 2026-12-13: 720p60 picked, the camera sent 30 at the 60 fps rate): a camera stream runs at
+        // 60 only when that camera has a 60 fps mode; otherwise 30 at the 30 fps rate, and the live screen says so
+        if (fps > 30 && (source == "camera" || source == "cameras")) {
+            val can = if (source == "cameras") 30 else cameraMaxFps(app, front)
+            if (can < fps) {
+                this.fps = 30
+                targetKbps = min(kbps, kbps * 2 / 3)
+                this.kbps = targetKbps
+                AppLog.i(TAG, "live: this camera tops out at $can fps; streaming 30 fps at ${this.kbps} kbps")
+                cameraFpsNote = 30
+            } else {
+                cameraFpsNote = 0
+            }
+        } else {
+            cameraFpsNote = 0
+        }
         micOn = mic
         bubbleWanted = true
         // Screen: always wide like the places' players; the shared app or screen sits in it as big as it fits
@@ -146,6 +176,7 @@ object PhoneLive {
         weak = false
         rung = 0
         lighterOn = false
+        lighterHot = false
         slowTicks = 0
         wasLive = false
         mostKbps = 0
@@ -156,7 +187,7 @@ object PhoneLive {
         hottest = 0.0
         running = true
         try {
-            val drawing = LiveGl(this.width, this.height, fps)
+            val drawing = LiveGl(this.width, this.height, this.fps)
             gl = drawing
             standByCard?.let { try { drawing.standBy(it) } catch (_: Exception) {} }
             outs = places.map { p ->
@@ -189,12 +220,13 @@ object PhoneLive {
             if (source == "camera" || source == "cameras") followTurns(app)
             openSound(app)
             for (o in outs) {
-                o.header(18, Flv.metadata(this.width, this.height, fps, kbps, 128))
+                o.header(18, Flv.metadata(this.width, this.height, this.fps, this.kbps, 128))
                 o.start()
             }
             PhoneWatch.sharing(app, true)
             stats()
-            AppLog.i(TAG, "live: $source ${this.width}x${this.height} at $fps fps, $kbps kbps, ${outs.size} places")
+            AppLog.i(TAG, "live: $source ${this.width}x${this.height} at ${this.fps} fps, ${this.kbps} kbps, ${outs.size} places")
+            if (cameraFpsNote > 0) onEvent?.invoke("cameraFps", mapOf("fps" to cameraFpsNote))
             return textureId
         } catch (e: Exception) {
             AppLog.w(TAG, "didn't start: $e")
@@ -396,10 +428,13 @@ object PhoneLive {
     fun lighter(on: Boolean, hot: Boolean = false) {
         if (!running) return
         lighterOn = on
+        lighterHot = on && hot
+        // warm: fewer pictures first (60 -> 30, 30 -> 24), with a gentler bitrate cut than Battery Saver's
+        gl?.drawFps = if (lighterHot) (if (fps > 30) 30 else min(fps, 24)) else fps
         applyRung()
-        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, sending $kbps kbps")
+        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, ${gl?.drawFps ?: fps} fps, sending $kbps kbps")
         // the live screen says why the quality is lower, for as long as it is (S26 log 2026-12-11)
-        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver"))
+        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver", "fps" to (gl?.drawFps ?: fps)))
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
@@ -477,9 +512,11 @@ object PhoneLive {
 
     // Network rungs --------------------------------------------------------------------------------------------
 
-    private const val RUNGS = 4
+    /** How many distinct rungs this stream has (a 480p or 360p start has fewer; none repeats or goes above it). */
+    private val RUNGS get() = rungs().size
     private var rung = 0
     private var lighterOn = false
+    private var lighterHot = false
     private var slowTicks = 0
     private var wasLive = false
 
@@ -487,18 +524,28 @@ object PhoneLive {
      *  never above the rung before it). The picture scale draws the stream smaller and fills the encoder from that,
      *  so the places keep one size (no new stream header, nothing for a player to trip on) while the encoder spends
      *  its bits on a softer picture, which looks far better than blocky 720p at the same rate. */
-    private fun rungOf(r: Int): Pair<Float, Int> {
+    private fun rungs(): List<Pair<Float, Int>> {
         val short = min(width, height).toFloat()
         // Battery Saver or heat lowers the top first, and every rung below counts from that top, so each step
         // down is a real cut (a 70% rung under a 60% cap sent the same rate: S26 log 2026-12-11)
-        val top = if (lighterOn) min(targetKbps, max(targetKbps * 6 / 10, 1200)) else targetKbps
-        return when (r) {
-            0 -> 1f to top
-            1 -> 1f to top * 7 / 10
-            2 -> min(1f, 480f / short) to min(top * 7 / 10, 1500)
-            else -> min(1f, 360f / short) to min(top * 7 / 10, 800)
+        val share = if (lighterHot) 8 else 6 // warm already draws fewer pictures, so it cuts less
+        val top = if (lighterOn) min(targetKbps, max(targetKbps * share / 10, 600)) else targetKbps
+        val all = listOf(
+            1f to top,
+            1f to top * 7 / 10,
+            min(1f, 480f / short) to min(top * 7 / 10, 1500),
+            min(1f, 360f / short) to min(top * 7 / 10, 800),
+        )
+        // each rung a real step down from the one before (a 480p start had two 480p 1.05 Mbps rungs)
+        val out = mutableListOf(all[0])
+        for (r in all.drop(1)) {
+            val last = out.last()
+            if (r.first < last.first - 0.01f || r.second < last.second * 9 / 10) out.add(r.first to min(r.second, last.second))
         }
+        return out
     }
+
+    private fun rungOf(r: Int): Pair<Float, Int> = rungs().let { it[r.coerceIn(0, it.size - 1)] }
 
     private fun applyRung() {
         val (scale, rate) = rungOf(rung)
@@ -704,7 +751,7 @@ object PhoneLive {
         val fits = sizes.filter { long(it) <= maxLong }
         val size = fits.filter(::wide).maxByOrNull { it.width * it.height }
             ?: fits.maxByOrNull { it.width * it.height } ?: sizes.minByOrNull { it.width * it.height } ?: Size(1280, 720)
-        val camFps = min(fps, 30)
+        val camFps = if (bubble || source == "cameras" || source == "both") min(fps, 30) else fps
         val ranges = info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
         val range: Range<Int>? = ranges.firstOrNull { it.lower == camFps && it.upper == camFps }
             ?: ranges.filter { it.upper == camFps }.maxByOrNull { it.lower }

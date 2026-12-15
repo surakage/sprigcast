@@ -34,6 +34,10 @@ import kotlin.math.min
  * A picture is drawn when either input has a new frame, at most [fps] times a second.
  */
 class LiveGl(private val width: Int, private val height: Int, private val fps: Int) {
+    /** Pictures a second drawn now: [fps], or fewer while the phone is warm (PhoneLive.lighter). Fewer pictures cool
+     *  the phone more than a smaller one does, and viewers notice them less than a softer picture. */
+    @Volatile var drawFps = fps
+
     private val thread = HandlerThread("SprigCastLiveGl").apply { start() }
     private val handler = Handler(thread.looper)
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -280,7 +284,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             i.st.getTransformMatrix(i.matrix)
             i.fresh = true
             val now = System.nanoTime()
-            if (now - lastDrawNs < 1_000_000_000L / fps * 8 / 10) return // at most fps pictures a second
+            if (now - lastDrawNs < 1_000_000_000L / drawFps * 8 / 10) return // at most drawFps pictures a second
             lastDrawNs = now
             toEncoder(now)
             if (preview != EGL14.EGL_NO_SURFACE) {
@@ -328,7 +332,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         override fun run() {
             if (released) return
             val now = System.nanoTime()
-            val gap = 1_000_000_000L / fps
+            val gap = 1_000_000_000L / drawFps
             // sent even before the first screen frame (a dark picture), so the place never sees a silent link
             if (encoder != EGL14.EGL_NO_SURFACE && now - lastDrawNs > gap * 2) {
                 try {
