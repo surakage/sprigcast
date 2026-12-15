@@ -142,7 +142,7 @@ def sync(collection) -> bool:
         return False
     changed = False
     for config in phones:
-        if not config.settings.get("group"):  # made before phone leaves had a sound home: under More as "Browser"
+        if not config.settings.get("group"):  # made before phone leaves had a sound home: under More as "Browser" (now Web Pages)
             config.settings = {**config.settings, "group": sound_home(phone_kind(config.settings) == SCREEN)["group"]}
             changed = True
         url = srv.view_url(config.settings["phone"], phone_kind(config.settings) == SCREEN)
