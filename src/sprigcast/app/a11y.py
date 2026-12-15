@@ -13,8 +13,8 @@ import os
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QFrame, QLineEdit, QPlainTextEdit, QTextEdit,
-                               QToolButton, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QFrame, QLineEdit, QPlainTextEdit,
+                               QTextEdit, QToolButton, QWidget)
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr
@@ -78,6 +78,14 @@ class FocusRing(QObject):
 
     def _moved(self, old, new) -> None:
         self._release()
+        if (isinstance(new, QAbstractButton) and QApplication.mouseButtons() != Qt.MouseButton.NoButton
+                and new.focusPolicy() & Qt.FocusPolicy.ClickFocus == Qt.FocusPolicy.ClickFocus):
+            # (Dew, build 13: a click on a + left a green ring) a button's own :focus edge in its style shows
+            # whenever it holds the focus, so a click must not give it the focus: Tab still reaches it (TabFocus),
+            # and the click itself works without focus
+            new.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            new.clearFocus()
+            return
         if (new is None or not self.keyed or QApplication.mouseButtons() != Qt.MouseButton.NoButton
                 or isinstance(new, self.SKIP)):
             return

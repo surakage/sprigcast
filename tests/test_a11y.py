@@ -85,3 +85,25 @@ def test_keyboard_ring_follows_tab_not_clicks(app):
     finally:
         app.focusChanged.disconnect(ring._moved)
         app.focusWindowChanged.disconnect(ring._watch_window)
+
+
+def test_a_clicked_button_keeps_no_focus_edge(app, monkeypatch):
+    """(Dew, build 13) a mouse click on a + left the button's own green :focus edge: a click no longer gives a
+    button the focus; Tab still does."""
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout
+
+    ring = a11y.FocusRing(app)
+    try:
+        window = QWidget()
+        box = QVBoxLayout(window)
+        plus = QPushButton("+")
+        box.addWidget(plus)
+        window.show()
+        plus.setFocus()
+        monkeypatch.setattr(QApplication, "mouseButtons", staticmethod(lambda: Qt.MouseButton.LeftButton))
+        ring._moved(None, plus)
+        assert not plus.hasFocus() and plus.focusPolicy() == Qt.FocusPolicy.TabFocus
+        window.close()
+    finally:
+        app.focusChanged.disconnect(ring._moved)
+        app.focusWindowChanged.disconnect(ring._watch_window)
