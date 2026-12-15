@@ -9400,7 +9400,9 @@ class MainWindow(QMainWindow):
         try:
             borrowed = None
             if settings.same_as_stream and self.streaming is not None and hasattr(self.streaming, "encoders_by_canvas"):
-                borrowed = self.streaming.encoders_by_canvas()
+                kept = settings.track_ids()  # tracks picked after going live aren't there: its own encoder then
+                borrowed = {cid: enc for cid, enc in self.streaming.encoders_by_canvas().items()
+                            if all(t in getattr(enc, "tracks", ()) for t in kept)}
             from sprigcast.audio.mixer import is_music
 
             encoder = settings.encoder
@@ -9557,25 +9559,40 @@ class MainWindow(QMainWindow):
             self._rest_soon()
         self.live_side.set_clip(self.replay is not None, self.collection.recording.replay_seconds)
 
+    def _stream_extra_tracks(self) -> tuple[str, ...]:
+        """"Same as stream": the sound tracks recordings and clips keep (Settings → Recording), which the stream's
+        encoder encodes too, so they share its picture and still keep only the tracks picked (game on track 3, mic
+        on track 4: just those two in the file; user 2026-12-15). Off: the stream encodes only its own sound."""
+        rec = self.collection.recording
+        if not rec.same_as_stream:
+            return ()
+        tracks = [*rec.track_ids(), *(t for t in rec.clip_track_ids() if t != "clips")]
+        return tuple(dict.fromkeys(tracks))
+
     def _clip_stream_encoders(self) -> dict:
         """Canvas id -> the live stream's encoder clips may keep their seconds in ("Same as stream" on, and the
-        clips track hearing exactly what the stream hears); empty when they keep their own encoder."""
-        if not self.collection.recording.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
-            return {}
-        if self.collection.recording.clip_tracks != [0]:  # tracks of their own: the stream's encoder has one mix
+        clips track hearing exactly what the stream hears, and every other track clips keep encoded there too);
+        empty when they keep their own encoder."""
+        rec = self.collection.recording
+        if not rec.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
             return {}
         streaming = self.streaming
         if streaming is None or not hasattr(streaming, "encoders_by_canvas"):
             return {}
-        mixer = getattr(self.engine, "mixer", None)
-        same = getattr(mixer, "same_mix", None)
-        if same is None or not same("stream", "clips"):
-            return {}
+        wanted = rec.clip_track_ids()
+        if "clips" in wanted:  # the Clips mix comes from the stream's own sound: only while they hear the same
+            mixer = getattr(self.engine, "mixer", None)
+            same = getattr(mixer, "same_mix", None)
+            if same is None or not same("stream", "clips"):
+                return {}
         try:
-            return streaming.encoders_by_canvas()
+            found = streaming.encoders_by_canvas()
         except Exception:  # clips keep their own encoder
             log.exception("clips: asking the stream for its encoders failed")
             return {}
+        # Tracks picked after going live aren't in the stream's encoder: clips keep their own then, all tracks kept
+        own = [t for t in wanted if t != "clips"]
+        return {cid: enc for cid, enc in found.items() if all(t in getattr(enc, "tracks", ()) for t in own)}
 
     def _follow_stream_with_clips(self) -> None:
         """About once a second: clips move to the stream's encoder while live and back after (SharedReplay.follow)."""
@@ -10287,7 +10304,8 @@ class MainWindow(QMainWindow):
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
                                                  self.collection.stream_encoder, delay_s=stream_delay(),
-                                                 share_all=self.collection.recording.same_as_stream)
+                                                 share_all=self.collection.recording.same_as_stream,
+                                                 extra_tracks=self._stream_extra_tracks())
         except Exception as exc:
             self.streaming = None
             if not remote:

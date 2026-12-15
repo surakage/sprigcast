@@ -138,11 +138,16 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
 
     def __init__(self, canvas, fps: int, bitrate_kbps: int, codec: str, start_time: float, out_size=None,
-                 encoder=None, auto_bitrate: bool = False, audio_track: str = "stream"):
+                 encoder=None, auto_bitrate: bool = False, audio_track: str = "stream",
+                 extra_tracks: tuple[str, ...] = ()):
         from sprigcast.core.scene import EncoderSettings
 
+        # extra_tracks: sound tracks a "Same as stream" recording or clips keep besides the stream's own (Settings →
+        # Recording → Sound tracks), encoded here too so they share this picture instead of encoding it again
+        # (user 2026-12-15). The places get only the first.
+        extra = tuple(t for t in extra_tracks if t not in (audio_track, "clips")) if audio_track == "stream" else ()
         super().__init__(f"stream-{canvas.id}", canvas.width, canvas.height, fps, bitrate_kbps, codec, start_time,
-                         0.0, "flv", encoder or EncoderSettings(), out_size, tracks=(audio_track,))
+                         0.0, "flv", encoder or EncoderSettings(), out_size, tracks=(audio_track, *extra))
         self._init_file_tap((audio_track,))
         self.audio_track = audio_track  # the mixer track it encodes: "stream", or "vod" for VOD-safe places
         # The stream's encoder, not a replay: it keeps no clips unless they borrow it (light-PC test 2026-11-19
@@ -159,6 +164,11 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         self.autopilot = Autopilot(bitrate_kbps) if auto_bitrate and self.encoder.rate_control != "cqp" else None
         self._want_kbps = self._applied_kbps = bitrate_kbps
         self._autopilot_at = 0.0
+
+    def audio_kinds(self, *tracks: str) -> tuple[str, ...]:
+        """As ReplayBuffer's, with the Clips mix read as the stream's own: clips borrow this encoder only while
+        they hear what the stream hears (MainWindow._clip_stream_encoders)."""
+        return super().audio_kinds(*(self.audio_track if t == "clips" else t for t in tracks))
 
     @property
     def current_kbps(self) -> int:
@@ -554,6 +564,8 @@ class StreamLink(LiveClock):
     def offer(self, p: _Packet) -> None:
         if not self._ready or self._sender is not None:  # the engine's sender takes its packets from the writer
             return
+        if p.kind not in ("video", "audio"):
+            return  # a track kept only for a recording or clips (extra_tracks): places get the first
         if not self._started:
             if not (p.kind == "video" and p.keyframe):
                 return  # a connection starts at a keyframe
