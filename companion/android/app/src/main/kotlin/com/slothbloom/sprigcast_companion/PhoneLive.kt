@@ -131,7 +131,7 @@ object PhoneLive {
     @Synchronized
     fun start(
         context: Context, textures: TextureRegistry, places: List<Map<String, String>>, source: String,
-        width: Int, height: Int, fps: Int, kbps: Int, front: Boolean, mic: Boolean,
+        width: Int, height: Int, fps: Int, kbps: Int, front: Boolean, mic: Boolean, longStream: Boolean = false,
     ): Long {
         stop()
         val app = context.applicationContext
@@ -224,6 +224,7 @@ object PhoneLive {
                 o.start()
             }
             PhoneWatch.sharing(app, true)
+            PhoneWatch.longStream = longStream
             stats()
             AppLog.i(TAG, "live: $source ${this.width}x${this.height} at ${this.fps} fps, ${this.kbps} kbps, ${outs.size} places")
             if (cameraFpsNote > 0) onEvent?.invoke("cameraFps", mapOf("fps" to cameraFpsNote))
@@ -291,6 +292,7 @@ object PhoneLive {
         videoSurface = null
         preview?.release()
         preview = null
+        PhoneWatch.longStream = false
         appContext?.let { PhoneWatch.sharing(it, false) }
         AppLog.i(TAG, "stopped")
         return ended
@@ -432,9 +434,9 @@ object PhoneLive {
         // warm: fewer pictures first (60 -> 30, 30 -> 24), with a gentler bitrate cut than Battery Saver's
         gl?.drawFps = if (lighterHot) (if (fps > 30) 30 else min(fps, 24)) else fps
         applyRung()
-        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else "Battery Saver"})" else "full quality again"}, ${gl?.drawFps ?: fps} fps, sending $kbps kbps")
+        AppLog.i(TAG, "live: ${if (on) "lighter (${if (hot) "phone warm" else if (PhoneWatch.low) "battery low" else "Battery Saver"})" else "full quality again"}, ${gl?.drawFps ?: fps} fps, sending $kbps kbps")
         // the live screen says why the quality is lower, for as long as it is (S26 log 2026-12-11)
-        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else "saver", "fps" to (gl?.drawFps ?: fps)))
+        onEvent?.invoke("lighter", mapOf("on" to on, "why" to if (!on) "" else if (hot) "hot" else if (PhoneWatch.low) "battery" else "saver", "fps" to (gl?.drawFps ?: fps)))
         gl?.bubbleOn = bubbleWanted && !on // the bubble's camera is the warmest part: off while the phone is hot
     }
 
