@@ -1438,11 +1438,42 @@ class ReadAloudSwitch extends StatefulWidget {
 class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
   String? said;
 
+  /// Asked after a test line plays: "Did You Hear It?" (user 2026-12-15).
+  bool asking = false;
+
   Future<void> _test() async {
     HapticFeedback.selectionClick();
     final words = await readAloud.test();
-    if (mounted) setState(() => said = words);
+    if (!mounted) return;
+    setState(() {
+      said = words;
+      asking = words == 'Playing A Test Line';
+    });
   }
+
+  Future<void> _heard(bool yes) async {
+    HapticFeedback.selectionClick();
+    final words = await readAloud.heard(yes);
+    if (!mounted) return;
+    setState(() {
+      said = words;
+      asking = !yes && words.startsWith('Trying');
+    });
+  }
+
+  Widget _small(String label, VoidCallback onTap, {Key? key}) => OutlinedButton(
+    key: key,
+    onPressed: onTap,
+    style: OutlinedButton.styleFrom(
+      foregroundColor: Canopy.bright,
+      side: BorderSide(color: Canopy.chat.fill, width: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      minimumSize: const Size(0, 34),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: const StadiumBorder(),
+    ),
+    child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -1497,22 +1528,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Row(
                             children: [
-                              OutlinedButton(
-                                key: const Key('readAloudTest'),
-                                onPressed: _test,
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Canopy.bright,
-                                  side: BorderSide(color: Canopy.chat.fill, width: 1.5),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  minimumSize: const Size(0, 34),
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  shape: const StadiumBorder(),
-                                ),
-                                child: const Text(
-                                  'Test Voice',
-                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                                ),
-                              ),
+                              _small('Test Voice', _test, key: const Key('readAloudTest')),
                               if (said != null && !r.silent) ...[
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -1525,6 +1541,22 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
                                   ),
                                 ),
                               ],
+                            ],
+                          ),
+                        ),
+                      if (r.on && r.headphones && asking)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Did You Hear It?',
+                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Canopy.bright),
+                              ),
+                              const SizedBox(width: 10),
+                              _small('Yes', () => _heard(true), key: const Key('readAloudHeardYes')),
+                              const SizedBox(width: 8),
+                              _small('No', () => _heard(false), key: const Key('readAloudHeardNo')),
                             ],
                           ),
                         ),
