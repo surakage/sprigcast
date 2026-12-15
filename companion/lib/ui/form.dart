@@ -77,7 +77,8 @@ bool bigScreen() {
 }
 
 /// The app's resting turns: upright only on a phone (user 2026-12-10: only the Deck turns), every way on a tablet
-/// or an open foldable. Pages that turn on their own (Deck, Go Live) call this when they let go.
+/// or an open foldable (user 2026-12-15: "we will do both landscape and portrait but in portrait make nothing
+/// overlap"). Pages that turn on their own (Deck, Go Live) call this when they let go.
 void restOrientation() {
   SystemChrome.setPreferredOrientations(
     bigScreen() ? const <DeviceOrientation>[] : const [DeviceOrientation.portraitUp],

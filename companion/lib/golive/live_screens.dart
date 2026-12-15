@@ -630,6 +630,11 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   StreamSubscription<void>? _endSub;
   bool chatOn = true, _placed = false;
 
+  bool get _chatShown => _viewSwitch ? _chatPicked : chatOn;
+
+  /// Upright strips: the Chat button swaps the picture for Chat (its own view), not a glance over the picture.
+  bool _viewSwitch = false, _chatPicked = false;
+
   /// Follows the stream (Stand By tapped here, or set by itself while the streamer is in another app).
   bool get cameraPaused => live.paused;
   Offset? _drag;
@@ -800,46 +805,124 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
             final form = FormOf.of(media);
             final fold = form.fold;
             if (fold != null) return _tabletop(fold);
-            final panel = _hasChat && form.roomy && media.size.width >= 840;
-            if (!panel) return _stage(sideways, chatOverlay: true);
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _stage(sideways, chatOverlay: false)),
-                Container(
-                  key: const Key('liveChatPanel'),
-                  width: media.size.width >= 1200 ? 400 : 340,
-                  color: const Color(0xff101412),
-                  child: SafeArea(
-                    left: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.fill),
-                              const SizedBox(width: 8),
-                              const Text(
-                                'Chat',
-                                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
-                              ),
-                            ],
-                          ),
-                          Expanded(
-                            child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
+            // upright (any phone or tablet) or a roomy screen: every part in its own strip, nothing over the picture
+            if (form.roomy || !sideways) return _roomy(media);
+            return _stage(sideways, chatOverlay: true);
           },
         ),
       ),
+    );
+  }
+
+  /// A tablet or an open foldable (user 2026-12-15: "utilize the space much better with no overlaps"): everything
+  /// in its own strip. The chips on top, the picture whole in the middle (16:9, nothing over it), the buttons and Hold
+  /// To End centred under it, and Chat in its own column when wide (below everything when a tall window is forced).
+  Widget _roomy(MediaQueryData media) {
+    final wide = media.size.width > media.size.height;
+    final showChat = chatOn && _hasChat;
+    final roomBeside = wide && media.size.width >= 840;
+    final side = showChat && roomBeside;
+    // upright, Chat is its own view in the picture's place (the Chat button switches back), never stacked under it
+    _viewSwitch = !roomBeside;
+    final chatView = _hasChat && _viewSwitch && _chatPicked;
+    final note = live.locked ? _lockBanner(true) : _pauseNote();
+    final pop = popup == null ? null : KeyedSubtree(key: ValueKey(_eventKey(popup!)), child: _eventPopup(popup!));
+    // upright: the picture sits right under the chips (the spare room gathers above the buttons, where thumbs are)
+    final picture = Align(
+      alignment: wide ? Alignment.center : Alignment.topCenter,
+      child: AspectRatio(
+        key: const Key('livePicture'),
+        aspectRatio: 16 / 9,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black),
+              _picture(),
+              _tapNote(),
+            ],
+          ),
+        ),
+      ),
+    );
+    final main = SafeArea(
+      right: !side,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Column(
+          key: const Key('livePane'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _top(),
+            const SizedBox(height: 10),
+            Expanded(
+              child: chatView
+                  ? Container(
+                      key: const Key('liveChatView'),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xff101412),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),
+                    )
+                  : picture,
+            ),
+            const SizedBox(height: 10),
+            if (note != null) ...[Center(child: note), const SizedBox(height: 10)],
+            if (!side && pop != null) ...[Center(child: pop), const SizedBox(height: 10)],
+            Center(child: _buttons(false)),
+            const SizedBox(height: 10),
+            Center(
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _holdToEnd()),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!side) return main;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: main),
+        Container(
+          key: const Key('liveChatPanel'),
+          width: media.size.width >= 1200 ? 400 : 340,
+          color: const Color(0xff101412),
+          child: SafeArea(
+            left: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.fill),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Chat',
+                        style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                  // a pop-up (follow, sub, raid) waits at the top of Chat, never over the picture
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: pop == null
+                        ? const SizedBox.shrink()
+                        : Padding(padding: const EdgeInsets.only(top: 10), child: pop),
+                  ),
+                  Expanded(
+                    child: Align(alignment: Alignment.bottomLeft, child: _chat(false, most: 5000)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -859,62 +942,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 // the phone still shows the camera while paused; only the stream gets the Stand By card
                 if (live.locked)
                   const SizedBox.shrink() // the lock banner sits on top of everything, below
-                else if (cameraPaused && live.backIn > 0)
-                  Positioned.fill(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Column(
-                          key: const Key('backInNote'),
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Camera Back In ${live.backIn}',
-                              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Move anything private out of view',
-                              style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 8),
-                            FilledButton(
-                              key: const Key('stayPaused'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Canopy.standBy,
-                                foregroundColor: Colors.white,
-                                shape: const StadiumBorder(),
-                              ),
-                              onPressed: live.stayPaused,
-                              child: const Text('Stay Paused', style: TextStyle(fontWeight: FontWeight.w800)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  )
-                else if (cameraPaused)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Center(
-                        child: _chip(
-                          Text(
-                            live.awayPaused
-                                ? 'Viewers See Your Privacy Break Card'
-                                : live.muted
-                                ? 'Paused · Viewers See Your Stand By Card'
-                                : 'Paused · Stand By Card On · Mic Still On',
-                            key: const Key('pausedNote'),
-                            style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                else if (_pauseNote() != null)
+                  Positioned.fill(child: Center(child: _pauseNote()!)),
                 // upright (user 2026-12-12 overhaul): one row of round buttons above Hold To End; sideways:
                 // a column down the right, so the picture keeps its width
                 if (sideways)
@@ -963,6 +992,56 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           ),
         ),
       ],
+    );
+  }
+
+  /// While paused: what viewers see, or the count down to the camera coming back. Null when nothing to say.
+  Widget? _pauseNote() {
+    if (live.locked || !cameraPaused) return null;
+    if (live.backIn > 0) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(20)),
+        child: Column(
+          key: const Key('backInNote'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Camera Back In ${live.backIn}',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Move anything private out of view',
+              style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('stayPaused'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Canopy.standBy,
+                foregroundColor: Colors.white,
+                shape: const StadiumBorder(),
+              ),
+              onPressed: live.stayPaused,
+              child: const Text('Stay Paused', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      );
+    }
+    return IgnorePointer(
+      child: _chip(
+        Text(
+          live.awayPaused
+              ? 'Viewers See Your Privacy Break Card'
+              : live.muted
+              ? 'Paused · Viewers See Your Stand By Card'
+              : 'Paused · Stand By Card On · Mic Still On',
+          key: const Key('pausedNote'),
+          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+        ),
+      ),
     );
   }
 
@@ -1063,29 +1142,33 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     return Container(
       color: nightCanopy.bg, // the live screen stays dark in both looks, like a camera view
       alignment: Alignment.center,
-      padding: EdgeInsets.all(40),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(_sourceIcon(live.source), size: 56, color: Canopy.camera),
-          SizedBox(height: 10),
-          Text(
-            'Your Screen Is Live',
-            style: TextStyle(color: nightCanopy.bright, fontWeight: FontWeight.w800, fontSize: 20),
-          ),
-          SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              live.faceOverlay
-                  ? 'Drag Your Face Bubble Anywhere · Use Home to Leave'
-                  : 'Use Home to Leave · Come Back to End',
-              maxLines: 1,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
+      padding: EdgeInsets.all(16),
+      // a small picture box upright: the note shrinks to fit, never spills
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_sourceIcon(live.source), size: 56, color: Canopy.camera),
+            SizedBox(height: 10),
+            Text(
+              'Your Screen Is Live',
+              style: TextStyle(color: nightCanopy.bright, fontWeight: FontWeight.w800, fontSize: 20),
             ),
-          ),
-        ],
+            SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                live.faceOverlay
+                    ? 'Drag Your Face Bubble Anywhere · Use Home to Leave'
+                    : 'Use Home to Leave · Come Back to End',
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1337,10 +1420,15 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
         _LiveButton(
           key: const Key('liveChat'),
           label: 'Chat',
-          icon: chatOn ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
-          fill: chatOn ? Canopy.chat.fill : Canopy.button,
-          ink: chatOn ? Canopy.chat.ink : Canopy.bright,
+          icon: _chatShown ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
+          fill: _chatShown ? Canopy.chat.fill : Canopy.button,
+          ink: _chatShown ? Canopy.chat.ink : Canopy.bright,
           onTap: () {
+            if (_viewSwitch) {
+              setState(() => _chatPicked = !_chatPicked);
+              live.tell(_chatPicked ? 'Chat' : 'Picture');
+              return;
+            }
             setState(() => chatOn = !chatOn);
             live.tell(chatOn ? 'Chat Shown' : 'Chat Hidden');
           },

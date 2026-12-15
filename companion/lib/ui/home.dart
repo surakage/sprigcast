@@ -345,10 +345,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ];
     final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
     // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its
-    // tabs down the side (user 2026-12-15: "tablet looks like it was built for that"), and a half-open foldable puts
-    // the tab above its fold and Chat below it.
+    // tabs down the side (user 2026-12-15: "tablet looks like it was built for that"). Upright screens, a half-open
+    // flip included, show one page at a time with Chat as its own tab (user 2026-12-15: "dont do chat like that on
+    // portrait better to have its own tab no overlapping").
     final tablet = shape.form.tablet;
-    final tabletop = shape.form.fold;
     final rail = tablet || (!wide && at == 4 && media.size.width > media.size.height);
     return ListenableBuilder(
       listenable: m,
@@ -410,33 +410,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ],
           ),
         );
-        if (tabletop != null && at != 4) {
-          // half open on a table: header and the tab above the fold, Chat below it, the tabs at the bottom
-          final above = max(160.0, tabletop.top - media.viewPadding.top);
-          return Scaffold(
-            body: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: above,
-                    child: Column(
-                      children: [
-                        header,
-                        if (m.link != Link.connected) _LinkBar(m.link),
-                        Expanded(child: _page(m, at == 1 ? 0 : at)),
-                      ],
-                    ),
-                  ),
-                  Container(height: max(1.0, tabletop.height), color: Canopy.chrome),
-                  Expanded(child: _page(m, 1)),
-                ],
-              ),
-            ),
-            bottomNavigationBar: _nav(shown.where((i) => i != 1).toList(), at == 1 ? 0 : at, short),
-          );
-        }
         return Scaffold(
           body: SafeArea(
             bottom: false,

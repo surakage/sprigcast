@@ -577,6 +577,13 @@ void main() {
             expect(live.live, isTrue, reason: 'let go early: still live');
           } else {
             expect(find.text('Chat'), findsOneWidget);
+            // upright (user 2026-12-15 "make nothing overlap"): the picture first, Chat is its own view
+            if (find.byKey(const Key('livePicture')).evaluate().isNotEmpty) {
+              expect(find.textContaining('night_owl'), findsNothing);
+              await shot(tester, '$what-picture');
+              await tester.tap(find.byKey(const Key('liveChat')));
+              await tester.pump(const Duration(milliseconds: 300));
+            }
             expect(find.textContaining('night_owl'), findsOneWidget);
             if (source == 'both') expect(find.text('Bubble'), findsOneWidget);
             if (source == 'screen') expect(find.text('Flip'), findsNothing);
@@ -971,6 +978,8 @@ void main() {
   // user 2026-12-15: each form factor gets its own live layout (tablet: Chat column; half open: picture above the fold)
   for (final (form, w, h, fold) in const [
     ('tablet-sideways', 1280.0, 800.0, null),
+    ('tablet-upright', 800.0, 1280.0, null),
+    ('phone-upright', 412.0, 915.0, null),
     ('fold-open', 884.0, 1104.0, Rect.fromLTWH(440, 0, 4, 1104)),
     ('flip-tabletop', 412.0, 915.0, Rect.fromLTWH(0, 448, 412, 18)),
   ]) {
@@ -1039,7 +1048,39 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
-        if (form != 'flip-tabletop') expect(find.byKey(const Key('liveChatPanel')), findsOneWidget);
+        // sideways with room: Chat in its own column; upright: Chat is its own view in the picture's place
+        expect(find.byKey(const Key('liveChatPanel')), form == 'tablet-sideways' ? findsOneWidget : findsNothing);
+        if (form != 'flip-tabletop') {
+          // user 2026-12-15: nothing overlaps, and Hold to End is centred in its own pane
+          final pane = tester.getRect(find.byKey(const Key('livePane')));
+          final hold = tester.getRect(find.byKey(const Key('holdToEnd')));
+          expect((hold.center.dx - pane.center.dx).abs(), lessThan(1), reason: 'Hold to End centred in its pane');
+          final pic = tester.getRect(find.byKey(const Key('livePicture')));
+          expect(pic.overlaps(hold), isFalse);
+          for (final k in ['liveMic', 'lockBanner']) {
+            final f = find.byKey(Key(k));
+            if (f.evaluate().isNotEmpty) expect(tester.getRect(f).overlaps(pic), isFalse, reason: '$k on the picture');
+          }
+          // upright, the Chat button swaps the picture for Chat's own view, and back
+          if (form != 'tablet-sideways') {
+            await tester.tap(find.byKey(const Key('liveChat')));
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(find.byKey(const Key('liveChatView')), findsOneWidget);
+            expect(find.byKey(const Key('livePicture')), findsNothing);
+            if (shots != null) {
+              final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+              await tester.runAsync(() async {
+                final image = await boundary.toImage(pixelRatio: 1.5);
+                final png = await image.toByteData(format: ui.ImageByteFormat.png);
+                await File('$shots/golform-$form-chat${locked ? '-locked' : ''}.png')
+                    .writeAsBytes(png!.buffer.asUint8List());
+              });
+            }
+            await tester.tap(find.byKey(const Key('liveChat')));
+            await tester.pump(const Duration(milliseconds: 300));
+            await tester.pump(const Duration(seconds: 3)); // the tap's note fades
+          }
+        }
         expect(find.byKey(const Key('holdToEnd')), findsOneWidget);
         if (locked) expect(find.byKey(const Key('holdToUnlock')), findsOneWidget);
         if (shots != null) {

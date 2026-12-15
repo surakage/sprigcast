@@ -342,10 +342,9 @@ void main() {
           for (var i = 0; i < 5; i++) {
             await tester.pump(const Duration(milliseconds: 50));
           }
-          // Chat has its own pane there (side by side, or below a tabletop fold), not a tab
+          // Chat has its own pane side by side there, not a tab; upright screens (a half-open flip too) keep the tab
           final tablet = phone.size.shortestSide >= 600;
-          final wide =
-              (phone.size.width >= 600 && (!tablet || phone.size.width >= 720)) || phone.name == 'flip-tabletop';
+          final wide = phone.size.width >= 600 && (!tablet || phone.size.width >= 720);
           for (final (i, tab) in tabs.indexed) {
             if (wide && tab == 'Chat') continue;
             // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
