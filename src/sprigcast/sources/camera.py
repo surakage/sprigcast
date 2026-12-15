@@ -348,15 +348,31 @@ def _remember_refusal(key: str) -> None:
         pass
 
 
+LISTED_KEEP_S = 600.0  # a camera's list is asked for again after this long (or once it went away: forget_listed)
+_listed_at: dict[str, float] = {}  # device name -> when it last listed its modes
+
+
 def listed_modes(name: str) -> list:
     """The camera's modes, or the ones it listed last time when it lists none now (still closing, busy): a camera
     reopened came up in a different format each time on the PC (MJPEG, then NV12, then BGR, 2026-11-21) as the
-    list it was opened from changed."""
+    list it was opened from changed. A list from the last LISTED_KEEP_S is used again without asking: asking
+    walks the device's whole list through FFmpeg, and on a garden switch it ran while the window was held 345 ms
+    and everything waited 411 ms (Dew, build 14, 2026-12-15)."""
+    if name in _listed and time.monotonic() - _listed_at.get(name, float("-inf")) < LISTED_KEEP_S:
+        return _listed[name]
     modes = dshow_modes(name)
     if modes:
-        _listed[name] = modes
+        _listed[name], _listed_at[name] = modes, time.monotonic()
         return modes
     return _listed.get(name, [])
+
+
+def forget_listed(device_name: str) -> None:
+    """A camera that went away (unplugged, a new device path) lists its modes afresh next time."""
+    if not device_name:
+        return
+    for name in [n for n in _listed_at if n.endswith(f"={device_name}") or device_name in n]:
+        _listed_at.pop(name, None)
 
 
 def modes_line(modes) -> str:
@@ -867,6 +883,8 @@ class _Feed:
                         log.info("%s: %r still gone after %d s: looking it up again", self.id, device.name,
                                  LOST_LOOK_AGAIN_S)
                         forget_refusals(device.name)
+                        forget_listed(device.name)
+                        forget_listed(device.path)
                         self._restart.set()
                         break
                 player.set_shrink(self.shrink())
