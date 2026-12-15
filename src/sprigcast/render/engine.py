@@ -321,7 +321,8 @@ class Engine:
         # frame taps on that id get. Replaced whole by the UI (see set_clean).
         self.clean_hidden: dict[str, frozenset[str]] = {}
         # Extra pictures for taps on "view:<name>" (the virtual camera): name -> (canvas id, kind, ref),
-        # kind "bloom" (a bloom drawn whether or not it's on air), "source" (one source, fitted) or
+        # kind "bloom" (a bloom drawn whether or not it's on air), "source" (one source, fitted), "own" (one source
+        # at its own size and the canvas's rate: Source record's file per source, add_source_tap) or
         # "scene" (ref is a Scene a plugin made, e.g. Instant replay's game with the camera in a corner).
         # Replaced whole by the UI (see set_view); drawn only while something taps them.
         self.views: dict[str, tuple[str, str, Any]] = {}
@@ -498,6 +499,33 @@ class Engine:
             self._holds = {k: v for k, v in self._holds.items() if v[0] is not token}
         self._stirred = True
 
+    def add_source_tap(self, source_id: str, callback: Callable[[Frame], None],
+                       nv12_size: tuple[int, int] | None = None, canvas_id: str | None = None) -> str:
+        """Hand one source's own pictures to callback: the source alone at its own size, its looks on it, at the
+        rate of canvas_id (the first enabled canvas when None), on the render thread like add_frame_tap. With
+        nv12_size they come scaled and made NV12 on the graphics card. Returns the tap's name for
+        remove_source_tap. Nothing is drawn for it while no tap is set; the native engine draws it in a canvas
+        slot of its own, like the virtual camera's view (the engine has SC_ENGINE_CANVASES slots in all)."""
+        collection = self._collection
+        if canvas_id is None:
+            canvas_id = next((c.id for c in collection.canvases if c.enabled), None) or \
+                (collection.canvases[0].id if collection.canvases else "horizontal")
+        name = f"~own:{source_id}:{id(callback)}"
+        self.set_view(name, canvas_id, "own", source_id)
+        self.add_frame_tap(f"view:{name}", callback, nv12_size)
+        return name
+
+    def remove_source_tap(self, name: str, callback: Callable[[Frame], None]) -> None:
+        """Stop a tap add_source_tap made (name is what it returned)."""
+        self.remove_frame_tap(f"view:{name}", callback)
+        self.set_view(name, None)
+
+    def source_size(self, source_id: str) -> tuple[int, int] | None:
+        """A source's own picture size now (what add_source_tap hands over before any nv12_size), or None."""
+        sizes = getattr(self, "_last_sizes", None) or {}
+        got = sizes.get(source_id)
+        return (int(got[0]), int(got[1])) if got else None
+
     def remove_frame_tap(self, canvas_id: str, callback: Callable[[Frame], None]) -> None:
         with self._taps_lock:
             taps = self._taps.get(canvas_id, [])
@@ -586,6 +614,25 @@ class Engine:
             item = SceneItem(source=source_id, scale=k)
             made = (canvas.model_copy(update={"width": size[0], "height": size[1]}),
                     Scene(id=f"view:{name}", name=name, canvas=canvas_id, items=[item]))
+            self._view_scenes = {**self._view_scenes, name: (made_from, made)}
+            return made
+        if kind == "own":  # one source at its own size, its looks on it, nothing else: Source record's own files
+            w, h = (sizes or {}).get(ref) or (0, 0)
+            if not any(src.id == ref for src in collection.sources):
+                return canvas, None
+            cached = self._view_scenes.get(name)
+            if not w or not h:
+                # Asked without sizes (what stays awake), or the source isn't made yet: the last one made, else
+                # one at the canvas's size until its own is known (the scene is what wakes the source).
+                if cached is not None and cached[0][:3] == (kind, canvas.id, ref):
+                    return cached[1]
+                w, h = canvas.width, canvas.height
+            made_from = (kind, canvas.id, ref, w, h)
+            if cached is not None and cached[0] == made_from:
+                return cached[1]
+            size = (max(2, (int(w) + 1) // 2 * 2), max(2, (int(h) + 1) // 2 * 2))  # NV12 wants even sides
+            made = (canvas.model_copy(update={"width": size[0], "height": size[1]}),
+                    Scene(id=f"view:{name}", name=name, canvas=canvas_id, items=[SceneItem(source=ref)]))
             self._view_scenes = {**self._view_scenes, name: (made_from, made)}
             return made
         if kind in ("source", "draft"):
@@ -3361,6 +3408,7 @@ class Engine:
         with self._taps_lock:
             taps = {canvas_id: list(callbacks) for canvas_id, callbacks in self._taps.items() if callbacks}
         sizes = {source_id: size_of(source) for source_id, source in self._sources.items()}
+        self._last_sizes = sizes  # (source_size: one look, any thread)
         self._served_views = set()
         view_fx = self.view_effects
         if view_fx is not self._view_fx_seen and hasattr(compositor, "effects"):  # the Filters window's looks
