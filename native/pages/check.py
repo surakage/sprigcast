@@ -1,0 +1,211 @@
+"""Checks SprigCastPages (native/pages) through SprigCast's own RemoteHost, the way the app drives it.
+
+    SPRIGCAST_PAGES_HELPER=<path to SprigCastPages> python native/pages/check.py basic
+    SPRIGCAST_PAGES_HELPER=<path to SprigCastPages> python native/pages/check.py youtube [link] [seconds]
+
+basic: a page drawn red with a blue square, playing a 440 Hz tone: its pictures arrive the right colours, its sound
+reaches SprigCast, Silent quiets it without a reload and Silent off brings it back, its scripts ran
+(window.obsstudio), it answers an eval, and it closes cleanly.
+
+youtube: plays a YouTube video for [seconds] (120) and asks the page every 5 s how far it played. Qt WebEngine's
+Chromium 140 stopped YouTube at about one minute on the PC (24 of 26 runs, 2026-12-15); this fails when the video
+played and then stopped short of the end of the run. A video that never starts (YouTube asking the machine to
+sign in, as it does for some data-centre addresses) is said as a warning, not a failure: it says nothing about the
+one-minute stop.
+
+Pictures go in [folder] (SPRIGCAST_CHECK_OUT, default ./pages-check) for the build's artifacts.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+from sprigcast.app import cef_pages
+from sprigcast.app.browser_helper import RemoteHost
+
+OUT = Path(os.environ.get("SPRIGCAST_CHECK_OUT", "pages-check"))
+TONE_PAGE = """data:text/html,<html><body style="margin:0;background:%23ff0000">
+<div style="position:absolute;left:100px;top:100px;width:200px;height:200px;background:%230000ff"></div>
+<script>
+const ctx = new AudioContext(); const o = ctx.createOscillator(); const g = ctx.createGain();
+g.gain.value = 0.3; o.frequency.value = 440; o.connect(g); g.connect(ctx.destination); o.start();
+window.toneState = () => ctx.state;
+</script></body></html>"""
+WATCH = r"""(() => {
+  const v = document.querySelector('video');
+  const box = document.querySelector('.ytp-error, yt-playability-error-supported-renderers');
+  const end = v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
+  return {played: v ? v.currentTime : -1, buffered: end, paused: v ? v.paused : null,
+          error: box ? box.innerText.slice(0, 160) : "", title: document.title.slice(0, 80),
+          signin: /confirm you.re not a bot|sign in to confirm/i.test(document.body ? document.body.innerText : "")};
+})()"""
+
+
+def say(text: str) -> None:
+    print(text, flush=True)
+
+
+def save(frame: np.ndarray | None, name: str) -> None:
+    if frame is None:
+        return
+    from PIL import Image
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(frame, "RGBA").save(OUT / name)
+
+
+def wait_frame(host: RemoteHost, source_id: str, seconds: float) -> np.ndarray | None:
+    end, last = time.monotonic() + seconds, None
+    while time.monotonic() < end:
+        frame = host.take(source_id)
+        if frame is not None:
+            last = frame
+            if frame[..., 3].max() > 0:
+                return frame
+        time.sleep(0.1)
+    return last
+
+
+def loudness(host: RemoteHost, source_id: str, seconds: float) -> float:
+    """The page's sound level (RMS) over `seconds`, as the mixer reads it."""
+    end, heard = time.monotonic() + seconds, []
+    while time.monotonic() < end:
+        time.sleep(0.05)
+        block = host.read_audio(source_id, 2400)
+        if block is not None and len(block):
+            heard.append(np.asarray(block, dtype=np.float32))
+    if not heard:
+        return 0.0
+    samples = np.concatenate(heard)
+    return float(np.sqrt(np.mean(samples * samples)))
+
+
+def basic(host: RemoteHost) -> list[str]:
+    wrong: list[str] = []
+    settings = {"url": TONE_PAGE, "width": 640, "height": 360, "audio_to_mixer": True, "mute": False}
+    host.open("check-1", settings)
+    frame = wait_frame(host, "check-1", 30)
+    save(frame, "basic.png")
+    if frame is None:
+        return ["no picture came from the page in 30 s"]
+    h, w = frame.shape[:2]
+    if (w, h) != (640, 360):
+        wrong.append(f"picture is {w}x{h}, not 640x360")
+    red, blue = frame[50, 50].tolist(), frame[200, 200].tolist()
+    say(f"picture {w}x{h}: corner {red}, square {blue}")
+    if red != [255, 0, 0, 255]:
+        wrong.append(f"page background came out {red}, not red")
+    if blue != [0, 0, 255, 255]:
+        wrong.append(f"square came out {blue}, not blue")
+    ok, value = host.eval("check-1", "1 + 1")
+    say(f"eval 1 + 1: {ok} {value}")
+    if not ok or value != 2:
+        wrong.append(f"eval gave {ok} {value!r}")
+    ok, value = host.eval("check-1", "!!(window.obsstudio && window.obsstudio.sprigcast)")
+    if not ok or value is not True:
+        wrong.append("SprigCast's page script (window.obsstudio) didn't run")
+    ok, state = host.eval("check-1", "window.toneState()")
+    level = loudness(host, "check-1", 3)
+    say(f"tone: audio context {state}, level {level:.3f}")
+    if level < 0.05:
+        wrong.append(f"the tone didn't reach SprigCast (level {level:.3f})")
+    host.open("check-1", {**settings, "mute": True})
+    time.sleep(0.5)
+    host.read_audio("check-1", 48000)
+    quiet = loudness(host, "check-1", 2)
+    say(f"Silent on: level {quiet:.3f}")
+    if quiet > 0.001:
+        wrong.append(f"Silent didn't quiet the page (level {quiet:.3f})")
+    host.open("check-1", settings)
+    back = loudness(host, "check-1", 3)
+    say(f"Silent off: level {back:.3f}")
+    if back < 0.05:
+        wrong.append(f"Silent off didn't bring the sound back (level {back:.3f})")
+    ok, same = host.eval("check-1", "typeof window.toneState")
+    if not ok or same != "function":
+        wrong.append("Silent reloaded the page (it shouldn't)")
+    host.pause("check-1", True)
+    time.sleep(1)
+    host.pause("check-1", False)
+    if wait_frame(host, "check-1", 10) is None:
+        wrong.append("no picture after the page was hidden and shown")
+    host.close("check-1")
+    return wrong
+
+
+def youtube(host: RemoteHost, link: str, seconds: float) -> tuple[list[str], list[str]]:
+    wrong: list[str] = []
+    warn: list[str] = []
+    host.open("check-yt", {"url": link, "width": 1280, "height": 720, "audio_to_mixer": True})
+    start, most, rows = time.monotonic(), 0.0, []
+    shot_at = {30, 60, 90}
+    while time.monotonic() - start < seconds:
+        time.sleep(5)
+        ok, now = host.eval("check-yt", WATCH)
+        t = round(time.monotonic() - start)
+        if not ok or not isinstance(now, dict):
+            say(f"{t:4d}s  no answer ({now})")
+            continue
+        most = max(most, float(now.get("played") or 0))
+        rows.append((t, now))
+        say(f"{t:4d}s  played {now.get('played', -1):7.1f}  buffered {now.get('buffered', 0):7.1f}  "
+            f"paused {now.get('paused')}  {now.get('error') or ''}")
+        for mark in [m for m in shot_at if t >= m]:
+            shot_at.discard(mark)
+            save(host.take("check-yt"), f"youtube-{mark}s.png")
+    save(wait_frame(host, "check-yt", 2), "youtube-end.png")
+    level = loudness(host, "check-yt", 2)
+    say(f"YouTube sound level {level:.3f}; played {most:.1f} s of a {seconds:.0f} s run")
+    last = rows[-1][1] if rows else {}
+    host.close("check-yt")
+    if most < 5:
+        why = "YouTube asked to sign in" if last.get("signin") else f"page title {last.get('title', '')!r}"
+        warn.append(f"the video never started ({why}): this run says nothing about the one-minute stop")
+        return wrong, warn
+    if most < seconds - 25:
+        wrong.append(f"YouTube stopped at {most:.0f} s of a {seconds:.0f} s run ({last.get('error') or 'no error box'})")
+    if level < 0.002:
+        warn.append(f"YouTube's sound didn't reach SprigCast (level {level:.4f})")
+    return wrong, warn
+
+
+def main() -> int:
+    if cef_pages.helper_path() is None:
+        say(f"set {cef_pages.HELPER_ENV} to SprigCastPages first")
+        return 2
+    mode = sys.argv[1] if len(sys.argv) > 1 else "basic"
+    host = RemoteHost()
+    wrong: list[str] = []
+    warn: list[str] = []
+    try:
+        if mode == "basic":
+            wrong = basic(host)
+        elif mode == "youtube":
+            link = sys.argv[2] if len(sys.argv) > 2 else "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+            seconds = float(sys.argv[3]) if len(sys.argv) > 3 else 120.0
+            wrong, warn = youtube(host, link, seconds)
+        else:
+            say(f"unknown check {mode!r}")
+            return 2
+    finally:
+        host.shutdown()
+    for line in warn:
+        say(f"::warning::{line}")
+    for line in wrong:
+        say(f"::error::{line}")
+    say("PASS" if not wrong else "FAIL")
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    import logging
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    sys.exit(main())

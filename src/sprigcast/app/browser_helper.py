@@ -178,7 +178,13 @@ class RemoteHost:
     pause, take and read_audio may come from any thread."""
 
     def __init__(self, command: list[str] | None = None):
+        from sprigcast.app import cef_pages
+
+        # SprigCastPages (native/pages, CEF) when it's named, else the Qt WebEngine helper (serve() below)
+        self.cef = cef_pages.helper_path() if command is None else None
         self.command = command or helper_command()
+        self._asks = 0
+        self._answers: dict[int, tuple[threading.Event, list]] = {}  # eval ask number -> (answered, [ok, payload])
         self.state_of = None  # callable: what pages see in window.sprigcast (set by the window)
         self._state: dict[str, Any] = {}
         self._wanted: dict[str, dict] = {}  # source id -> settings of each open page
@@ -222,8 +228,13 @@ class RemoteHost:
             env.pop(CARD_ENV, None)
             if self.card is not None:
                 env[CARD_ENV] = f"{self.card[0]},{self.card[1]}"
+            command = self.command
+            if self.cef is not None:
+                from sprigcast.app import cef_pages
+
+                command = cef_pages.command(self.cef, self.card)
             try:
-                self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True, env=env)
             except OSError as exc:
                 log.warning("browser helper didn't start: %s", exc)
@@ -237,8 +248,8 @@ class RemoteHost:
             from sprigcast.core import watchdog
 
             watchdog.restarters["page helper"] = self._watchdog_restart
-            log.info("browser helper started (pid %s%s)", self.proc.pid,
-                     ", pages drawn on the engine's card" if self.card is not None else "")
+            log.info("browser helper started (pid %s%s%s)", self.proc.pid, ", CEF" if self.cef is not None else "",
+                     ", pages drawn on the engine's card" if self.card is not None and self.cef is None else "")
             self._reader = threading.Thread(target=self._read, args=(self.proc,), name="sprigcast-browser-pipe",
                                             daemon=True)
             self._reader.start()
@@ -326,7 +337,7 @@ class RemoteHost:
                 if not pages or self._shut or not self._ensure():
                     return
                 for source_id, settings in pages:
-                    self._send({"op": "open", "id": source_id, "settings": settings})
+                    self._send(self._open_message(source_id, settings))
                     if self._paused.get(source_id):
                         self._send({"op": "pause", "id": source_id, "paused": True})
 
@@ -365,10 +376,32 @@ class RemoteHost:
                     self._notes[source_id] = str(header["text"])
                 else:
                     self._notes.pop(source_id, None)
+        elif kind == "console":  # SprigCastPages: what a page said in its console, for SprigCast to word
+            self._console(source_id, str(header.get("text", "")), int(header.get("level", logging.INFO)))
+        elif kind == "result":
+            with self._lock:
+                waiting = self._answers.get(int(header.get("ask", 0)))
+            if waiting is not None:
+                waiting[1][:] = [bool(header.get("ok")), payload]
+                waiting[0].set()
         elif kind == "log":
             # The text as the message itself: the log's flood guard counts each kind of message (logbook.Floods), and
             # with one template every helper line was one kind, so busy pages crowded the rest out of today's log.
             log.log(int(header.get("level", logging.INFO)), "browser helper: " + str(header.get("text", "")).replace("%", "%%"))
+
+    def _console(self, source_id: str, text: str, level: int) -> None:
+        from sprigcast.app import browser_host
+
+        note = browser_host.media_note(text)
+        if note is None:
+            if level >= logging.ERROR:
+                log.info("browser source %s: the page says: %s", source_id, browser_host.console_words(text))
+            return
+        with self._lock:
+            if self._notes.get(source_id) == note[0]:
+                return
+            self._notes[source_id] = note[0]
+        log.warning("browser source %s: %s (%s)", source_id, note[0].lower(), note[1] or "no file named")
 
     def use_card(self, luid: tuple[int, int] | None) -> None:
         """The native engine draws on this card (None: no engine): pages are drawn on it from now on. A helper
@@ -457,7 +490,35 @@ class RemoteHost:
             self._empty_since = None
             if not self._ensure():
                 return
-        self._send({"op": "open", "id": source_id, "settings": dict(settings)})
+        self._send(self._open_message(source_id, settings))
+
+    def _open_message(self, source_id: str, settings: dict[str, Any]) -> dict:
+        message = {"op": "open", "id": source_id, "settings": dict(settings)}
+        if self.cef is not None:
+            from sprigcast.app import cef_pages
+
+            message["page"] = cef_pages.page_spec(settings)  # all SprigCastPages goes by
+        return message
+
+    def eval(self, source_id: str, code: str, timeout: float = 5.0) -> tuple[bool, Any]:
+        """Run `code` in the page and wait for its value (JSON-able; a promise is waited for). CEF pages only:
+        (False, None) on Qt WebEngine, when the page isn't open or it took longer than `timeout`."""
+        if self.cef is None or source_id not in self._wanted:
+            return False, None
+        with self._lock:
+            self._asks += 1
+            ask = self._asks
+            answered = self._answers[ask] = (threading.Event(), [False, b""])
+        self._send({"op": "eval", "id": source_id, "ask": ask, "code": code})
+        try:
+            if not answered[0].wait(timeout):
+                return False, None
+        finally:
+            with self._lock:
+                self._answers.pop(ask, None)
+        from sprigcast.app import cef_pages
+
+        return cef_pages.result_value(*answered[1])
 
     def close(self, source_id: str) -> None:
         with self._lock:

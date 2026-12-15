@@ -1069,9 +1069,12 @@ def start_host(parent: QObject | None = None) -> BrowserHost | None:
 
     # Only checks it's there: Qt WebEngine is loaded when the first page opens, so no browser sources
     # means no Chromium in memory.
-    if importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None:
+    from sprigcast.app import cef_pages
+
+    on_cef = cef_pages.helper_path() is not None  # SprigCastPages draws them: Qt WebEngine isn't needed
+    if not on_cef and importlib.util.find_spec("PySide6.QtWebEngineWidgets") is None:
         return None
-    if in_helper():
+    if on_cef or in_helper():
         from sprigcast.app.browser_helper import RemoteHost
 
         host = RemoteHost()  # pages in their own process: they can never freeze the window or the renderer

@@ -1,0 +1,832 @@
+// SprigCastPages: SprigCast's web page leaves, drawn by CEF (Chromium Embedded Framework, BSD licence) off screen.
+//
+// One program for every page, started by SprigCast (app/browser_helper.py RemoteHost) exactly like the Qt helper it
+// replaces, and spoken to the same way:
+//   SprigCast -> here: one JSON object per line on stdin. op = open | close | pause | reload | state | eval | quit
+//                      (memory and interact are accepted and ignored for now).
+//   here -> SprigCast: messages on stdout, each u32 header length, u32 payload length (little-endian), the JSON
+//                      header, then the payload. kind = frames | sound | sound_on | note | console | result | log.
+// A page's pictures go in a shared memory block laid out like browser_helper.FrameSlot (HEADER 64 bytes: seq u64,
+// w, h, slot, texture u32; slot size u64 at 32; two slots after), RGBA, not premultiplied, as Qt's grab gave them.
+// Its sound comes straight from Chromium (CefAudioHandler): float32 stereo 48 kHz, every frame of the page, iframes
+// too, with no script in the page.
+//
+// SprigCast works out everything page-specific (address, scripts, size, rate, sound) in Python
+// (app/cef_pages.page_spec) and sends it in "page" with each open, so this program holds no SprigCast rules of its
+// own beyond drawing, sound and keeping a page alive.
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#include "include/base/cef_callback.h"
+#include "include/cef_app.h"
+#include "include/cef_browser.h"
+#include "include/cef_client.h"
+#include "include/cef_command_line.h"
+#include "include/cef_devtools_message_observer.h"
+#include "include/cef_parser.h"
+#include "include/cef_version.h"
+#include "include/wrapper/cef_closure_task.h"
+#include "include/wrapper/cef_helpers.h"
+
+namespace {
+
+constexpr int kRate = 48000;
+constexpr size_t kHeader = 64;
+constexpr size_t kSlotBytesAt = 32;
+constexpr int kMostFps = 60;  // CEF's own top rate for pages drawn off screen
+constexpr int kErrorsLogged = 3;  // console errors logged straight after each load (as browser_host.ERRORS_LOGGED)
+constexpr int kErrorsMost = 30;
+constexpr double kErrorsLaterS = 20.0;
+
+// ---- The pipe to SprigCast ---------------------------------------------------------------------------------------
+
+std::mutex g_out_lock;
+#if defined(_WIN32)
+HANDLE g_out = INVALID_HANDLE_VALUE;
+#else
+int g_out = -1;
+#endif
+
+bool WriteAll(const char* data, size_t n) {
+  while (n) {
+#if defined(_WIN32)
+    DWORD wrote = 0;
+    if (!WriteFile(g_out, data, static_cast<DWORD>(std::min<size_t>(n, 1 << 20)), &wrote, nullptr) || !wrote)
+      return false;
+#else
+    ssize_t wrote = write(g_out, data, n);
+    if (wrote <= 0) return false;
+#endif
+    data += wrote;
+    n -= static_cast<size_t>(wrote);
+  }
+  return true;
+}
+
+void Emit(const std::string& header, const void* payload = nullptr, size_t size = 0) {
+  uint32_t lengths[2] = {static_cast<uint32_t>(header.size()), static_cast<uint32_t>(size)};
+  std::lock_guard<std::mutex> lock(g_out_lock);
+  if (WriteAll(reinterpret_cast<const char*>(lengths), sizeof lengths) && WriteAll(header.data(), header.size()) &&
+      size)
+    WriteAll(static_cast<const char*>(payload), size);
+}
+
+std::string Quote(const std::string& text) {
+  std::string out = "\"";
+  for (unsigned char c : text) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof buf, "\\u%04x", c);
+          out += buf;
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out + "\"";
+}
+
+void Log(int level, const std::string& text) {  // level as Python's logging: 20 info, 30 warning, 40 error
+  Emit("{\"kind\":\"log\",\"level\":" + std::to_string(level) + ",\"text\":" + Quote(text) + "}");
+}
+
+double Now() {
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+// ---- One page's pictures in shared memory (browser_helper.FrameSlot) -------------------------------------------
+
+class FrameBlock {
+ public:
+  static FrameBlock* Make(const std::string& name, size_t pixels) {
+    size_t size = kHeader + 2 * pixels * 4;
+    uint8_t* at = nullptr;
+#if defined(_WIN32)
+    HANDLE map = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+                                    static_cast<DWORD>(static_cast<uint64_t>(size) >> 32),
+                                    static_cast<DWORD>(size & 0xffffffffu), name.c_str());
+    if (!map) return nullptr;
+    at = static_cast<uint8_t*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, size));
+    if (!at) {
+      CloseHandle(map);
+      return nullptr;
+    }
+#else
+    std::string path = "/" + name;  // Python's SharedMemory(name) opens "/" + name
+    int fd = shm_open(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (fd < 0) return nullptr;
+    if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
+      close(fd);
+      shm_unlink(path.c_str());
+      return nullptr;
+    }
+    void* got = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (got == MAP_FAILED) {
+      shm_unlink(path.c_str());
+      return nullptr;
+    }
+    at = static_cast<uint8_t*>(got);
+#endif
+    auto* block = new FrameBlock();
+    block->name_ = name;
+    block->at_ = at;
+    block->size_ = size;
+    block->capacity_ = pixels * 4;
+#if defined(_WIN32)
+    block->map_ = map;
+#endif
+    std::memset(at, 0, kHeader);
+    uint64_t capacity = block->capacity_;
+    std::memcpy(at + kSlotBytesAt, &capacity, 8);
+    return block;
+  }
+
+  ~FrameBlock() {
+#if defined(_WIN32)
+    UnmapViewOfFile(at_);
+    CloseHandle(map_);
+#else
+    munmap(at_, size_);
+    shm_unlink(("/" + name_).c_str());
+#endif
+  }
+
+  const std::string& name() const { return name_; }
+  size_t capacity() const { return capacity_; }
+
+  // CEF paints BGRA with the colour premultiplied by alpha; SprigCast takes RGBA as it is (straight alpha).
+  void Write(const uint8_t* bgra, int w, int h) {
+    size_t bytes = static_cast<size_t>(w) * h * 4;
+    if (bytes > capacity_) return;
+    uint64_t seq;
+    std::memcpy(&seq, at_, 8);
+    ++seq;
+    uint32_t slot = static_cast<uint32_t>(seq % 2);
+    uint8_t* out = at_ + kHeader + slot * capacity_;
+    const uint8_t* in = bgra;
+    for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i, in += 4, out += 4) {
+      uint32_t a = in[3];
+      if (a == 255) {
+        out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
+      } else if (a == 0) {
+        out[0] = out[1] = out[2] = out[3] = 0;
+      } else {
+        out[0] = static_cast<uint8_t>(std::min<uint32_t>(255, (in[2] * 255u + a / 2) / a));
+        out[1] = static_cast<uint8_t>(std::min<uint32_t>(255, (in[1] * 255u + a / 2) / a));
+        out[2] = static_cast<uint8_t>(std::min<uint32_t>(255, (in[0] * 255u + a / 2) / a));
+        out[3] = static_cast<uint8_t>(a);
+      }
+    }
+    uint32_t sizes[4] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), slot, 0};
+    std::memcpy(at_ + 8, sizes, sizeof sizes);
+    std::atomic_thread_fence(std::memory_order_release);
+    std::memcpy(at_, &seq, 8);  // last: SprigCast reads the counter first
+  }
+
+ private:
+  std::string name_;
+  uint8_t* at_ = nullptr;
+  size_t size_ = 0;
+  size_t capacity_ = 0;
+#if defined(_WIN32)
+  HANDLE map_ = nullptr;
+#endif
+};
+
+int g_blocks_made = 0;
+int Pid() {
+#if defined(_WIN32)
+  return static_cast<int>(GetCurrentProcessId());
+#else
+  return static_cast<int>(getpid());
+#endif
+}
+
+// ---- What window.sprigcast says (as browser_host.BrowserHost.page_state) ------------------------------------------
+
+CefRefPtr<CefDictionaryValue> g_state;  // the window's state as SprigCast last sent it
+
+std::string PageState(const std::string& id, bool visible) {
+  CefRefPtr<CefDictionaryValue> state = g_state ? g_state : CefDictionaryValue::Create();
+  CefRefPtr<CefDictionaryValue> blooms =
+      state->GetType("blooms") == VTYPE_DICTIONARY ? state->GetDictionary("blooms")->Copy(false)
+                                                   : CefDictionaryValue::Create();
+  std::string shape;
+  if (state->GetType("shapes") == VTYPE_DICTIONARY) shape = state->GetDictionary("shapes")->GetString(id).ToString();
+  if (shape.empty()) {
+    CefDictionaryValue::KeyList keys;
+    blooms->GetKeys(keys);
+    if (!keys.empty()) shape = keys.front().ToString();
+  }
+  CefRefPtr<CefDictionaryValue> now = CefDictionaryValue::Create();
+  now->SetString("bloom", blooms->GetType(shape) == VTYPE_STRING ? blooms->GetString(shape) : CefString(""));
+  now->SetDictionary("blooms", blooms);
+  now->SetString("shape", shape);
+  now->SetBool("streaming", state->GetType("streaming") == VTYPE_BOOL && state->GetBool("streaming"));
+  now->SetBool("recording", state->GetType("recording") == VTYPE_BOOL && state->GetBool("recording"));
+  now->SetBool("visible", visible);
+  CefRefPtr<CefValue> value = CefValue::Create();
+  value->SetDictionary(now);
+  return CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
+}
+
+// ---- What a page is to be (cef_pages.page_spec) ---------------------------------------------------------------
+
+struct Spec {
+  std::string url;
+  int width = 800, height = 600, fps = 30;
+  bool mute = false, to_mixer = true;
+  std::vector<std::string> scripts;  // run in each new document before its own, in order
+
+  static Spec From(CefRefPtr<CefDictionaryValue> d) {
+    Spec s;
+    if (!d) return s;
+    s.url = d->GetString("url").ToString();
+    if (d->GetType("width") == VTYPE_INT) s.width = std::max(1, d->GetInt("width"));
+    if (d->GetType("height") == VTYPE_INT) s.height = std::max(1, d->GetInt("height"));
+    if (d->GetType("fps") == VTYPE_INT) s.fps = std::clamp(d->GetInt("fps"), 1, kMostFps);
+    if (d->GetType("mute") == VTYPE_BOOL) s.mute = d->GetBool("mute");
+    if (d->GetType("to_mixer") == VTYPE_BOOL) s.to_mixer = d->GetBool("to_mixer");
+    if (d->GetType("scripts") == VTYPE_LIST) {
+      CefRefPtr<CefListValue> list = d->GetList("scripts");
+      for (size_t i = 0; i < list->GetSize(); ++i) s.scripts.push_back(list->GetString(i).ToString());
+    }
+    return s;
+  }
+
+  // A new address, new scripts or the sound's road changing need the page made again; the rest is changed live.
+  bool NeedsNewPage(const Spec& old) const { return url != old.url || scripts != old.scripts || to_mixer != old.to_mixer; }
+};
+
+class Page;
+std::map<std::string, CefRefPtr<Page>> g_pages;
+std::map<int, CefRefPtr<Page>> g_closing;  // browsers asked to close, until CEF says they have
+bool g_quitting = false;
+void MaybeQuit();
+
+// ---- One page ------------------------------------------------------------------------------------------------
+
+class Page : public CefClient,
+             public CefRenderHandler,
+             public CefAudioHandler,
+             public CefDisplayHandler,
+             public CefLifeSpanHandler,
+             public CefLoadHandler,
+             public CefRequestHandler,
+             public CefJSDialogHandler,
+             public CefPermissionHandler,
+             public CefDevToolsMessageObserver {
+ public:
+  Page(std::string id, Spec spec) : id_(std::move(id)), spec_(std::move(spec)) {}
+
+  void Create() {
+    CefWindowInfo info;
+    info.SetAsWindowless(kNullWindowHandle);
+    CefBrowserSettings settings;
+    settings.windowless_frame_rate = spec_.fps;
+    settings.background_color = 0;  // see-through where the page draws nothing
+    // about:blank first: the page's scripts are given to Chromium (DevTools) before its own address loads.
+    CefBrowserHost::CreateBrowser(info, this, "about:blank", settings, nullptr, nullptr);
+  }
+
+  void Apply(const Spec& spec) {
+    Spec old = spec_;
+    spec_ = spec;
+    if (!browser_) return;  // made in a moment with the new spec (OnAfterCreated)
+    auto host = browser_->GetHost();
+    if (spec.width != old.width || spec.height != old.height) host->WasResized();
+    if (spec.fps != old.fps) host->SetWindowlessFrameRate(spec.fps);
+    Mute();
+  }
+
+  void Pause(bool paused) {
+    if (paused == paused_) return;
+    paused_ = paused;
+    if (!browser_) return;
+    // Hidden like a background tab: Chromium stops painting it and slows its timers, connections stay open.
+    browser_->GetHost()->WasHidden(paused);
+    Run(std::string("window.__sprigcastVisible && window.__sprigcastVisible(") + (paused ? "false" : "true") + ")");
+    if (!paused) browser_->GetHost()->Invalidate(PET_VIEW);
+  }
+
+  void Reload() {
+    if (!browser_) return;
+    Log(20, "browser source " + id_ + ": loading the page again");
+    browser_->ReloadIgnoreCache();
+  }
+
+  void PushState() { Run("window.__sprigcastSet && window.__sprigcastSet(" + PageState(id_, !paused_) + ")"); }
+
+  void Eval(int ask, const std::string& code) {
+    if (!browser_) {
+      Emit("{\"kind\":\"result\",\"id\":" + Quote(id_) + ",\"ask\":" + std::to_string(ask) + ",\"ok\":false}");
+      return;
+    }
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetString("expression", code);
+    params->SetBool("returnByValue", true);
+    params->SetBool("awaitPromise", true);
+    int message = browser_->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+    if (message) evals_[message] = ask;
+  }
+
+  void Close(bool remake = false) {
+    remake_ = remake;
+    closing_ = true;
+    if (retry_ && retry_->load()) retry_->store(false);
+    if (browser_) {
+      g_closing[browser_->GetIdentifier()] = this;
+      browser_->GetHost()->CloseBrowser(true);
+    }
+    // The block goes once the browser has (OnBeforeClose): nothing paints into it after that.
+  }
+
+  // CefClient
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return this; }
+  CefRefPtr<CefAudioHandler> GetAudioHandler() override { return this; }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override { return this; }
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
+
+  // CefRenderHandler
+  void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override { rect = CefRect(0, 0, spec_.width, spec_.height); }
+
+  bool GetScreenInfo(CefRefPtr<CefBrowser>, CefScreenInfo& info) override {
+    info.device_scale_factor = 1.0f;
+    info.rect = info.available_rect = CefRect(0, 0, spec_.width, spec_.height);
+    return true;
+  }
+
+  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int w,
+               int h) override {
+    if (type != PET_VIEW || closing_ || w <= 0 || h <= 0) return;
+    size_t pixels = static_cast<size_t>(w) * h;
+    if (!block_ || pixels * 4 > block_->capacity()) {
+      std::string name = "sprigcast-" + std::to_string(Pid()) + "-" + std::to_string(++g_blocks_made);
+      FrameBlock* made = FrameBlock::Make(name, pixels);
+      if (!made) {
+        if (!block_failed_) Log(30, "browser source " + id_ + ": no shared memory for its pictures");
+        block_failed_ = true;
+        return;
+      }
+      delete block_;
+      block_ = made;
+      Emit("{\"kind\":\"frames\",\"id\":" + Quote(id_) + ",\"name\":" + Quote(name) + "}");
+    }
+    block_->Write(static_cast<const uint8_t*>(buffer), w, h);
+  }
+
+  // CefAudioHandler: the page's sound straight from Chromium. Asked for each stream; false = it plays on the
+  // desktop as a browser tab would (Sound in SprigCast off).
+  bool GetAudioParameters(CefRefPtr<CefBrowser>, CefAudioParameters& params) override {
+    if (!spec_.to_mixer) return false;
+    params.channel_layout = CEF_CHANNEL_LAYOUT_STEREO;
+    params.sample_rate = kRate;
+    return true;
+  }
+
+  void OnAudioStreamStarted(CefRefPtr<CefBrowser>, const CefAudioParameters& params, int channels) override {
+    channels_ = channels;
+    if (params.sample_rate != kRate)
+      Log(30, "browser source " + id_ + ": its sound came at " + std::to_string(params.sample_rate) + " Hz");
+  }
+
+  void OnAudioStreamPacket(CefRefPtr<CefBrowser>, const float** data, int frames, int64_t) override {
+    if (muted_.load() || closing_ || frames <= 0 || channels_ <= 0) return;
+    std::vector<float> both(static_cast<size_t>(frames) * 2);
+    const float* left = data[0];
+    const float* right = channels_ > 1 ? data[1] : data[0];
+    for (int i = 0; i < frames; ++i) both[2 * i] = left[i], both[2 * i + 1] = right[i];
+    Emit(sound_header_, both.data(), both.size() * sizeof(float));
+  }
+
+  void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override {}
+
+  void OnAudioStreamError(CefRefPtr<CefBrowser>, const CefString& message) override {
+    Log(30, "browser source " + id_ + ": its sound stopped: " + message.ToString());
+  }
+
+  // CefDisplayHandler
+  bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t level, const CefString& message, const CefString&,
+                        int) override {
+    std::string text = message.ToString();
+    if (text.rfind("sprigcast:", 0) == 0) {  // MEDIA_JS saying a video can't play: SprigCast words it
+      Emit("{\"kind\":\"console\",\"id\":" + Quote(id_) + ",\"level\":" +
+           (level >= LOGSEVERITY_ERROR ? "40" : "20") + ",\"text\":" + Quote(text.substr(0, 400)) + "}");
+      return true;
+    }
+    if (level < LOGSEVERITY_ERROR) return true;
+    // A page that fails says why only in its console; a page that keeps failing never fills the log.
+    double now = Now();
+    if (errors_ >= kErrorsMost) return true;
+    if (errors_ >= kErrorsLogged && now - last_error_ < kErrorsLaterS) return true;
+    if (!told_.insert(text.substr(0, 200)).second) return true;
+    ++errors_;
+    last_error_ = now;
+    Emit("{\"kind\":\"console\",\"id\":" + Quote(id_) + ",\"level\":40,\"text\":" + Quote(text.substr(0, 400)) + "}");
+    return true;
+  }
+
+  // CefLifeSpanHandler
+  bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
+                     cef_window_open_disposition_t, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
+                     CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
+    return true;  // no new windows from a page leaf
+  }
+
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    browser_ = browser;
+    if (closing_) {  // closed (or changed) while it was being made
+      Close(remake_);
+      return;
+    }
+    observer_ = browser->GetHost()->AddDevToolsMessageObserver(this);
+    Mute();
+    if (paused_) browser->GetHost()->WasHidden(true);
+    pending_scripts_.clear();
+    for (const std::string& code : spec_.scripts) {
+      CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+      params->SetString("source", code);
+      int message = browser->GetHost()->ExecuteDevToolsMethod(0, "Page.addScriptToEvaluateOnNewDocument", params);
+      if (message) pending_scripts_.insert(message);
+    }
+    if (pending_scripts_.empty()) Load();
+  }
+
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    observer_ = nullptr;
+    browser_ = nullptr;
+    delete block_;
+    block_ = nullptr;
+    CefRefPtr<Page> keep = this;
+    g_closing.erase(browser->GetIdentifier());
+    if (remake_) {  // made again with its new spec (a new address, new scripts, sound's road changed)
+      remake_ = closing_ = false;
+      Create();
+    }
+    MaybeQuit();
+  }
+
+  // CefLoadHandler
+  void OnLoadStart(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, TransitionType) override {
+    if (!frame->IsMain()) return;
+    errors_ = 0;
+    told_.clear();
+    Emit("{\"kind\":\"note\",\"id\":" + Quote(id_) + ",\"text\":\"\"}");  // what it said before no longer holds
+  }
+
+  void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
+    if (!frame->IsMain()) return;
+    retries_ = 0;
+    PushState();
+    if (paused_) Run("window.__sprigcastVisible && window.__sprigcastVisible(false)");
+  }
+
+  void OnLoadError(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, ErrorCode code, const CefString& words,
+                   const CefString&) override {
+    if (!frame->IsMain() || code == ERR_ABORTED || closing_) return;
+    if (!retries_)
+      Log(20, "browser source " + id_ + ": page didn't load (" + words.ToString() + "); trying again on its own");
+    double wait = std::min(30.0, 3.0 * (1 << std::min(retries_, 4)));
+    ++retries_;
+    Later(wait, [](Page* page) { page->Load(); });
+  }
+
+  // CefRequestHandler
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status, int code,
+                                 const CefString&) override {
+    Log(30, "browser source " + id_ + ": page stopped (" + std::to_string(status) + ", " + std::to_string(code) +
+                "), loading it again");
+    Later(2.0, [](Page* page) {
+      if (page->browser_) page->browser_->Reload();
+    });
+  }
+
+  // CefJSDialogHandler: no alert/confirm/prompt boxes from a page nobody is looking at
+  bool OnJSDialog(CefRefPtr<CefBrowser>, const CefString&, JSDialogType, const CefString&, const CefString&,
+                  CefRefPtr<CefJSDialogCallback>, bool& suppress) override {
+    suppress = true;
+    return false;
+  }
+
+  bool OnBeforeUnloadDialog(CefRefPtr<CefBrowser>, const CefString&, bool,
+                            CefRefPtr<CefJSDialogCallback> callback) override {
+    callback->Continue(true, CefString());
+    return true;
+  }
+
+  // CefPermissionHandler: camera, microphone, screen, notifications... all no
+  bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, const CefString&, uint32_t,
+                                      CefRefPtr<CefMediaAccessCallback> callback) override {
+    callback->Cancel();
+    return true;
+  }
+
+  bool OnShowPermissionPrompt(CefRefPtr<CefBrowser>, uint64_t, const CefString&, uint32_t,
+                              CefRefPtr<CefPermissionPromptCallback> callback) override {
+    callback->Continue(CEF_PERMISSION_RESULT_DENY);
+    return true;
+  }
+
+  // CefDevToolsMessageObserver
+  void OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int message, bool success, const void* result,
+                              size_t size) override {
+    if (pending_scripts_.erase(message)) {
+      if (!success) Log(30, "browser source " + id_ + ": one of its scripts wasn't taken");
+      if (pending_scripts_.empty()) Load();
+      return;
+    }
+    auto ask = evals_.find(message);
+    if (ask == evals_.end()) return;
+    Emit("{\"kind\":\"result\",\"id\":" + Quote(id_) + ",\"ask\":" + std::to_string(ask->second) +
+             ",\"ok\":" + (success ? "true" : "false") + "}",
+         result, size);
+    evals_.erase(ask);
+  }
+
+  bool to_remake_with(const Spec& spec) const { return spec.NeedsNewPage(spec_); }
+  void Remake(const Spec& spec) {
+    spec_ = spec;
+    if (!browser_) return;  // still being made: OnAfterCreated takes the new spec
+    Close(true);
+  }
+
+ private:
+  void Load() {
+    if (!browser_ || closing_) return;
+    browser_->GetMainFrame()->LoadURL(spec_.url.empty() ? "about:blank" : spec_.url);
+  }
+
+  void Mute() {
+    muted_.store(spec_.mute);
+    bool sound_on = spec_.to_mixer && !spec_.mute;
+    if (sound_on != sound_on_ || !said_sound_) {
+      said_sound_ = true;
+      sound_on_ = sound_on;
+      Emit("{\"kind\":\"sound_on\",\"id\":" + Quote(id_) + ",\"on\":" + (sound_on ? "true" : "false") + "}");
+    }
+    // To the mixer: Chromium hands the sound here and plays none itself, and Silent drops it here (no reload).
+    // On the desktop: Silent is Chromium's own mute.
+    if (browser_) browser_->GetHost()->SetAudioMuted(!spec_.to_mixer && spec_.mute);
+  }
+
+  void Run(const std::string& code) {
+    if (browser_) browser_->GetMainFrame()->ExecuteJavaScript(code, "", 0);
+  }
+
+  template <typename F>
+  void Later(double seconds, F what) {
+    if (retry_) retry_->store(false);  // one waiting at a time
+    auto live = std::make_shared<std::atomic<bool>>(true);
+    retry_ = live;
+    CefRefPtr<Page> self = this;
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page, std::shared_ptr<std::atomic<bool>> live,
+                                                 F what) {
+                                                if (live->load() && !page->closing_) what(page.get());
+                                              },
+                                              self, live, what),
+                       static_cast<int64_t>(seconds * 1000));
+  }
+
+  std::string id_;
+  Spec spec_;
+  CefRefPtr<CefBrowser> browser_;
+  CefRefPtr<CefRegistration> observer_;
+  FrameBlock* block_ = nullptr;
+  bool block_failed_ = false;
+  bool paused_ = false;
+  std::atomic<bool> closing_{false};
+  bool remake_ = false;
+  bool sound_on_ = false, said_sound_ = false;
+  std::atomic<bool> muted_{false};
+  std::atomic<int> channels_{2};
+  std::string sound_header_ = "{\"kind\":\"sound\",\"id\":" + Quote(id_) + "}";
+  std::set<int> pending_scripts_;
+  std::map<int, int> evals_;  // DevTools message id -> SprigCast's ask number
+  int retries_ = 0;
+  int errors_ = 0;
+  double last_error_ = 0;
+  std::set<std::string> told_;
+  std::shared_ptr<std::atomic<bool>> retry_;
+
+  IMPLEMENT_REFCOUNTING(Page);
+};
+
+void MaybeQuit() {
+  if (g_quitting && g_pages.empty() && g_closing.empty()) CefQuitMessageLoop();
+}
+
+void Quit(const std::string& why) {
+  if (g_quitting) return;
+  g_quitting = true;
+  Log(20, "page helper: ending (" + why + ")");
+  auto pages = g_pages;
+  g_pages.clear();
+  for (auto& [id, page] : pages) page->Close();
+  MaybeQuit();
+  CefPostDelayedTask(TID_UI, base::BindOnce([] { CefQuitMessageLoop(); }), 3000);  // a page that won't close
+}
+
+// ---- What SprigCast asks ----------------------------------------------------------------------------------------
+
+void Handle(std::string line) {
+  CEF_REQUIRE_UI_THREAD();
+  CefRefPtr<CefValue> value = CefParseJSON(line, JSON_PARSER_RFC);
+  if (!value || value->GetType() != VTYPE_DICTIONARY) return;
+  CefRefPtr<CefDictionaryValue> message = value->GetDictionary();
+  std::string op = message->GetString("op").ToString();
+  std::string id = message->GetString("id").ToString();
+  if (op == "quit") {
+    std::string why = message->GetString("why").ToString();
+    Quit(why.empty() ? "SprigCast asked" : why);
+    return;
+  }
+  if (g_quitting) return;
+  auto it = g_pages.find(id);
+  CefRefPtr<Page> page = it == g_pages.end() ? nullptr : it->second;
+  if (op == "open") {
+    Spec spec = Spec::From(message->GetType("page") == VTYPE_DICTIONARY ? message->GetDictionary("page") : nullptr);
+    if (!page) {
+      page = new Page(id, spec);
+      g_pages[id] = page;
+      page->Create();
+    } else if (page->to_remake_with(spec)) {
+      page->Remake(spec);
+    } else {
+      page->Apply(spec);
+    }
+  } else if (op == "close") {
+    if (page) {
+      g_pages.erase(id);
+      page->Close();
+    }
+  } else if (op == "pause") {
+    if (page) page->Pause(message->GetType("paused") == VTYPE_BOOL && message->GetBool("paused"));
+  } else if (op == "reload") {
+    if (page) page->Reload();
+  } else if (op == "state") {
+    g_state = message->GetType("state") == VTYPE_DICTIONARY ? message->GetDictionary("state")->Copy(false) : nullptr;
+    for (auto& [_, each] : g_pages) each->PushState();
+  } else if (op == "eval") {
+    int ask = message->GetType("ask") == VTYPE_INT ? message->GetInt("ask") : 0;
+    if (page) {
+      page->Eval(ask, message->GetString("code").ToString());
+    } else {
+      Emit("{\"kind\":\"result\",\"id\":" + Quote(id) + ",\"ask\":" + std::to_string(ask) + ",\"ok\":false}");
+    }
+  }
+  // "memory" (pictures on the card) and "interact" (a window to click in) come with later steps.
+}
+
+void Listen() {
+  std::string buffered;
+  char chunk[65536];
+  for (;;) {
+#if defined(_WIN32)
+    DWORD got = 0;
+    if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), chunk, sizeof chunk, &got, nullptr) || !got) break;
+#else
+    ssize_t got = read(0, chunk, sizeof chunk);
+    if (got <= 0) break;
+#endif
+    buffered.append(chunk, static_cast<size_t>(got));
+    size_t at;
+    while ((at = buffered.find('\n')) != std::string::npos) {
+      std::string line = buffered.substr(0, at);
+      buffered.erase(0, at + 1);
+      if (!line.empty()) CefPostTask(TID_UI, base::BindOnce(&Handle, std::move(line)));
+    }
+  }
+  // SprigCast closed: the pages go with it
+  CefPostTask(TID_UI, base::BindOnce(&Handle, std::string("{\"op\":\"quit\",\"why\":\"SprigCast's pipe closed\"}")));
+}
+
+// ---- Chromium's start ------------------------------------------------------------------------------------------
+
+class App : public CefApp, public CefBrowserProcessHandler {
+ public:
+  CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
+
+  void OnBeforeCommandLineProcessing(const CefString& process_type, CefRefPtr<CefCommandLine> line) override {
+    if (!process_type.empty()) return;
+    // Sound plays without a click, in frames too (StreamBridge's Sounds page plays from iframes).
+    if (!line->HasSwitch("autoplay-policy")) line->AppendSwitchWithValue("autoplay-policy", "no-user-gesture-required");
+    // One crashing page can't take every page down, and five sites don't cost five page processes.
+    if (!line->HasSwitch("renderer-process-limit")) line->AppendSwitchWithValue("renderer-process-limit", "2");
+    // page_rest's sizes, to the byte and fresh.
+    if (!line->HasSwitch("enable-precise-memory-info")) line->AppendSwitch("enable-precise-memory-info");
+  }
+
+  IMPLEMENT_REFCOUNTING(App);
+};
+
+std::string CacheFolder(CefRefPtr<CefCommandLine> line) {
+  std::string chosen = line->GetSwitchValue("sprigcast-cache").ToString();
+  if (!chosen.empty()) return chosen;
+#if defined(_WIN32)
+  char base[MAX_PATH * 2];
+  DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", base, sizeof base);
+  if (n && n < sizeof base) return std::string(base) + "\\Slothbloom\\SprigCast\\pages";
+#else
+  if (const char* home = std::getenv("HOME")) return std::string(home) + "/.cache/Slothbloom/SprigCast/pages";
+#endif
+  return std::string();
+}
+
+int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
+  CefRefPtr<App> app = new App();
+  int code = CefExecuteProcess(args, app, nullptr);
+  if (code >= 0) return code;  // one of Chromium's own processes (pages, graphics, network), not this one
+
+  // The pipe is ours alone: anything else this process (or Chromium) prints goes to stderr.
+#if defined(_WIN32)
+  g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+  SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
+#else
+  g_out = dup(1);
+  dup2(2, 1);
+#endif
+
+  CefSettings settings;
+  settings.no_sandbox = true;
+  settings.windowless_rendering_enabled = true;
+  settings.multi_threaded_message_loop = false;
+  settings.persist_session_cookies = true;
+  settings.background_color = 0;
+  settings.log_severity = LOGSEVERITY_ERROR;
+  CefString(&settings.accept_language_list) = "en-US,en";  // what an English Chrome asks pages for
+  std::string cache = CacheFolder(line);
+  if (!cache.empty()) {
+    CefString(&settings.root_cache_path) = cache;
+    CefString(&settings.cache_path) = cache;
+#if defined(_WIN32)
+    CefString(&settings.log_file) = cache + "\\chromium.log";
+#else
+    CefString(&settings.log_file) = cache + "/chromium.log";
+#endif
+  }
+  if (!CefInitialize(args, settings, app, nullptr)) {
+    Log(40, "page helper: Chromium didn't start (code " + std::to_string(CefGetExitCode()) + ")");
+    return 1;
+  }
+  Log(20, "page helper: CEF " + std::string(CEF_VERSION) + " (Chromium " + std::to_string(CHROME_VERSION_MAJOR) +
+              ") ready");
+  std::thread(Listen).detach();
+  CefRunMessageLoop();
+  g_pages.clear();
+  g_closing.clear();
+  g_state = nullptr;
+  CefShutdown();
+  return 0;
+}
+
+}  // namespace
+
+#if defined(_WIN32)
+int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
+  CefMainArgs args(instance);
+  CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
+  line->InitFromString(::GetCommandLineW());
+  return RunHelper(args, line);
+}
+#else
+int main(int argc, char* argv[]) {
+  CefMainArgs args(argc, argv);
+  CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
+  line->InitFromArgv(argc, argv);
+  return RunHelper(args, line);
+}
+#endif

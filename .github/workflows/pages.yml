@@ -1,0 +1,119 @@
+name: Web pages (CEF)
+
+# SprigCastPages (native/pages): web page leaves on CEF, the newest stable Chromium (user 2026-12-15). Builds it
+# against CEF's own ready-made "minimal" build, then checks it through SprigCast's RemoteHost: pictures, sound,
+# Silent and Sound toggles, scripts, and YouTube played for two minutes (Qt WebEngine's Chromium 140 stopped YouTube
+# at one minute on the PC). The Windows program is kept as an artifact for the PC trial.
+on:
+  workflow_dispatch:
+    inputs:
+      cef_version:
+        description: "CEF version to build with (empty = newest stable)"
+        required: false
+  push:
+    branches: [main]
+    paths: ["native/pages/**", ".github/workflows/pages.yml", "src/sprigcast/app/cef_pages.py",
+            "src/sprigcast/app/browser_helper.py", "tests/test_cef_pages.py"]
+  pull_request:
+    paths: ["native/pages/**", ".github/workflows/pages.yml", "src/sprigcast/app/cef_pages.py",
+            "src/sprigcast/app/browser_helper.py", "tests/test_cef_pages.py"]
+
+jobs:
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows64
+            program: build/pages/out/SprigCastPages.exe
+          - os: ubuntu-24.04
+            platform: linux64
+            program: build/pages/out/SprigCastPages
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Newest stable CEF
+        id: cef
+        shell: bash
+        env:
+          WANTED: ${{ inputs.cef_version }}
+        run: |
+          python3 - "${{ matrix.platform }}" <<'EOF'
+          import json, os, sys, urllib.request
+          platform = sys.argv[1]
+          index = json.load(urllib.request.urlopen("https://cef-builds.spotifycdn.com/index.json", timeout=60))
+          wanted = os.environ.get("WANTED", "").strip()
+          for build in index[platform]["versions"]:
+              if (wanted and build["cef_version"] == wanted) or (not wanted and build.get("channel") == "stable"):
+                  minimal = next(f for f in build["files"] if f["type"] == "minimal")
+                  break
+          else:
+              sys.exit(f"no CEF build {wanted or 'stable'} for {platform}")
+          print(f"CEF {build['cef_version']} (Chromium {build['chromium_version']})")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"url=https://cef-builds.spotifycdn.com/{minimal['name']}\n")
+              out.write(f"sha1={minimal['sha1']}\n")
+              out.write(f"version={build['cef_version']}\n")
+              out.write(f"chromium={build['chromium_version']}\n")
+          EOF
+      - name: Linux parts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libx11-dev libnss3 libatk-bridge2.0-0 \
+            libgbm1 libxkbcommon0 libasound2t64 libcups2 libxcomposite1 libxdamage1 libxrandr2 libpango-1.0-0 \
+            libegl1 libgl1 libopengl0 libdbus-1-3 libfontconfig1 xvfb
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S native/pages -B build/pages -A x64 -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
+          cmake --build build/pages --config Release
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S native/pages -B build/pages -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
+          cmake --build build/pages
+      - name: Size
+        shell: bash
+        run: |
+          du -sh build/pages/out
+          du -ah build/pages/out | sort -h | tail -12
+      - name: SprigCast side
+        shell: bash
+        run: |
+          uv sync --frozen
+          uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser_helper.py -rs
+      - name: Pictures, sound and toggles
+        shell: bash
+        env:
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
+          SPRIGCAST_CHECK_OUT: pages-check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen python native/pages/check.py basic
+      - name: YouTube for two minutes
+        shell: bash
+        env:
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
+          SPRIGCAST_CHECK_OUT: pages-check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen python native/pages/check.py youtube https://www.youtube.com/watch?v=aqz-KE-bpKQ 120
+      - name: Pictures from the checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-check-${{ matrix.platform }}
+          path: pages-check
+          if-no-files-found: ignore
+      - name: The program (for the PC trial)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SprigCastPages-windows-cef-${{ steps.cef.outputs.version }}
+          path: build/pages/out
+          retention-days: 14
