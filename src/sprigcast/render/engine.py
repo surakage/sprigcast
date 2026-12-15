@@ -2193,7 +2193,9 @@ class Engine:
                     waking_spent += time.perf_counter() - began
             elif not source.asleep and now - self._last_shown.setdefault(source_id, now) >= (
                     self._camera_wait.get(source_id, CAMERA_SLEEP_AFTER) if source.kind == "camera"
-                    else UNTAKEN_SLEEP_AFTER if source_id in unseen else SLEEP_AFTER if source_id in shown else 0.0):
+                    else UNTAKEN_SLEEP_AFTER if source_id in unseen
+                    else 0.0 if getattr(source, "eye_off_sleeps_now", False)
+                    else SLEEP_AFTER if source_id in shown else 0.0):
                 self._sleep_now(source_id, source, compositor, now)
             else:
                 continue
