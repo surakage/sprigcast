@@ -292,6 +292,14 @@ def type_sound(collection: SceneCollection, key: str) -> SourceConfig | None:
                  and (s.settings.get("preset") == key or (channel is not None and channel_of(s) == channel))), None)
 
 
+def type_offered(collection: SceneCollection, key: str) -> bool:
+    """Whether Sound → + → Application Audio lists this type: not while its channel is off in Audio Split (user
+    2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not show up
+    in the list"). A type with no channel of its own is always listed."""
+    channel = CHANNEL_OF_PRESET.get(key)
+    return channel is None or is_on(collection, channel)
+
+
 def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
     """Sound → + → an Application sound of a type: it plays that type's channel as Audio Split has it (user
     2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"). So its usual apps

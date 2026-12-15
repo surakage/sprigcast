@@ -215,3 +215,14 @@ def test_a_channel_switched_off_while_empty_starts_what_is_added_off():
     assert not split.is_on(col, "Game")
     split.set_on(col, "Music", True)
     assert not music.settings["muted"] and col.audio.split_off == []
+
+
+def test_a_type_switched_off_in_audio_split_is_not_listed_to_add():
+    """User 2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not
+    show up in the list" (Sound → + → Application Audio)."""
+    col = _col()
+    assert split.type_offered(col, "music") and split.type_offered(col, "games")
+    split.set_on(col, "Music", False)
+    assert not split.type_offered(col, "music") and split.type_offered(col, "games")
+    split.set_on(col, "Music", True)
+    assert split.type_offered(col, "music")

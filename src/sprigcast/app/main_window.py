@@ -1019,6 +1019,7 @@ class MainWindow(QMainWindow):
         apps.setIcon(line_icon("monitor"))
         menu.addMenu(apps)
         self._fill_app_sound_menu(apps)  # the names + Add uses (user, 2026-11-20)
+        apps.aboutToShow.connect(lambda m=apps: self._fill_app_sound_menu(m))  # Audio Split may have changed
         menu.addAction(line_icon("note"), tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
         # (user 2026-12-05) Audio Input / Audio Output open a list of devices, like Application Audio: one click
         # adds it, no picker window
@@ -1084,9 +1085,15 @@ class MainWindow(QMainWindow):
         return self.collection.plugins_folder(self.build_canvas)
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
+        """The Sound types to add, but the ones switched off in Audio Split (split.type_offered)."""
+        from sprigcast.audio import split
         from sprigcast.sources.app_audio import sound_types
 
-        for kind in sound_types():
+        menu.clear()
+        kinds = [k for k in sound_types() if split.type_offered(self.collection, k.key)]
+        if not kinds:
+            menu.addAction(tt("All types are off in Audio Split")).setEnabled(False)
+        for kind in kinds:
             action = menu.addAction(literal(tr(kind.name)))
             action.setToolTip(tr(kind.hint))
             action.triggered.connect(lambda _=False, k=kind.key: self._add_app_sound(k))
@@ -6345,6 +6352,9 @@ class MainWindow(QMainWindow):
             if self.mode == "build":
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
+            return
+        if not split.type_offered(self.collection, key):  # off in Audio Split: not added (a Stream Deck key...)
+            self.statusBar().showMessage(tr("That type is off in Audio Split. Turn it on there first."), 6000)
             return
         config = split.add_type_sound(self.collection, key)
         self._changed()
