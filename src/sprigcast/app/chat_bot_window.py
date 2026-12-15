@@ -120,6 +120,13 @@ def sample_fill(template: str, place: str, name: str = "command", count: int = 1
     from sprigcast.chat import ChatMessage
 
     bot = _bot()
+    template = re.sub(r"\{randomuser\}", "Moss", template, flags=re.IGNORECASE)  # who chatted: not known here
+    try:
+        signed_in = bool(bot._channel(place))
+    except Exception:  # noqa: BLE001
+        signed_in = False
+    if not signed_in:
+        template = re.sub(r"\{channel\}", tr("YourChannel"), template, flags=re.IGNORECASE)
     for key, sample in TEST_SAMPLES.items():  # asked of the web as it goes out, or not read yet (not live)
         if key in ("targetgame", "followage") or not bot._info(place, key):
             template = re.sub(r"\{" + key + r"\}", tr(sample), template, flags=re.IGNORECASE)
@@ -133,7 +140,8 @@ class RepliesDialog(CardDialog):
 
     BOX_H = 84
 
-    def __init__(self, parent: QWidget | None, texts: dict[str, str], places, name: str = "", timed: bool = False):
+    def __init__(self, parent: QWidget | None, texts: dict[str, str], places, name: str = "", timed: bool = False,
+                 group: str = "", groups=()):
         heading = tr("Timed Message") if timed else (tr("Replies for !{name}", name=name) if name
                                                        else tr("Replies"))
         super().__init__(heading, parent, width=640)
@@ -146,6 +154,17 @@ class RepliesDialog(CardDialog):
         hint.setWordWrap(True)
         hint.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
         self.body.addWidget(hint)
+        self.group = None
+        if timed:  # (user 2026-12-13 "do the same for timed actions organize them by type")
+            self.group = _group_box(groups)
+            self.group.clear()
+            self.group.addItems(sorted({g for g in groups if g}, key=str.lower))
+            self.group.lineEdit().setPlaceholderText(tr("My Messages"))
+            self.group.setEditText(group)
+            pick = QHBoxLayout()
+            pick.addLayout(_column("Group", self.group, fill=True), 1)
+            pick.addStretch(1)
+            self.body.addLayout(pick)
         self.boxes: dict[str, QPlainTextEdit] = {}
         self.counts: dict[str, QLabel] = {}
         self.previews: dict[str, QLabel] = {}
@@ -200,6 +219,9 @@ class RepliesDialog(CardDialog):
         self.body.addWidget(frame)
         self.boxes[place], self.counts[place], self.previews[place] = edit, count, preview
 
+    def group_name(self) -> str:
+        return self.group.currentText().strip()[:_bot().GROUP_MAX] if self.group is not None else ""
+
     def copy_from(self, place: str) -> None:
         words = self.boxes[place].toPlainText()
         for other, edit in self.boxes.items():
@@ -250,6 +272,145 @@ def split_texts(texts: dict[str, str], places) -> tuple[str, dict[str, str]]:
 def summary_text(shared: str, own: dict[str, str], places) -> list[tuple[str, str, bool]]:
     """(place, its count, over) for the page's line under Replies."""
     return [(p, *place_note(own.get(p) or shared, p)) for p, _ in PLACES if p in (places or ())]
+
+
+FOLDED_KEY = "chat_bot/folded_{what}"  # QSettings: the groups you folded shut, per list (commands / timed)
+
+
+def _folded(what: str) -> set[str]:
+    from PySide6.QtCore import QSettings
+
+    value = QSettings().value(FOLDED_KEY.format(what=what), [])
+    return set([value] if isinstance(value, str) else value or [])
+
+
+def _keep_folded(what: str, groups: set[str]) -> None:
+    from PySide6.QtCore import QSettings
+
+    QSettings().setValue(FOLDED_KEY.format(what=what), sorted(groups))
+
+
+class GroupHeader(QPushButton):
+    """(user 2026-12-13 "ability to minimize and maximize type") a group's name over its rows: a click folds the
+    group shut or opens it again, and the window remembers which are shut."""
+
+    def __init__(self, name: str, count: int, folded: bool, on_toggle: Callable[[bool], None]):
+        super().__init__()
+        self.folded = folded
+        self._on_toggle = on_toggle
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAutoDefault(False)
+        self.setFixedHeight(30)
+        self.setAccessibleName(tr("{group}, {count} in it", group=name, count=count))
+        self.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left;"
+                           f" padding: 0 4px; color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 900;"
+                           " letter-spacing: 0.5px; }"
+                           f"QPushButton:hover {{ color: {theme.ACCENT}; }}"
+                           f"QPushButton:focus {{ color: {theme.ACCENT}; }}")
+        self.setText(f"{name.upper()}  ·  {count}")
+        self.setIconSize(QSize(16, 16))
+        self._show()
+        self.clicked.connect(self._toggle)
+
+    def _show(self) -> None:
+        from PySide6.QtGui import QPixmap, QTransform
+
+        from sprigcast.app import icons
+
+        picture = icons.icon("chevron-down", theme.LABEL, 16).pixmap(16, 16)
+        if self.folded:
+            picture = QPixmap(picture.transformed(QTransform().rotate(-90)))
+        self.setIcon(QIcon(picture))
+        self.setToolTip(tr("Open this group") if self.folded else tr("Fold this group shut"))
+
+    def _toggle(self) -> None:
+        self.folded = not self.folded
+        self._show()
+        self._on_toggle(self.folded)
+
+
+def _group_box(groups):
+    """A group picker you can also type a new group into."""
+    box = combo(10)
+    box.setEditable(True)
+    box.lineEdit().setMaxLength(_bot().GROUP_MAX)
+    box.lineEdit().setPlaceholderText(tr(_bot().NO_GROUP))
+    box.addItems(sorted({g for g in groups if g} | {"Fun", "Chat Basics", "Mod Tools"}, key=str.lower))
+    box.setCurrentIndex(-1)
+    box.setToolTip(tr("The group it's listed under. Type a new name to start a group."))
+    return box
+
+
+class PresetsDialog(CardDialog):
+    """(user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is universal") the ready-made
+    commands in their groups: tick the ones you want, Add puts them in your list (yours to change after)."""
+
+    def __init__(self, parent: QWidget | None, have: set[str]):
+        from PySide6.QtWidgets import QCheckBox
+
+        super().__init__(tr("Ready-Made Commands"), parent, width=600)
+        self.add_close()
+        hint = QLabel(tr("Commands any streamer can use as they are. Tick the ones you want: they join your list, "
+                         "where you can change their words, places and waits."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+        self.body.addWidget(hint)
+        self.ticks: dict[str, QCheckBox] = {}
+        bot = _bot()
+        groups: dict[str, list] = {}
+        for entry in bot.PRESETS:
+            groups.setdefault(entry[3], []).append(entry)
+        for group, entries in groups.items():
+            box = self.section(group, 6)
+            for name, reply, who, _group, places, action in entries:
+                tick = QCheckBox("!" + name)
+                tick.setStyleSheet(NAME_CSS.replace("background: transparent;", "") + "QCheckBox { spacing: 8px; }")
+                tick.setCursor(Qt.CursorShape.PointingHandCursor)
+                owned = name in have
+                tick.setChecked(owned)
+                tick.setEnabled(not owned)
+                if owned:
+                    tick.setToolTip(tr("Already in your list"))
+                line = QHBoxLayout()
+                line.setSpacing(8)
+                line.addWidget(tick)
+                tags = [tr(dict(WHO)[who])] if who != "everyone" else []
+                if places:
+                    tags.append(tr("Twitch only") if tuple(places) == ("twitch",) else "")
+                if action:
+                    tags.append(tr(bot.ACTION_NAMES[action]))
+                for tag in filter(None, tags):
+                    chip = QLabel(tag)
+                    chip.setStyleSheet(TAG_CSS)
+                    line.addWidget(chip)
+                if owned:
+                    chip = QLabel(tr("Added"))
+                    chip.setStyleSheet(TAG_CSS)
+                    line.addWidget(chip)
+                line.addStretch(1)
+                box.addLayout(line)
+                try:
+                    sample = sample_fill(reply, (places or ("twitch",))[0], name)
+                except Exception:  # noqa: BLE001
+                    sample = reply
+                words = QLabel(sample)
+                words.setWordWrap(True)
+                words.setTextFormat(Qt.TextFormat.PlainText)
+                words.setStyleSheet(QUIET.replace("font-size: 12px", "font-size: 13px") + "padding-left: 28px;")
+                box.addWidget(words)
+                self.ticks[name] = tick
+        self.add_button = self.add_buttons("Add")
+        for tick in self.ticks.values():
+            tick.toggled.connect(self._count)
+        self._count()
+
+    def chosen(self) -> list[str]:
+        return [n for n, t in self.ticks.items() if t.isChecked() and t.isEnabled()]
+
+    def _count(self) -> None:
+        n = len(self.chosen())
+        self.add_button.setText(tr("Add {count}", count=n) if n else tt("Add"))
+        self.add_button.setEnabled(bool(n))
 
 
 def _cancelled(error: Exception) -> bool:
@@ -661,6 +822,10 @@ class ChatBotWindow(CardDialog):
                             " background: transparent;")
         top.addWidget(title)
         top.addStretch(1)
+        self.ready_made = _pill("Ready-Made", theme.RESET_COLORS, "Commands any streamer can use as they are: "
+                                "8ball, hug, love, lurk, uptime, shout-outs and more", small=True)
+        self.ready_made.clicked.connect(self._add_presets)
+        top.addWidget(self.ready_made)
         self.add_command = _tile_button("add", theme.TOOL_TILES["add"], tr("Add a command"), tt("Add"))
         self.add_command.clicked.connect(lambda: self.pick(""))
         top.addWidget(self.add_command)
@@ -672,7 +837,8 @@ class ChatBotWindow(CardDialog):
         self.command_rows.setContentsMargins(0, 0, 0, 0)
         self.command_rows.setSpacing(6)
         box.addWidget(_scroller(inner), 1)
-        self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord or !lurk."))
+        self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord, or Ready-Made "
+                                     "for ones like !8ball and !lurk."))
         self.no_commands.setWordWrap(True)
         self.no_commands.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(self.no_commands)
@@ -690,8 +856,10 @@ class ChatBotWindow(CardDialog):
         self.name.setMaxLength(25)
         self.aliases = _line("dc, invite")
         self.aliases.setToolTip(tr("Other names for the same command, split by commas"))
+        self.group = _group_box(())
         pair.addLayout(_column("Command", self.name, fill=True), 1)
         pair.addLayout(_column("Also", self.aliases, fill=True), 1)
+        pair.addLayout(_column("Group", self.group, fill=True), 1)
         box.addLayout(pair)
         # (user 2026-12-13 "have these as a pop up that shows each platform with its character limit") the words
         # live in the Replies pop-up, one box per place; here, each place's count under its limit
@@ -703,12 +871,20 @@ class ChatBotWindow(CardDialog):
                                   "limit, with fill-ins and what viewers will see", small=True)
         self.write_button.clicked.connect(self._write_replies)
         fills.addWidget(self.write_button)
-        self.reply_summary = QWidget()
-        self.reply_summary.setStyleSheet("background: transparent;")
-        self.summary_row = QHBoxLayout(self.reply_summary)
-        self.summary_row.setContentsMargins(0, 0, 0, 0)
-        self.summary_row.setSpacing(10)
-        fills.addWidget(self.reply_summary, 1)
+        # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
+        self.places = PlaceChips(on_change=self._reply_changed)
+        self.places.hide()  # its logos sit in this row, each with its count
+        self.place_counts: dict[str, QLabel] = {}
+        for place, _name in PLACES:
+            chip = self.places.chips[place]
+            chip.setToolTip(tr("{place}: on or off", place=tr(_name)))
+            fills.addSpacing(4)
+            fills.addWidget(chip)
+            count = QLabel()
+            count.setStyleSheet(QUIET)
+            fills.addWidget(count)
+            self.place_counts[place] = count
+        fills.addStretch(1)
         box.addLayout(fills)
         three = QHBoxLayout()
         three.setSpacing(10)
@@ -729,22 +905,21 @@ class ChatBotWindow(CardDialog):
         box.addLayout(three)
         four = QHBoxLayout()
         four.setSpacing(12)
-        # (user 2026-12-13 "make the places the icons only") the logos alone, level with the boxes beside them
-        self.places = PlaceChips(on_change=self._reply_changed)
-        self.places.setToolTip(tr("Where it answers: each logo on or off"))
-        icons = QVBoxLayout()
-        icons.setSpacing(0)
-        icons.addStretch(1)
-        icons.addWidget(self.places)
-        four.addLayout(icons)
         self.wait_all = _number(30, 0, 3600)
         self.wait_all.setToolTip(tr("Seconds before anyone can use it again"))
         four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
         self.wait_one = _number(5, 0, 3600)
         self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
         four.addLayout(_column("Each Viewer Waits", self.wait_one, unit="sec"))
-        four.addStretch(1)
         box.addLayout(four)
+        # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
+        # timeout or ban on every place
+        self.action = combo(10)
+        for value in _bot().ACTIONS:
+            self.action.addItem(tr(_bot().ACTION_NAMES[value]), value)
+        self.action.setToolTip(tr("Something it does besides the reply. Timeout and ban act on the name after the "
+                                  "command, on every place that name chatted."))
+        four.addLayout(_column("Also Does", self.action, fill=True), 1)
         self.cost_row = QWidget()
         self.cost_row.setStyleSheet("background: transparent;")
         cost = QHBoxLayout(self.cost_row)
@@ -1211,21 +1386,62 @@ class ChatBotWindow(CardDialog):
     def fill_commands(self, keep: str | None = None) -> None:
         self._clear(self.command_rows)
         self.rows: dict[str, CommandRow] = {}
-        for command in self.data["commands"]:
-            row = CommandRow(command, self)
-            self.command_rows.addWidget(row)
-            self.rows[command["name"]] = row
+        self.command_groups: dict[str, GroupHeader] = {}
+        folded = _folded("commands")
+        names = []
+        for group, commands in _bot().grouped(self.data["commands"]):
+            members = []
+            header = GroupHeader(tr(group) if group else tr(_bot().NO_GROUP), len(commands), group in folded,
+                                 lambda shut, g=group, m=members: self._fold("commands", g, shut, m))
+            self.command_rows.addWidget(header)
+            self.command_groups[group] = header
+            for command in commands:
+                row = CommandRow(command, self)
+                row.setVisible(group not in folded)
+                self.command_rows.addWidget(row)
+                self.rows[command["name"]] = row
+                members.append(row)
+                names.append(command["name"])
         self.command_rows.addStretch(1)
         self.no_commands.setVisible(not self.data["commands"])
-        names = [c["name"] for c in self.data["commands"]]
         if keep is None or (keep and keep not in names):
             keep = names[0] if names else ""
         self.pick(keep)
 
+    def _fold(self, what: str, group: str, shut: bool, members: list) -> None:
+        for row in members:
+            row.setVisible(not shut)
+        folded = _folded(what)
+        _keep_folded(what, folded | {group} if shut else folded - {group})
+
+    def _add_presets(self) -> None:
+        have = {w for c in self.data["commands"] for w in (c["name"], *c["aliases"])}
+        pop = PresetsDialog(self, have)
+        if not pop.exec():
+            return
+        data, added = _bot().add_presets(self.data, pop.chosen())
+        if added and self._keep(data):
+            self.fill_commands(added[0])
+            self._say(tr("Added {count} commands.", count=len(added)) if len(added) > 1
+                      else tr("Added !{name}.", name=added[0]))
+
     def fill_timed(self) -> None:
         self._clear(self.timed_rows)
-        for item in self.data["timed"]["items"]:
-            self.timed_rows.addWidget(self._timed_row(item))
+        folded = _folded("timed")
+        self.timed_groups: dict[str, GroupHeader] = {}
+        self.timed_by_id: dict[str, QFrame] = {}
+        for group, items in _bot().grouped(self.data["timed"]["items"], key="text"):
+            members = []
+            header = GroupHeader(tr(group) if group else tr("My Messages"), len(items), group in folded,
+                                 lambda shut, g=group, m=members: self._fold("timed", g, shut, m))
+            self.timed_rows.addWidget(header)
+            self.timed_groups[group] = header
+            for item in items:
+                row = self._timed_row(item)
+                self.timed_by_id[item["id"]] = row
+                row.setVisible(group not in folded)
+                self.timed_rows.addWidget(row)
+                members.append(row)
         self.timed_rows.addStretch(1)
         self.no_timed.setVisible(not self.data["timed"]["items"])
 
@@ -1294,11 +1510,16 @@ class ChatBotWindow(CardDialog):
             shared = text.text().strip()
             own = entry.get("texts") or {}
             texts = {p: own.get(p) or shared for p in places if own.get(p) or shared}
-            pop = RepliesDialog(self, texts, places, timed=True)
+            groups = {i.get("group") or "" for i in self.data["timed"]["items"]}
+            pop = RepliesDialog(self, texts, places, timed=True, group=entry.get("group") or "", groups=groups)
             if not pop.exec():
                 return
             shared, own = split_texts(pop.texts(), places)
             entry["texts"] = own
+            if pop.group_name() != (entry.get("group") or ""):
+                entry["group"] = pop.group_name()
+                self._keep_later.start()
+                QTimer.singleShot(0, self, self.fill_timed)  # it moves to its group
             text.setText(shared)
             text.setCursorPosition(0)
             entry["text"] = ""  # so changed() keeps it
@@ -1375,6 +1596,11 @@ class ChatBotWindow(CardDialog):
             self.name.setText(command["name"])
             self.aliases.setText(", ".join(command["aliases"]))
             self.shared, self.own = command["reply"], dict(command.get("replies") or {})
+            self.group.clear()
+            self.group.addItems(sorted({c.get("group") or "" for c in self.data["commands"] if c.get("group")}
+                                       | {"Fun", "Chat Basics", "Mod Tools"}, key=str.lower))
+            self.group.setEditText(command.get("group") or "")
+            self.action.setCurrentIndex(max(0, self.action.findData(command.get("action") or "")))
             self.who.setCurrentIndex(max(0, self.who.findData(command["who"])))
             self.where.setCurrentIndex(max(0, self.where.findData(command["location"])))
             self.send_as.setCurrentIndex(max(0, self.send_as.findData(command["send_as"])))
@@ -1397,31 +1623,21 @@ class ChatBotWindow(CardDialog):
                 "who": self.who.currentData(), "location": self.where.currentData(),
                 "send_as": self.send_as.currentData(), "cooldown_s": self.wait_all.value(),
                 "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
-                "enabled": old.get("enabled", True), "count": old.get("count", 0)}
+                "enabled": old.get("enabled", True), "count": old.get("count", 0),
+                "group": self.group.currentText().strip(), "action": self.action.currentData() or ""}
 
     def _reply_changed(self) -> None:
         if not hasattr(self, "places"):
             return
-        self._clear(self.summary_row)
-        places = self.places.places() or ["twitch"]
-        if not self.shared:
-            empty = QLabel(tr("No reply yet"))
-            empty.setStyleSheet(QUIET)
-            self.summary_row.addWidget(empty)
-        else:
-            for place, note, over in summary_text(self.shared, self.own, places):
-                logo = QLabel()
-                logo.setPixmap(platform_logos.tile(place, 18))
-                logo.setStyleSheet("background: transparent;")
-                logo.setToolTip(tr(dict(PLACES)[place]))
-                self.summary_row.addWidget(logo)
-                count = QLabel(note.split(" · ")[0])
-                count.setStyleSheet(QUIET.replace(theme.LABEL, theme.WARN) if over else QUIET)
-                if over:
-                    count.setToolTip(tr("Goes out as {note}", note=note.split(" · ", 1)[-1]))
-                self.summary_row.addWidget(count)
-        self.summary_row.addStretch(1)
-        self.reply_summary.setToolTip(self.shared)
+        places = self.places.places()
+        notes = {p: (n, over) for p, n, over in summary_text(self.shared, self.own, places)} if self.shared else {}
+        for place, count in self.place_counts.items():
+            note, over = notes.get(place, ("", False))
+            count.setText(note.split(" · ")[0])
+            count.setStyleSheet(QUIET.replace(theme.LABEL, theme.WARN) if over else QUIET)
+            count.setToolTip(tr("Goes out as {note}", note=note.split(" · ", 1)[-1]) if " · " in note else "")
+        self.write_button.setToolTip(self.shared or tr("Each place's own message, under its own limit, with "
+                                                       "fill-ins and what viewers will see"))
         self.write_button.setText(tt("Edit Replies") if self.shared else tt("Write Replies"))
 
     def _write_replies(self) -> None:
@@ -1465,10 +1681,12 @@ class ChatBotWindow(CardDialog):
         key = f"t{len(items) + 1}"
         while any(i["id"] == key for i in items):
             key += "x"
-        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": "bot"}
+        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": "bot", "group": ""}
         items.append(item)
-        row = self._timed_row(item)
-        self.timed_rows.insertWidget(self.timed_rows.count() - 1, row)
+        self.fill_timed()  # a new one starts in My Messages, at the top of it (no words yet)
+        row = self.timed_by_id[key]
+        if not row.isVisible() and "" in self.timed_groups and self.timed_groups[""].folded:
+            self.timed_groups[""].click()  # its group was folded shut: open it to type in
         self.no_timed.hide()
         row.text_box.setFocus()
 

@@ -73,7 +73,7 @@ def test_the_list_switch_turns_a_command_off(window):
 
 def test_timed_messages_and_points_are_kept_as_you_change_them(window):
     window._add_timed()
-    row = window.timed_rows.itemAt(0).widget()
+    row = window.timed_rows.itemAt(1).widget()  # under its group's heading
     row.text_box.setText("Stay hydrated!")
     row.text_box.editingFinished.emit()
     window.every.setValue(20)
@@ -242,4 +242,49 @@ def test_the_replies_pop_up_has_a_box_per_place_with_its_limit():
     assert shared == "Hi {target}" and own == {"youtube": ("word " * 60).strip()}
     pop.copy_from("twitch")
     assert split_texts(pop.texts(), ["twitch", "youtube"]) == ("Hi {target}", {})
+    pop.deleteLater()
+
+
+def test_commands_sit_in_groups_that_fold_and_ready_made_ones_join_them(window, monkeypatch):
+    """(user 2026-12-13) "ability to organize by type and ability to minimize and maximize type along with organizing
+    them in alphabetical order" and "add preset commands like 8ball, hug, love"."""
+    from sprigcast.app import chat_bot_window as m
+
+    data, added = chat_bot.add_presets(chat_bot.load(), ["hug", "8ball", "lurk", "so"])
+    assert added == ["hug", "8ball", "so"]  # !lurk is yours already
+    assert window._keep(data)
+    window.fill_commands()
+    groups = [g for g, _ in chat_bot.grouped(window.data["commands"])]
+    assert groups == ["", "Fun", "Mod Tools"]  # yours first, then A-Z
+    order = [window.command_rows.itemAt(i).widget() for i in range(window.command_rows.count() - 1)]
+    assert [getattr(w, "command", {}).get("name") for w in order if isinstance(w, m.CommandRow)] \
+        == ["lurk", "8ball", "hug", "so"]
+    fun = window.command_groups["Fun"]
+    fun.click()
+    assert window.rows["hug"].isHidden() and "Fun" in m._folded("commands")
+    window.fill_commands()
+    assert window.rows["hug"].isHidden()  # remembered
+    window.command_groups["Fun"].click()
+    assert not window.rows["hug"].isHidden()
+    so = next(c for c in window.data["commands"] if c["name"] == "so")
+    assert so["action"] == "shoutout" and so["who"] == "moderators"
+    window.pick("so")
+    assert window.group.currentText() == "Mod Tools" and window.action.currentData() == "shoutout"
+    window.group.setEditText("Shout-Outs")
+    window._apply_command()
+    assert next(c for c in chat_bot.load()["commands"] if c["name"] == "so")["group"] == "Shout-Outs"
+
+
+def test_the_ready_made_pop_up_marks_what_you_have():
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.chat_bot_window import PresetsDialog
+
+    QApplication.instance() or QApplication([])
+    pop = PresetsDialog(None, {"lurk"})
+    assert not pop.ticks["lurk"].isEnabled() and pop.chosen() == []
+    assert not pop.add_button.isEnabled()
+    pop.ticks["hug"].setChecked(True)
+    pop.ticks["love"].setChecked(True)
+    assert pop.chosen() == ["hug", "love"] and pop.add_button.text() == "Add 2"
     pop.deleteLater()

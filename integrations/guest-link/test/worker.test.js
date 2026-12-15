@@ -324,3 +324,174 @@ test("co-stream pages: screen share offered on computers only, capped at 720p30;
   assert.ok(HOST_PAGE.includes('parts === "2"') && HOST_PAGE.includes('id="screen"'));
   assert.ok(!/turn:/i.test(GUEST_PAGE + HOST_PAGE));
 });
+
+// Asked to join and turning off when idle (user 2026-12-14) ------------------------------------------------
+
+const { IDLE_MS, GONE_MS, IDLE_WHY, REFUSED_WHY } = shared();
+
+async function makeAsking(env) {
+  const reply = await worker.fetch(new Request(`${BASE}/v1/rooms?ask=1`, { method: "POST" }), env);
+  assert.equal(reply.status, 200);
+  const made = await reply.json();
+  assert.equal(made.ask, true);
+  assert.equal(made.idle_s, IDLE_MS / 1000);
+  return made;
+}
+
+function hostCall(env, room, key, path, method = "POST") {
+  return worker.fetch(new Request(`${BASE}/v1/rooms/${room}${path ? `/${path}` : ""}`,
+    { method, headers: { "x-host-key": key } }), env);
+}
+
+async function hostOn(env, room, key) {
+  const host = await join(env, room, "host");
+  await say(host.object, host.server, { type: "key", key });
+  return host;
+}
+
+test("asking room: a guest only knocks; the streamer sees who and lets them in, then the call starts", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeAsking(env);
+  const host = await hostOn(env, room, key);
+  const guest = await join(env, room, "guest");
+  assert.deepEqual(guest.server.sent[0], { type: "hello", stun: STUN, ask: true });
+  assert.ok(!host.server.sent.some((m) => m.type === "ready")); // no call before the streamer says so
+  await say(host.object, guest.server, { type: "name", name: "Moss" });
+  assert.equal(guest.server.last().type, "asking");
+  await say(host.object, guest.server, { type: "offer", sdp: {} }); // a knocking guest can't call yet
+  assert.ok(!host.server.sent.some((m) => m.type === "offer"));
+  let state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.state, "asking");
+  assert.equal(state.guest, "Moss");
+  assert.equal(state.asking, true);
+  assert.equal(state.idle_ends_in_s, 0); // someone is here: no idle clock
+
+  assert.equal((await hostCall(env, room, "x".repeat(32), "admit")).status, 403);
+  assert.equal((await hostCall(env, room, key, "admit")).status, 200);
+  const admitted = guest.server.sent.find((m) => m.type === "admitted");
+  assert.ok(admitted && admitted.pass.length >= 20);
+  assert.equal(guest.server.last().type, "ready");
+  assert.equal(host.server.last().type, "ready");
+  await say(host.object, guest.server, { type: "offer", sdp: { type: "offer", sdp: "v=0" } });
+  assert.equal(host.server.last().type, "offer");
+  state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.asking, false);
+  assert.equal((await hostCall(env, room, key, "admit")).status, 409); // nobody left asking
+});
+
+test("asking room: the guest let in comes back with the pass; someone else knocks again", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeAsking(env);
+  const host = await hostOn(env, room, key);
+  const first = await join(env, room, "guest");
+  await hostCall(env, room, key, "admit");
+  const { pass } = first.server.sent.find((m) => m.type === "admitted");
+  first.server.close(1001, "reload");
+  await host.object.webSocketClose(first.server);
+
+  const back = await join(env, room, "guest");
+  await say(host.object, back.server, { type: "name", name: "Moss", pass });
+  assert.equal(back.server.sent.find((m) => m.type === "admitted").pass, pass);
+  assert.equal(back.server.last().type, "ready");
+  back.server.close(1001, "gone");
+  await host.object.webSocketClose(back.server);
+
+  const other = await join(env, room, "guest");
+  await say(host.object, other.server, { type: "name", name: "Stranger", pass: "x".repeat(pass.length) });
+  assert.equal(other.server.last().type, "asking");
+});
+
+test("asking room: turning a guest away tells them and keeps the link for someone else", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeAsking(env);
+  const host = await hostOn(env, room, key);
+  const guest = await join(env, room, "guest");
+  await say(host.object, guest.server, { type: "name", name: "Stranger" });
+  const reply = await (await hostCall(env, room, key, "refuse")).json();
+  assert.equal(reply.refused, 1);
+  assert.deepEqual(guest.server.last(), { type: "error", why: REFUSED_WHY });
+  assert.equal(guest.server.closed.code, 4403);
+  await host.object.webSocketClose(guest.server);
+  assert.ok(!host.server.sent.some((m) => m.type === "left")); // there was no call to leave
+  const state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.state, "waiting");
+  assert.equal(state.guest, "");
+  assert.ok(state.idle_ends_in_s > 0); // nobody on it again: the idle clock runs
+  assert.equal((await join(env, room, "guest")).object.ctx.getWebSockets("guest").length, 1);
+});
+
+test("asking room turns off after IDLE_MS with nobody on it, and tells SprigCast and a late guest why", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeAsking(env);
+  const object = env.rooms.get(room);
+  const made = object.ctx.store.get("made");
+  assert.equal(object.ctx.alarmAt, made + IDLE_MS);
+  const host = await hostOn(env, room, key);
+  const realNow = Date.now;
+  try {
+    Date.now = () => made + IDLE_MS + 1;
+    await object.alarm();
+    assert.equal(host.server.last().type, "ended");
+    assert.equal(host.server.last().why, IDLE_WHY);
+    assert.equal(object.ctx.store.get("key"), undefined);
+    assert.equal(object.ctx.alarmAt, made + IDLE_MS + 1 + GONE_MS);
+    const gone = await hostCall(env, room, key, "", "GET");
+    assert.equal(gone.status, 404);
+    assert.deepEqual(await gone.json(), { error: "ended", why: "idle" });
+    const late = await join(env, room, "guest");
+    assert.equal(late.reply.webSocket.closed, null);
+    assert.equal(object.ctx.getWebSockets("guest").length, 0);
+    await object.alarm(); // the note on why is forgotten after GONE_MS
+    assert.equal(object.ctx.store.size, 0);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("asking room never turns off with a guest on it; the clock starts again when they leave", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeAsking(env);
+  const object = env.rooms.get(room);
+  const made = object.ctx.store.get("made");
+  const host = await hostOn(env, room, key);
+  const guest = await join(env, room, "guest");
+  await hostCall(env, room, key, "admit");
+  assert.equal(object.ctx.store.get("idle_at"), 0);
+  assert.equal(object.ctx.alarmAt, made + ROOM_LIFE_MS); // only the 12-hour end is left
+  const realNow = Date.now;
+  try {
+    Date.now = () => made + IDLE_MS * 5;
+    await object.alarm(); // (an alarm that was already on its way)
+    assert.equal(object.ctx.store.get("key"), key);
+    assert.ok(!host.server.sent.some((m) => m.type === "ended"));
+    guest.server.close(1001, "gone");
+    await object.webSocketClose(guest.server);
+    assert.equal(object.ctx.store.get("idle_at"), made + IDLE_MS * 6);
+    assert.equal(object.ctx.alarmAt, made + IDLE_MS * 6);
+    Date.now = () => made + IDLE_MS * 6 + 1;
+    await object.alarm();
+    assert.equal(object.ctx.store.get("gone"), "idle");
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("older rooms (no ask) let the guest straight in and don't turn off when idle", async () => {
+  const env = fakeEnv();
+  const { room, key } = await makeRoom(env);
+  const object = env.rooms.get(room);
+  assert.equal(object.ctx.store.get("ask"), false);
+  const host = await hostOn(env, room, key);
+  const guest = await join(env, room, "guest");
+  assert.equal(guest.server.last().type, "ready");
+  assert.equal(host.server.last().type, "ready");
+  const state = await (await hostCall(env, room, key, "", "GET")).json();
+  assert.equal(state.idle_ends_in_s, undefined);
+  assert.equal((await hostCall(env, room, key, "nonsense")).status, 404);
+});
+
+test("guest page: asks to be let in, keeps the pass for this link, and can ask again when turned away", () => {
+  assert.ok(GUEST_PAGE.includes("Asking the streamer to let you in"));
+  assert.ok(GUEST_PAGE.includes("sessionStorage") && GUEST_PAGE.includes("pass: pass()"));
+  assert.ok(GUEST_PAGE.includes(JSON.stringify(REFUSED_WHY)) && GUEST_PAGE.includes('again("Ask again")'));
+});

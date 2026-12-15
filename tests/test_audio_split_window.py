@@ -197,3 +197,28 @@ def test_each_channel_has_a_switch_that_turns_it_off_and_on():
         assert not col.source("m").settings.get("muted")
     finally:
         window.deleteLater()
+
+
+def test_browser_channel_moves_guest_and_web_page_sound_too():
+    """(user 2026-12-14) a guest link's leaf and other web pages are in Browser: its stream slider moves them."""
+    col = _garden()
+    col.sources += [
+        SourceConfig(id="guest", kind="browser", name="Guest",
+                     settings={"url": "x", "guest": "abc", "audio_to_mixer": True, "group": "Browser",
+                               "volume_db": -6.0}),
+        SourceConfig(id="alerts", kind="browser", name="Alerts", settings={"url": "y", "volume_db": -10.0}),
+        SourceConfig(id="desk", kind="browser", name="Desk page", settings={"url": "z", "audio_to_mixer": False}),
+    ]
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.audio_split_window import AudioSplitWindow
+
+    window = AudioSplitWindow(col, None, changed=lambda: None, names=["Browser", "Game", "Music", "Voice"])
+    try:
+        assert [s.id for s in window._members("Browser")] == ["guest", "alerts"]  # "desk" plays on the desktop
+        window.strips["Browser"].stream.setValue(-3)  # the first sound's -6 to -3: each goes up 3
+        assert col.source("guest").settings["volume_db"] == -3.0
+        assert col.source("alerts").settings["volume_db"] == -7.0
+        window.set_mode("Browser", "both")
+        assert col.source("guest").settings["monitor"] is True
+    finally:
+        window.deleteLater()

@@ -1,7 +1,10 @@
 "use strict";
-// The SprigCast extension: Critter Dex, Walker and Leaderboards tabs, in the panel and behind the video button.
-// Data comes from SprigCast through the SprigCast extension helper (worker/worker.js): once when it opens, then as
-// Twitch's extension messages while the streamer is live. A tab shows only while its plugin is on in SprigCast.
+// The SprigCast extension: Critter Dex, Walker, Commands and Leaderboards tabs, in the panel and behind the video
+// button. Data comes from SprigCast through the SprigCast extension helper (worker/worker.js): once when it opens,
+// then as Twitch's extension messages while the streamer is live. A tab shows only while its plugin is on in
+// SprigCast (Commands: while the streamer's Chat Bot has commands viewers can use; the Chat Bot's points board:
+// while its points are on). The viewer's own place on the points board and the commands come with the first load,
+// and again when the viewer opens them a minute or more later.
 
 const EBS = "https://extension.slothbloom.com";
 const RARITIES = ["common", "uncommon", "rare", "guardian"];
@@ -10,10 +13,12 @@ const BOARDS = [
   ["fan_crown", "Fan Crown", "points"],
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
+  ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
 ];
+const STALE_MS = 60 * 1000;  // the viewer's own points and the commands are asked for again after this, when opened
 
 const state = { token: "", linked: false, snapshot: {}, journal: null, walker: null, village: [], tab: "", board: "",
-                note: "" };
+                note: "", commands: [], points: null, loadedAt: 0 };
 
 const $ = (id) => document.getElementById(id);
 
@@ -52,6 +57,7 @@ function tabsOn() {
   if (on.has("break_guard") && state.snapshot.stream) tabs.push(["stream", "Stream"]);
   if (on.has("punishments") && state.snapshot.punish) tabs.push(["punish", "Punish"]);
   if (on.has("chat_walkers")) tabs.push(["walker", "Walker"]);
+  if (state.commands.length) tabs.push(["commands", "Commands"]);
   if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
   if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
   return tabs;
@@ -72,10 +78,29 @@ async function load() {
     state.snapshot = body.snapshot || {};
     state.journal = body.journal || null;
     state.walker = body.walker || null;
+    state.commands = Array.isArray(body.commands) ? body.commands : [];
+    state.points = body.points || null;
+    state.loadedAt = Date.now();
     state.note = "";
   } catch (error) {
     state.note = error.message;
   }
+  draw();
+}
+
+// The viewer's own points and the commands change while they watch: asked for again when opened, at most once a
+// minute (the boards themselves come with every update)
+function freshen() {
+  if (state.token && Date.now() - state.loadedAt >= STALE_MS) {
+    state.loadedAt = Date.now();
+    load();
+  }
+}
+
+function openTab(tab, board) {
+  state.tab = tab;
+  if (board) state.board = board;
+  if (tab === "commands" || (tab === "boards" && state.board === "chat_points")) freshen();
   draw();
 }
 
@@ -160,28 +185,75 @@ function walkerHero() {
     : el("b", {}, "Chat while the stream is live and you'll walk in."));
 }
 
-function drawBoards(view) {
+// The boards shown, as [id, title, unit]: the Chat Bot's is called what the streamer calls their points ("Leaves")
+function boardsOn() {
   const on = new Set(state.snapshot.on || []);
   const boards = state.snapshot.boards || {};
-  const shown = BOARDS.filter(([id]) => on.has(id));
+  return BOARDS.filter(([id]) => on.has(id)).map(([id, title, unit]) => {
+    const named = id === "chat_points" && (boards[id] || {}).unit;
+    return named ? [id, named, named.toLowerCase()] : [id, title, unit];
+  });
+}
+
+function pointsUnit() {
+  return ((state.snapshot.boards || {}).chat_points || {}).unit || "points";
+}
+
+function drawBoards(view) {
+  const boards = state.snapshot.boards || {};
+  const shown = boardsOn();
   if (!shown.some(([id]) => id === state.board)) state.board = shown.length ? shown[0][0] : "";
   view.append(el("nav", { class: "subtabs", role: "tablist" }, shown.map(([id, title]) => el("button", {
     type: "button", role: "tab", "aria-selected": id === state.board ? "true" : "false",
-    onclick: () => { state.board = id; draw(); },
+    onclick: () => openTab("boards", id),
   }, title))));
   const [, title, unit] = shown.find(([id]) => id === state.board) || [];
   if (!title) return;
   const board = boards[state.board] || {};
   const rows = board.rows || [];
-  view.append(section(title, boardList(rows, unit, 10),
+  const mine = state.board === "chat_points" && state.linked && state.points ? state.points.rank : 0;
+  view.append(section(title, boardList(rows, unit, state.board === "chat_points" ? rows.length : 10, mine),
     board.resets ? el("p", { class: "quiet small" }, `Starts again ${board.resets}`) : ""));
+  if (state.board === "chat_points") view.append(myPoints(rows, title, unit));
 }
 
-function boardList(rows, unit, most) {
+// The viewer's own place on the Chat Bot's board: their row even when it's past the top shown, and what they have
+// to spend; or how to see it
+function myPoints(rows, title, unit) {
+  if (!state.linked) return shareButton("Share your Twitch ID to see where you rank.");
+  const mine = state.points;
+  if (!mine || (!mine.rank && !mine.points)) {
+    return el("p", { class: "quiet" }, `Chat while the stream is live to earn ${title}.`);
+  }
+  const left = Number(mine.points).toLocaleString();
+  const spend = el("p", { class: "quiet small" }, `You have ${left} ${title} to spend.`);
+  if (!mine.rank) return section("You", el("p", { class: "quiet" }, `No ${unit} earned this month yet.`), spend);
+  const row = el("ol", { class: "board" }, el("li", { class: "me" }, el("i", { class: "rank" }, `${mine.rank}`),
+    el("span", {}, "You"), el("b", {}, `${Number(mine.score).toLocaleString()}`, el("small", {}, ` ${unit}`))));
+  return section("You", mine.rank > rows.length ? row : el("p", { class: "quiet" }, `You're #${mine.rank} this month.`),
+    spend);
+}
+
+function boardList(rows, unit, most, mine = 0) {
   if (!rows.length) return el("p", { class: "quiet" }, "Nobody yet this month.");
-  return el("ol", { class: "board" }, rows.slice(0, most).map(([name, value], i) => el("li", { class: i < 3 ? `top${i + 1}` : "" },
+  return el("ol", { class: "board" }, rows.slice(0, most).map(([name, value], i) => el("li", {
+    class: `${i < 3 ? `top${i + 1}` : ""}${i + 1 === mine ? " me" : ""}` },
     el("i", { class: "rank" }, `${i + 1}`), el("span", {}, name),
     el("b", {}, `${Number(value).toLocaleString()}`, el("small", {}, ` ${unit}`)))));
+}
+
+const WHO = { subscribers: "Subscribers only", vips: "VIPs only" };
+
+// The Chat Bot commands viewers can use, each with what it says (short) and who may use it or what it costs
+function drawCommands(view) {
+  const unit = pointsUnit();
+  view.append(section(`Chat Commands · ${state.commands.length}`,
+    el("ul", { class: "menu" }, state.commands.map(([name, text, who, cost]) => {
+      const tag = [WHO[who] || "", cost ? `${Number(cost).toLocaleString()} ${unit}` : ""].filter(Boolean).join(" · ");
+      return el("li", {}, el("span", { class: "two" }, `!${name}`, el("small", { class: "quiet" }, text)),
+                tag ? el("small", { class: "quiet tag" }, tag) : "");
+    })),
+    el("p", { class: "quiet small" }, "Type one in chat.")));
 }
 
 // "4:05" or "1:02:03": seconds until a Unix time (seconds), never below 0
@@ -252,7 +324,7 @@ function drawStream(view) {
 
 // Home: a snippet from each tab; tapping one opens that tab
 function snippet(tab, title, ...children) {
-  return el("button", { type: "button", class: "section snippet", onclick: () => { state.tab = tab; draw(); } },
+  return el("button", { type: "button", class: "section snippet", onclick: () => openTab(tab) },
     el("h2", {}, title, el("span", { class: "more" }, "›")), ...children);
 }
 
@@ -288,19 +360,28 @@ function drawHome(view, tabs) {
       el("small", {}, ` of ${state.village.length} caught`)),
       el("div", { class: "bar" }, el("i", { style: `width:${Math.round(100 * caught / Math.max(1, state.village.length))}%` }))));
   }
+  if (has_.has("commands")) {
+    view.append(snippet("commands", "Chat Commands",
+      el("span", { class: "quiet" }, state.commands.slice(0, 6).map(([name]) => `!${name}`).join(" · "))));
+  }
   if (has_.has("boards")) {
-    const on = new Set(state.snapshot.on || []);
     const boards = state.snapshot.boards || {};
-    for (const [id, title, unit] of BOARDS) {
+    for (const [id, title, unit] of boardsOn()) {
       const rows = (boards[id] || {}).rows || [];
-      if (!on.has(id) || !rows.length) continue;
-      view.append(el("button", { type: "button", class: "section snippet",
-                                 onclick: () => { state.tab = "boards"; state.board = id; draw(); } },
-        el("h2", {}, title, el("span", { class: "more" }, "›")), boardList(rows, unit, 3)));
+      const mine = id === "chat_points" && state.linked && state.points ? state.points : null;
+      if (!rows.length && !(mine && mine.points)) continue;
+      view.append(el("button", { type: "button", class: "section snippet", onclick: () => openTab("boards", id) },
+        el("h2", {}, title, el("span", { class: "more" }, "›")), boardList(rows, unit, 3, mine ? mine.rank : 0),
+        mine ? el("span", { class: "quiet" }, mine.rank ? `You're #${mine.rank} this month` : "You're not on it yet")
+          : ""));
     }
   }
+  const ranks = boardsOn().some(([id]) => id === "chat_points");
   if (!state.linked && (has_.has("dex") || has_.has("walker"))) {
-    view.append(shareButton("Share your Twitch ID to see your Dex and pick your walker."));
+    view.append(shareButton(ranks ? "Share your Twitch ID to see your Dex, pick your walker and see where you rank."
+      : "Share your Twitch ID to see your Dex and pick your walker."));
+  } else if (!state.linked && ranks) {
+    view.append(shareButton("Share your Twitch ID to see where you rank."));
   }
 }
 
@@ -310,7 +391,7 @@ function draw() {
   const nav = $("tabs");
   nav.replaceChildren(...tabs.map(([id, label]) => el("button", {
     type: "button", role: "tab", "aria-selected": id === state.tab ? "true" : "false",
-    onclick: () => { state.tab = id; draw(); },
+    onclick: () => openTab(id),
   }, label)));
   const view = $("view");
   view.replaceChildren();
@@ -322,6 +403,7 @@ function draw() {
   else if (state.tab === "walker") drawWalker(view);
   else if (state.tab === "punish") drawPunish(view);
   else if (state.tab === "stream") drawStream(view);
+  else if (state.tab === "commands") drawCommands(view);
   else drawBoards(view);
 }
 

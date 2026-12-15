@@ -9,18 +9,28 @@
 //   POST /v1/snapshot        body: what every viewer sees (leaderboards, plugins on), at most 4 KB. Kept, and sent to
 //                            the channel's viewers through Twitch's extension messages (at most once a second).
 //   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g"}}}: Field Journals that changed
+//   POST /v1/commands        body {"commands": [["name", "what it says", "" | "subscribers" | "vips", cost]]}: the
+//                            Chat Bot commands viewers can use, at most 4 KB (all of them each time they change)
+//   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
+//                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB
 //   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}]
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
-//   GET  /v1/state           the snapshot, plus the viewer's own journal and walker when they shared their id
+//   GET  /v1/state           the snapshot and the commands, plus the viewer's own journal, walker and Chat Bot
+//                            points ({"rank", "score", "points"}) when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
 //
 // Kept per channel (one Durable Object each): the snapshot, viewers' Twitch ids + names + caught critters, waiting
-// picks, the SprigCast key. A channel that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
+// picks, the Chat Bot's commands, viewers' Twitch ids + their points (numbers only), the SprigCast key. A channel
+// that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
 export const MAX_SNAPSHOT = 4096;
 export const MAX_KEEPERS = 5000;
 export const MAX_PICKS = 200;
+export const MAX_COMMANDS = 4096;
+export const MAX_COMMAND_ROWS = 40;
+export const MAX_POINTS = 64 * 1024;
+export const MAX_RANKED = 5000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -145,13 +155,43 @@ export class ChannelData {
     await this.storage.put("keepers", all);
   }
 
+  async setCommands(rows) {
+    const kept = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (!Array.isArray(row) || !/^[a-z0-9_-]{1,25}$/.test(String(row[0] || ""))) continue;
+      const who = row[2] || "";
+      if (!["", "subscribers", "vips"].includes(who)) continue;  // moderators' commands are never listed
+      const cost = Number.isInteger(row[3]) && row[3] > 0 ? Math.min(row[3], 1e9) : 0;
+      kept.push([String(row[0]), String(row[1] || "").slice(0, 100), who, cost]);
+      if (kept.length >= MAX_COMMAND_ROWS) break;
+    }
+    await this.storage.put("commands", kept);
+  }
+
+  async mergePoints(viewers) {
+    const all = (await this.storage.get("points")) || {};
+    const whole = (n) => Number.isInteger(n) && n >= 0 && n <= 1e12;
+    for (const [id, row] of Object.entries(viewers || {})) {
+      if (!/^\d{1,20}$/.test(id) || !Array.isArray(row) || row.length !== 3 || !row.every(whole)) continue;
+      if (row.every((n) => n === 0)) delete all[id];
+      else all[id] = row;
+    }
+    const ids = Object.keys(all);
+    for (const id of ids.slice(0, Math.max(0, ids.length - MAX_RANKED))) delete all[id];
+    await this.storage.put("points", all);
+  }
+
   async state(userId) {
     const out = { snapshot: JSON.parse((await this.storage.get("snapshot")) || "{}") };
+    const commands = (await this.storage.get("commands")) || [];
+    if (commands.length) out.commands = commands;
     if (userId) {
       const keepers = (await this.storage.get("keepers")) || {};
       const walkers = (await this.storage.get("walkers")) || {};
+      const points = ((await this.storage.get("points")) || {})[userId];
       out.journal = keepers[userId] || { v: "", g: "" };
       out.walker = walkers[userId] || null;
+      out.points = points ? { rank: points[0], score: points[1], points: points[2] } : null;
     }
     return out;
   }
@@ -226,6 +266,14 @@ export class Channel {
     }
     if (op === "journals") {
       await this.data.mergeJournals(body.keepers);
+      return reply({ ok: true });
+    }
+    if (op === "commands") {
+      await this.data.setCommands(body.commands);
+      return reply({ ok: true });
+    }
+    if (op === "points") {
+      await this.data.mergePoints(body.viewers);
       return reply({ ok: true });
     }
     if (op === "picks") return reply({ picks: await this.data.takePicks() });
@@ -308,7 +356,8 @@ export default {
       return reply({ channel, key });
     }
 
-    if (path === "/v1/snapshot" || path === "/v1/journals" || path === "/v1/picks") {
+    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points"];
+    if (fromApp.includes(path)) {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
       if (path === "/v1/picks") return ask(who.stub, "picks");
@@ -317,13 +366,17 @@ export default {
         if (text.length > MAX_SNAPSHOT) return reply({ error: "snapshot too big" }, 413);
         return ask(who.stub, "snapshot", { channel: who.channel, text });
       }
-      let keepers = {};
+      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS }[path];
+      if (most && text.length > most) return reply({ error: "too big" }, 413);
+      let body = {};
       try {
-        keepers = JSON.parse(text).keepers || {};
+        body = JSON.parse(text) || {};
       } catch {
         return reply({ error: "not JSON" }, 400);
       }
-      return ask(who.stub, "journals", { keepers });
+      if (path === "/v1/commands") return ask(who.stub, "commands", { commands: body.commands || [] });
+      if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {} });
+      return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 
     if (path === "/v1/state" || path === "/v1/pick") {

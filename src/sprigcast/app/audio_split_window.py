@@ -434,7 +434,11 @@ class AudioSplitWindow(CardDialog):
         self.note.setVisible(cards)
 
     def _members(self, name: str) -> list:
-        return [s for s in self.collection.sources if s.kind in split.SOUND_KINDS and split.channel_of(s) == name]
+        """Every sound in the channel: apps and devices, and web pages too (a guest link's leaf, alerts in Browser:
+        user 2026-12-14 "control of the audio for guest leaves... and any other web page leaves"), so the stream
+        slider moves them with the rest, as Stream/Me/Both and the headphone volume already did."""
+        return [s for s in self.collection.sources if split.has_sound(self.collection, s)
+                and split.channel_of(s) == name]
 
     def instruments(self, name: str) -> list:
         """The channel's mics and instruments: the sounds Low Delay can play straight from their capture."""

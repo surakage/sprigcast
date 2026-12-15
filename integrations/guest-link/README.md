@@ -17,6 +17,18 @@ find each other.
    window, so nothing but the guest's picture is ever on stream. `DELETE /v1/rooms/<room>` ends the link;
    SprigCast removes the leaf at the same time. A link ends by itself after 12 hours.
 
+**Asked to join** (SprigCast Beta 0.6 on, rooms made with `POST /v1/rooms?ask=1`): a guest who opens the link only
+knocks. SprigCast's Guest Link card (Tools → Guest Link) shows "<name> wants to join" with **Let In** and
+**Turn Away** (`POST /v1/rooms/<room>/admit` or `/refuse`, header `x-host-key`). Until then nothing of the call
+is passed on. The guest let in gets a pass for that link (kept in the tab), so a reload or a dropped connection
+comes straight back in; anyone else still knocks. Rooms made without `ask=1` (older SprigCast) let the guest in
+at once, as before.
+
+**Turns off when idle**: an asking room with nobody on it for 60 seconds (`IDLE_MS`, from when it's made or since
+the guest left) ends itself, so a link the streamer forgot doesn't stay open. A guest on the link (or knocking)
+keeps it on. For ten minutes after, `GET /v1/rooms/<room>` answers `404 {"error": "ended", "why": "idle"}` and
+the guest page says the link turned off because nobody joined.
+
 **No TURN relay, on purpose** (it costs money): on a network that blocks direct calls (some work, school and
 phone networks) the call can't connect. After 20 seconds, or as soon as the browser gives up, the guest sees
 "Couldn't connect: this network blocks direct calls." with tips (another network, VPN off, phone hotspot), and
