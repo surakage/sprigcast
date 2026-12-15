@@ -292,6 +292,29 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `clips.set` | Keep clips ready (on) or stop (off), and set how long a clip is and which sound tracks it keeps (Settings → Recording → Clips). Clips that are ready start again with the new length or tracks. Answers what `clips.status` does. | `on` (optional: true or false), `seconds` (optional: 5 to 600), `tracks` (optional: any of 0, the Clips mix, and tracks 1-5, e.g. `[1, 3]`); at least one |
 | `clips.status` | Whether clips are ready, how long a clip is (`seconds`), which shapes and sound `tracks` it keeps (0 the Clips mix, 1-5 the tracks), `trackNames` for 0-5 as Settings names them, and the last clip's files. | none |
 
+### audio split
+
+Tools → Audio Split: four channels (Music, SFX, TTS, Voice), each holding the apps and devices you put in it. Every answer is what `audioSplit.get` says.
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `audioSplit.get` | Whether Audio Split is `on`, and each channel's `name`, `on`, `mode` (`stream`, `me` or `both`), `mixed` (its sounds differ), `streamDb`, `headphoneDb`, `apps`, `devices` (`{device, soundId}`) and `soundIds`. | none |
+| `audioSplit.set` | Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was. | `on` (optional): true or false |
+| `audioSplit.toggle` | Turn Audio Split off if it's on, on if it's off. | none |
+| `audioSplit.setChannel` | Change one channel: `on`, who hears it (`mode`), its stream volume (its sounds move together, each keeping its own level) and its headphone volume. Send only what changes; at least one. | `channel`: Music, SFX, TTS or Voice, `on` (optional): true or false, `mode` (optional): stream, me or both, `streamDb` (optional): -60 to 26, `headphoneDb` (optional): -60 to 0, on top of the stream volume |
+| `audioSplit.addApp` | Put an app in a channel (out of any other): its sound plays there and only there. | `channel`: Music, SFX, TTS or Voice, `app`: the app's name, e.g. Spotify.exe |
+| `audioSplit.removeApp` | Take an app out of every channel: desktop sound has it again. `not_found` when it isn't in one. | `app`: the app's name |
+
+### leaf record
+
+A leaf (camera, capture card, screen, window, game or phone) records a file of its own next to the recording, with the sounds sent to it, for editing. Every answer is what `leafRecord.list` says.
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `leafRecord.list` | The `leaves` with a file of their own (`{leafId, leaf, sounds: [{soundId, sound}]}`), how many can at once here (`most`: 3 with a graphics card's encoder, 1 on the CPU), and whether it's `recording` now. | none |
+| `leafRecord.set` | Turn a leaf's own file on or off (no on: toggle). `not_allowed` with reason `kind` for other leaves or `full` past `most`; `busy` with reason `recording` while recording. | `leaf`: name or id, `on` (optional): true or false |
+| `leafRecord.sendSound` | Put a sound in a recorded leaf's file, or take it out (no on: toggle). With none sent, a leaf's file has its own sound (a capture card's). `not_allowed` reason `not_recorded` when the leaf has no file; `busy` while recording. | `sound`: name or id, `leaf`: name or id, `on` (optional): true or false |
+
 ### edit
 
 | Action | What it does | Fields |
