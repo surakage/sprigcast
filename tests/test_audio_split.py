@@ -184,3 +184,19 @@ def test_apps_in_channels_are_left_out_of_desktop_sound():
     split.remove_app(col, "Spotify.exe")
     split.remove_app(col, "Discord.exe")
     assert split.sync_desktop(col) == ["desk"] and "split_apps" not in desk.settings
+
+
+def test_an_application_sound_of_a_type_plays_that_channel_as_audio_split_has_it():
+    """User 2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"."""
+    col = _col()
+    split.add_app(col, "Game", "Spotify.exe")  # Spotify moved to Game first
+    split.set_mode(col, "Game", "me")
+    music = split.add_type_sound(col, "music")
+    assert split.channel_of(music) == "Music" and "spotify" not in wanted_apps(music.settings)
+    assert "vlc" in wanted_apps(music.settings) and music.settings["apps_own"] is True
+    assert split.type_sound(col, "music") is music
+    voice = split.add_app(col, "Voice", "Discord.exe")
+    split.set_on(col, "Voice", False)
+    assert split.type_sound(col, "voice") is voice  # Audio Split's Voice channel is that type's sound already
+    plain = split.add_type_sound(_col(), "music")  # nothing split: its usual apps, as before
+    assert plain.settings["apps"] == [] and "apps_own" not in plain.settings

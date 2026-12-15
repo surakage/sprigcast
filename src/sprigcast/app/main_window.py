@@ -6337,20 +6337,16 @@ class MainWindow(QMainWindow):
 
     def _add_app_sound(self, key: str) -> None:
         """A type of sound (Games, Music, Voice chat...) on its own row, catching only its apps."""
-        from sprigcast.sources.app_audio import TYPES
+        from sprigcast.audio import split
 
-        same = next((c for c in self.collection.sources
-                     if c.kind == "app_audio" and c.settings.get("preset") == key), None)
+        same = split.type_sound(self.collection, key)  # Audio Split's channel for this type counts too
         if same is not None:
             self.statusBar().showMessage(tr("{name} is already in Sound. Change its apps there.", name=repr(same.name)), 6000)
             if self.mode == "build":
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
             return
-        kind = TYPES[key]
-        config = SourceConfig(id=self.collection.new_id(f"sound-{key}"), kind="app_audio", name=kind.name,
-                              settings={"preset": key, "apps": [], "volume_db": 0.0, "muted": False})
-        self.collection.sources.append(config)
+        config = split.add_type_sound(self.collection, key)
         self._changed()
         self._refresh_audio()
         self._refresh_scenes()

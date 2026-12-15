@@ -281,6 +281,41 @@ def add_app(collection: SceneCollection, channel: str, app: str) -> SourceConfig
     return sound
 
 
+def type_sound(collection: SceneCollection, key: str) -> SourceConfig | None:
+    """The Application sound already playing a Sound type (Games, Music, Voice chat...): one of that type, or the
+    one Audio Split made for its channel."""
+    channel = CHANNEL_OF_PRESET.get(key)
+    return next((s for s in collection.sources if s.kind == "app_audio" and not s.settings.get("device")
+                 and not s.settings.get("capture_of") and not s.settings.get("pids")
+                 and (s.settings.get("preset") == key or (channel is not None and channel_of(s) == channel))), None)
+
+
+def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
+    """Sound → + → an Application sound of a type: it plays that type's channel as Audio Split has it (user
+    2026-12-14: "adding one plays all sound in that type from what is set in audio splitter"). So its usual apps
+    but the ones Audio Split put in another channel (Spotify moved to Game stays in Game, not in both), at the
+    channel's Stream / Me / Both and on or off. Returns the new sound; call type_sound first."""
+    from sprigcast.sources.app_audio import TYPES
+
+    kind = TYPES[key]
+    channel = CHANNEL_OF_PRESET.get(key)
+    elsewhere: set[str] = set()
+    for source in collection.sources:
+        if source.kind == "app_audio" and not source.settings.get("device"):
+            elsewhere |= wanted_apps(source.settings)
+    usual = list(kind.apps)
+    keep = [a for a in usual if plain_app(a) not in elsewhere]
+    settings = {"preset": key, "apps": [], "volume_db": 0.0, "muted": False}
+    if channel is not None:
+        settings["group"] = channel
+    if len(keep) < len(usual):  # some of its usual apps are in other channels: the rest, as a list of its own
+        settings.update(apps=keep, apps_own=True, auto_game=bool(kind.auto_game))
+    sound = SourceConfig(id=collection.new_id(f"sound-{key}"), kind="app_audio", name=kind.name, settings=settings)
+    collection.sources.append(sound)
+    _join(collection, channel_of(sound), sound)
+    return sound
+
+
 def add_device(collection: SceneCollection, channel: str, device: str, output: bool = False) -> SourceConfig:
     """Put a device in a channel: a recording device (a mic, a capture card's sound input), or with output=True
     what plays on an output. A sound already taking that device moves; else a new one is made."""
@@ -430,6 +465,7 @@ def capture_channel(capture: SourceConfig) -> str | None:
     return "Game" if capture.kind == "camera" and is_capture_card(name) else None
 
 
-__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "auto_group", "capture_channel",
+__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "add_type_sound", "auto_group", "capture_channel",
            "channel_of", "channels", "has_sound", "is_on", "mode_of", "move_sound", "pick_list", "remove_app",
-           "send_home", "set_headphones", "set_mode", "set_on", "split_off", "suggested_channel", "sync_desktop"]
+           "send_home", "set_headphones", "set_mode", "set_on", "split_off", "suggested_channel", "sync_desktop",
+           "type_sound"]
