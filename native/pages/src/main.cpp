@@ -392,7 +392,7 @@ class Page : public CefClient,
 
   void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int w,
                int h) override {
-    if (type != PET_VIEW || closing_ || w <= 0 || h <= 0) return;
+    if (type != PET_VIEW || closing_ || !showing_ || w <= 0 || h <= 0) return;
     size_t pixels = static_cast<size_t>(w) * h;
     if (!block_ || pixels * 4 > block_->capacity()) {
       std::string name = "sprigcast-" + std::to_string(Pid()) + "-" + std::to_string(++g_blocks_made);
@@ -473,6 +473,7 @@ class Page : public CefClient,
       Close(remake_);
       return;
     }
+    showing_ = false;  // the blank page it starts on is never shown (it paints white, not see-through)
     observer_ = browser->GetHost()->AddDevToolsMessageObserver(this);
     Mute();
     if (paused_) browser->GetHost()->WasHidden(true);
@@ -508,6 +509,7 @@ class Page : public CefClient,
   // CefLoadHandler
   void OnLoadStart(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, TransitionType) override {
     if (!frame->IsMain()) return;
+    if (spec_.url.empty() || frame->GetURL().ToString() != "about:blank") showing_ = true;
     errors_ = 0;
     told_.clear();
     Emit("{\"kind\":\"note\",\"id\":" + Quote(id_) + ",\"text\":\"\"}");  // what it said before no longer holds
@@ -634,6 +636,7 @@ class Page : public CefClient,
   CefRefPtr<CefRegistration> observer_;
   FrameBlock* block_ = nullptr;
   bool block_failed_ = false;
+  bool showing_ = false;  // pictures are kept once the page's own address starts loading
   bool paused_ = false;
   std::atomic<bool> closing_{false};
   bool remake_ = false;

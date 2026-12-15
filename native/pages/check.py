@@ -91,7 +91,16 @@ def basic(host: RemoteHost) -> list[str]:
     wrong: list[str] = []
     settings = {"url": TONE_PAGE, "width": 640, "height": 360, "audio_to_mixer": True, "mute": False}
     host.open("check-1", settings)
-    frame = wait_frame(host, "check-1", 30)
+    first = wait_frame(host, "check-1", 30)
+    if first is not None and first[0, 0].tolist() == [255, 255, 255, 255]:
+        wrong.append("a white picture came before the page (the blank start page was shown)")
+    end = time.monotonic() + 20
+    while time.monotonic() < end and host.eval("check-1", "document.readyState") != (True, "complete"):
+        time.sleep(0.2)
+    time.sleep(0.5)
+    frame = wait_frame(host, "check-1", 5)
+    if frame is None:
+        frame = first
     save(frame, "basic.png")
     if frame is None:
         return ["no picture came from the page in 30 s"]
