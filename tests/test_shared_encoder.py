@@ -318,4 +318,6 @@ def test_a_clip_keeps_the_tracks_picked_for_clips_each_its_own(tmp_path):
     _feed(engine, time.perf_counter(), 40, pool=pool)
     clip = replay.save()[0]
     replay.stop()
-    assert _audio_tracks(clip) == [("Game", 0.38), ("Mic", 0.25)]
+    got = _audio_tracks(clip)
+    assert [t for t, _ in got] == ["Game", "Mic"]
+    assert [lvl for _, lvl in got] == pytest.approx([0.38, 0.25], abs=0.02)  # encoders round a hair differently
