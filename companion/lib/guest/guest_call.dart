@@ -34,6 +34,8 @@ String? guestRoom(String text) {
 
 enum GuestState { idle, starting, waiting, connecting, live, failed, ended }
 
+/// A call that was on dropped and is trying again (up to 30 s).
+const guestTryingAgain = 'Lost the link for a moment. Trying again…';
 const guestFailed = "Couldn't connect: this network blocks direct calls.";
 const guestTips = [
   'Try another network, like home Wi-Fi instead of work or school.',
@@ -62,13 +64,26 @@ typedef PeerMaker = Future<RTCPeerConnection> Function(Map<String, dynamic> conf
 typedef MediaMaker = Future<MediaStream> Function(Map<String, dynamic> constraints);
 
 class GuestCall extends ChangeNotifier {
-  GuestCall(this.room, {SocketMaker? socket, PeerMaker? peer, MediaMaker? media, this.connectS = 20})
-    : _socket = socket ?? WebSocketChannel.connect,
-      _peer = peer ?? createPeerConnection,
-      _media = media ?? navigator.mediaDevices.getUserMedia;
+  GuestCall(
+    this.room, {
+    SocketMaker? socket,
+    PeerMaker? peer,
+    MediaMaker? media,
+    this.connectS = 20,
+    this.retryS = 30,
+    this.iceWaitMs = 5000,
+  }) : _socket = socket ?? WebSocketChannel.connect,
+       _peer = peer ?? createPeerConnection,
+       _media = media ?? navigator.mediaDevices.getUserMedia;
 
   final String room;
   final int connectS;
+
+  /// A call that was on and dropped (Wi-Fi blip, guest server hiccup) tries again for this long.
+  final int retryS;
+
+  /// A live call that loses its link this long gets a new offer (ICE often comes back by itself first).
+  final int iceWaitMs;
   final SocketMaker _socket;
   final PeerMaker _peer;
   final MediaMaker _media;
@@ -93,8 +108,17 @@ class GuestCall extends ChangeNotifier {
   RTCPeerConnection? _pc;
   WebSocketChannel? _ws;
   StreamSubscription? _sub;
-  Timer? _ping, _connectTimer;
+  Timer? _ping, _connectTimer, _retryTimer, _iceTimer;
   bool _done = false;
+
+  String _name = '';
+  String _stun = 'stun:stun.cloudflare.com:3478';
+  bool _wasLive = false; // the call was on once: a drop is a blip, not a blocked network
+  DateTime? _lostAt; // first drop of this blip
+  int _tries = 0;
+
+  /// Trying again after a drop (shown as Connecting, with its own words).
+  bool get retrying => _lostAt != null;
 
   bool get inCall => state == GuestState.waiting || state == GuestState.connecting || state == GuestState.live;
 
@@ -135,30 +159,38 @@ class GuestCall extends ChangeNotifier {
   Future<void> join(String name) async {
     if (inCall) return;
     _done = false;
+    _wasLive = false;
+    _lostAt = null;
+    _tries = 0;
+    _name = name.trim();
     _set(GuestState.starting, 'Starting…');
     PhoneLog.add('guest: joining a link');
     if (!await preview()) {
       PhoneLog.add('guest: camera or mic did not start');
       return;
     }
+    _open();
+  }
+
+  void _open() {
     WakelockPlus.enable().catchError((_) {});
     final ws = _socket(Uri.parse('wss://$guestHost/v1/room/$room?role=guest'));
     _ws = ws;
-    _set(GuestState.waiting, 'Waiting for the streamer…');
+    if (!retrying) _set(GuestState.waiting, 'Waiting for the streamer…');
     _sub = ws.stream.listen(
-      (m) => _message(m, name),
+      (m) => _message(m),
       onDone: () {
+        if (!identical(ws, _ws)) return;
         _ping?.cancel();
         if (!_done && state != GuestState.failed && state != GuestState.ended) {
           PhoneLog.add('guest: link to the guest server closed (${ws.closeCode ?? 'no code'})');
-          _drop();
-          _set(GuestState.ended, 'Lost the link to the streamer. Tap Join to try again.');
+          _lost();
         }
       },
       onError: (e) => PhoneLog.add('guest: guest server error: ${e.runtimeType}'),
     );
     try {
-      ws.sink.add(jsonEncode({'type': 'name', 'name': name.trim()}));
+      ws.sink.add(jsonEncode({'type': 'name', 'name': _name}));
     } catch (_) {}
     _ping = Timer.periodic(const Duration(seconds: 30), (_) {
       try {
@@ -173,7 +205,43 @@ class GuestCall extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _message(dynamic raw, String name) async {
+  /// A drop: try again for [retryS] seconds (1, 2, 4, 8 s apart), then say so.
+  void _lost() {
+    _iceTimer?.cancel();
+    _retryTimer?.cancel();
+    _drop();
+    final now = DateTime.now();
+    _lostAt ??= now;
+    final gone = now.difference(_lostAt!).inMilliseconds;
+    if (_done || gone >= retryS * 1000) {
+      PhoneLog.add('guest: gave up trying again after ${gone ~/ 1000} s ($_tries tries)');
+      _done = true;
+      _lostAt = null;
+      _set(GuestState.ended, 'Lost the link to the streamer. Tap Join to try again.');
+      return;
+    }
+    final wait = [1, 2, 4, 8][_tries.clamp(0, 3)] * 1000;
+    _tries++;
+    PhoneLog.add('guest: trying again in ${wait ~/ 1000} s (try $_tries)');
+    _set(GuestState.connecting, guestTryingAgain);
+    _retryTimer = Timer(Duration(milliseconds: wait.clamp(0, retryS * 1000 - gone)), () {
+      if (_done || !retrying) return;
+      _open();
+    });
+  }
+
+  /// The call is on again: the blip is over.
+  void _back() {
+    if (_lostAt != null) {
+      PhoneLog.add('guest: back after ${DateTime.now().difference(_lostAt!).inMilliseconds} ms ($_tries tries)');
+    }
+    _lostAt = null;
+    _tries = 0;
+    _retryTimer?.cancel();
+    _iceTimer?.cancel();
+  }
+
+  Future<void> _message(dynamic raw) async {
     if (raw is! String || raw == 'pong') return;
     final Map<String, dynamic> data;
     try {
@@ -182,6 +250,10 @@ class GuestCall extends ChangeNotifier {
       return;
     }
     switch (data['type']) {
+      case 'error' when retrying:
+        // the guest server may still hold the dropped link for a moment ("someone is already on")
+        PhoneLog.add('guest: link said error while trying again');
+        _lost();
       case 'error':
       case 'ended':
         PhoneLog.add('guest: link said ${data['type']}');
@@ -190,11 +262,13 @@ class GuestCall extends ChangeNotifier {
         _set(GuestState.ended, _sentence('${data['why'] ?? 'This guest link has ended.'}'));
       case 'left':
         PhoneLog.add('guest: the streamer\'s page left');
+        _back();
         await _closePeer();
         _set(GuestState.waiting, 'The streamer stepped away. Waiting for them…');
       case 'ready':
         PhoneLog.add('guest: streamer\'s page is here, calling');
-        await _offer('${data['stun'] ?? 'stun:stun.cloudflare.com:3478'}');
+        _stun = '${data['stun'] ?? _stun}';
+        await _offer(_stun);
       case 'answer':
         final sdp = data['sdp'];
         if (_pc != null && sdp is Map) {
@@ -223,7 +297,7 @@ class GuestCall extends ChangeNotifier {
 
   Future<void> _offer(String stun) async {
     await _closePeer();
-    _set(GuestState.connecting, 'Connecting…');
+    _set(GuestState.connecting, retrying ? guestTryingAgain : 'Connecting…');
     final pc = await _peer({
       'iceServers': [
         {'urls': stun},
@@ -254,6 +328,8 @@ class GuestCall extends ChangeNotifier {
       if (s == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           s == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _connectTimer?.cancel();
+        _wasLive = true;
+        _back();
         if (state != GuestState.live) {
           PhoneLog.add(
             'guest: on; phone sent ${_counts(_ours)}; PC sent ${_counts(_theirs)} ($_theirHidden hidden as .local)',
@@ -261,9 +337,14 @@ class GuestCall extends ChangeNotifier {
         }
         _set(GuestState.live, "You're on. The streamer can see and hear you.");
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateFailed) {
-        _blocked();
+        _wasLive ? _reoffer() : _blocked();
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateDisconnected && state == GuestState.live) {
-        _set(GuestState.connecting, 'Connecting…');
+        _lostAt ??= DateTime.now();
+        _set(GuestState.connecting, guestTryingAgain);
+        _iceTimer?.cancel();
+        _iceTimer = Timer(Duration(milliseconds: iceWaitMs), () {
+          if (identical(pc, _pc) && state != GuestState.live) _reoffer();
+        });
       }
     };
     final s = stream;
@@ -276,7 +357,7 @@ class GuestCall extends ChangeNotifier {
     _connectTimer = Timer(Duration(seconds: connectS), () {
       if (identical(pc, _pc) && state != GuestState.live) {
         PhoneLog.add('guest: not connected after $connectS s');
-        _blocked();
+        _wasLive ? _reoffer() : _blocked();
       }
     });
     final offer = await pc.createOffer();
@@ -285,6 +366,20 @@ class GuestCall extends ChangeNotifier {
       'type': 'offer',
       'sdp': {'type': offer.type, 'sdp': offer.sdp},
     });
+  }
+
+  /// A call that was on lost its link: a new offer on the same guest server link while time is left.
+  Future<void> _reoffer() async {
+    _iceTimer?.cancel();
+    _lostAt ??= DateTime.now();
+    final gone = DateTime.now().difference(_lostAt!).inMilliseconds;
+    if (_ws == null || gone >= retryS * 1000) {
+      _lost();
+      return;
+    }
+    _tries++;
+    PhoneLog.add('guest: call link lost, new offer (try $_tries)');
+    await _offer(_stun);
   }
 
   int _sinceOffer() => _offerAt == null ? 0 : DateTime.now().difference(_offerAt!).inMilliseconds;
@@ -362,6 +457,9 @@ class GuestCall extends ChangeNotifier {
   /// Leaves the call; the camera stays on for the preview so the guest can join again.
   void leave() {
     _done = true;
+    _lostAt = null;
+    _retryTimer?.cancel();
+    _iceTimer?.cancel();
     _drop();
     _set(GuestState.ended, 'You left.');
   }
@@ -369,6 +467,8 @@ class GuestCall extends ChangeNotifier {
   @override
   void dispose() {
     _done = true;
+    _retryTimer?.cancel();
+    _iceTimer?.cancel();
     _drop();
     for (final t in stream?.getTracks() ?? const <MediaStreamTrack>[]) {
       t.stop();
