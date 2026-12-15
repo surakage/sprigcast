@@ -1683,6 +1683,7 @@ def test_a_frame_stuck_for_good_hands_drawing_back_to_python(monkeypatch):
             return {"rebuilds": 0, "faulted": 0, "hung": self.hung, "ticks": self.ticks}
 
     monkeypatch.setattr(sprigcore, "Engine", Stuck)
+    monkeypatch.setattr(native_bridge, "_software_here", lambda: False)  # a graphics card (CI may have llvmpipe)
     bridge = native_bridge.NativeCanvases(_collection())
     bridge.check(10.0)  # running
     bridge.engine.hung = 1
@@ -1709,6 +1710,7 @@ def test_one_of_the_first_frames_is_waited_on_longer(monkeypatch, caplog):
             return {"rebuilds": 0, "faulted": 0, "hung": self.hung, "ticks": self.ticks}
 
     monkeypatch.setattr(sprigcore, "Engine", Starting)
+    monkeypatch.setattr(native_bridge, "_software_here", lambda: False)
     bridge = native_bridge.NativeCanvases(_collection())
     bridge.check(10.0)
     bridge.engine.hung = 1
@@ -1729,6 +1731,33 @@ def test_one_of_the_first_frames_is_waited_on_longer(monkeypatch, caplog):
     assert not bridge.failed
     bridge.check(45.0)
     assert bridge.failed
+    bridge.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' software renderer draws with Python")
+def test_a_slow_frame_on_the_cpu_is_said_as_slow_and_waited_on_longer(monkeypatch, caplog):
+    """Lichen's VM, build 14 (llvmpipe, CPU held to 5%): the engine said the frame was slow (drawn on the CPU), but
+    the bridge still said "a frame is stuck" each second and would hand drawing to Python, slower still there."""
+
+    class Slow(FakeEngine):
+        ticks = 100
+
+        def stats(self):
+            return {"rebuilds": 0, "faulted": 0, "hung": self.hung, "ticks": self.ticks}
+
+    monkeypatch.setattr(sprigcore, "Engine", Slow)
+    monkeypatch.setattr(native_bridge, "_software_here", lambda: True)
+    bridge = native_bridge.NativeCanvases(_collection())
+    bridge.check(10.0)
+    bridge.engine.hung = 1
+    with caplog.at_level("INFO", logger="sprigcast.render.native_bridge"):
+        for second in range(11, 30):
+            bridge.check(float(second))
+    assert not bridge.failed
+    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert said == [said[0]] and "on the CPU" in said[0] and "stuck" not in said[0]
+    bridge.check(45.0)
+    assert bridge.failed  # a frame that never ends still hands over, after 30 s
     bridge.close()
 
 
