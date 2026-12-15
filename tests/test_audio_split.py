@@ -200,3 +200,18 @@ def test_an_application_sound_of_a_type_plays_that_channel_as_audio_split_has_it
     assert split.type_sound(col, "voice") is voice  # Audio Split's Voice channel is that type's sound already
     plain = split.add_type_sound(_col(), "music")  # nothing split: its usual apps, as before
     assert plain.settings["apps"] == [] and "apps_own" not in plain.settings
+
+
+def test_a_channel_switched_off_while_empty_starts_what_is_added_off():
+    """User 2026-12-14: Application sound and Audio Split "work hand in hand": a sound added to a channel that's
+    off starts off, and an Application sound turned off on its own turns its channel off."""
+    col = _col()
+    assert split.set_on(col, "Music", False) == [] and not split.is_on(col, "Music")
+    music = split.add_type_sound(col, "music")
+    assert music.settings["muted"] is True and not split.is_on(col, "Music")
+    game = split.add_app(col, "Game", "valorant.exe")
+    assert split.is_on(col, "Game")
+    game.settings = {**game.settings, "muted": True}  # turned off in Sound
+    assert not split.is_on(col, "Game")
+    split.set_on(col, "Music", True)
+    assert not music.settings["muted"] and col.audio.split_off == []

@@ -222,6 +222,8 @@ def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> Non
     the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
     others = [s for s in _members(collection, channel) if s.id != sound.id]
     if not others:
+        if channel in collection.audio.split_off:  # an empty channel switched off: off too
+            sound.settings = {**sound.settings, "muted": True}
         return
     settings = dict(sound.settings)
     routed = [s for s in others if s.kind != "audio_output"]
@@ -377,15 +379,20 @@ def set_headphones(collection: SceneCollection, channel: str, db: float) -> list
 
 
 def is_on(collection: SceneCollection, channel: str) -> bool:
-    """A channel is on while any of its sounds plays (not muted); an empty channel is on."""
+    """A channel is on while any of its sounds plays (not muted: an Application sound muted in Sound turns its
+    channel off here too); an empty channel as it was switched last."""
     sounds = _members(collection, channel)
-    return not sounds or any(not s.settings.get("muted") for s in sounds)
+    if not sounds:
+        return channel not in collection.audio.split_off
+    return any(not s.settings.get("muted") for s in sounds)
 
 
 def set_on(collection: SceneCollection, channel: str, on: bool) -> list[str]:
     """Turn a channel on or off: every sound in it unmuted or muted, on the stream and in your headphones. Its
     apps stay out of desktop sound while it's off (split_off), so off is silent. Returns the ids changed."""
     changed = []
+    off = [c for c in collection.audio.split_off if c != channel]
+    collection.audio.split_off = off if on else [*off, channel]
     for sound in _members(collection, channel):
         if bool(sound.settings.get("muted")) == (not on):
             continue
