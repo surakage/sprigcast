@@ -22,16 +22,19 @@ void main() {
   const ch = MethodChannel('sprigcast/readAloud');
   final said = <String>[];
   final logFlags = <bool>[];
+  final routes = <String>[];
   var phones = true;
   int? volume = 60;
 
   setUp(() {
     said.clear();
     logFlags.clear();
+    routes.clear();
     volume = 60;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
       if (call.method == 'headphones') return phones;
       if (call.method == 'volume') return volume;
+      if (call.method == 'route') routes.add((call.arguments as Map)['mode'] as String);
       if (call.method == 'say') {
         said.add((call.arguments as Map)['text'] as String);
         logFlags.add((call.arguments as Map)['log'] == true);
@@ -116,6 +119,25 @@ void main() {
     expect(await r2.test(), 'Connect Headphones First');
   });
 
+  test('user 2026-12-15: "Did You Hear It?" No tries the other way, says the test again and keeps the pick', () async {
+    phones = true;
+    final r = ReadAloud(channel: ch);
+    await r.load();
+    expect(r.route, 'direct');
+    expect(routes, ['direct']); // the phone is told the kept pick at start
+    expect(await r.test(), 'Playing A Test Line');
+    expect(await r.heard(false), 'Trying Another Way. Listen Again');
+    expect(r.route, 'engine');
+    expect(routes.last, 'engine');
+    expect(said.length, 2);
+    expect(await r.heard(true), 'Good. Chat Will Sound Like That');
+    final again = ReadAloud(channel: ch);
+    await again.load();
+    expect(again.route, 'engine'); // kept
+    expect(await again.heard(false), 'Trying Another Way. Listen Again');
+    expect(again.route, 'direct');
+  });
+
   test('a phone without the volume call (older iPhone build) shows no volume', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
       if (call.method == 'headphones') return true;
@@ -155,7 +177,10 @@ void main() {
             debugShowCheckedModeBanner: false,
             theme: Canopy.theme(),
             home: const Scaffold(
-              body: Padding(padding: EdgeInsets.all(16), child: ReadAloudSwitch(key: Key('readAloudSwitch'))),
+              body: Padding(
+                padding: EdgeInsets.all(16),
+                child: ReadAloudSwitch(key: Key('readAloudSwitch')),
+              ),
             ),
           ),
         ),
@@ -168,8 +193,14 @@ void main() {
       await tester.pump();
       expect(find.text('Playing A Test Line'), findsOneWidget);
       expect(said.last, 'Read Chat Aloud is on. Chat sounds like this.');
+      expect(find.text('Did You Hear It?'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await shot('readaloud-test');
+      await tester.tap(find.byKey(const Key('readAloudHeardYes')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      expect(find.text('Did You Hear It?'), findsNothing);
+      expect(find.text('Good. Chat Will Sound Like That'), findsOneWidget);
 
       // volume 0: warned in words, and the test says why it stays quiet
       volume = 0;

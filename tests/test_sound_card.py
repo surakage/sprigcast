@@ -57,7 +57,7 @@ def test_groups_show_only_what_is_playing(app, monkeypatch):
     assert auto_group("Spotify", "audio_output") == "Music"
     assert auto_group("Alerts (Vertical)", "audio_output") == "SFX"
     assert auto_group("Text to speech", "app_audio") == "TTS" and auto_group("Speaker.bot", "audio_output") == "TTS"
-    assert auto_group("Overlay", "browser") == "Browser"
+    assert auto_group("Overlay", "browser") == "Web Pages"
     assert auto_group("Desktop audio", "audio_output") == "Game"
     changes = []
     mic_first = []
@@ -261,14 +261,14 @@ def test_page_on_desktop_says_so(app):
     from sprigcast.app.sound_card import Sound, SoundCard
 
     card = SoundCard(lambda *_: None, lambda *_: None, lambda *_: None)
-    card.show_sound([Sound("a", "Alerts", group="Browser"), Sound("b", "Countdown", group="Browser"),
-                     Sound("c", "Sound Alerts", group="Browser", desktop=True)])
+    card.show_sound([Sound("a", "Alerts", group="Web Pages"), Sound("b", "Countdown", group="Web Pages"),
+                     Sound("c", "Sound Alerts", group="Web Pages", desktop=True)])
     card.set_levels({}, now=100.0)
-    assert card.parts["Browser"]["sub"].text() == "2 quiet, 1 on desktop"
+    assert card.parts["Web Pages"]["sub"].text() == "2 quiet, 1 on desktop"
     assert card.notes["c"].text() == "on desktop"
-    card.show_sound([Sound("c", "Sound Alerts", group="Browser", desktop=True)])
+    card.show_sound([Sound("c", "Sound Alerts", group="Web Pages", desktop=True)])
     card.set_levels({}, now=101.0)
-    assert card.parts["Browser"]["sub"].text() == "1 on desktop"
+    assert card.parts["Web Pages"]["sub"].text() == "1 on desktop"
 
 
 def test_live_shows_main_types_and_folds_the_rest_under_more(app, tmp_path):

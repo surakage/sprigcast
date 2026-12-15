@@ -120,7 +120,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Recordings folder", "Recording", False), ("File type", "Recording", False), ("Repot as MP4", "Recording", False),
     ("Recording size", "Recording", False), ("Recording bitrate", "Recording", False),
     ("Same as stream", "Recording", False), ("Record when I go live", "General", False),
-    ("Split files", "Recording", False), ("Source record", "Recording", False), ("Recording encoder", "Recording", False),
+    ("Split files", "Recording", False), ("Leaf record", "Recording", False), ("Recording encoder", "Recording", False),
     ("Recording quality", "Recording", False), ("Space", "Recording", False), ("Keep screenshots", "Recording", False),
     ("File names", "Recording", True), ("Audio bitrate (recordings)", "Recording", True),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
@@ -408,8 +408,12 @@ def line_up_labels(root: QWidget) -> None:
                 continue
             if field.sizeHint().height() > TALL_FIELD:
                 continue
+            if not widget.text():  # a note's empty label: a wrapped note's guessed height would push it down
+                continue
             widget.setProperty(LINED_UP, True)
-            widget.setSizePolicy(widget.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Expanding)
+            # as tall as its box, not Expanding: an Expanding label took all the room a taller card beside it left,
+            # pushing its rows apart (user 2026-12-15 Recording "too much space")
+            widget.setMinimumHeight(field.sizeHint().height())
             flags = widget.alignment() & ~Qt.AlignmentFlag.AlignVertical_Mask
             widget.setAlignment(flags | Qt.AlignmentFlag.AlignVCenter)
 

@@ -37,9 +37,15 @@ void main() {
     expect(bestFor(6, 1, 'wifi').quality.id, '720p30');
     expect(bestFor(8, 1, 'mobile').quality.id, '720p30'); // mobile keeps more room than Wi-Fi
     expect(bestFor(12, 1, 'mobile').quality.id, '720p60');
+    // user 2026-12-15: a weak mobile signal now gets 480p or 360p instead of a 720p that doesn't fit
     final slow = bestFor(5, 2, 'mobile');
-    expect(slow.fits, isFalse);
-    expect(slow.quality.id, '720p30');
+    expect(slow.fits, isTrue);
+    expect(slow.quality.id, '360p30');
+    expect(bestFor(4, 1, 'mobile').quality.id, '480p30');
+    final none = bestFor(0.5, 1, 'mobile');
+    expect(none.fits, isFalse);
+    expect(none.quality.id, '360p30');
+    expect(goQuality('nonsense').id, '720p30'); // new setups start at 720p 30
     expect(gbPerHour(3000, 1), closeTo(1.35, 0.01));
   });
 
@@ -326,7 +332,7 @@ void main() {
         expect(find.text('Both'), findsOneWidget);
         expect(find.byKey(const Key('add-youtube')), findsOneWidget);
         expect(find.byKey(const Key('add-kick')), findsOneWidget);
-        expect(find.text('720p · 60 fps · 4.5 Mbps'), findsOneWidget);
+        expect(find.text('720p · 30 fps · 3.0 Mbps'), findsOneWidget);
         // Read Chat Aloud is a real switch on this first page (user 2026-12-12)
         expect(find.byKey(const Key('readAloudSwitch')), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -372,9 +378,24 @@ void main() {
         await tester.ensureVisible(find.byKey(const Key('goQuality')));
         await tester.tap(find.byKey(const Key('goQuality')));
         await tester.pumpAndSettle();
-        expect(find.text('4,500 kbps · Needs 12 Mbps Upload'), findsOneWidget);
+        expect(find.text('3,000 kbps · Needs 8 Mbps Upload'), findsOneWidget);
+        // user 2026-12-15: lower picks for mobile, and the data an hour for every place's copy
+        expect(find.byKey(const Key('quality-480p30')), findsOneWidget);
+        expect(find.byKey(const Key('quality-360p30')), findsOneWidget);
+        expect(find.text('About 2.7 GB Data An Hour · 2 Places'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golquality');
+        await tester.tap(find.byKey(const Key('quality-480p30')));
+        await tester.pump();
+        expect(s.quality, '480p30');
+        expect(find.text('1,500 kbps · Needs 4 Mbps Upload'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('quality-720p60')));
+        await tester.pump();
+        expect(find.byKey(const Key('camera60Note')), findsOneWidget); // honest: 60 only if the camera can
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golquality60');
+        await tester.tap(find.byKey(const Key('quality-720p30')));
+        await tester.pump();
       });
 
       testWidgets('keys from my PC, $name', (tester) async {
@@ -667,7 +688,7 @@ void main() {
         live.dispose();
       });
 
-      testWidgets('left the app: Technical Difficulties, then a countdown with Stay Paused, $name', (tester) async {
+      testWidgets('left the app: Privacy Break, then a countdown with Stay Paused, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
         final live = PhoneLive()
@@ -676,7 +697,7 @@ void main() {
           ..awayPaused = true;
         await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
         await tester.pump();
-        expect(find.text('Viewers See Technical Difficulties'), findsOneWidget);
+        expect(find.text('Viewers See Your Privacy Break Card'), findsOneWidget);
         await shot(tester, 'golaway');
         live
           ..backIn = 3
@@ -690,6 +711,73 @@ void main() {
         expect((live.paused, live.awayPaused, live.backIn), (true, false, 0));
         expect(find.byKey(const Key('pausedNote')), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 1300));
+        live.dispose();
+      });
+
+      testWidgets('the whole-screen warning fits and Don\'t Show Again keeps it away, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        bool? answer;
+        await show(
+          tester,
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () async => answer = await showScreenWarning(context, s!),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'golscreenwarn');
+        await tester.tap(find.byKey(const Key('screenWarningNever')));
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(const Key('screenWarningGo')));
+        await tester.tap(find.byKey(const Key('screenWarningGo')));
+        await tester.pumpAndSettle();
+        expect((answer, s!.screenWarned), (true, true));
+        final kept = await tester.runAsync(() => const FlutterSecureStorage().read(key: 'golive.screen.warned'));
+        expect(kept, 'yes');
+      });
+
+      testWidgets('Privacy Lock: one tap locks, only a hold unlocks, $name', (tester) async {
+        await size(tester);
+        final s = await tester.runAsync(setup);
+        final live = PhoneLive()..live = true;
+        await show(tester, LiveScreen(live: live, setup: s!, stand: person()));
+        await tester.pump();
+        await shot(tester, 'gollockbutton');
+        await tester.tap(find.byKey(const Key('liveLock')));
+        await tester.pump();
+        expect((live.locked, live.paused), (true, true));
+        expect(find.text('Privacy Lock On'), findsWidgets);
+        expect(find.text('Viewers Can\'t See Or Hear You'), findsOneWidget);
+        // while locked: no Stand By/Resume (nothing but the hold brings the picture back) and no second Lock
+        expect(find.byKey(const Key('liveCamera')), findsNothing);
+        expect(find.byKey(const Key('liveLock')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 1300));
+        await shot(tester, 'gollocked');
+        // a quick tap on the bar does nothing
+        await tester.tap(find.byKey(const Key('holdToUnlock')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 1100));
+        expect(live.locked, isTrue);
+        final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('holdToUnlock'))));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 600));
+        await g.up();
+        await tester.pump();
+        expect((live.locked, live.paused), (false, false));
+        expect(find.byKey(const Key('lockBanner')), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(tester.takeException(), isNull);
         live.dispose();
       });
 
@@ -708,6 +796,37 @@ void main() {
       }
     }
   }
+
+  testWidgets('Screen: the whole-screen warning comes first, Not Yet starts nothing', (tester) async {
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({
+        'golive.key.kick': 'sk_9',
+        'golive.on.kick': 'on',
+        'golive.source': 'screen',
+      });
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), (
+      call,
+    ) async {
+      calls.add(call.method);
+      return call.method == 'allow' ? {'camera': true, 'mic': true} : null;
+    });
+    final live = PhoneLive();
+    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
+    await tester.tap(find.byKey(const Key('goLive')));
+    await tester.pumpAndSettle();
+    expect(find.text('Viewers See Your Whole Screen'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('screenWarningNo')));
+    await tester.pumpAndSettle();
+    expect(calls, ['allow']);
+    expect((live.live, s.screenWarned), (false, false));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
+    live.dispose();
+  });
 
   testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
     final s = await tester.runAsync(() async {
@@ -736,7 +855,7 @@ void main() {
     expect(start['places'], [
       {'name': 'Kick', 'server': goPlace('kick').server, 'key': 'sk_9'},
     ]);
-    expect(start['fps'], 60);
+    expect(start['fps'], 30); // new setups start at 720p 30 fps
     expect(live.live, isTrue);
     expect(find.byType(LiveScreen), findsOneWidget);
     // the phone ends it (e.g. Android stopped it): Stream Ended shows
@@ -783,6 +902,9 @@ void main() {
     expect(find.text('Pop-ups'), findsNothing);
     await tester.tap(find.byKey(const Key('goLive')));
     await tester.pumpAndSettle();
+    // the whole-screen warning first
+    await tester.tap(find.byKey(const Key('screenWarningGo')));
+    await tester.pumpAndSettle();
     expect(calls, ['allow', 'start']);
     expect(find.text('Your Screen Is Live'), findsOneWidget);
     live.onEvent({'type': 'ended', 'why': "Screen sharing didn't start.", 'cancelled': true});
@@ -791,6 +913,91 @@ void main() {
     expect(find.text("Screen sharing didn't start."), findsOneWidget);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), null);
+  });
+  group('Privacy Lock', () {
+    late List<MethodCall> calls;
+    late PhoneLive live;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const ch = MethodChannel('sprigcast/phoneLive');
+    setUp(() {
+      calls = [];
+      messenger.setMockMethodCallHandler(ch, (call) async {
+        calls.add(call);
+        return call.method == 'lock' ? (call.arguments as Map)['on'] : null;
+      });
+      live = PhoneLive()
+        ..live = true
+        ..source = 'camera';
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(ch, null);
+      live.dispose();
+    });
+    String said() => calls.map((c) => '${c.method} ${c.arguments}').join(', ');
+
+    test('leaving and coming back never unlocks', () async {
+      PhoneLive.backInSeconds = Duration.zero;
+      await live.lock();
+      await live.appAway(true);
+      await live.appAway(false);
+      await live.pause(false); // a stray Resume
+      expect((live.locked, live.paused), (true, true));
+      expect(said(), 'lock {on: true}');
+      PhoneLive.backInSeconds = const Duration(seconds: 3);
+    });
+
+    test('a muted mic stays muted after unlocking', () async {
+      await live.setMuted(true);
+      await live.lock();
+      await live.unlock();
+      expect((live.locked, live.paused, live.muted), (false, false, true));
+      expect(said(), 'mute {on: true}, lock {on: true}, lock {on: false}');
+    });
+
+    test('a Stand By the streamer chose stays after unlocking', () async {
+      await live.pause(true);
+      await live.lock();
+      await live.unlock();
+      expect((live.locked, live.paused), (false, true));
+    });
+
+    test('the notification locks it from the phone side', () async {
+      live.onEvent({'type': 'locked', 'on': true, 'from': 'notification'});
+      expect((live.locked, live.paused), (true, true));
+      live.onEvent({'type': 'locked', 'on': true, 'from': 'app'}); // the echo of a tap changes nothing
+      expect(live.locked, isTrue);
+      await live.unlock();
+      expect((live.locked, live.paused), (false, false));
+    });
+
+    test('a phone build without its own lock is locked by pause and mute', () async {
+      messenger.setMockMethodCallHandler(ch, (call) async {
+        calls.add(call);
+        if (call.method == 'lock') throw MissingPluginException();
+        return null;
+      });
+      await live.lock();
+      await live.setMuted(false); // Mic On while locked: held until the unlock
+      await live.unlock();
+      expect(said(), 'lock {on: true}, pause {on: true}, mute {on: true}, pause {on: false}, mute {on: false}');
+    });
+
+    test('a stream that ends drops the lock', () async {
+      await live.lock();
+      live.onEvent({'type': 'ended', 'why': 'test'});
+      expect(live.locked, isFalse);
+    });
+  });
+
+  test('a warm phone says how many pictures a second it eased to', () {
+    final live = PhoneLive()..live = true;
+    live.onEvent({'type': 'lighter', 'on': true, 'why': 'hot', 'fps': 24});
+    expect((live.lighter, live.lighterFps), ('hot', 24));
+    live.onEvent({'type': 'lighter', 'on': true, 'why': 'saver', 'fps': 30});
+    expect((live.lighter, live.lighterFps), ('saver', 0));
+    live.onEvent({'type': 'lighter', 'on': false, 'why': ''});
+    expect((live.lighter, live.lighterFps), ('', 0));
+    live.dispose();
   });
 }
 

@@ -81,6 +81,32 @@ export async function findChannel(env, slug) {
   return id ? { user_id: id, slug: String(channel.slug || slug) } : null;
 }
 
+/** Watching now on a Kick channel (the phone's own stream shows it; user 2026-12-15). Cached 30 s a channel. */
+const watching = new Map();
+
+export function forgetWatching() {
+  watching.clear();
+}
+
+async function viewers(env, url) {
+  const slug = (url.searchParams.get("channel") || "").trim().toLowerCase();
+  if (!/^[a-z0-9_-]{1,40}$/.test(slug)) return json({ error: "bad_channel" }, 400);
+  const kept = watching.get(slug);
+  if (kept && Date.now() - kept.at < 30000) return json(kept.body);
+  const reply = await kick(env, `/channels?slug=${encodeURIComponent(slug)}`);
+  if (reply.status === 404) return json({ error: "no_channel" }, 404);
+  if (!reply.ok) return json({ error: "kick_said_no" }, 502);
+  const channel = ((await reply.json()).data || [])[0];
+  if (!channel) return json({ error: "no_channel" }, 404);
+  const stream = channel.stream || {};
+  const live = Boolean(stream.is_live);
+  const count = Number(stream.viewer_count);
+  const body = { live, viewers: live && Number.isFinite(count) ? count : null };
+  if (watching.size > 500) watching.clear();
+  watching.set(slug, { at: Date.now(), body });
+  return json(body);
+}
+
 // Webhook signatures --------------------------------------------------------------------------------------
 
 let kickKey = null; // Kick's public key, fetched once per Worker instance
@@ -189,6 +215,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/v1/health") return json({ ok: true });
     if (url.pathname === "/v1/chat") return openChat(request, env, url);
+    if (url.pathname === "/v1/viewers") return viewers(env, url);
     if (url.pathname === "/v1/kick/webhook") return webhook(request, env);
     return json({ error: "not_found" }, 404);
   },

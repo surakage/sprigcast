@@ -205,11 +205,11 @@ def test_guest_sound_is_under_browser():
     collection, scene = garden()
     session = guest.start(collection, scene, opener=opener_for({("POST", "/v1/rooms"): (ROOM, 200)}))
     config = collection.source(session.source_id)
-    assert config.settings["group"] == "Browser" and has_sound(collection, config)
-    assert channel_of(config) == "Browser" and type_of(channel_of(config)) == "Browser"
+    assert config.settings["group"] == "Web Pages" and has_sound(collection, config)
+    assert channel_of(config) == "Web Pages" and type_of(channel_of(config)) == "Web Pages"
     # one saved before (no group of its own) is under Browser too
     older = SourceConfig(id="page-9", kind="browser", name="Guest", settings={"url": "x", "guest": "abc"})
-    assert channel_of(older) == "Browser"
+    assert channel_of(older) == "Web Pages"
 
 
 def test_place_adds_the_guest_to_another_bloom_once():

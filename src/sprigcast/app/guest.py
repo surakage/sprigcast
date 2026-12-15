@@ -139,7 +139,7 @@ def leaf_settings(session: Session, width: int = 1280, height: int = 720, two: b
     # The guest's sound is under Browser on the Sound card with every other web page (user 2026-12-14)
     return {**DEFAULTS, "url": url, "width": int(width), "height": int(height),
             "audio_to_mixer": True, "keep_running": True, "never_rest": True, "guest": session.room,
-            "volume_db": 0.0, "muted": False, "group": "Browser"}
+            "volume_db": 0.0, "muted": False, "group": "Web Pages"}
 
 
 def add_leaf(collection, scene, session: Session, name: str = "Guest") -> Session:

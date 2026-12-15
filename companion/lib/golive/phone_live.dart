@@ -5,12 +5,13 @@ import 'dart:io' show HttpClient, Platform;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIsWeb, visibleForTesting;
-import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel, MissingPluginException, PlatformException;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../log.dart';
+import 'privacy_card.dart';
 import 'sign_in.dart';
 import 'stand_by.dart';
 
@@ -36,13 +37,21 @@ class GoQuality {
   final int fps, long, short, kbps;
 }
 
+/// Lightest first (bestFor keeps the last that fits). 480p and 360p (user 2026-12-15: "since its mobile is it a good
+/// idea to add lower resolution options") match the network steps' own 480p 1.5 Mbps and 360p 0.8 Mbps.
 const goQualities = [
+  GoQuality('360p30', '360p', 30, 640, 360, 800),
+  GoQuality('480p30', '480p', 30, 854, 480, 1500),
   GoQuality('720p30', '720p', 30, 1280, 720, 3000),
   GoQuality('720p60', '720p', 60, 1280, 720, 4500),
   GoQuality('1080p30', '1080p', 30, 1920, 1080, 6000),
 ];
 
-GoQuality goQuality(String id) => goQualities.firstWhere((q) => q.id == id, orElse: () => goQualities[1]);
+/// New setups start at 720p 30 fps; a kept pick stays.
+const goDefaultQuality = '720p30';
+
+GoQuality goQuality(String id) =>
+    goQualities.firstWhere((q) => q.id == id, orElse: () => goQualities.firstWhere((q) => q.id == goDefaultQuality));
 
 /// The upload a stream needs: each place gets its own copy, plus room for the ups and downs of a phone network.
 int needsMbps(int kbps, int places) => (kbps * (places < 1 ? 1 : places) * 1.3 / 1000).ceil();
@@ -55,7 +64,7 @@ class GoSetup extends ChangeNotifier {
   /// 'pc' (the PC streams, the phone is a remote) or 'phone' (Go Live On Phone).
   String mode = 'pc';
   String source = 'camera'; // camera | screen | both
-  String quality = '720p60';
+  String quality = goDefaultQuality;
   final Map<String, String> keys = {};
   final Map<String, String> servers = {}; // only when the streamer set their own
   final Set<String> on = {};
@@ -179,7 +188,7 @@ class GoSetup extends ChangeNotifier {
       if (source == 'both' && !bothAllowed) source = 'camera';
       await checkTwoCameras();
       if (source == 'cameras' && !twoCameras) source = 'camera';
-      quality = all['golive.quality'] ?? '720p60';
+      quality = all['golive.quality'] ?? goDefaultQuality;
       for (final p in goPlaces) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
@@ -208,6 +217,7 @@ class GoSetup extends ChangeNotifier {
       final line = all['golive.standby.line'] ?? 'joke';
       standByLine = const ['joke', 'own', 'none'].contains(line) ? line : 'joke';
       standByOwn = all['golive.standby.own'] ?? '';
+      screenWarned = all['golive.screen.warned'] == 'yes';
     } catch (_) {}
     loaded = true;
     notifyListeners();
@@ -215,6 +225,14 @@ class GoSetup extends ChangeNotifier {
 
   void _keep(String key, String? value) {
     (value == null ? _store.delete(key: key) : _store.write(key: key, value: value)).catchError((_) {});
+  }
+
+  /// Screen and Both show the "viewers see your whole screen" sheet before each start, until Don't Show Again.
+  bool screenWarned = false;
+
+  void setScreenWarned() {
+    screenWarned = true;
+    _keep('golive.screen.warned', 'yes');
   }
 
   void setMode(String m) {
@@ -421,6 +439,12 @@ class PhoneLive extends ChangeNotifier {
 
   /// Why the stream runs lighter right now: 'saver' (Battery Saver), 'hot' (the phone is warm), or '' (full quality).
   String lighter = '';
+
+  /// Warm: the pictures a second the phone eased to (0 when it didn't say).
+  int lighterFps = 0;
+
+  /// 30 when a 60 fps camera stream runs at 30 (no 60 fps camera mode on this phone), else null.
+  int? cameraFps;
   final Map<String, PlaceNow> places = {};
 
   /// A step-down note ("Upload is slow: quality lowered to 3.4 Mbps."), shown for a few seconds.
@@ -450,6 +474,16 @@ class PhoneLive extends ChangeNotifier {
       return;
     }
     switch (e['type']) {
+      case 'locked': // Privacy Lock from the notification (or the answer to the app's own tap)
+        final on = e['on'] == true;
+        if (on != locked) {
+          if (on) {
+            _lockOn();
+          } else {
+            _lockOff();
+          }
+          PhoneLog.add('go live: privacy lock ${on ? 'on' : 'off'} (from the ${e['from'] ?? 'phone'})');
+        }
       case 'place':
         final name = '${e['name']}';
         final p = places.putIfAbsent(name, () => PlaceNow(name));
@@ -477,10 +511,16 @@ class PhoneLive extends ChangeNotifier {
         PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
         // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
         _say(up ? 'Network Better · Back Up To $label' : 'Network Slow · $label Until It Recovers');
+      case 'cameraFps':
+        // a 60 fps pick on a camera without a 60 fps mode runs at 30, at the 30 fps rate (S26 2026-12-13)
+        cameraFps = (e['fps'] as num?)?.toInt();
+        PhoneLog.add('go live: camera runs at ${cameraFps ?? '?'} fps');
+        _say('This Camera Runs At 30 fps');
       case 'lighter':
         final next = e['on'] == true ? '${e['why'] ?? 'saver'}' : '';
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
+        lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
       case 'ended':
         endedWhy = e['why'] as String?;
         cancelled = e['cancelled'] == true;
@@ -593,7 +633,8 @@ class PhoneLive extends ChangeNotifier {
       _cardW = (w * scale).round();
       _cardH = (h * scale).round();
       unawaited(readyStandBy());
-      if (GoSetup.iPhone && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
+      unawaited(_readyLockCard());
+      if (GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
       awayPaused = false;
@@ -604,6 +645,7 @@ class PhoneLive extends ChangeNotifier {
       seconds = 0;
       dropped = 0;
       lighter = '';
+      cameraFps = null;
       startKbps = q.kbps;
       targetKbps = q.kbps;
       summary = null;
@@ -682,6 +724,7 @@ class PhoneLive extends ChangeNotifier {
     }
     WakelockPlus.disable().catchError((_) {});
     paused = false;
+    locked = false;
     awayPaused = false;
     _away?.dispose();
     _away = null;
@@ -700,12 +743,87 @@ class PhoneLive extends ChangeNotifier {
     PhoneLog.add('go live: mic ${on ? 'off' : 'on'}');
     if (on) micLevel.value = 0;
     tell(on ? 'Mic Off' : 'Mic On');
+    if (live && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard()); // its mic line follows
+    // a phone without its own lock is held silent by a mute: Mic On waits for the unlock
+    if (locked && !_nativeLock) return;
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
+  }
+
+  /// Privacy Lock (user 2026-12-15: "one button that locks everything instantly"): one tap, no question. Viewers
+  /// get the Stand By card (a plain picture if it isn't drawn yet) and silence, mic and phone sound alike, while
+  /// every place stays connected. Nothing but [unlock] ends it: leaving the app, coming back, a camera loss or a
+  /// reconnect keep it on. Unlocking puts back what was on before (a Stand By stays, a muted mic stays muted).
+  /// What viewers already saw stays seen: the lock only covers what comes after it.
+  bool locked = false;
+  bool _pausedBeforeLock = false;
+
+  /// The phone locks the picture and the sound itself ('lock'); false on an older build, where pause + mute do it.
+  bool _nativeLock = true;
+
+  Future<void> lock() async {
+    if (!live || locked) return;
+    _lockOn();
+    PhoneLog.add('go live: privacy lock on');
+    tell('Privacy Lock On');
+    try {
+      await _ch.invokeMethod('lock', {'on': true});
+      _nativeLock = true;
+    } on MissingPluginException {
+      await _lockByHand(true);
+    } on PlatformException {
+      await _lockByHand(true);
+    }
+  }
+
+  /// The deliberate way back (Hold To Unlock on the live screen).
+  Future<void> unlock() async {
+    if (!live || !locked) return;
+    final restorePause = _pausedBeforeLock;
+    _lockOff();
+    PhoneLog.add('go live: privacy lock off${restorePause ? ', still on stand by' : ''}');
+    tell(restorePause ? 'Unlocked · Still On Stand By' : 'Unlocked');
+    if (_nativeLock) {
+      await _ch.invokeMethod('lock', {'on': false}).catchError((_) => null);
+    } else {
+      await _lockByHand(false);
+    }
+    if (!restorePause || !_nativeLock) unawaited(readyStandBy());
+    unawaited(_readyLockCard()); // a fresh card and joke for the next lock
+  }
+
+  void _lockOn() {
+    _pausedBeforeLock = paused && !awayPaused; // a leave-the-app pause was never the streamer's own
+    locked = true;
+    paused = true;
+    awayPaused = false;
+    backIn = 0;
+    _backRun++;
+    micLevel.value = 0;
+    notifyListeners();
+  }
+
+  void _lockOff() {
+    locked = false;
+    if (!_pausedBeforeLock) paused = false;
+    notifyListeners();
+  }
+
+  Future<void> _lockByHand(bool on) async {
+    _nativeLock = false;
+    final card = _lockCard;
+    if (on && card != null) {
+      await _ch
+          .invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height})
+          .catchError((_) => null);
+    }
+    if (on || !_pausedBeforeLock) await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
+    await _ch.invokeMethod('mute', {'on': on || muted}).catchError((_) => null);
   }
 
   /// Camera off for a moment: viewers see the Stand By card, the mic keeps going (user 2026-12-11: "pause the
   /// camera so they do not show something private but still can talk"). Coming back draws the next card ahead.
   Future<void> pause(bool on) async {
+    if (locked) return; // Privacy Lock holds the card: only Hold To Unlock brings the picture back
     paused = on;
     if (!on) {
       awayPaused = false;
@@ -763,28 +881,50 @@ class PhoneLive extends ChangeNotifier {
   bool awayPaused = false;
   AppLifecycleListener? _away;
 
-  /// iPhone: the Technical Difficulties card is handed over at start too ("standByAway"), so the phone's own
-  /// leave-the-app pause (Hawthorn PR 1792) shows it even when iOS suspends this side before [appAway] runs.
+  /// The Privacy Break card ("Stream Is Fine · Back Soon", and whether viewers still hear the mic), drawn ahead at
+  /// start and again when the mic changes, so leaving the app swaps it in at once. iPhone takes it as "standByAway"
+  /// too, so its own leave-the-app pause (Hawthorn PR 1792) shows it even when iOS suspends this side first.
+  /// User 2026-12-15: viewers should see a privacy break, not a broken stream ("Technical Difficulties" is gone).
+  ({Uint8List rgba, int width, int height})? _awayCard;
+  String _awayStyle = '', _lockStyle = '', _awayJoke = '', _lockJoke = '';
+
   Future<void> _readyAwayCard() async {
-    final style = technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars';
     try {
-      final card = await standByRgba(style, '', _cardW, _cardH);
-      await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
-      PhoneLog.add('go live: away card ready ($style)');
+      _awayStyle = pickPrivacyStyle(last: _awayStyle);
+      _awayJoke = nextPrivacyJoke(last: _awayJoke);
+      final card = await privacyRgba(_awayStyle, _awayJoke, _cardW, _cardH, locked: false, micOn: !muted);
+      _awayCard = card;
+      if (GoSetup.iPhone) {
+        await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+      }
+      PhoneLog.add('go live: away card ready ($_awayStyle, mic ${muted ? 'off' : 'on'})');
     } catch (e) {
       PhoneLog.add('go live: away card not handed over: $e');
     }
   }
 
-  /// Cards that say PLEASE STAND BY / Technical Difficulties.
-  static const technicalCards = ['bars', 'dark', 'light', 'static'];
+  /// The Privacy Lock card, handed to the phone ahead ("lockCard") so a lock from the notification shows it too.
+  ({Uint8List rgba, int width, int height})? _lockCard;
+
+  Future<void> _readyLockCard() async {
+    try {
+      _lockStyle = pickPrivacyStyle(last: _lockStyle);
+      _lockJoke = nextPrivacyJoke(last: _lockJoke);
+      final card = await privacyRgba(_lockStyle, _lockJoke, _cardW, _cardH, locked: true, micOn: false);
+      _lockCard = card;
+      await _ch.invokeMethod('lockCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+      PhoneLog.add('go live: lock card ready ($_lockStyle)');
+    } catch (e) {
+      PhoneLog.add('go live: lock card not handed over: $e'); // an older phone build: [_lockByHand] sends it
+    }
+  }
 
   /// Camera streams only: leaving the app (another app takes the camera, like a delivery app's receipt scan)
-  /// shows the Technical Difficulties card with the mic still on. Screen streams show other apps on purpose, so
+  /// shows the Privacy Break card with the mic still on. Screen streams show other apps on purpose, so
   /// they never pause. The notification shade only makes the app "inactive", which doesn't count.
   @visibleForTesting
   Future<void> appAway(bool away) async {
-    if (!live || !GoSetup.camerasOnly(source)) return;
+    if (!live || locked || !GoSetup.camerasOnly(source)) return;
     if (away) {
       _backRun++; // left again mid-countdown: stays paused
       if (backIn > 0) {
@@ -793,11 +933,17 @@ class PhoneLive extends ChangeNotifier {
       }
       if (paused) return; // already on the card (the streamer's own Stand By stays theirs)
       awayPaused = true;
-      PhoneLog.add('go live: left the app, technical difficulties card shown');
-      if (!technicalCards.contains(cardStyle) || _carding != null) {
-        await _drawCard(technicalCards.contains(_setup?.standByStyle) ? _setup!.standByStyle : 'bars', cardLine);
+      PhoneLog.add('go live: left the app, privacy break card shown');
+      if (_carding != null) await _carding;
+      if (_awayCard == null) await _readyAwayCard();
+      final card = _awayCard;
+      if (card != null) {
+        await _ch
+            .invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height})
+            .catchError((_) => null);
+        cardStyle = ''; // the next Stand By draws its own card again
       }
-      if (!awayPaused || !live) return; // came back while it was drawing
+      if (!awayPaused || !live) return; // came back while it was handing it over
       await pause(true);
     } else if (awayPaused) {
       // a few seconds to move a receipt or an address out of view first (or tap Stay Paused)
