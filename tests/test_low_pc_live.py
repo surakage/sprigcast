@@ -201,3 +201,16 @@ def test_icons_are_drawn_for_the_screens_attached_only():
     assert 1.0 in ratios and len(ratios) <= 2  # not all seven scales
     made = icons.icon("monitor", "#ffffff", 18)
     assert made.availableSizes()
+
+
+def test_what_plays_on_windows_is_not_judged_by_its_rate(monkeypatch):
+    """A voice chat app gives sound only while someone talks: not choppy, never opened again (E2-7110, build 13)."""
+    from sprigcast.audio import native_mixer
+
+    monkeypatch.setattr(native_mixer.sys, "platform", "win32")
+    assert native_mixer.judged_by_speed(("Microphone (fifine)", False))  # a recording device: judged
+    assert not native_mixer.judged_by_speed(("", True))  # desktop sound
+    assert not native_mixer.judged_by_speed(("", 3))  # App sound / everything else (sprigcore.APPS, OTHERS)
+    assert native_mixer.judged_by_speed(None)
+    monkeypatch.setattr(native_mixer.sys, "platform", "linux")
+    assert native_mixer.judged_by_speed(("monitor", True))  # a sound server's monitor plays silence: judged
