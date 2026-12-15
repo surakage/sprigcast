@@ -28,16 +28,18 @@ def test_the_device_picker_picks_one_and_finds_by_name(app):
     assert d.list.pills[0].isHidden() and not d.list.pills[1].isHidden()
 
 
-def test_the_app_picker_hands_back_apps_usual_or_an_output(app):
+def test_the_app_picker_hands_back_apps_or_an_output(app):
     from sprigcast.app.sound_pickers import AppSoundPicker
 
-    d = AppSoundPicker("Usual apps", True, False, False, [("Spotify.exe", "Spotify"), ("vlc.exe", "vlc")],
+    d = AppSoundPicker(False, [("Spotify.exe", "Spotify"), ("vlc.exe", "vlc")],
                        ["Spotify.exe"], [("Speakers", "Speakers")], "")
     assert d.apps_tab.isChecked() and d.changes() == {"apps": ["Spotify.exe"]}
     d.apps.pills[1].click()
     assert d.changes() == {"apps": ["Spotify.exe", "vlc.exe"]}
-    d.usual.setChecked(True)  # the usual apps clear the picks
-    assert not any(p.isChecked() for p in d.apps.pills) and d.changes() == {"apps": []}
+    assert not hasattr(d, "usual")  # channels start empty since Audio Split: no "Usual apps" switch
+    d.apps.pills[0].click()
+    d.apps.pills[1].click()
+    assert d.changes() == {"apps": []}  # none picked is none
     d.game.setChecked(True)
     assert d.changes()["auto_game"] is True
     d.outputs_tab.click()

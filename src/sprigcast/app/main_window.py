@@ -1086,15 +1086,19 @@ class MainWindow(QMainWindow):
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
         """The Sound types to add: the Audio Split channels switched on with apps in them (split.type_offered).
-        None: Application Audio itself is greyed, with a line saying where to set them up."""
+        None: Application Audio reads greyed but still opens, with a line saying where to set them up and a way
+        there (a greyed submenu can't open, so its reason was never seen)."""
+        from sprigcast.app.menu_look import NOTE, line_icon
         from sprigcast.audio import split
         from sprigcast.sources.app_audio import sound_types
 
         menu.clear()
         kinds = [k for k in sound_types() if split.type_offered(self.collection, k.key)]
-        menu.setEnabled(bool(kinds))
+        menu.menuAction().setProperty(NOTE, None if kinds else tt("Set Up First"))
         if not kinds:
             menu.addAction(tt("Put apps in a channel in Tools → Audio Split first")).setEnabled(False)
+            menu.addAction(line_icon("mixer"), tt("Open Audio Split…")).triggered.connect(
+                lambda: self.open_audio_split())
         for kind in kinds:
             action = menu.addAction(literal(tr(kind.name)))
             action.setToolTip(tr(kind.hint))
@@ -6428,14 +6432,13 @@ class MainWindow(QMainWindow):
             self._open_build_sound(config.id)
 
     def _pick_app_sound_apps(self, source_id: str) -> None:
-        """Pick the apps an app sound catches (V1 mockup 44): its usual ones, the game in front, or apps open now;
-        or a whole output instead."""
+        """Pick the apps an app sound catches (V1 mockup 44): the game in front or apps open now; or a whole output
+        instead."""
         from sprigcast.app.sound_pickers import AppSoundPicker
-        from sprigcast.sources.app_audio import TYPES, follows_game, running_apps
+        from sprigcast.sources.app_audio import follows_game, running_apps
         from sprigcast.sources.audio import device_label
 
         config = self.collection.source(source_id)
-        kind = TYPES.get(str(config.settings.get("preset", "")))
         picked = [str(a) for a in config.settings.get("apps") or []]
         outputs = [d.name for d in list_audio_devices(loopback=True, rescan=False)]
         device = str(config.settings.get("device") or "")
@@ -6443,8 +6446,7 @@ class MainWindow(QMainWindow):
             outputs.append(device)  # not plugged in right now: still shown, picked
         apps = sorted(set(running_apps() or []) | set(picked), key=str.lower)
         dialog = AppSoundPicker(
-            tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps"),
-            bool(kind and kind.apps), not picked and not device, follows_game(config.settings),
+            follows_game(config.settings),
             [(a, tr(a[:-4]) if a.lower().endswith(".exe") else tr(a)) for a in apps], picked,
             [(name, device_label(name)) for name in outputs], device, self)
         if modal(dialog):
