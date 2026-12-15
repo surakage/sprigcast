@@ -111,7 +111,12 @@ class GameCaptureDialog(CardDialog):
         from sprigcast.app.names import window_app, window_detail, window_name
 
         mode, title, process = pick
-        self.windows = sorted(windows, key=lambda w: (window_app(w.title, w.process, getattr(w, "app", "")).lower(),
+        from sprigcast.sources.app_audio import is_game_path
+
+        # Games first: run from a launcher's games folder (Steam, Epic, GOG, Xbox / Game Pass, Riot, EA, Ubisoft,
+        # Battle.net, itch), then the other windows (user 2026-12-15: games installed through those)
+        self.windows = sorted(windows, key=lambda w: (not is_game_path(getattr(w, "path", "") or ""),
+                                                      window_app(w.title, w.process, getattr(w, "app", "")).lower(),
                                                       w.title.lower()))
         box = self.capture
         box.blockSignals(True)
