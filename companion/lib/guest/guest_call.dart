@@ -14,6 +14,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../log.dart';
+
 /// The only place a guest link may point (the app never joins another server).
 const guestHost = 'guest.slothbloom.com';
 
@@ -39,6 +41,22 @@ const guestTips = [
   "Use your phone's hotspot.",
 ];
 
+/// User 2026-12-14: on the same Wi-Fi as the streamer's PC the blocked-network tips fit nothing. The PC's page hides
+/// its home address (a ".local" name this phone can't look up), so the call has to go out and back in through the
+/// router, which many home routers don't allow. Seen as: our public address is the PC's public address.
+const guestSameWifi = "Couldn't connect to the streamer's PC from the same Wi-Fi.";
+const guestSameWifiTips = ['Switch this phone to mobile data and tap Join again.'];
+
+/// What a candidate line says, for counting (types only: addresses never leave this file or reach the log).
+@visibleForTesting
+({String type, String address, bool hidden})? candidateParts(String line) {
+  final f = line.trim().split(RegExp(r'\s+'));
+  final typ = f.indexOf('typ');
+  if (f.length < 8 || typ < 0 || typ + 1 >= f.length) return null;
+  final address = f[4];
+  return (type: f[typ + 1], address: address, hidden: address.toLowerCase().endsWith('.local'));
+}
+
 typedef SocketMaker = WebSocketChannel Function(Uri url);
 typedef PeerMaker = Future<RTCPeerConnection> Function(Map<String, dynamic> config);
 typedef MediaMaker = Future<MediaStream> Function(Map<String, dynamic> constraints);
@@ -60,6 +78,16 @@ class GuestCall extends ChangeNotifier {
   bool back = false; // front camera first: a guest shows their face
   bool mic = true;
   bool tips = false; // show the network tips (a blocked network)
+
+  /// Same public address as the streamer's PC when the call failed (both behind one router).
+  bool sameWifi = false;
+  List<String> get tipLines => sameWifi ? guestSameWifiTips : guestTips;
+
+  // candidates this call, by type (counts only for the log); public addresses compared, never logged
+  final Map<String, int> _ours = {}, _theirs = {};
+  final Set<String> _ourPublic = {}, _theirPublic = {};
+  int _theirHidden = 0;
+  DateTime? _offerAt;
 
   MediaStream? stream;
   RTCPeerConnection? _pc;
@@ -108,7 +136,11 @@ class GuestCall extends ChangeNotifier {
     if (inCall) return;
     _done = false;
     _set(GuestState.starting, 'Starting…');
-    if (!await preview()) return;
+    PhoneLog.add('guest: joining a link');
+    if (!await preview()) {
+      PhoneLog.add('guest: camera or mic did not start');
+      return;
+    }
     WakelockPlus.enable().catchError((_) {});
     final ws = _socket(Uri.parse('wss://$guestHost/v1/room/$room?role=guest'));
     _ws = ws;
@@ -118,11 +150,12 @@ class GuestCall extends ChangeNotifier {
       onDone: () {
         _ping?.cancel();
         if (!_done && state != GuestState.failed && state != GuestState.ended) {
+          PhoneLog.add('guest: link to the guest server closed (${ws.closeCode ?? 'no code'})');
           _drop();
           _set(GuestState.ended, 'Lost the link to the streamer. Tap Join to try again.');
         }
       },
-      onError: (_) {},
+      onError: (e) => PhoneLog.add('guest: guest server error: ${e.runtimeType}'),
     );
     try {
       ws.sink.add(jsonEncode({'type': 'name', 'name': name.trim()}));
@@ -151,22 +184,27 @@ class GuestCall extends ChangeNotifier {
     switch (data['type']) {
       case 'error':
       case 'ended':
+        PhoneLog.add('guest: link said ${data['type']}');
         _done = true;
         _drop();
         _set(GuestState.ended, _sentence('${data['why'] ?? 'This guest link has ended.'}'));
       case 'left':
+        PhoneLog.add('guest: the streamer\'s page left');
         await _closePeer();
         _set(GuestState.waiting, 'The streamer stepped away. Waiting for them…');
       case 'ready':
+        PhoneLog.add('guest: streamer\'s page is here, calling');
         await _offer('${data['stun'] ?? 'stun:stun.cloudflare.com:3478'}');
       case 'answer':
         final sdp = data['sdp'];
         if (_pc != null && sdp is Map) {
+          PhoneLog.add('guest: answer back after ${_sinceOffer()} ms');
           await _pc!.setRemoteDescription(RTCSessionDescription('${sdp['sdp']}', '${sdp['type'] ?? 'answer'}'));
         }
       case 'ice':
         final c = data['candidate'];
         if (_pc != null && c is Map) {
+          _count(_theirs, '${c['candidate']}', _theirPublic, theirs: true);
           try {
             await _pc!.addCandidate(
               RTCIceCandidate('${c['candidate']}', c['sdpMid'] as String?, (c['sdpMLineIndex'] as num?)?.toInt()),
@@ -193,8 +231,16 @@ class GuestCall extends ChangeNotifier {
       'sdpSemantics': 'unified-plan',
     });
     _pc = pc;
+    _ours.clear();
+    _theirs.clear();
+    _ourPublic.clear();
+    _theirPublic.clear();
+    _theirHidden = 0;
+    sameWifi = false;
+    _offerAt = DateTime.now();
     pc.onIceCandidate = (c) {
       if (c.candidate == null) return;
+      _count(_ours, c.candidate!, _ourPublic);
       _send({
         'type': 'ice',
         'candidate': {'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex},
@@ -202,9 +248,17 @@ class GuestCall extends ChangeNotifier {
     };
     pc.onIceConnectionState = (s) {
       if (!identical(pc, _pc)) return;
+      PhoneLog.add(
+        'guest: call ${s.name.replaceFirst('RTCIceConnectionState', '').toLowerCase()} after ${_sinceOffer()} ms',
+      );
       if (s == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           s == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _connectTimer?.cancel();
+        if (state != GuestState.live) {
+          PhoneLog.add(
+            'guest: on; phone sent ${_counts(_ours)}; PC sent ${_counts(_theirs)} ($_theirHidden hidden as .local)',
+          );
+        }
         _set(GuestState.live, "You're on. The streamer can see and hear you.");
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateFailed) {
         _blocked();
@@ -220,7 +274,10 @@ class GuestCall extends ChangeNotifier {
     }
     _connectTimer?.cancel();
     _connectTimer = Timer(Duration(seconds: connectS), () {
-      if (identical(pc, _pc) && state != GuestState.live) _blocked();
+      if (identical(pc, _pc) && state != GuestState.live) {
+        PhoneLog.add('guest: not connected after $connectS s');
+        _blocked();
+      }
     });
     final offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -230,10 +287,27 @@ class GuestCall extends ChangeNotifier {
     });
   }
 
+  int _sinceOffer() => _offerAt == null ? 0 : DateTime.now().difference(_offerAt!).inMilliseconds;
+
+  void _count(Map<String, int> into, String line, Set<String> public, {bool theirs = false}) {
+    final p = candidateParts(line);
+    if (p == null) return;
+    into[p.type] = (into[p.type] ?? 0) + 1;
+    if (p.type == 'srflx') public.add(p.address);
+    if (theirs && p.hidden) _theirHidden++;
+  }
+
+  String _counts(Map<String, int> m) => m.isEmpty ? 'none' : m.entries.map((e) => '${e.value} ${e.key}').join(', ');
+
   void _blocked() {
+    sameWifi = _ourPublic.isNotEmpty && _ourPublic.any(_theirPublic.contains);
+    PhoneLog.add(
+      'guest: failed; phone sent ${_counts(_ours)}; PC sent ${_counts(_theirs)} ($_theirHidden hidden as .local); '
+      'same public address ${sameWifi ? 'yes' : (_theirPublic.isEmpty || _ourPublic.isEmpty ? 'unknown' : 'no')}',
+    );
     _done = true;
     _drop();
-    _set(GuestState.failed, guestFailed, tips: true);
+    _set(GuestState.failed, sameWifi ? guestSameWifi : guestFailed, tips: true);
   }
 
   /// Front or back camera, also during the call.

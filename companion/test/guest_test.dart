@@ -32,7 +32,7 @@ class FakeSink implements WebSocketSink {
 }
 
 class FakeSocket implements WebSocketChannel {
-  final incoming = StreamController<dynamic>();
+  final incoming = StreamController<dynamic>.broadcast(); // a guest can join again on the same link
   @override
   final FakeSink sink = FakeSink();
   Uri? url;
@@ -223,6 +223,50 @@ void main() {
     t.call.dispose();
   });
 
+  test('user 2026-12-14: same Wi-Fi as the PC gets its own words, not the blocked-network tips', () async {
+    final t = makeCall();
+    await t.call.join('Fern');
+    t.socket.say({'type': 'ready', 'stun': 'stun:x'});
+    await flush();
+    final pc = t.peers.last;
+    pc.onIceCandidate!(RTCIceCandidate('candidate:1 1 udp 2122 192.168.1.20 40000 typ host', '0', 0));
+    pc.onIceCandidate!(
+      RTCIceCandidate('candidate:2 1 udp 1686 203.0.113.7 40001 typ srflx raddr 0.0.0.0 rport 0', '0', 0),
+    );
+    // the PC's page: its home address hidden as a .local name, the same public address
+    t.socket.say({
+      'type': 'ice',
+      'candidate': {
+        'candidate': 'candidate:3 1 udp 2122 4b1c2d.local 50000 typ host',
+        'sdpMid': '0',
+        'sdpMLineIndex': 0,
+      },
+    });
+    t.socket.say({
+      'type': 'ice',
+      'candidate': {
+        'candidate': 'candidate:4 1 udp 1686 203.0.113.7 50001 typ srflx raddr 0.0.0.0 rport 0',
+        'sdpMid': '0',
+        'sdpMLineIndex': 0,
+      },
+    });
+    await flush();
+    pc.onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateFailed);
+    expect(t.call.state, GuestState.failed);
+    expect(t.call.sameWifi, isTrue);
+    expect(t.call.note, guestSameWifi);
+    expect(t.call.tipLines, guestSameWifiTips);
+    t.call.dispose();
+  });
+
+  test('candidate lines: type, address and hidden .local names', () {
+    final p = candidateParts('candidate:3 1 udp 2122 4b1c2d.local 50000 typ host generation 0');
+    expect(p?.type, 'host');
+    expect(p?.hidden, isTrue);
+    expect(candidateParts('candidate:4 1 udp 1686 203.0.113.7 50001 typ srflx raddr 0.0.0.0 rport 0')?.type, 'srflx');
+    expect(candidateParts('garbage'), isNull);
+  });
+
   setUpAll(loadFonts);
   for (final dark in [true, false]) {
     final name = dark ? 'dark' : 'light';
@@ -289,6 +333,33 @@ void main() {
       await tester.pump();
       expect(find.text('You left.'), findsOneWidget);
       expect(find.text('Join Again'), findsOneWidget);
+
+      // same Wi-Fi as the PC: its own words (user 2026-12-14)
+      await tester.runAsync(() async {
+        await t.call.join('Moss');
+        await flush();
+        t.socket.say({'type': 'ready', 'stun': 'stun:x'});
+        await flush();
+        final pc = t.peers.last;
+        pc.onIceCandidate!(
+          RTCIceCandidate('candidate:2 1 udp 1686 203.0.113.7 4 typ srflx raddr 0.0.0.0 rport 0', '0', 0),
+        );
+        t.socket.say({
+          'type': 'ice',
+          'candidate': {
+            'candidate': 'candidate:4 1 udp 1686 203.0.113.7 5 typ srflx',
+            'sdpMid': '0',
+            'sdpMLineIndex': 0,
+          },
+        });
+        await flush();
+        pc.onIceConnectionState!(RTCIceConnectionState.RTCIceConnectionStateFailed);
+      });
+      await tester.pump();
+      expect(find.text(guestSameWifi), findsOneWidget);
+      expect(find.text('• ${guestSameWifiTips.first}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot('samewifi');
     });
   }
 }
