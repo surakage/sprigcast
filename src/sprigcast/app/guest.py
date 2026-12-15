@@ -6,11 +6,19 @@ need to find each other. There is NO TURN relay (user 2026-12-09: "if its not fr
 this"), so on a network that blocks direct calls the call can't connect, and both sides say so plainly:
 FAILED and TIPS here, the same words on the guest's page.
 
-How it's used (Bramble's window calls these):
+How it's used (Bramble's window and Tools → Guest Link call these):
     session = guest.start(collection, scene)   # a new link; the guest leaf is added to that bloom
     session.guest_url                          # what the streamer sends the guest
     guest.state(session)                       # {"state", "guest", "here", "words"}; poll every few seconds
+    guest.admit(session) / guest.turn_away(session)   # a guest asked to join ("asking"): let them in or not
     guest.end(collection, session)             # ends the link and removes the leaf
+
+Asked to join (user 2026-12-14 "a better gate on the link that is shared"): links are made with ?ask=1, so a guest
+who opens one only knocks until the streamer lets them in from the card; the one let in gets a pass for that link
+and comes back in by themselves after a reload. A link with nobody on it for IDLE_S turns off (the Worker ends it;
+Quiet is this side's own clock for the same, so an older Worker behaves the same), and the card says so.
+
+Logs name a link by short(room) only: the room is in the guest link, and logs go into Export report.
 
 The leaf is a web page leaf showing the host page, which draws only the guest's picture (nothing else on
 stream). Its sound goes to its own strip in Sound (audio_to_mixer). It is there only while a link is in use:
@@ -30,7 +38,8 @@ log = logging.getLogger(__name__)
 
 SERVER = "https://guest.slothbloom.com"
 TIMEOUT_S = 8
-POLL_S = 3  # how often a window showing the call reads its state (one tiny request; only while it's open)
+POLL_S = 3  # how often the card reads the call's state (one tiny request; only while a link is in use)
+IDLE_S = 60  # a link with nobody on it this long turns off (user 2026-12-14; the Worker's IDLE_MS)
 
 FAILED = "Couldn't connect: this network blocks direct calls."
 TIPS = (
@@ -40,11 +49,13 @@ TIPS = (
 )
 WORDS = {  # what the streamer sees for each state the host page reports
     "waiting": "Waiting for your guest to open the link.",
+    "asking": "{name} wants to join.",
     "connecting": "Connecting to {name}…",
     "connected": "{name} is on.",
     "failed": FAILED,
     "left": "{name} left. The link still works if they come back.",
     "ended": "This guest link has ended.",
+    "off": "Nobody joined for a minute, so the link turned off. Make a new one when you're ready.",
     "unknown": "Can't reach the guest link right now. Trying again.",
 }
 
@@ -60,9 +71,15 @@ class Session:
     guest_url: str
     host_url: str
     source_id: str = ""
+    ask: bool = False  # the Worker asks the streamer before a guest joins (older Workers let them straight in)
 
 
 Opener = Callable[..., Any]
+
+
+def short(room: str) -> str:
+    """A link as the logs name it: enough to follow one link through a log, too little to join it."""
+    return (room or "")[:4] + "…"
 
 
 def _request(method: str, path: str, key: str = "", opener: Opener = urllib.request.urlopen,
@@ -88,18 +105,21 @@ def _request(method: str, path: str, key: str = "", opener: Opener = urllib.requ
 def new_link(opener: Opener = urllib.request.urlopen, server: str = SERVER) -> Session:
     """A new guest link from the Worker (no leaf yet)."""
     try:
-        status, body = _request("POST", "/v1/rooms", opener=opener, server=server)
+        status, body = _request("POST", "/v1/rooms?ask=1", opener=opener, server=server)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        log.warning("guest link: no new link (%s)", exc)
+        log.warning("guest link: no new link (%s)", type(exc).__name__)
         raise GuestError("Couldn't make a guest link: check the internet connection and try again.") from exc
     if status == 429:
+        log.warning("guest link: no new link (too many just now)")
         raise GuestError("Too many guest links just now. Wait a minute and try again.")
     if status != 200 or not body.get("room") or not body.get("key"):
-        log.warning("guest link: server said %s %s", status, body.get("error", ""))
+        log.warning("guest link: server said %s %s", status, str(body.get("error", ""))[:40])
         raise GuestError("The guest link service didn't answer properly. Try again in a minute.")
-    log.info("guest link: new link %s", body["room"])
+    ask = bool(body.get("ask"))
+    log.info("guest link %s: made (%s)", short(str(body["room"])),
+             "guests ask to join" if ask else "older service: guests join straight away")
     return Session(room=str(body["room"]), key=str(body["key"]), guest_url=str(body["guest_url"]),
-                   host_url=str(body["host_url"]))
+                   host_url=str(body["host_url"]), ask=ask)
 
 
 def is_guest(config) -> bool:
@@ -116,24 +136,54 @@ def leaf_settings(session: Session, width: int = 1280, height: int = 720, two: b
     from sprigcast.sources.browser import DEFAULTS
 
     url = session.host_url + (TWO if two else "")
+    # The guest's sound is under Browser on the Sound card with every other web page (user 2026-12-14)
     return {**DEFAULTS, "url": url, "width": int(width), "height": int(height),
             "audio_to_mixer": True, "keep_running": True, "never_rest": True, "guest": session.room,
-            "volume_db": 0.0, "muted": False}
+            "volume_db": 0.0, "muted": False, "group": "Browser"}
 
 
 def add_leaf(collection, scene, session: Session, name: str = "Guest") -> Session:
     """Put the guest leaf in this bloom or sprig (16:9, two thirds of the canvas, centred)."""
-    from sprigcast.core.scene import SceneItem, SourceConfig
+    from sprigcast.core.scene import SourceConfig
 
-    canvas = collection.canvas(scene.canvas)
     width, height = 1280, 720
     config = SourceConfig(id=collection.new_source_id("browser"), kind="browser", name=name,
                           settings=leaf_settings(session, width, height))
     collection.sources.append(config)
-    scale = min(canvas.width / width, canvas.height / height) * 2 / 3
-    scene.items.append(SceneItem(source=config.id, x=(canvas.width - width * scale) / 2,
-                                 y=(canvas.height - height * scale) / 2, scale=scale))
+    scene.items.append(_centred(collection, scene, config.id, width, height))
     return Session(**{**session.__dict__, "source_id": config.id})
+
+
+def _centred(collection, scene, source_id: str, width: int, height: int):
+    from sprigcast.core.scene import SceneItem
+
+    canvas = collection.canvas(scene.canvas)
+    scale = min(canvas.width / width, canvas.height / height) * 2 / 3
+    return SceneItem(source=source_id, x=(canvas.width - width * scale) / 2,
+                     y=(canvas.height - height * scale) / 2, scale=scale)
+
+
+def place(collection, scene, session: Session) -> tuple[Session, bool]:
+    """Tools → Guest Link's Add to This Bloom: the link's guest leaf in this bloom or sprig too (centred, two thirds
+    of the canvas), or a new one if it was removed. Returns (session with its leaf, False when it was already
+    there)."""
+    config = next((c for c in collection.sources if is_guest(c) and c.settings.get("guest") == session.room), None)
+    if config is None:
+        log.info("guest link %s: leaf added again", short(session.room))
+        return add_leaf(collection, scene, session), True
+    session = Session(**{**session.__dict__, "source_id": config.id})
+    if any(item.source == config.id for item in scene.items):
+        return session, False
+    settings = config.settings or {}
+    two = str(settings.get("url", "")).endswith(TWO)
+    width = int(settings.get("width", PART_W) or PART_W)
+    height = PART_H if two else int(settings.get("height", PART_H) or PART_H)
+    item = _centred(collection, scene, config.id, width, height)
+    if two:  # a Co-Stream page: its camera half only
+        item.crop = (0, 0, 0, PART_H)
+    scene.items.append(item)
+    log.info("guest link %s: leaf placed in another bloom", short(session.room))
+    return session, True
 
 
 def co_stream_items(collection, session: Session, camera_box, screen_box, name: str = "Partner"):
@@ -178,7 +228,9 @@ def make_two(collection, config, session: Session) -> None:
 
 def start(collection, scene, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> Session:
     """A new guest link with its leaf in this bloom. Raises GuestError with words for the streamer."""
-    return add_leaf(collection, scene, new_link(opener, server))
+    session = add_leaf(collection, scene, new_link(opener, server))
+    log.info("guest link %s: leaf added", short(session.room))
+    return session
 
 
 def remove_leaves(collection, room: str | None = None) -> list[str]:
@@ -192,15 +244,70 @@ def remove_leaves(collection, room: str | None = None) -> list[str]:
     return gone
 
 
-def end(collection, session: Session, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> list[str]:
+def end(collection, session: Session, opener: Opener = urllib.request.urlopen, server: str = SERVER,
+        why: str = "the streamer ended it", wait: bool = True) -> list[str]:
     """End the link (the guest is told) and remove its leaf. The leaf goes even if the Worker can't be reached:
-    the link then runs out by itself within 12 hours."""
+    the link then runs out by itself (within a minute with nobody on it, else 12 hours). wait=False: the leaf goes
+    now and the Worker is told on a worker thread (the window's End Link and auto-off: an unreachable Worker
+    waits up to TIMEOUT_S, never on the window's thread)."""
+    if not wait:
+        from sprigcast.core import workers
+
+        workers.run(_tell_ended, session, opener, server, name="guest link end")
+    else:
+        _tell_ended(session, opener, server)
+    gone = remove_leaves(collection, session.room)
+    log.info("guest link %s: ended (%s), %d leaf(s) removed", short(session.room), why, len(gone))
+    return gone
+
+
+def _tell_ended(session: Session, opener: Opener, server: str) -> None:
     try:
-        _request("DELETE", f"/v1/rooms/{session.room}", key=session.key, opener=opener, server=server)
+        status, _body = _request("DELETE", f"/v1/rooms/{session.room}", key=session.key, opener=opener,
+                                 server=server)
+        if status not in (200, 404):
+            log.warning("guest link %s: server said %s on ending it", short(session.room), status)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        log.info("guest link: couldn't tell the server it ended (%s); it runs out by itself", exc)
-    log.info("guest link: ended %s", session.room)
-    return remove_leaves(collection, session.room)
+        log.info("guest link %s: couldn't tell the server it ended (%s); it runs out by itself", short(session.room),
+                 type(exc).__name__)
+
+
+def gone(collection, session: Session, why: str) -> list[str]:
+    """The link ended on the server (it turned off with nobody on it, ran out, or was ended elsewhere): its leaf goes,
+    as end() does, with nothing to tell the server."""
+    removed = remove_leaves(collection, session.room)
+    log.info("guest link %s: ended by the service (%s), %d leaf(s) removed", short(session.room), why, len(removed))
+    return removed
+
+
+def _host_call(session: Session, what: str, opener: Opener, server: str) -> bool:
+    try:
+        status, body = _request("POST", f"/v1/rooms/{session.room}/{what}", key=session.key, opener=opener,
+                                server=server)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        log.warning("guest link %s: couldn't %s the guest (%s)", short(session.room), what, type(exc).__name__)
+        return False
+    if status != 200:
+        log.warning("guest link %s: %s said %s %s", short(session.room), what, status,
+                    str(body.get("error", ""))[:40])
+        return False
+    return True
+
+
+def admit(session: Session, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> bool:
+    """Let in the guest asking to join (state "asking"). False when it didn't go through (say so, try again)."""
+    done = _host_call(session, "admit", opener, server)
+    if done:
+        log.info("guest link %s: guest let in", short(session.room))
+    return done
+
+
+def turn_away(session: Session, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> bool:
+    """Turn away the guest asking to join: they're told, and the link waits for someone else."""
+    done = _host_call(session, "refuse", opener, server)
+    if done:
+        log.info("guest link %s: guest turned away", short(session.room))
+    return done
 
 
 def tidy(collection) -> list[str]:
@@ -222,7 +329,7 @@ def state(session: Session, opener: Opener = urllib.request.urlopen, server: str
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         status, body = 0, {}
     if status == 404:
-        now = "ended"
+        now = "off" if body.get("why") == "idle" else "ended"
     elif status != 200:
         now = "unknown"
     else:
@@ -230,4 +337,35 @@ def state(session: Session, opener: Opener = urllib.request.urlopen, server: str
     guest = str(body.get("guest", "") or "")
     return {"state": now, "guest": guest, "here": bool(body.get("here")), "words": words(now, guest),
             "camera": bool(body.get("camera")), "mic": bool(body.get("mic")), "screen": bool(body.get("screen")),
-            "tips": list(TIPS) if now == "failed" else [], "ends_in_s": int(body.get("ends_in_s", 0) or 0)}
+            "tips": list(TIPS) if now == "failed" else [], "ends_in_s": int(body.get("ends_in_s", 0) or 0),
+            "asking": now == "asking" or bool(body.get("asking")), "status": status}
+
+
+class Quiet:
+    """This side's clock for a link nobody is on (Tools → Guest Link): from when it was made, or since its guest
+    left. seen() says when IDLE_S have gone by; a read that couldn't reach the service neither runs it out nor
+    starts it again. A guest on the link, or asking to join, keeps it on."""
+
+    BUSY = ("asking", "connecting", "connected", "failed")
+
+    def __init__(self, now: float, limit: float = IDLE_S):
+        self.limit = limit
+        self.since: float | None = now
+
+    def seen(self, read: dict[str, Any], now: float) -> bool:
+        """True when the link should turn off now."""
+        state = str(read.get("state", "unknown"))
+        if state in ("unknown", "ended", "off"):
+            return False
+        if read.get("here") or state in self.BUSY:
+            self.since = None
+            return False
+        if self.since is None:
+            self.since = now
+        return now - self.since >= self.limit
+
+    def left(self, now: float) -> int | None:
+        """Whole seconds before it turns off (None while someone is on it)."""
+        if self.since is None:
+            return None
+        return max(0, int(self.limit - (now - self.since) + 0.999))

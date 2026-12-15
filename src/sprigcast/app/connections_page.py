@@ -1,4 +1,5 @@
-"""Settings → Connections: let Streamer.bot, Stream Deck and other apps control SprigCast.
+"""Settings → Connections: let Streamer.bot, Stream Deck and other apps control SprigCast, and pair the SprigCast
+Twitch extension (extension_card.py).
 
 The server speaks OBS's WebSocket (version 5), so in those apps you add SprigCast as if it were OBS:
 host 127.0.0.1, this port and this password.
@@ -341,6 +342,9 @@ class ConnectionsPage(QWidget):
         self._apps_shown: list | None = None
 
         pair_card = self._pair_card()
+        from sprigcast.app.extension_card import ExtensionCard
+
+        self.extension_card = ExtensionCard()
         for signal in (self.enabled.toggled, self.use_password.toggled, self.lan.toggled, self.obs_door.toggled,
                        self.web_door.toggled):
             signal.connect(self._refresh)
@@ -362,13 +366,13 @@ class ConnectionsPage(QWidget):
 
             server.on_clients_changed = clients_changed
 
-        # Remote Control on the left; what's connected and the paired devices stacked on the right (mockup 38).
-        # A narrow window puts them under each other.
+        # Remote Control on the left; what's connected and the paired devices stacked on the right (mockup 38),
+        # the Twitch extension under them across the page. A narrow window puts them under each other.
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(GAP)
         self.grid.setVerticalSpacing(GAP)
-        self._cards = (main, now, pair_card)
+        self._cards = (main, now, pair_card, self.extension_card)
         from PySide6.QtWidgets import QSizePolicy
 
         for card in self._cards:  # the page takes the window's width; _lay_out picks one or two columns for it
@@ -383,27 +387,30 @@ class ConnectionsPage(QWidget):
         if columns == self._columns:
             return
         self._columns = columns
-        main, now, pair = self._cards
+        main, now, pair, extension = self._cards
         for card in self._cards:
             self.grid.removeWidget(card)
         if columns == 2:
             self.grid.addWidget(main, 0, 0, 2, 1)
             self.grid.addWidget(now, 0, 1)
             self.grid.addWidget(pair, 1, 1)
+            self.grid.addWidget(extension, 2, 0, 1, 2)
             self.grid.setColumnStretch(0, 11)
             self.grid.setColumnStretch(1, 9)
             self.grid.setRowStretch(0, 0)
             self.grid.setRowStretch(1, 1)
             self.grid.setRowStretch(2, 0)
+            self.grid.setRowStretch(3, 0)
         else:
             for row, card in enumerate(self._cards):
                 self.grid.addWidget(card, row, 0, 1, 2)
             self.grid.setRowStretch(1, 0)
             self.grid.setRowStretch(2, 0)
+            self.grid.setRowStretch(3, 0)
 
     def _right_need(self) -> int:
         """Connected Now and Paired Devices at their full width: a device row never cuts its name or Remove."""
-        main, now, pair = self._cards
+        now, pair = self._cards[1:3]
         return max(RIGHT_LEAST, now.sizeHint().width(), pair.sizeHint().width())
 
     def two_columns_fit(self, width: int) -> bool:

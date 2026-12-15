@@ -77,7 +77,7 @@ ABOUT = {  # one line under each page's title
     "Recording": "Where recordings and clips go, and how good they look.",
     "Audio": "Devices, sounds and the tracks they go on.",
     "Video": "Your canvases and the virtual camera.",
-    "Connections": "Let other apps on your PC control SprigCast.",
+    "Connections": "Let other apps control SprigCast, and pair the Twitch extension.",
 }
 EXPERT = "settings/expert"  # QSettings: show the expert rows
 PREVIEW_LIVE = "general/preview_live"  # QSettings: how the previews draw while live or recording
@@ -143,6 +143,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Pair a device", "Connections", False), ("Streamer.bot", "Connections", False),
     ("OBS-style connection", "Connections", False), ("Port", "Connections", False),
     ("Phones on my network", "Connections", True), ("Web links", "Connections", True),
+    ("Twitch extension", "Connections", False),
 ]
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
