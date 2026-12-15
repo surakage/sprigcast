@@ -228,3 +228,25 @@ def test_a_sound_placed_only_in_blooms_off_air_is_left_out_of_the_mix():
     assert "desk" not in col.sounds_quiet_now() and "game" not in col.sounds_quiet_now()
     col.active_scenes = {"horizontal": "gaming", "vertical": "v-soon"}
     assert "mic" not in col.sounds_quiet_now()
+
+
+def test_a_web_page_brings_and_takes_its_strip_on_add_and_remove(window):
+    """Dew, 0.6 test build 14: a new web page with sound had no strip until Silent was switched, and a removed
+    one kept its strip (meter stuck) until the whole sprig went. Any edit refreshes Sound now."""
+    w = window
+    col = w.collection
+    w._refresh_audio()
+    col.sources.append(SourceConfig(id="page", kind="browser", name="Alerts page",
+                                    settings={"url": "https://example.com"}))
+    soon = next(s for s in col.scenes if s.id == "soon")
+    soon.items.append(SceneItem(source="page"))
+    w._changed()
+    assert w._audio_refresh.isActive()  # the edit asked Sound to refresh
+    w._refresh_audio()  # what the 100 ms timer runs
+    assert "page" in w.live_side.sound.sounds
+    soon.items.pop()
+    col.remove_source_if_unused("page")
+    w._changed()
+    assert w._audio_refresh.isActive()
+    w._refresh_audio()
+    assert "page" not in w.live_side.sound.sounds
