@@ -9,6 +9,22 @@ opens: tool:chat-bot
 
 **Tools → Chat Bot** answers chat commands like `!discord` and sends timed messages while you're live, on Twitch, YouTube and Kick.
 
+## Groups and ready-made commands
+
+Commands are listed in groups, A to Z inside each group, with your own (no group) first. Click a group's name to fold it shut or open it again; SprigCast remembers which are shut. Pick or type a **Group** for a command in the editor. Timed messages have groups too: set one in a message's **Edit** pop-up.
+
+**Ready-Made** shows commands any streamer can use as they are, like !8ball, !hug, !love, !bonk, !roll, !lurk, !uptime, !so, !timeout and !ban. Tick the ones you want and press **Add**. They join your list, where you can change them like your own.
+
+## Also Does
+
+A command can do something besides its reply:
+
+- **Shout-Out**: Twitch's own shout-out for the name after the command.
+- **Save a Clip** and **Stream Marker**: the same as SprigCast's clip and marker.
+- **Timeout Everywhere** and **Ban Everywhere**: the name after the command, on every place that name chatted. `!timeout @name 300` times out for 300 seconds (600 if no number is given).
+
+Keep these commands to **Moderators** with **Who**.
+
 ## Places and replies
 
 Each command and timed message has the Twitch, Kick and YouTube logos. Turn a logo on to use it there. A command answers on the place it was asked on.

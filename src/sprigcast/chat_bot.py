@@ -104,6 +104,79 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
                 "punishments": "Punishments"}
 
+# Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
+# organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
+GROUP_MAX = 30
+NO_GROUP = "My Commands"
+# What a command does besides its reply (user 2026-12-13: !so with the platform's shoutout, !clip, !marker, one
+# shared !timeout / !ban). The doing lives in ACTION_RUNNERS, filled by the backend: runner(message, args) -> an
+# extra line to say or "", on a helper thread. An action with no runner yet does nothing but the reply.
+ACTIONS = ("", "shoutout", "clip", "marker", "timeout", "ban")
+ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Clip", "marker": "Stream Marker",
+                "timeout": "Timeout Everywhere", "ban": "Ban Everywhere"}
+ACTION_RUNNERS: dict[str, Callable] = {}
+
+# Ready-made commands anyone can add (user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is
+# universal so that the user can have ready set commands prepared"); words by Laurel (chat/preset-commands.md),
+# no names or links, each under YouTube's 200. (name, reply, who, group, places or None for all, action)
+PRESETS = (
+    ("8ball", "🎱 {user} asks: {args} ... {pick:Yes!|No way.|Ask again later.|Without a doubt.|Maybe.|Not today.|"
+              "Absolutely.|Don't count on it.}", "everyone", "Fun", None, ""),
+    ("hug", "{user} gives {target} a big warm hug 🤗", "everyone", "Fun", None, ""),
+    ("bonk", "{user} bonks {target} 🔨 Bonk!", "everyone", "Fun", None, ""),
+    ("love", "{user} and {target} are {random:1-100}% compatible 💚", "everyone", "Fun", None, ""),
+    ("roll", "{user} rolls a d20 and gets... {random:1-20}! 🎲", "everyone", "Fun", None, ""),
+    ("coinflip", "{user} flips a coin... {pick:Heads!|Tails!} 🪙", "everyone", "Fun", None, ""),
+    ("highfive", "{user} high-fives {target} ✋", "everyone", "Fun", None, ""),
+    ("rps", "{user} throws {args}... {channel} throws {pick:rock 🪨|paper 📄|scissors ✂️}!", "everyone", "Fun",
+     None, ""),
+    ("raffle", "And the winner is... {randomuser}! 🎉", "moderators", "Fun", None, ""),
+    ("lurk", "{user} is lurking now. Enjoy the stream! 👀", "everyone", "Chat Basics", None, ""),
+    ("unlurk", "{user} is back from lurking. Welcome back! 👋", "everyone", "Chat Basics", None, ""),
+    ("hydrate", "Water break! {user} says grab a drink 💧", "everyone", "Chat Basics", None, ""),
+    ("uptime", "{channel} has been live for {uptime} 🕒", "everyone", "Chat Basics", None, ""),
+    ("game", "We're playing {game} 🎮", "everyone", "Chat Basics", None, ""),
+    ("title", "Stream title: {title}", "everyone", "Chat Basics", None, ""),
+    ("commands", "Here's what you can type, {user}: {commands}", "everyone", "Chat Basics", None, ""),
+    ("followage", "{user} has been following for {followage} 💚", "everyone", "Chat Basics", ("twitch",), ""),
+    ("deaths", "Deaths this game: {count} 💀", "everyone", "Chat Basics", None, ""),
+    ("so", "Go check out {target}! They were last playing {targetgame} 💚", "moderators", "Mod Tools", None,
+     "shoutout"),
+    ("clip", "Clip saved! Thanks, {user} 🎬", "moderators", "Mod Tools", None, "clip"),
+    ("marker", "Marked this moment for the VOD 📍", "moderators", "Mod Tools", None, "marker"),
+    ("timeout", "{target} is timed out everywhere.", "moderators", "Mod Tools", None, "timeout"),
+    ("ban", "{target} is banned everywhere.", "moderators", "Mod Tools", None, "ban"),
+    ("permit", "{target}, you can post one link in the next 60 seconds 🔗", "moderators", "Mod Tools", None, ""),
+    ("raidwelcome", "Welcome raiders from {target}'s channel! Thanks for the raid, {target} 🎉", "moderators",
+     "Mod Tools", None, ""),
+)
+
+
+def preset(name: str) -> dict:
+    """One ready-made command, as a command is kept."""
+    found = next(p for p in PRESETS if p[0] == name)
+    _name, reply, who, group, places, action = found
+    return _command({"name": _name, "reply": reply, "who": who, "group": group, "action": action,
+                     "places": list(places or PLACES)})
+
+
+def add_presets(data: dict, names) -> tuple[dict, list[str]]:
+    """data with the ready-made commands `names` added (any you already have by that name or another name for it
+    is left as yours). Returns (the new data, unsaved; the names added)."""
+    have = {_word(w) for c in data["commands"] for w in (c.get("name", ""), *(c.get("aliases") or ()))}
+    added = [n for n in names if n not in have and any(p[0] == n for p in PRESETS)]
+    return {**data, "commands": [*data["commands"], *(preset(n) for n in added)]}, added
+
+
+def grouped(entries: list[dict], key: str = "name") -> list[tuple[str, list[dict]]]:
+    """[(group, its entries A-Z)], groups A-Z with yours (no group) first."""
+    groups: dict[str, list[dict]] = {}
+    for entry in entries:
+        groups.setdefault(entry.get("group") or "", []).append(entry)
+    order = sorted(groups, key=lambda g: (g != "", g.lower()))
+    return [(g, sorted(groups[g], key=lambda e: str(e.get(key) or "").lower())) for g in order]
+
+
 SUBS = {"subscriber", "founder", "member", "og"}
 VIPS = {"vip"}
 MODS = {"moderator", "broadcaster", "owner"}
@@ -179,7 +252,8 @@ def _command(raw: dict) -> dict:
             "cost": _int(raw.get("cost"), 0, 0, 10 ** 9),
             "location": raw.get("location") if raw.get("location") in LOCATIONS else "start",
             "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else "bot",
-            "group": str(raw.get("group") or "").strip()[:40]}
+            "group": str(raw.get("group") or "").strip()[:GROUP_MAX],
+            "action": raw.get("action") if raw.get("action") in ACTIONS else ""}
 
 
 def _points(raw: dict) -> dict:
@@ -212,6 +286,7 @@ def _timed(raw: dict) -> dict:
         seen.add(key)
         items.append({"id": key, "text": text, "texts": texts, "places": _places(item.get("places")),
                       "enabled": bool(item.get("enabled", True)),
+                      "group": str(item.get("group") or "").strip()[:GROUP_MAX],
                       "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else "bot"})
     return {"enabled": bool(raw.get("enabled", base["enabled"])),
             "every_min": _int(raw.get("every_min"), base["every_min"], 1, 240),
@@ -1053,11 +1128,45 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
             if said:
                 _send_now(said, (message.platform,), as_bot)
 
-        workers.run(later, name="chat-bot")
+        if not _act(command, message, args, as_bot, then=later):
+            workers.run(later, name="chat-bot")
         return fill(reply, message, args, command["count"])
     answer = fill(reply, message, args, command["count"])
-    say(answer, (message.platform,), as_bot=as_bot)
+    if not _act(command, message, args, as_bot,
+                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot)):
+        say(answer, (message.platform,), as_bot=as_bot)
     return answer
+
+
+def _act(command: dict, message, args: list[str], as_bot: bool, then=None) -> bool:
+    """The command's action (ACTIONS), on a helper thread. The reply (then) is said only once the action worked, so
+    "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead, and a line the
+    runner gives back is said after the reply. False when there's nothing to do (the caller says the reply)."""
+    if not command.get("action"):
+        return False
+    try:  # the backend's runners register themselves (imported here, not at the top: no import loop)
+        import sprigcast.chat_actions  # noqa: F401
+    except ImportError:
+        pass
+    runner = ACTION_RUNNERS.get(command["action"])
+    if runner is None:
+        return False
+    from sprigcast.core import workers
+
+    def run() -> None:
+        try:
+            extra = runner(message, list(args))
+        except Exception as exc:  # noqa: BLE001 (worded for chat by the runner, or logged)
+            log.info("chat bot: !%s's %s didn't work (%s)", command["name"], command["action"], exc)
+            extra = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
+        else:
+            if then is not None:
+                then()
+        if extra:
+            _send_now(str(extra)[:REPLY_MAX], (message.platform,), as_bot)
+
+    workers.run(run, name="chat-bot")
+    return True
 
 
 def _next_timed(data: dict) -> dict | None:
