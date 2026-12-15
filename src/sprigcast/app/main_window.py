@@ -277,6 +277,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
     return title_case(label or fallback or kind.replace("_", " ").capitalize())
 
 
+SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
@@ -5003,12 +5004,19 @@ class MainWindow(QMainWindow):
         if not idle:
             kept.clear()
             return out
+        began = time.perf_counter()
         for source in self.collection.sources:
             if source.id not in idle:
                 continue
             key = (source.kind, repr(sorted(source.settings.items(), key=lambda kv: kv[0])))
             got = kept.get(source.id)
             if got is None or got[0] != key:
+                if 1000 * (time.perf_counter() - began) >= SAMPLE_BUDGET_MS:
+                    # A garden switch had every plugin's sample painted in one go on the window's thread (Dew,
+                    # build 14: held 345 ms in Break & End Guard's): the rest wait for the next poll.
+                    if got is not None:
+                        out[source.id] = (got[1], source.name)
+                    continue
                 got = (key, sample_image(source.kind, source.settings))
                 kept[source.id] = got
             out[source.id] = (got[1], source.name)
@@ -6362,6 +6370,7 @@ class MainWindow(QMainWindow):
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
             music=bool(st.get("music_mode", False)),
             leaf_files=self._leaf_files(config),
+            split=self._split_channel(config),
         )
 
     def _leaf_files(self, config) -> tuple:
@@ -6370,6 +6379,15 @@ class MainWindow(QMainWindow):
 
         return tuple((leaf.id, leaf.name, any(s.id == config.id for s in leaf_record.sounds_in(self.collection, leaf.id)))
                      for leaf in leaf_record.recorded(self.collection))
+
+    def _split_channel(self, config) -> str | None:
+        """(user 2026-12-15 "would this not be doubling it up") a sound Audio Split holds is heard as its channel
+        says: its own pop-up points there rather than showing a second Monitor pick."""
+        from sprigcast.audio import split
+
+        if not split.split_enabled(self.collection) or not split.split_member(config):
+            return None
+        return split.channel_of(config)
 
     def _sound_source_text(self, config) -> str | None:
         """The inspector's Source card: the apps, device or file a sound comes from (None: nothing to change)."""

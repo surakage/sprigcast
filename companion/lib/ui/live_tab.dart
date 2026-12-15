@@ -14,6 +14,7 @@ import '../golive/setup.dart';
 import 'action_disc.dart';
 import 'my_buttons.dart';
 import 'details_sheet.dart';
+import 'form.dart';
 import 'theme.dart';
 
 class LiveTab extends StatefulWidget {
@@ -138,9 +139,9 @@ class _LiveTabState extends State<LiveTab> {
             if (GoSetup.supported) ...[
               IconPick<String>(
                 key: const Key('modePick'),
-                items: const [
+                items: [
                   ('pc', Icons.desktop_windows_rounded, 'My PC'),
-                  ('phone', Icons.smartphone_rounded, 'This Phone'),
+                  ('phone', bigScreen() ? Icons.tablet_rounded : Icons.smartphone_rounded, thisDevice()),
                 ],
                 value: goSetup.mode,
                 onPick: (v) {

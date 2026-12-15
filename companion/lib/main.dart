@@ -21,6 +21,7 @@ import 'whats_new.dart' show buildLabel;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = pictureCacheBytes;
   // Phones: upright everywhere; only the Deck tab turns the app sideways (user 2026-12-10). Tablets and open
   // foldables turn every way (user 2026-12-15: the layout follows the form factor).
   restOrientation();
@@ -67,6 +68,9 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     PhoneLog.add('app: ${state.name}');
     // inactive is only a moment (the notification shade, a call banner); hidden/paused is really out of sight
     if (state != AppLifecycleState.inactive) PhoneLog.away.value = state != AppLifecycleState.resumed;
+    // out of sight: let go of chat pictures (emotes, badges, previews) that nothing on screen holds; they load
+    // again from the phone's own cache on return
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) lighterAway();
   }
 
   @override
@@ -155,6 +159,7 @@ class _RootState extends State<Root> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkForUpdate(context);
     });
+    PaneSplit.load(); // where the line between a page and Chat was dragged to
     widget.store.load().then((saved) {
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
@@ -241,4 +246,15 @@ class _RootState extends State<Root> {
       },
     );
   }
+}
+
+/// Fewer decoded pictures kept in memory: chat emotes and badges are small, 40 MB holds hundreds.
+const pictureCacheBytes = 40 << 20;
+
+/// Out of sight: drops decoded pictures nothing holds (the ones on screen stay).
+void lighterAway() {
+  final cache = PaintingBinding.instance.imageCache;
+  final before = cache.currentSizeBytes;
+  cache.clear();
+  if (before > 0) PhoneLog.add('app: out of sight, let go of ${before >> 10} KB of pictures');
 }

@@ -13,7 +13,7 @@ import logging
 import re
 from typing import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
@@ -46,6 +46,7 @@ WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
               "both": "On the stream and in your headphones",
               "me": "Only your headphones: never on the stream"}
 STREAM_DB = (-60, 12)
+LINKED = "audio_split/linked/"  # + channel name: its Stream and Me sliders move together
 
 
 def _db_text(value: float) -> str:
@@ -141,16 +142,7 @@ class Strip(QFrame):
         title.setObjectName("stripName")
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 15px; background: transparent;")
         top.addWidget(title, 1)
-        # (user 2026-12-14 "ability to toggle on and off") the whole channel on or off: stream and headphones
-        from sprigcast.app.live_stage import Switch
-
-        self.on = Switch()
-        self.on.setObjectName("stripOn")
-        self.on.setChecked(split.is_on(window.collection, channel.name))
-        self.on.setToolTip(tr("Turn {name} on or off, on the stream and in your headphones", name=channel.name))
-        self.on.setAccessibleName(tr("{name} on", name=channel.name))
-        self.on.toggled.connect(lambda on: self.owner.set_on(self.name, on))
-        top.addWidget(self.on)
+        # (user 2026-12-15) one switch for the whole of Audio Split, at the top of the window: no switch per strip
         add = QPushButton()
         add.setObjectName("stripAdd")
         add.setIcon(icons.tile_icon("add", "green", 24))
@@ -180,8 +172,23 @@ class Strip(QFrame):
         pair = QHBoxLayout()
         pair.setSpacing(6)
         self.stream, self.stream_value = self._slider(pair, "Stream", STREAM_DB, window.stream_db(channel))
+        # (user 2026-12-15 "a link in between the sliders") linked, both move by the same steps, each keeping its
+        # own level: never pulled to the same level first
+        self.link = QPushButton()
+        self.link.setObjectName("splitLink")
+        self.link.setCheckable(True)
+        self.link.setFixedSize(26, 26)
+        self.link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link.setAccessibleName(tr("Link {name}'s Stream and Me sliders", name=channel.name))
+        self.link.setChecked(QSettings().value(LINKED + channel.name, False, type=bool))
+        self.link.toggled.connect(self._linked)
+        pair.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
         self.ears, self.ears_value = self._slider(pair, "Me", tuple(int(v) for v in MONITOR_DB_RANGE),
                                                   channel.headphone_db)
+        self._anchor = None  # a linked move: (slider moved, its value then, the other's value then)
+        self._last = {self.stream: self.stream.value(), self.ears: self.ears.value()}
+        self._following = False
+        self._link_look()
         self.stream.setToolTip(tr("How loud {name} is on the stream and recordings", name=channel.name))
         self.ears.setToolTip(tr("How loud you hear {name} in your headphones. The stream keeps its level.",
                                 name=channel.name))
@@ -191,6 +198,8 @@ class Strip(QFrame):
         # copied the whole garden on every 1 dB step, 117 times for one pull down and back up)
         self.stream.sliderReleased.connect(self.owner.drag_done)
         self.ears.sliderReleased.connect(self.owner.drag_done)
+        self.stream.sliderReleased.connect(self._let_go)
+        self.ears.sliderReleased.connect(self._let_go)
         col.addLayout(pair)
 
         # (creator list M3) its mics and instruments heard straight from their capture while you hear them
@@ -267,9 +276,6 @@ class Strip(QFrame):
         self.low_delay.blockSignals(True)
         self.low_delay.setChecked(bool(inputs) and all(s.settings.get("monitor_low_delay") for s in inputs))
         self.low_delay.blockSignals(False)
-        self.on.blockSignals(True)
-        self.on.setChecked(split.is_on(self.owner.collection, self.name))
-        self.on.blockSignals(False)
         moved = set(channel.moved_in)  # × on these: back where they start (a device + added: taken away)
         rows = [(app_name(a), "appsound", a) for a in channel.apps]
         rows += [(self.owner.device_name(d), "mic", f"#{sid}" if sid in moved else None)
@@ -320,15 +326,65 @@ class Strip(QFrame):
         """Stream's slider is off for Me (it never reaches the stream), Me's for Stream (you don't hear it)."""
         self.stream.setEnabled(mode != "me")
         self.ears.setEnabled(mode != "stream")
+        self.link.setEnabled(mode == "both")  # only Both uses both sliders
+        self._anchor = None
         self.low_delay.setEnabled(mode != "stream")  # only while you hear it
 
     def _stream_moved(self, value: int) -> None:
         self.stream_value.setText(_db_text(value))
-        self.owner.set_stream(self.name, float(value), dragging=self.stream.isSliderDown())
+        self.owner.set_stream(self.name, float(value), dragging=self._dragging(self.stream))
+        self._follow(self.stream, value)
 
     def _ears_moved(self, value: int) -> None:
         self.ears_value.setText(_db_text(value))
-        self.owner.set_headphones(self.name, float(value), dragging=self.ears.isSliderDown())
+        self.owner.set_headphones(self.name, float(value), dragging=self._dragging(self.ears))
+        self._follow(self.ears, value)
+
+    def _dragging(self, slider: QSlider) -> bool:
+        return slider.isSliderDown() or (self._following and (self.stream.isSliderDown() or self.ears.isSliderDown()))
+
+    def linked(self) -> bool:
+        """Both sliders move together: linked, and both are in use (Both)."""
+        return self.link.isChecked() and self.stream.isEnabled() and self.ears.isEnabled()
+
+    def _follow(self, moved: QSlider, value: int) -> None:
+        """Linked: the other slider moves by as many dB as this one did since the move began. Measured from the
+        start, so one held at its end gets its own gap back when the other comes back."""
+        before = self._last.get(moved, value)
+        self._last[moved] = value
+        if self._following or not self.linked():
+            return
+        other = self.ears if moved is self.stream else self.stream
+        if self._anchor is None or self._anchor[0] is not moved:
+            self._anchor = (moved, before, other.value())
+        _slider, start, other_start = self._anchor
+        want = max(other.minimum(), min(other.maximum(), other_start + value - start))
+        if other.value() != want:
+            self._following = True
+            try:
+                other.setValue(want)
+            finally:
+                self._following = False
+
+    def _let_go(self) -> None:
+        self._anchor = None
+
+    def _linked(self, on: bool) -> None:
+        QSettings().setValue(LINKED + self.name, on)
+        self._anchor = None
+        self._link_look()
+
+    def _link_look(self) -> None:
+        on = self.link.isChecked()
+        self.link.setIcon(icons.icon("link", theme.ACCENT if on else theme.LABEL, 16))
+        self.link.setIconSize(QSize(16, 16))
+        edge = theme.ACCENT if on else theme.FIELD_EDGE
+        self.link.setStyleSheet(f"QPushButton#splitLink {{ background: {theme.FIELD}; border: 1px solid {edge};"
+                                " border-radius: 13px; padding: 0px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; }"
+                                f"QPushButton#splitLink:disabled {{ border: 1px solid {theme.FIELD_EDGE}; }}")
+        self.link.setToolTip(tr("Linked: Stream and Me move together, each keeping its own level. "
+                                "Press to move them on their own.") if on else
+                             tr("Press to link Stream and Me so they move together, each keeping its own level."))
 
 
 class AudioSplitWindow(CardDialog):
@@ -353,7 +409,7 @@ class AudioSplitWindow(CardDialog):
 
             names = list(GROUPS)
         self.names = names
-        count = len(split.channels(collection, names))
+        count = len(split.split_channels(collection))
         room = screen_room(parent)
         most = (room.width() - 80) if room is not None else 1600
         width = max(STRIP_W * 3 + 120, min(count * (STRIP_W + 12) + 96, most))
@@ -361,11 +417,27 @@ class AudioSplitWindow(CardDialog):
         self.add_close("pack:appsound", theme.ACCENT)
         self.setStyleSheet(self.styleSheet() + theme.v1_controls() + self._slider_style())
 
-        intro = QLabel(tr("Each channel goes to the stream, your headphones or both, with its own headphone volume. "
-                          "Press + on a channel to put an app or device in it."))
+        # (user 2026-12-15) for the apps on your computer only: Music, SFX, TTS and Voice, each empty until you put
+        # something in it, and one switch for all of it. Web pages and game captures bring their own sound.
+        from sprigcast.app.live_stage import Switch
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        intro = QLabel(tr("Split the apps on your computer into channels. Each goes to the stream, your headphones "
+                          "or both, with its own headphone volume. Press + on a channel to put an app or device in "
+                          "it."))
         intro.setWordWrap(True)
         intro.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-        self.body.addWidget(intro)
+        top.addWidget(intro, 1)
+        self.master = Switch()
+        self.master.setObjectName("splitOn")
+        self.master.setChecked(split.split_enabled(collection))
+        self.master.setToolTip(tr("Audio Split on or off. Off: every app plays through desktop sound again"))
+        self.master.setAccessibleName(tr("Audio Split on"))
+        self.master.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.master.toggled.connect(self.set_split_on)
+        top.addWidget(self.master, 0, Qt.AlignmentFlag.AlignTop)
+        self.body.addLayout(top)
 
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
@@ -381,7 +453,9 @@ class AudioSplitWindow(CardDialog):
         self.scroll.setWidget(holder)
         self.body.addWidget(self.scroll)
 
-        self.note = QLabel(tr(split.CAPTURE_CARD_NOTE))
+        self.note = QLabel(tr("Audio Split is off: every app plays through desktop sound. Turn it on to use the "
+                              "channels."))
+        self.note.setWordWrap(True)
         self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
         self.body.addWidget(self.note)
         self.done_button = self.add_buttons("Done", cancel=None, close=True)
@@ -406,7 +480,7 @@ class AudioSplitWindow(CardDialog):
                 item.widget().deleteLater()
         self.strips = {}
         self._stream_from = {}
-        for channel in split.channels(self.collection, self.names):
+        for channel in split.split_channels(self.collection):
             strip = Strip(self, channel)
             self.strips[channel.name] = strip
             self.row.addWidget(strip)
@@ -418,7 +492,7 @@ class AudioSplitWindow(CardDialog):
     def refill(self) -> None:
         """What's in each channel again, after an app moved (the sliders stay as they are)."""
         self._stream_from = {}  # who is in a channel changed: levels are measured from now
-        for channel in split.channels(self.collection, self.names):
+        for channel in split.split_channels(self.collection):
             strip = self.strips.get(channel.name)
             if strip is None:
                 self.build()
@@ -427,17 +501,23 @@ class AudioSplitWindow(CardDialog):
         self._note()
 
     def _note(self) -> None:
-        from sprigcast.sources.camera import is_capture_card
+        """Off: the strips grey (they keep their settings for when it comes back on) and a line says why."""
+        on = split.split_enabled(self.collection)
+        self.note.setVisible(not on)
+        for strip in self.strips.values():
+            strip.setEnabled(on)
 
-        cards = any(s.kind == "camera" and is_capture_card(str(s.settings.get("name") or s.name))
-                    for s in self.collection.sources)
-        self.note.setVisible(cards)
+    def set_split_on(self, on: bool) -> None:
+        changed = split.set_split_on(self.collection, on)
+        log.info("audio split: %s (%d sounds)", "on" if on else "off", len(changed))
+        self.changed()
+        self._note()
 
     def _members(self, name: str) -> list:
         """Every sound in the channel: apps and devices, and web pages too (a guest link's leaf, alerts in Browser:
         user 2026-12-14 "control of the audio for guest leaves... and any other web page leaves"), so the stream
         slider moves them with the rest, as Stream/Me/Both and the headphone volume already did."""
-        return [s for s in self.collection.sources if split.has_sound(self.collection, s)
+        return [s for s in self.collection.sources if split.split_member(s) and split.has_sound(self.collection, s)
                 and split.channel_of(s) == name]
 
     def instruments(self, name: str) -> list:
@@ -543,7 +623,6 @@ class AudioSplitWindow(CardDialog):
             return
         split.set_mode(self.collection, name, strip.where.value() or "stream")
         split.set_headphones(self.collection, name, float(strip.ears.value()))
-        split.set_on(self.collection, name, strip.on.isChecked())
 
     def take_out(self, app: str) -> None:
         """× on an app (out of every channel: desktop sound has it again), or on "#id", a device, page or plugin's
@@ -557,10 +636,6 @@ class AudioSplitWindow(CardDialog):
         self.changed()
         self.refill()
 
-    def set_on(self, name: str, on: bool) -> None:
-        split.set_on(self.collection, name, on)  # an empty channel changes only split_off: saved all the same
-        log.info("audio split: %s %s", name, "on" if on else "off")
-        self.changed()
 
     def add_menu(self, strip: Strip, button: QPushButton) -> None:
         """+ on a strip: the apps open now (each says the channel it's in) and the recording devices."""

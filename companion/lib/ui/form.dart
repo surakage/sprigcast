@@ -1,6 +1,7 @@
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
 /// What kind of screen the app has right now (user 2026-12-15: "make sure they pick up what formfactor and adjust to
@@ -74,6 +75,13 @@ bool bigScreen() {
   final v = views.first;
   final size = v.physicalSize / v.devicePixelRatio;
   return size.shortestSide >= tabletFrom;
+}
+
+/// What the app calls the device it runs on: "This iPad" on an iPad, "This Tablet" on an Android tablet, else
+/// "This Phone" (Hawthorn 2026-12-15: an iPad said "This Phone").
+String thisDevice() {
+  if (!bigScreen()) return 'This Phone';
+  return defaultTargetPlatform == TargetPlatform.iOS ? 'This iPad' : 'This Tablet';
 }
 
 /// The app's resting turns: upright only on a phone (user 2026-12-10: only the Deck turns), every way on a tablet

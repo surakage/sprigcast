@@ -1350,6 +1350,11 @@ class AudioPage(QWidget):
             hear.addItem(tr(text), value)
         hear.setCurrentIndex(2 if current == "only" else 1 if current else 0)
         hear.setEnabled(source.kind != "audio_output")  # desktop sound already plays on your speakers
+        from sprigcast.audio import split
+
+        if split.split_enabled(self.collection) and split.split_member(source):
+            hear.setEnabled(False)  # its Audio Split channel says who hears it: one place, not two (user 2026-12-15)
+            hear.setToolTip(tr("Set in Audio Split's {channel} channel", channel=split.channel_of(source)))
         hear.setMinimumWidth(104)
         hear.setMaximumWidth(150)
         hear.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)

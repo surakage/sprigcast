@@ -18,6 +18,7 @@ import 'scanner_error.dart';
 import 'chat_bubble.dart';
 import 'action_disc.dart';
 import 'theme.dart';
+import '../log.dart';
 
 class CameraTab extends StatefulWidget {
   const CameraTab({super.key, required this.model, this.screen = false, this.keeper, this.bubble});
@@ -93,7 +94,9 @@ class _CameraTabState extends State<CameraTab> {
 
   void _keepClock(bool on) {
     if (on && _clock == null) {
-      _clock = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+      _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!PhoneLog.away.value) _changed();
+      });
     } else if (!on) {
       _clock?.cancel();
       _clock = null;
