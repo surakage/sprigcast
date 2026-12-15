@@ -107,6 +107,9 @@ FEATURES = (
     "source.standBy",      # source.standBy: the Stand By card on / off; phone.update paused shows it too
     "chat.status",         # chat.status and its event: each chat connected, connecting, failed or off
     "chat.checkNow",       # chat.checkNow: chats waiting for a stream to start look again now (phone Go Live)
+    "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
+    "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
+    "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
@@ -780,7 +783,18 @@ class NativeApi:
         return {"id": source.id, "name": source.name, "kind": source.kind, "muted": bool(st.get("muted", False)),
                 "volumeDb": float(st.get("volume_db", 0.0)), "balance": float(st.get("balance", 0.0) or 0.0),
                 "monitor": monitor_word(st.get("monitor")), "vodSafe": _vod_safe(source),
-                "musicMode": bool(st.get("music_mode", False))}
+                "musicMode": bool(st.get("music_mode", False)), "type": self._sound_type(st.get("group"))}
+
+    def _sound_types(self) -> list[dict[str, str]]:
+        return [{"name": str(t.get("name", "")), "color": str(t.get("color", ""))}
+                for t in self.col.audio.sound_types if t.get("name")]
+
+    def _sound_type(self, group: Any) -> str:
+        """A sound's type as the Sound card shows it: its own, else Other (or the last) when that type is gone."""
+        names = [t["name"] for t in self._sound_types()]
+        if group in names:
+            return str(group)
+        return "Other" if "Other" in names else (names[-1] if names else "")
 
     def _filter_info(self, f: Filter) -> dict[str, Any]:
         from sprigcast.core.filters import settings_for
@@ -1319,7 +1333,23 @@ class NativeApi:
     @action("sounds.list", "Every sound in the mixer with its volume, mute and monitor, and whether ducking is on.")
     def sounds_list(self, data):
         return {"sounds": [self._sound_info(s) for s in self.col.sources if self._has_sound(s)],
-                "ducking": bool(self.col.audio.ducking)}
+                "ducking": bool(self.col.audio.ducking), "soundTypes": self._sound_types()}
+
+    @action("sound.type", "Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's "
+            "channels and Live's main types follow it). The old name Browser means Web Pages.",
+            sound="name or id", type="a type's name (sounds.list soundTypes)")
+    def sound_type(self, data):
+        from sprigcast.core.scene import OLD_WEB_PAGES, WEB_PAGES
+
+        source = self._sound(data)
+        wanted = _get(data, "type", str).strip()
+        names = {t["name"].lower(): t["name"] for t in self._sound_types()}
+        name = names.get(wanted.lower())
+        if name is None and wanted.lower() == OLD_WEB_PAGES.lower():
+            name = names.get(WEB_PAGES.lower())  # (user 2026-12-15) Browser is Web Pages now
+        if name is None:
+            raise _missing(f"No sound type {wanted!r}. sounds.list soundTypes lists them.", "type", wanted)
+        return self._set_sound(source, {"group": name})
 
     def _set_sound(self, source: SourceConfig, changes: dict[str, Any]):
         before = source.settings
@@ -2171,6 +2201,51 @@ class NativeApi:
             raise _bad(f"unknown settings: {', '.join(unknown)}.")
         return {"settings": automod.one().apply(settings)}
 
+    @action("automod.bans", "Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since 1970), "
+            "platform, user, rule, text, places and undone.")
+    def automod_bans(self, data):
+        from sprigcast.chat import automod
+
+        return {"bans": automod.one().bans()}
+
+    @action("automod.unban", "Undo one of Auto Mod's bans everywhere it was made, as the Recent Bans list's Undo.",
+            ban="the ban's id (automod.bans)")
+    def automod_unban(self, data):
+        from sprigcast.chat import automod
+
+        mod = automod.one()
+        ban = _get(data, "ban", str)
+        row = next((r for r in mod.bans() if r.get("id") == ban), None)
+        if row is None:
+            raise _missing(f"No Auto Mod ban {ban!r}.", "ban", ban)
+        if row.get("undone"):
+            raise ApiError("busy", "That ban was already undone.", reason="already_exists")
+
+        def done(future):
+            if not future.result():
+                raise ApiError("failed", "Unbanning didn't work everywhere. SprigCast's log says where.")
+            return {"undone": True}
+
+        if self.later_ok:
+            return Later(lambda: mod.undo(ban), done)
+        mod.undo_soon(ban)
+        return {"queued": True}
+
+    @action("automod.addDefaults", "Put back SprigCast's own entries missing from one of Auto Mod's lists (the tab's "
+            "Add Missing Defaults). Answers what was added.",
+            list="bot_phrases, bot_sales, words or sites")
+    def automod_add_defaults(self, data):
+        from sprigcast.chat import automod
+
+        key = _get(data, "list", str)
+        if key not in automod.LIST_DEFAULTS:
+            raise _bad("list must be one of bot_phrases, bot_sales, words, sites.", field="list")
+        mod = automod.one()
+        missing = mod.missing(key)
+        if missing:
+            mod.apply({key: [*mod.get()[key], *missing]})
+        return {"added": missing}
+
     @action("automod.test", "Which Auto Mod rules a line of chat would break (nothing is done to anyone).",
             text="the words to try")
     def automod_test(self, data):
@@ -2694,16 +2769,48 @@ class NativeApi:
 
     @action("clips.status", "Whether clips are ready and how long a clip is.")
     def clips_status(self, data):
-        return {"on": self.host.clips_ready(), "seconds": self.col.recording.replay_seconds,
-                "shapes": self.col.recording.clip_shapes, "last": self.last_clip}
+        rec = self.col.recording
+        return {"on": self.host.clips_ready(), "seconds": rec.replay_seconds, "shapes": rec.clip_shapes,
+                "tracks": list(rec.clip_tracks), "trackNames": self._clip_track_names(), "last": self.last_clip}
 
-    @action("clips.set", "Keep clips ready (on) or stop (off).", on="true or false")
+    def _clip_track_names(self) -> list[str]:
+        """Index 0 the Clips mix, then tracks 1-5 as named in Settings → Audio → Tracks."""
+        from sprigcast.core.scene import AUDIO_TRACKS
+
+        audio = self.col.audio
+        return ["Clips Mix", *(audio.track_name(i) for i in range(1, len(AUDIO_TRACKS) + 1))]
+
+    @action("clips.set", "Keep clips ready (on) or stop (off), and how long a clip is and which sound tracks it keeps "
+            "(Settings → Recording → Clips). Clips that are ready start again with the new length or tracks.",
+            on="?true or false", seconds="?5 to 600", tracks="?0 (the Clips mix) and tracks 1-5 to keep, e.g. [1, 3]")
     def clips_set(self, data):
-        on = _get(data, "on", bool)
-        if on != self.host.clips_ready():
+        from sprigcast.core.scene import AUDIO_TRACKS
+
+        on = _get(data, "on", bool, optional=True)
+        seconds = _get(data, "seconds", int, optional=True)
+        tracks = _get(data, "tracks", list, optional=True)
+        if seconds is not None and not 5 <= seconds <= 600:
+            raise _bad("seconds must be 5 to 600.", field="seconds", reason="out_of_range")
+        if tracks is not None:
+            if not tracks or not all(isinstance(t, int) and not isinstance(t, bool) and 0 <= t <= len(AUDIO_TRACKS)
+                                     for t in tracks):
+                raise _bad(f"tracks must be one or more of 0 to {len(AUDIO_TRACKS)}.", field="tracks")
+            tracks = sorted(set(tracks))
+        if on is None and seconds is None and tracks is None:
+            raise _bad("Send on, seconds or tracks.", field="on", reason="missing")
+        if seconds is not None or tracks is not None:
+            rec = self.col.recording
+            change = getattr(self.host, "set_clip_settings", None)
+            if change is not None:
+                change(seconds, tracks)
+            else:
+                rec.replay_seconds = rec.replay_seconds if seconds is None else seconds
+                rec.clip_tracks = rec.clip_tracks if tracks is None else tracks
+        if on is not None and on != self.host.clips_ready():
             problem = self.host.set_clips(on)
             if problem:
                 raise ApiError("not_allowed", problem)
+        return self.clips_status({})
 
     @action("camera.status", "Whether SprigCast Camera (the virtual camera) is on.")
     def camera_status(self, data):

@@ -289,8 +289,8 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `clip.save` | Save the last seconds as a clip (gets clips ready first if they're off). Answers with the file names at once; the clip.saved event says when they are written. clip is true when a clip is being saved; when it is false, note says why and when one can be. | none |
-| `clips.set` | Keep clips ready (on) or stop (off). | `on`: true or false |
-| `clips.status` | Whether clips are ready and how long a clip is. | none |
+| `clips.set` | Keep clips ready (on) or stop (off), and set how long a clip is and which sound tracks it keeps (Settings → Recording → Clips). Clips that are ready start again with the new length or tracks. Answers what `clips.status` does. | `on` (optional: true or false), `seconds` (optional: 5 to 600), `tracks` (optional: any of 0, the Clips mix, and tracks 1-5, e.g. `[1, 3]`); at least one |
+| `clips.status` | Whether clips are ready, how long a clip is (`seconds`), which shapes and sound `tracks` it keeps (0 the Clips mix, 1-5 the tracks), `trackNames` for 0-5 as Settings names them, and the last clip's files. | none |
 
 ### edit
 
@@ -428,10 +428,11 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `sound.micFirst` | Lower everything else while your mic talks (ducking). Answers `on`; `sounds.list` says `ducking` and the `sound.ducking` event says when it changes. | `on`: true or false |
 | `sound.monitor` | Who hears a sound: `off` (the stream only), `on` (the stream and your headphones) or `only` (your headphones, never the stream): Monitor Off / On / Only in SprigCast. `sounds.list` and `sound.changed` say each sound's `monitor`. Desktop audio can only be off. | `sound`: name or id, `mode`: off, on or only |
 | `sound.musicMode` | Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps. `sounds.list` says each sound's `musicMode`. | `sound`: name or id, `on`: true or false |
+| `sound.type` | Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). `Browser`, the type's old name, still works and means Web Pages. `not_found` when there's no such type. | `sound`: name or id, `type`: a type's name from `sounds.list` `soundTypes` |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
 | `sound.vodSafe` | Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it. | `sound`: name or id, `on` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |
-| `sounds.list` | Every sound in the mixer with its volume and mute. | none |
+| `sounds.list` | Every sound in the mixer with its volume, mute, monitor, VOD-safe, Music Mode and Sound `type`, whether ducking is on, and `soundTypes`: your Sound types in order (`{name, color}`; Browser is called Web Pages since 2026-12-15). | none |
 
 ### source
 
@@ -512,6 +513,9 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `automod.get` | Auto Mod (Tools → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
 | `automod.set` | Change some of Auto Mod's `settings` (the others stay; `rules` merge one by one). Answers them all, tidied to their limits; an unknown key is `bad_request`. | `settings` (an object of the keys above) |
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
+| `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
+| `automod.unban` | Undo one of those bans everywhere it was made, as Recent Bans' Undo. A connected app gets `undone` once every place answered (`failed` if one didn't); a web link or step gets `queued`. | `ban`: its id from `automod.bans` |
+| `automod.addDefaults` | Put back SprigCast's own entries missing from one list (the tab's Add Missing Defaults); answers `added`. | `list`: `bot_phrases`, `bot_sales`, `words` or `sites` |
 | `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
 | `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
 | `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Accounts; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
