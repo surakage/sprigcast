@@ -4746,5 +4746,15 @@
  "Saves a second file next to the recording without the leaves you pick, e.g. game and camera with no alerts or music. It uses one more encoder.": "Enregistre un second fichier à côté de l'enregistrement sans les feuilles choisies, p. ex. jeu et caméra sans alertes ni musique. Il utilise un encodeur de plus.",
  "Saves one more WAV per mic next to the recording, after its filters, so an editor can fix one voice without the rest.": "Enregistre un WAV de plus par micro à côté de l'enregistrement, après ses filtres, pour qu'un logiciel de montage corrige une voix sans toucher au reste.",
  "Switched on means it's left out of the copy. The recording itself keeps everything.": "Activé signifie qu'il est laissé hors de la copie. L'enregistrement lui-même garde tout.",
- "{count} left out": "{count} laissé(s) de côté"
+ "{count} left out": "{count} laissé(s) de côté",
+ "Leaf Record": "Enregistrement par feuille",
+ "Stop the recording to change this.": "Arrêtez l'enregistrement pour changer ceci.",
+ "{count} leaves record on their own already, the most this PC's encoder takes.": "{count} feuilles s'enregistrent déjà à part, le maximum pour l'encodeur de ce PC.",
+ "Records this leaf on its own, next to the recording, for editing. Send a sound to it from that sound's Goes To. It records while it's in a bloom.": "Enregistre cette feuille à part, à côté de l'enregistrement, pour le montage. Envoyez-lui un son depuis Va vers de ce son. Elle s'enregistre tant qu'elle est dans un bloom.",
+ "Lit: {sound} is heard in {leaf}'s own file. With nothing sent to it, a leaf's own sound goes in.": "Allumé : {sound} s'entend dans le fichier de {leaf}. Sans rien d'envoyé, le son propre de la feuille y va.",
+ "Records a leaf to its own file next to the recording, so an editor gets your capture card and webcam apart. Turn it on with Leaf Record in a leaf's right-click menu, then send a sound to it from that sound's Goes To.": "Enregistre une feuille dans son propre fichier à côté de l'enregistrement, pour monter votre carte de capture et votre webcam à part. Activez-le avec Enregistrement par feuille dans le clic droit d'une feuille, puis envoyez-lui un son depuis Va vers de ce son.",
+ "No leaf records on its own yet.": "Aucune feuille ne s'enregistre à part pour l'instant.",
+ "Sound: {names}": "Son : {names}",
+ "{count} of {most} at once.": "{count} sur {most} à la fois.",
+ "no sound": "aucun son"
 }

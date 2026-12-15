@@ -9,21 +9,14 @@ Settings > Recording only lists what records. Root's output/source_record.py rea
 
 from __future__ import annotations
 
-ON = "leaf_record"
-SENT = "leaf_records"
+from sprigcast.output.source_record import ON, SENT, iso_max, recorded_leaves, sounds_for
 # What can record on its own: cameras and capture cards, screens and windows, phones (each sends its own picture)
 KINDS = ("camera", "android_screen", "display_capture", "window_capture", "game_capture")
-MOST = 3  # at most this many at once (Root: 1 on a PC with no hardware encoder)
 
 
-def most() -> int:
-    """How many leaves can record on their own here (Root's iso_max when his side is in)."""
-    try:
-        from sprigcast.output.source_record import iso_max
-
-        return int(iso_max(None))
-    except Exception:  # noqa: BLE001 (not in this build yet)
-        return MOST
+def most(encoder=None) -> int:
+    """How many leaves can record on their own with this garden's recording encoder (3, or 1 on the CPU)."""
+    return int(iso_max(encoder))
 
 
 def can_record(config) -> bool:
@@ -46,11 +39,11 @@ def set_on(config, on: bool) -> None:
 
 def recorded(collection) -> list:
     """The leaves that record on their own, in the garden's order."""
-    return [s for s in collection.sources if is_on(s) and can_record(s)]
+    return [s for s in recorded_leaves(collection) if can_record(s)]
 
 
 def room_for_one_more(collection) -> bool:
-    return len(recorded(collection)) < most()
+    return len(recorded(collection)) < most(collection.recording.encoder)
 
 
 def sent_to(config) -> list[str]:
@@ -59,11 +52,8 @@ def sent_to(config) -> list[str]:
 
 
 def sounds_in(collection, leaf_id: str) -> list:
-    """The sounds sent to a leaf's file; none sent: its own sound (a capture card's), as Root's side does."""
-    sent = [s for s in collection.sources if leaf_id in sent_to(s)]
-    if sent:
-        return sent
-    return [s for s in collection.sources if (s.settings or {}).get("capture_of") == leaf_id]
+    """The sounds in a leaf's file: those sent to it, else its own sound (a capture card's)."""
+    return sounds_for(collection, leaf_id)
 
 
 def summary(collection) -> list[tuple[str, str]]:

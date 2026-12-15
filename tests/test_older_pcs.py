@@ -106,11 +106,13 @@ def test_a_canvas_with_a_stream_stays_on():
 
 def test_hard_drive_records_one_mkv_file():
     col = _collection()
-    col.recording.container, col.recording.source_record = "mp4", True
+    col.recording.container = "mp4"
+    leaf = col.sources[0]
+    leaf.settings = {**leaf.settings, "leaf_record": True}  # Leaf Record: a file of its own
     lines, _ = lowend.light_changes(col, hdd=True)
     assert any("MKV" in line for line in lines) and not any("canvas off" in line for line in lines)
     lowend.light_changes(col, apply=True, hdd=True)
-    assert col.recording.container == "mkv" and not col.recording.source_record
+    assert col.recording.container == "mkv" and "leaf_record" not in leaf.settings
     assert all(c.enabled for c in col.canvases)  # hard drive alone: the rest stays
 
 

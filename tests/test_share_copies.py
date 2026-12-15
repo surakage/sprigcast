@@ -36,7 +36,8 @@ def test_only_the_same_page_at_the_same_size_is_offered():
 
 def test_share_puts_the_original_in_the_copys_places():
     col = _collection()
-    col.recording.source_record_hide = ["clock-v", "clock"]
+    col.sources.append(SourceConfig(id="mic", kind="audio_input", name="Mic",
+                                    settings={"leaf_records": ["clock-v", "clock"]}))
     copy, original, canvas = col.shareable_copies()[0]
     col.share_copy(copy, original, canvas)
     assert all(s.id != "clock-v" for s in col.sources)
@@ -48,7 +49,7 @@ def test_share_puts_the_original_in_the_copys_places():
     assert col.source_by_id("clock-v") is original  # apps that saved the copy's id find it
     assert col.named_for_canvas("[B] Local Clock (Vertical)") == (original, "vertical")
     assert original.settings["keep_running"] is True  # either stayed awake: so does the one
-    assert col.recording.source_record_hide == ["clock"]
+    assert col.source("mic").settings["leaf_records"] == ["clock"]  # Leaf Record: sent to the one
     assert col.shareable_copies() == []
 
 

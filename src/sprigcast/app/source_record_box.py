@@ -55,7 +55,8 @@ class SourceRecordBox(QGroupBox):
             grid.addWidget(sound, row, 1)
         grid.setColumnStretch(1, 1)
         box.addLayout(grid)
-        box.addWidget(_hint(tr("{count} of {most} at once.", count=len(rows), most=leaf_record.most())))
+        most = leaf_record.most(collection.recording.encoder)
+        box.addWidget(_hint(tr("{count} of {most} at once.", count=len(rows), most=most)))
 
     def apply_to(self, collection: SceneCollection) -> None:
         """Nothing is set here: each leaf and sound keeps its own (Leaf Record is one place each)."""

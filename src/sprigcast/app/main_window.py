@@ -8512,10 +8512,10 @@ class MainWindow(QMainWindow):
         elif not on and not leaf_record.room_for_one_more(self.collection):
             toggle.setEnabled(False)
             toggle.setToolTip(tr("{count} leaves record on their own already, the most this PC's encoder takes.",
-                                 count=leaf_record.most()))
+                                 count=leaf_record.most(self.collection.recording.encoder)))
         else:
             toggle.setToolTip(tr("Records this leaf on its own, next to the recording, for editing. Send a sound to "
-                                 "it from that sound's Goes To."))
+                                 "it from that sound's Goes To. It records while it's in a bloom."))
         toggle.toggled.connect(lambda now, sid=config.id: self._set_leaf_record(sid, now))
 
     def _set_leaf_record(self, source_id: str, on: bool) -> None:
@@ -9440,7 +9440,10 @@ class MainWindow(QMainWindow):
         from sprigcast.output import storage
 
         # Room on the drive for every file this recording writes (each canvas, twice with source record).
-        kbps = (settings.bitrate_kbps + settings.encoder.audio_kbps) * len(canvases) * (2 if settings.source_record else 1)
+        from sprigcast.output.source_record import iso_kbps, recorded_leaves, source_size
+
+        kbps = (settings.bitrate_kbps + settings.encoder.audio_kbps) * len(canvases) + sum(
+            iso_kbps(*source_size(self.engine, leaf)) for leaf in recorded_leaves(self.collection))
         self._space_watch = storage.SpaceWatch(self._recordings_folder(), kbps)
         space = self._space_watch.check()
         warnings: list[str] = []
@@ -9478,8 +9481,7 @@ class MainWindow(QMainWindow):
                 msgbox.critical(self, tr("SprigCast"), tr("Could not start recording:\n{exc}", exc=exc))
             return {"problem": f"Could not start recording: {exc}"}
         plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()), self.recording)
-        if settings.source_record:
-            self._start_source_record(canvases)
+        self._start_source_record()
         log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
                  recording_start_words(self.recording, settings))
         self._chapters_marked = 0
@@ -9533,24 +9535,34 @@ class MainWindow(QMainWindow):
 
     # Replay buffer ---------------------------------------------------------------------
 
-    def _start_source_record(self, canvases: list) -> None:
-        """Source record: next to the recording, files without the sources picked in Settings."""
-        from sprigcast.output.source_record import SourceRecording, WithSourceRecord
+    def _start_source_record(self) -> None:
+        """Leaf Record: next to the recording, a file of each leaf that has one (output/source_record.py)."""
+        from sprigcast.output.source_record import SourceRecording, WithSourceRecord, recorded_leaves
 
-        settings = self.collection.recording
-        known = {s.id for s in self.collection.sources}
-        hidden = [i for i in settings.source_record_hide if i in known]
-        try:
-            extra = SourceRecording.start(
-                self.engine, canvases, self._recordings_folder(), hidden, settings.bitrate_kbps,
-                settings.container, encoder=settings.encoder, short_side=settings.short_side,
-            )
-        except Exception as exc:
-            log.exception("source record failed to start")
-            self.statusBar().showMessage(tr("Recording, but leaf record could not start: {exc}", exc=exc), 10000)
+        if not recorded_leaves(self.collection) or self.recording is None:
             return
-        self.recording = WithSourceRecord(self.recording, extra)
-        log.info("source record started without %d sources", len(hidden))
+        settings = self.collection.recording
+        try:
+            extra = SourceRecording.start(self.engine, self.collection, self._recordings_folder(),
+                                          encoder=settings.encoder, container=settings.container)
+        except Exception as exc:
+            log.exception("leaf record failed to start")
+            self.statusBar().showMessage(tr("Recording, but Leaf Record could not start: {exc}", exc=exc), 10000)
+            return
+        if extra.skipped:
+            self.statusBar().showMessage(tr("Leaf Record: {names} not recorded on their own (this PC keeps it to "
+                                            "{count} at once).", names=", ".join(extra.skipped),
+                                            count=len(extra.files) or 1), 10000)
+        if extra.files:
+            self.recording = WithSourceRecord(self.recording, extra)
+
+    def _shed_leaf_records(self, session) -> None:
+        """Leaf Record files stop first when the recording or stream loses frames (said once, as a note)."""
+        streaming = self.streaming
+        names, why = session.shed(int(getattr(streaming, "dropped", 0) or 0) if streaming is not None else None)
+        if names:
+            self._warn_note(tr("Leaf Record stopped for {names}: {why}, so they were let go first to keep "
+                               "the recording and stream smooth.", names=", ".join(names), why=tr(why)), 12000)
 
     def _clip_key(self) -> tuple:
         """What clips are started with; a change while they're ready starts them again."""
@@ -9878,6 +9890,8 @@ class MainWindow(QMainWindow):
         if session.errors:
             self._stop_recording()
             return
+        if getattr(session, "shed", None) is not None:  # Leaf Record files on (WithSourceRecord)
+            self._shed_leaf_records(session)
         seconds = int(session.elapsed)
         clock = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
         codec = session.label if getattr(session, "sound_only", False) else \

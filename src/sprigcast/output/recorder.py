@@ -901,6 +901,7 @@ class Recorder:
         self.tracks = tuple(tracks) or ("stream",)  # the mixer's named tracks, one audio track each in the file
         self._extra_audio: list = []  # audio streams for tracks[1:]
         self.track_titles = dict(TRACK_TITLES)  # each audio track's name in the file (set before start())
+        self.name_tracks = len(self.tracks) > 1  # one track is named too when set (a Leaf Record file's sound)
         self.path = path
         self.width, self.height, self.fps = width, height, fps  # canvas size; fps of the output
         self.out_width, self.out_height = out_size or (width, height)  # encoded size (scaled if different)
@@ -1330,7 +1331,7 @@ class Recorder:
             audio = container.add_stream("aac", rate=SAMPLE_RATE)
             audio.layout = "stereo"
             audio.bit_rate = self.encoder.audio_kbps * 1000
-            if len(self.tracks) > 1:
+            if getattr(self, "name_tracks", len(self.tracks) > 1):
                 audio.metadata["title"] = self.track_titles.get(track, track.title())
             streams.append(audio)
         self._extra_audio = streams[1:]
@@ -1466,7 +1467,8 @@ class Recorder:
             target = str(self.path)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             muxing = muxing_options(self.container_kind)  # as in _open_container: nothing waits in memory
-        titles = [self.track_titles.get(t, t.title()) for t in self.tracks] if len(self.tracks) > 1 else None
+        named = getattr(self, "name_tracks", len(self.tracks) > 1)
+        titles = [self.track_titles.get(t, t.title()) for t in self.tracks] if named else None
         device = self._card_device()
         if self.uses_direct() and device is None:
             return False  # recorded through PyAV with SprigCast's own NVENC, as before
