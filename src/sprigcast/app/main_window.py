@@ -1086,15 +1086,19 @@ class MainWindow(QMainWindow):
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
         """The Sound types to add: the Audio Split channels switched on with apps in them (split.type_offered).
-        None: Application Audio itself is greyed, with a line saying where to set them up."""
+        None: Application Audio reads greyed but still opens, with a line saying where to set them up and a way
+        there (a greyed submenu can't open, so its reason was never seen)."""
+        from sprigcast.app.menu_look import NOTE, line_icon
         from sprigcast.audio import split
         from sprigcast.sources.app_audio import sound_types
 
         menu.clear()
         kinds = [k for k in sound_types() if split.type_offered(self.collection, k.key)]
-        menu.setEnabled(bool(kinds))
+        menu.menuAction().setProperty(NOTE, None if kinds else tt("Set Up First"))
         if not kinds:
             menu.addAction(tt("Put apps in a channel in Tools → Audio Split first")).setEnabled(False)
+            menu.addAction(line_icon("mixer"), tt("Open Audio Split…")).triggered.connect(
+                lambda: self.open_audio_split())
         for kind in kinds:
             action = menu.addAction(literal(tr(kind.name)))
             action.setToolTip(tr(kind.hint))
@@ -5276,6 +5280,15 @@ class MainWindow(QMainWindow):
         self._dock_canvas()
         self.chat_panel.shutdown()
         forgetting = getattr(self, "_forgetting", False)  # Clear all my data: save nothing on the way out
+        if not forgetting:
+            from sprigcast.chat import automod
+
+            made = automod._ONE.get("it")  # only when chat was read: Auto Mod's regulars seen since the last save
+            if made is not None:
+                try:
+                    made.save_regulars()
+                except Exception:  # noqa: BLE001
+                    pass
         if forgetting:
             timer = getattr(self, "_save_timer", None)
             if timer is not None:
@@ -6419,14 +6432,13 @@ class MainWindow(QMainWindow):
             self._open_build_sound(config.id)
 
     def _pick_app_sound_apps(self, source_id: str) -> None:
-        """Pick the apps an app sound catches (V1 mockup 44): its usual ones, the game in front, or apps open now;
-        or a whole output instead."""
+        """Pick the apps an app sound catches (V1 mockup 44): the game in front or apps open now; or a whole output
+        instead."""
         from sprigcast.app.sound_pickers import AppSoundPicker
-        from sprigcast.sources.app_audio import TYPES, follows_game, running_apps
+        from sprigcast.sources.app_audio import follows_game, running_apps
         from sprigcast.sources.audio import device_label
 
         config = self.collection.source(source_id)
-        kind = TYPES.get(str(config.settings.get("preset", "")))
         picked = [str(a) for a in config.settings.get("apps") or []]
         outputs = [d.name for d in list_audio_devices(loopback=True, rescan=False)]
         device = str(config.settings.get("device") or "")
@@ -6434,8 +6446,7 @@ class MainWindow(QMainWindow):
             outputs.append(device)  # not plugged in right now: still shown, picked
         apps = sorted(set(running_apps() or []) | set(picked), key=str.lower)
         dialog = AppSoundPicker(
-            tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps"),
-            bool(kind and kind.apps), not picked and not device, follows_game(config.settings),
+            follows_game(config.settings),
             [(a, tr(a[:-4]) if a.lower().endswith(".exe") else tr(a)) for a in apps], picked,
             [(name, device_label(name)) for name in outputs], device, self)
         if modal(dialog):
@@ -9394,7 +9405,9 @@ class MainWindow(QMainWindow):
         try:
             borrowed = None
             if settings.same_as_stream and self.streaming is not None and hasattr(self.streaming, "encoders_by_canvas"):
-                borrowed = self.streaming.encoders_by_canvas()
+                kept = settings.track_ids()  # tracks picked after going live aren't there: its own encoder then
+                borrowed = {cid: enc for cid, enc in self.streaming.encoders_by_canvas().items()
+                            if all(t in getattr(enc, "tracks", ()) for t in kept)}
             from sprigcast.audio.mixer import is_music
 
             encoder = settings.encoder
@@ -9551,25 +9564,40 @@ class MainWindow(QMainWindow):
             self._rest_soon()
         self.live_side.set_clip(self.replay is not None, self.collection.recording.replay_seconds)
 
+    def _stream_extra_tracks(self) -> tuple[str, ...]:
+        """"Same as stream": the sound tracks recordings and clips keep (Settings → Recording), which the stream's
+        encoder encodes too, so they share its picture and still keep only the tracks picked (game on track 3, mic
+        on track 4: just those two in the file; user 2026-12-15). Off: the stream encodes only its own sound."""
+        rec = self.collection.recording
+        if not rec.same_as_stream:
+            return ()
+        tracks = [*rec.track_ids(), *(t for t in rec.clip_track_ids() if t != "clips")]
+        return tuple(dict.fromkeys(tracks))
+
     def _clip_stream_encoders(self) -> dict:
         """Canvas id -> the live stream's encoder clips may keep their seconds in ("Same as stream" on, and the
-        clips track hearing exactly what the stream hears); empty when they keep their own encoder."""
-        if not self.collection.recording.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
-            return {}
-        if self.collection.recording.clip_tracks != [0]:  # tracks of their own: the stream's encoder has one mix
+        clips track hearing exactly what the stream hears, and every other track clips keep encoded there too);
+        empty when they keep their own encoder."""
+        rec = self.collection.recording
+        if not rec.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
             return {}
         streaming = self.streaming
         if streaming is None or not hasattr(streaming, "encoders_by_canvas"):
             return {}
-        mixer = getattr(self.engine, "mixer", None)
-        same = getattr(mixer, "same_mix", None)
-        if same is None or not same("stream", "clips"):
-            return {}
+        wanted = rec.clip_track_ids()
+        if "clips" in wanted:  # the Clips mix comes from the stream's own sound: only while they hear the same
+            mixer = getattr(self.engine, "mixer", None)
+            same = getattr(mixer, "same_mix", None)
+            if same is None or not same("stream", "clips"):
+                return {}
         try:
-            return streaming.encoders_by_canvas()
+            found = streaming.encoders_by_canvas()
         except Exception:  # clips keep their own encoder
             log.exception("clips: asking the stream for its encoders failed")
             return {}
+        # Tracks picked after going live aren't in the stream's encoder: clips keep their own then, all tracks kept
+        own = [t for t in wanted if t != "clips"]
+        return {cid: enc for cid, enc in found.items() if all(t in getattr(enc, "tracks", ()) for t in own)}
 
     def _follow_stream_with_clips(self) -> None:
         """About once a second: clips move to the stream's encoder while live and back after (SharedReplay.follow)."""
@@ -10281,7 +10309,8 @@ class MainWindow(QMainWindow):
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
                                                  self.collection.stream_encoder, delay_s=stream_delay(),
-                                                 share_all=self.collection.recording.same_as_stream)
+                                                 share_all=self.collection.recording.same_as_stream,
+                                                 extra_tracks=self._stream_extra_tracks())
         except Exception as exc:
             self.streaming = None
             if not remote:

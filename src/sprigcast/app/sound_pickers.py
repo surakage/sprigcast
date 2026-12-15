@@ -204,11 +204,12 @@ def ask_device(parent: QWidget | None, kind: str, labels: list[str], current: in
 
 
 class AppSoundPicker(CardDialog):
-    """An app sound's apps (mockup 44, Audio Output): Apps (its usual ones, the game in front, apps open now) or
-    Outputs (one whole output). changes() is what Save hands to the main window's _set_app_sound."""
+    """An app sound's apps (mockup 44, Audio Output): Apps (the game in front, apps open now) or Outputs (one whole
+    output). Channels start empty since Audio Split (#1849): the apps it plays are the ones picked here. changes()
+    is what Save hands to the main window's _set_app_sound."""
 
-    def __init__(self, usual_label: str, usual_ok: bool, usual: bool, game: bool, apps: list[tuple[str, str]],
-                 picked: list[str], outputs: list[tuple[str, str]], device: str, parent: QWidget | None = None):
+    def __init__(self, game: bool, apps: list[tuple[str, str]], picked: list[str], outputs: list[tuple[str, str]],
+                 device: str, parent: QWidget | None = None):
         from sprigcast.app.live_stage import Switch
 
         super().__init__("Audio Output", parent, width=WIDTH + 40)
@@ -243,19 +244,16 @@ class AppSoundPicker(CardDialog):
         page = QVBoxLayout(self.apps_page)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(12)
-        self.usual = Switch()
-        self.usual.setChecked(usual)
-        self.usual.setEnabled(usual_ok)
         self.game = Switch()
         self.game.setChecked(game)
-        for text, switch in ((usual_label, self.usual), (tt("The full-screen game in front"), self.game)):
-            line = QHBoxLayout()
-            words = QLabel(text)
-            words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-            switch.setAccessibleName(text)
-            line.addWidget(words, 1)
-            line.addWidget(switch)
-            page.addLayout(line)
+        text = tt("The full-screen game in front")
+        line = QHBoxLayout()
+        words = QLabel(text)
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        self.game.setAccessibleName(text)
+        line.addWidget(words, 1)
+        line.addWidget(self.game)
+        page.addLayout(line)
         self.app_search = search_field("Find an app")
         page.addWidget(self.app_search)
         self.apps = PillGrid(exclusive=False)
@@ -269,9 +267,6 @@ class AppSoundPicker(CardDialog):
             none = QLabel(tt("Open the app, then come back here"))
             none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             page.addWidget(none)
-        # The usual apps and picked ones are either-or: picking one turns Usual off, Usual on clears the picks
-        self.usual.toggled.connect(lambda on: on and [p.setChecked(False) for p in self.apps.pills])
-        self.apps.group.buttonToggled.connect(lambda _p, on: on and self.usual.setChecked(False))
         self.body.addWidget(self.apps_page)
 
         # Outputs
@@ -294,11 +289,11 @@ class AppSoundPicker(CardDialog):
         self.outputs.setVisible(not apps)
 
     def changes(self) -> dict:
-        """For _set_app_sound: one output, or the apps (none: its usual ones) and whether it follows the game."""
+        """For _set_app_sound: one output, or the picked apps (none is none) and whether it follows the game."""
         if self.outputs_tab.isChecked():
             pill = self.outputs.group.checkedButton()
             return {"device": pill.device} if pill is not None else {}
-        out: dict = {"apps": [] if self.usual.isChecked() else [p.app for p in self.apps.pills if p.isChecked()]}
+        out: dict = {"apps": [p.app for p in self.apps.pills if p.isChecked()]}
         if self.game.isChecked() != self._game_start:
             out["auto_game"] = self.game.isChecked()
         return out

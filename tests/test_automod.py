@@ -38,14 +38,14 @@ def test_a_spam_bot_is_banned_at_once_on_every_place():
 
 def test_watching_only_acts_on_no_one():
     mod, done, _ = _mod()
-    line = _line("cheap viewers here")
+    line = _line("free twitch viewers here")
     assert mod.check(line) == "bot" and line.ignored == "auto mod"
     assert done == [] and mod.status()["matched"] == 1 and mod.status()["rules"] == {"bot": 1}
 
 
 def test_off_checks_nothing():
     mod, done, _ = _mod(on=False, act=True)
-    line = _line("cheap viewers here")
+    line = _line("free twitch viewers here")
     assert mod.check(line) == "" and line.ignored == "" and done == []
 
 
@@ -65,7 +65,7 @@ def test_owner_mods_vips_bots_and_events_are_never_touched():
     event = _line("badword")
     event.notice = True
     assert mod.check(event) == ""
-    nightbot = _line("cheap viewers", user="Nightbot")
+    nightbot = _line("free twitch viewers", user="Nightbot")
     nightbot.ignored = "bot"  # the Ignore List marked it a known chat bot
     assert mod.check(nightbot) == ""
     assert mod.check(_line("badword", badges=("subscriber",))) == "word"
@@ -143,7 +143,7 @@ def test_acting_logs_the_rule_and_place_only(monkeypatch, caplog):
     monkeypatch.setattr(moderation, "act", lambda *a, **k: calls.append((a, k)))
     monkeypatch.setattr(moderation, "say", lambda *a, **k: calls.append((a, k)))
     mod, _, _ = _mod(act=True)
-    line = _line("cheap viewers", user="SecretName", user_id="42")
+    line = _line("free twitch viewers", user="SecretName", user_id="42")
     with caplog.at_level(logging.INFO):
         assert mod.act(line, "bot", "ban", 0, "mychannel")
         assert mod.act(line, "word", "warn", 0, "mychannel")
@@ -200,3 +200,80 @@ def test_a_long_warning_is_split_by_the_places_limit(monkeypatch):
     said.clear()
     assert mod.act(_line("x", platform="twitch"), "word", "warn", 0, "chan")
     assert len(said) == 1
+
+
+def test_disguised_spam_is_cleaned_before_matching():
+    """Laurel's list (2026-12-15): zalgo marks, fancy letters, " dot ", spaced-out letters."""
+    assert automod.clean("bͦe̟st") == "best"
+    assert automod.clean("\U0001d41b\U0001d41e\U0001d42c\U0001d42d viewers") == "best viewers"
+    assert automod.clean("visit site(.)com or twitch dot tv") == "visit site.com or twitch.tv"
+    assert automod.clean("s t r e a m b o o . c o m") == "streamboo.com"
+    mod, done, _ = _mod(act=True)
+    assert mod.check(_line("go to s t r e a m b o o")) == "bot"
+    assert mod.check(_line("ⓑⓤⓨ here: dogehype dot com", user_id="u2")) == "bot"
+    assert mod.check(_line("I ate a b c d e f and liked it", user_id="u3")) == ""
+
+
+def test_sellers_words_ban_only_with_a_link_else_delete():
+    mod, done, _ = _mod(act=True, action="ban")
+    assert mod.check(_line("do people really buy followers?")) == "sales"
+    assert done[-1] == ("sales", "delete", 0)  # never a ban, whatever the everyday action
+    assert mod.check(_line("buy followers at cheapfame.net", user_id="u2")) == "bot"
+    assert done[-1] == ("bot", "ban", 0)
+    assert "buy followers" in mod.get()["bot_sales"] and "buy followers" not in mod.get()["bot_phrases"]
+
+
+def test_an_older_file_gets_new_defaults_once_and_removals_stick(tmp_path):
+    old = {"on": True, "bot_phrases": ["best viewers on", "cheap viewers", "buy followers", "my own phrase"],
+           "words": ["kys"], "sites": list(automod.SPAM_BOT_SITES)}
+    community = automod.community
+    path = tmp_path / automod.FILE
+    community.save_json(path, old)
+    mod = automod.AutoMod(path=path)
+    phrases = mod.get()["bot_phrases"]
+    assert "my own phrase" in phrases and "cheap viewers" not in phrases  # moved to list B
+    assert "ai viewers" in phrases and "!noads" in phrases  # new defaults came in
+    assert "nigger" not in mod.get()["words"]  # removed before: offered already, stays removed
+    assert "buy followers" in mod.get()["bot_sales"]
+    mod.apply({"bot_phrases": [p for p in phrases if p != "ai viewers"]})
+    again = automod.AutoMod(path=path)
+    assert "ai viewers" not in again.get()["bot_phrases"]  # once only
+    assert "ai viewers" in again.missing("bot_phrases") and "my own phrase" not in again.missing("bot_phrases")
+
+
+def test_regulars_from_three_past_streams_are_never_acted_on(tmp_path):
+    clock = Clock()
+    mod = automod.AutoMod(path=tmp_path / automod.FILE, clock=clock)
+    mod.apply({"on": True, "act": True}, save=False)
+    done = []
+    mod.run = lambda message, rule, action, seconds: done.append(rule)
+    for day in ("2026-12-01", "2026-12-02", "2026-12-03"):
+        mod.today = lambda day=day: day
+        mod.check(_line("hello", user_id="reg"))
+    mod.today = lambda: "2026-12-04"
+    assert mod.check(_line("too much CAPS: free twitch viewers", user_id="reg")) == ""
+    assert mod.check(_line("free twitch viewers", user_id="new")) == "bot"
+    mod.save_regulars()
+    text = (tmp_path / automod.REGULARS_FILE).read_text()
+    assert "reg" not in text and "viewer1" not in text  # no names or ids in the file
+
+
+def test_the_ban_log_keeps_bans_and_undo_unbans_everywhere(tmp_path, monkeypatch):
+    from sprigcast.chat import moderation, to_apps
+
+    calls = []
+    monkeypatch.setattr(moderation, "act", lambda platform, channel, action, **kw: calls.append(
+        ("act", platform, action)) or ("yt-ban-1" if platform == "youtube" else ""))
+    monkeypatch.setattr(moderation, "unban", lambda platform, channel, **kw: calls.append(("unban", platform, kw)))
+    monkeypatch.setitem(to_apps.SEEN, ("youtube", "spammer"), ("UCx", ()))
+    mod = automod.AutoMod(path=tmp_path / automod.FILE)
+    mod.apply({"on": True, "act": True}, save=False)
+    mod.channel = lambda platform: "chan"
+    line = _line("best viewers on streamboo", user="Spammer", user_id="77")
+    assert mod.act(line, "bot", "ban", 0, "chan")
+    assert ("act", "youtube", "ban") in calls  # banned on the other place it was seen too
+    rows = automod.AutoMod(path=tmp_path / automod.FILE).bans()
+    assert rows[0]["user"] == "Spammer" and rows[0]["rule"] == "bot" and sorted(rows[0]["places"]) == ["twitch", "youtube"]
+    assert mod.undo(rows[0]["id"])
+    assert ("unban", "youtube", {"user_id": "UCx", "ban_id": "yt-ban-1"}) in calls
+    assert mod.bans()[0]["undone"] and not mod.undo(rows[0]["id"])

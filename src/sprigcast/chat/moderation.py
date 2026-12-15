@@ -171,7 +171,7 @@ def _youtube_say(video: str, text: str, account: str = "youtube") -> None:
     _youtube(call, account)
 
 
-def _youtube_ban(video: str, user_id: str, seconds: int) -> None:
+def _youtube_ban(video: str, user_id: str, seconds: int) -> str:
     from sprigcast.output import stream_details as sd
 
     if not user_id:
@@ -182,9 +182,10 @@ def _youtube_ban(video: str, user_id: str, seconds: int) -> None:
                          "bannedUserDetails": {"channelId": user_id}}
         if seconds:
             snippet["banDurationSeconds"] = int(seconds)
-        sd._yt(token, "POST", "liveChat/bans?part=snippet", {"snippet": snippet})
+        made = sd._yt(token, "POST", "liveChat/bans?part=snippet", {"snippet": snippet})
+        return str((made or {}).get("id") or "")
 
-    _youtube(call)
+    return str(_youtube(call) or "")
 
 
 def youtube_message_id(items: list, message_id: str, user_id: str, text: str) -> str:
@@ -236,27 +237,69 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
         twitch_auth.send_chat(channel, text)
     except twitch_auth.TwitchAuthError as exc:
         raise ModerationError(str(exc)) from exc
+    return ""
+
+
+def unban(platform: str, channel: str, *, user_id: str = "", ban_id: str = "") -> None:
+    """Undo a ban (Auto Mod's ban log). YouTube needs the ban's id that act() returned. Raises ModerationError."""
+    if platform == "youtube":
+        if not ban_id:
+            raise ModerationError("YouTube didn't give that ban an id, so unban them in YouTube Studio.")
+        from sprigcast.output import stream_details as sd
+
+        _youtube(lambda token: sd._yt(token, "DELETE", f"liveChat/bans?id={urllib.parse.quote(ban_id)}"))
+    elif platform == "kick":
+        from sprigcast.output import stream_details as sd
+
+        try:
+            who = int(user_id)
+        except ValueError as exc:
+            raise ModerationError("Kick didn't say who that was.") from exc
+        if not channel:
+            raise ModerationError("SprigCast isn't reading that Kick chat right now.")
+
+        def call(token: str) -> None:
+            body = {"broadcaster_user_id": _kick_broadcaster(token, channel), "user_id": who}
+            sd._call("DELETE", f"{sd.KICK_API}/moderation/bans", token, body, who="Kick")
+
+        _kick(KICK_BAN_SCOPE, call)
+    elif platform == "twitch":
+        from sprigcast.output import twitch_auth
+
+        if not channel:
+            raise ModerationError("SprigCast isn't reading that Twitch chat right now.")
+        try:
+            twitch_auth.moderate(channel, "unban", user_id=user_id)
+        except twitch_auth.NeedsReconnect as exc:
+            raise NeedsAllow("twitch", str(exc)) from exc
+        except twitch_auth.TwitchAuthError as exc:
+            raise ModerationError(str(exc)) from exc
+    else:
+        raise ModerationError("SprigCast can't do that on this platform yet.")
+    log.info("%s chat: unban done", platform)  # no names
 
 
 def act(platform: str, channel: str, action: str, *, user_id: str = "", message_id: str = "",
-        seconds: int = 0, text: str = "") -> None:
+        seconds: int = 0, text: str = "") -> str:
     """One of POWERS[platform] on a chat line's sender or the line itself. Raises ModerationError.
-    YouTube: `channel` is the live video's id, and `text` the line's words (to find it for a delete)."""
+    YouTube: `channel` is the live video's id, and `text` the line's words (to find it for a delete). Returns
+    YouTube's ban id for a ban there (unban() needs it), else ""."""
     if action not in POWERS.get(platform, ()):
         raise ModerationError("SprigCast can't do that on this platform yet.")
     if platform == "youtube":
         if not channel:
             raise ModerationError("SprigCast hasn't found the YouTube stream's chat yet.")
+        ban_id = ""
         if action == "delete":
             _youtube_delete(channel, message_id, user_id, text)
         else:
-            _youtube_ban(channel, user_id, seconds if action == "timeout" else 0)
+            ban_id = _youtube_ban(channel, user_id, seconds if action == "timeout" else 0)
         log.info("youtube chat: %s done", action)  # in the logbook, no names
-        return
+        return ban_id
     if platform == "kick":
         _kick_ban(channel, user_id, seconds if action == "timeout" else 0)
         log.info("kick chat: %s done", action)  # in the logbook, no names
-        return
+        return ""
     from sprigcast.output import twitch_auth
 
     try:

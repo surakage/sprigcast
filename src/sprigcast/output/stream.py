@@ -389,6 +389,13 @@ def audio_of(sender) -> str:
     return str(getattr(sender, "audio_track", None) or getattr(enc, "audio_track", None) or "stream")
 
 
+def encoded_tracks(enc) -> tuple[str, ...]:
+    """The mixer tracks an encoder takes: a shared encoder's own list (the stream's mix first, then any a recording
+    or clips keep), else the one it sends."""
+    tracks = tuple(getattr(enc, "tracks", ()) or ())
+    return tracks if len(tracks) > 1 else (audio_of(enc),)
+
+
 class Streamer(LiveClock, Recorder):
     file_kept = False  # not a recording kept as it is (output/recorder.py tidy_unfinished)
 
@@ -879,9 +886,11 @@ class StreamSession:
 
     @classmethod
     def start(cls, engine, targets: list[StreamTarget], codec: str, encoder=None,
-              delay_s: float = 0.0, share_all: bool = False) -> "StreamSession":
+              delay_s: float = 0.0, share_all: bool = False,
+              extra_tracks: tuple[str, ...] = ()) -> "StreamSession":
         """share_all: a destination on its own gets a shared encoder too, so a recording set to "Same as
-        stream" can write its packets (Settings → Recording)."""
+        stream" can write its packets (Settings → Recording). extra_tracks: the sound tracks that recording and
+        clips keep, which the full mix's shared encoders encode too (SharedStreamEncoder)."""
         from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink, bitrate_groups, share_key
 
         start_time = time.perf_counter()
@@ -939,7 +948,7 @@ class StreamSession:
                 continue
             c = group[0].canvas
             enc = SharedStreamEncoder(c, fps, kbps, codec, start_time, group[0].size, encoder, auto_bitrate=auto,
-                                      audio_track=track)
+                                      audio_track=track, extra_tracks=extra_tracks)
             enc.share_picture = (canvas_id, size, fps)  # a place started later may join it (add)
             for t in group:
                 link = StreamLink(t.name, t.server, t.key, enc, t.bandwidth_test)
@@ -970,12 +979,13 @@ class StreamSession:
         session.shared = shared
         session.borrowed = borrowed_encoders
         session.owned = owned
+        session.extra_tracks = tuple(extra_tracks)
         for canvas_id, callback, *size in taps:
             engine.add_frame_tap(canvas_id, callback, *size)
         for _, st in streamers:
             engine.mixer.add_tap(st.push_audio, (audio_of(st),))
         for enc in [*shared, *borrowed_encoders]:
-            engine.mixer.add_tap(enc.push_audio, (audio_of(enc),))
+            engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
         mark_same_keys([st for _, st in streamers])
         return session
 
@@ -1064,7 +1074,8 @@ class StreamSession:
             c = target.canvas
             enc = SharedStreamEncoder(c, picture[2], min(int(target.bitrate_kbps), ceiling), codec, time.perf_counter(),
                                       target.size, encoder, auto_bitrate=target.auto_bitrate,
-                                      audio_track=target.audio_track)
+                                      audio_track=target.audio_track,
+                                      extra_tracks=getattr(self, "extra_tracks", ()))
             enc.share_picture = picture
             link = linked(enc)
             enc.start()
@@ -1075,7 +1086,7 @@ class StreamSession:
             self.__dict__.setdefault("shared", []).append(enc)
             self.engine.add_frame_tap(*tap)
             self.engine.mixer.add_tap(link.push_audio, (audio_of(enc),))
-            self.engine.mixer.add_tap(enc.push_audio, (audio_of(enc),))
+            self.engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
             return link
         st, mine = self._one(target, codec, encoder, delay_s, time.perf_counter())
         self.streamers.append((target.canvas.id, st))
