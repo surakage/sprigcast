@@ -477,6 +477,11 @@ class Page : public CefClient,
     Mute();
     if (paused_) browser->GetHost()->WasHidden(true);
     pending_scripts_.clear();
+    // Chromium runs new-document scripts only while its Page domain is on (as Puppeteer and Playwright turn it on)
+    if (!spec_.scripts.empty()) {
+      int message = browser->GetHost()->ExecuteDevToolsMethod(0, "Page.enable", nullptr);
+      if (message) pending_scripts_.insert(message);
+    }
     for (const std::string& code : spec_.scripts) {
       CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
       params->SetString("source", code);
@@ -565,7 +570,9 @@ class Page : public CefClient,
   void OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int message, bool success, const void* result,
                               size_t size) override {
     if (pending_scripts_.erase(message)) {
-      if (!success) Log(30, "browser source " + id_ + ": one of its scripts wasn't taken");
+      if (!success)
+        Log(30, "browser source " + id_ + ": one of its scripts wasn't taken: " +
+                    std::string(static_cast<const char*>(result), std::min<size_t>(size, 200)));
       if (pending_scripts_.empty()) Load();
       return;
     }

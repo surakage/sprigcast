@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           du -sh build/pages/out
-          du -ah build/pages/out | sort -h | tail -12
+          du -a -BM build/pages/out | sort -n | tail -12
       - name: SprigCast side
         shell: bash
         run: |
