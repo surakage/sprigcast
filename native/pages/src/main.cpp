@@ -770,9 +770,9 @@ class Page : public CefClient,
     auto live = std::make_shared<std::atomic<bool>>(true);
     retry_ = live;
     CefRefPtr<Page> self = this;
-    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page, std::shared_ptr<std::atomic<bool>> live,
-                                                 F what) {
-                                                if (live->load() && !page->closing_) what(page.get());
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page, std::shared_ptr<std::atomic<bool>> alive,
+                                                 F act) {
+                                                if (alive->load() && !page->closing_) act(page.get());
                                               },
                                               self, live, what),
                        static_cast<int64_t>(seconds * 1000));
@@ -866,10 +866,10 @@ void Handle(std::string line) {
     // so a guest on the same Wi-Fi connects straight across it); every other page keeps it hidden.
     CefRefPtr<CefListValue> urls = message->GetType("urls") == VTYPE_LIST ? message->GetList("urls")->Copy()
                                                                          : CefListValue::Create();
-    CefRefPtr<CefValue> value = CefValue::Create();
-    value->SetList(urls);
+    CefRefPtr<CefValue> allowed = CefValue::Create();
+    allowed->SetList(urls);
     CefString error;
-    if (!CefRequestContext::GetGlobalContext()->SetPreference("webrtc.local_ips_allowed_urls", value, error))
+    if (!CefRequestContext::GetGlobalContext()->SetPreference("webrtc.local_ips_allowed_urls", allowed, error))
       Log(20, "guest link: its page can't share this PC's home address (" + error.ToString() + ")");
   } else if (op == "videos") {
     std::lock_guard<std::mutex> lock(g_videos_lock);
