@@ -114,9 +114,15 @@ class _GuestScreenState extends State<GuestScreen> {
         ),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: readablePadding(context, snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24)),
-          children: c == null ? _askLink() : _greenRoom(c),
+        child: LayoutBuilder(
+          builder: (context, box) => ListView(
+            padding: readablePadding(
+              context,
+              snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24),
+              width: box.maxWidth,
+            ),
+            children: c == null ? _askLink() : _greenRoom(c),
+          ),
         ),
       ),
     );

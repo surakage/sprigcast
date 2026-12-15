@@ -56,107 +56,109 @@ class _PairScreenState extends State<PairScreen> {
     final message = note ?? widget.problem;
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: readablePadding(context, EdgeInsets.fromLTRB(24, 28, 24, 24), most: 560),
-          children: [
-            Center(child: Image.asset(Canopy.logo, width: 64, height: 64)),
-            SizedBox(height: 14),
-            Text(
-              'Connect To SprigCast',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Canopy.bright),
-            ),
-            SizedBox(height: 8),
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: 'On your PC, open '),
-                  TextSpan(
-                    text: 'Tools → Phone Companion',
-                    style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
-                  ),
-                  TextSpan(text: ' and point your camera at the code.'),
-                ],
-              ),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
-            ),
-            SizedBox(height: 18),
-            if (showCamera)
-              Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: SizedBox(
-                    width: 260,
-                    height: 260,
-                    child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError),
-                  ),
-                ),
-              )
-            else ...[
-              _field(address, 'PC Address', '192.168.1.20', TextInputType.url),
-              SizedBox(height: 10),
-              _field(code, '6-Digit Code', '123456', TextInputType.number, digits: true),
+        child: LayoutBuilder(
+          builder: (context, box) => ListView(
+            padding: readablePadding(context, EdgeInsets.fromLTRB(24, 28, 24, 24), most: 560, width: box.maxWidth),
+            children: [
+              Center(child: Image.asset(Canopy.logo, width: 64, height: 64)),
               SizedBox(height: 14),
-              CanopyButton.job(Canopy.save, label: 'Connect', onTap: _typed),
-            ],
-            if (message != null) ...[
-              SizedBox(height: 12),
               Text(
-                message,
+                'Connect To SprigCast',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Canopy.warn, fontSize: 15),
+                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Canopy.bright),
               ),
-            ],
-            // Real buttons, not plain words (user 2026-12-11: "so people know it can be clicked"), one colour per
-            // job: Type/Scan neutral, Guest blue (the menu's Join A Stream As A Guest), Phone Only pearl like Go Live.
-            if (widget.camera && !kIsWeb) ...[
-              SizedBox(height: 14),
-              CanopyButton(
-                key: const Key('typeInstead'),
-                icon: typing ? Icons.qr_code_scanner_rounded : Icons.keyboard_rounded,
-                label: typing ? 'Scan The Code Instead' : 'Type The Code Instead',
-                onTap: () => setState(() => typing = !typing),
-              ),
-            ],
-            if (widget.onGuest != null || widget.onGoLive != null) ...[
-              SizedBox(height: 18),
-              Text(
-                'Or, Without A PC',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
-              ),
-            ],
-            if (widget.onGuest != null) ...[
               SizedBox(height: 8),
-              CanopyButton.job(
-                Canopy.apply,
-                key: const Key('joinAsGuest'),
-                icon: Icons.group_add_rounded,
-                label: 'Join Someone\'s Stream As A Guest',
-                onTap: widget.onGuest,
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: 'On your PC, open '),
+                    TextSpan(
+                      text: 'Tools → Phone Companion',
+                      style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
+                    ),
+                    TextSpan(text: ' and point your camera at the code.'),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
+              ),
+              SizedBox(height: 18),
+              if (showCamera)
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: SizedBox(
+                      width: 260,
+                      height: 260,
+                      child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError),
+                    ),
+                  ),
+                )
+              else ...[
+                _field(address, 'PC Address', '192.168.1.20', TextInputType.url),
+                SizedBox(height: 10),
+                _field(code, '6-Digit Code', '123456', TextInputType.number, digits: true),
+                SizedBox(height: 14),
+                CanopyButton.job(Canopy.save, label: 'Connect', onTap: _typed),
+              ],
+              if (message != null) ...[
+                SizedBox(height: 12),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Canopy.warn, fontSize: 15),
+                ),
+              ],
+              // Real buttons, not plain words (user 2026-12-11: "so people know it can be clicked"), one colour per
+              // job: Type/Scan neutral, Guest blue (the menu's Join A Stream As A Guest), Phone Only pearl like Go Live.
+              if (widget.camera && !kIsWeb) ...[
+                SizedBox(height: 14),
+                CanopyButton(
+                  key: const Key('typeInstead'),
+                  icon: typing ? Icons.qr_code_scanner_rounded : Icons.keyboard_rounded,
+                  label: typing ? 'Scan The Code Instead' : 'Type The Code Instead',
+                  onTap: () => setState(() => typing = !typing),
+                ),
+              ],
+              if (widget.onGuest != null || widget.onGoLive != null) ...[
+                SizedBox(height: 18),
+                Text(
+                  'Or, Without A PC',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+              ],
+              if (widget.onGuest != null) ...[
+                SizedBox(height: 8),
+                CanopyButton.job(
+                  Canopy.apply,
+                  key: const Key('joinAsGuest'),
+                  icon: Icons.group_add_rounded,
+                  label: 'Join Someone\'s Stream As A Guest',
+                  onTap: widget.onGuest,
+                ),
+              ],
+              if (widget.onGoLive != null) ...[
+                SizedBox(height: 10),
+                CanopyButton(
+                  key: const Key('goLiveOnPhone'),
+                  icon: Icons.sensors_rounded,
+                  // off-white like the PC's Go Live bubble; on the Light look it turns dark so it never blends in
+                  fill: Canopy.dark ? Canopy.pearl : Canopy.pearlText,
+                  ink: Canopy.dark ? Canopy.pearlText : Canopy.pearl,
+                  edge: Canopy.dark ? Canopy.buttonEdge : Canopy.pearlText,
+                  label: 'Go Live From This Phone Only',
+                  onTap: widget.onGoLive,
+                ),
+              ],
+              SizedBox(height: 14),
+              Text(
+                'Home Wi-Fi only. No account, nothing leaves your network.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5),
               ),
             ],
-            if (widget.onGoLive != null) ...[
-              SizedBox(height: 10),
-              CanopyButton(
-                key: const Key('goLiveOnPhone'),
-                icon: Icons.sensors_rounded,
-                // off-white like the PC's Go Live bubble; on the Light look it turns dark so it never blends in
-                fill: Canopy.dark ? Canopy.pearl : Canopy.pearlText,
-                ink: Canopy.dark ? Canopy.pearlText : Canopy.pearl,
-                edge: Canopy.dark ? Canopy.buttonEdge : Canopy.pearlText,
-                label: 'Go Live From This Phone Only',
-                onTap: widget.onGoLive,
-              ),
-            ],
-            SizedBox(height: 14),
-            Text(
-              'Home Wi-Fi only. No account, nothing leaves your network.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.muted, fontSize: 13.5),
-            ),
-          ],
+          ),
         ),
       ),
     );

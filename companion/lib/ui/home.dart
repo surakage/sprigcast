@@ -507,9 +507,8 @@ class Shape {
           f.type == DisplayFeatureType.hinge || f.state == DisplayFeatureState.postureHalfOpened || b.width > 0;
       if (splitsSides && real) hinge = b;
     }
-    // wide: a hinge, or room for two panes (a phone held sideways at 600+ points wide but short is not wide)
     return Shape(
-      wide: hinge != null || (size.width >= wideFrom && size.height >= shortUnder),
+      wide: hinge != null || size.width >= wideFrom,
       short: size.height < shortUnder,
       hinge: hinge,
       form: FormOf.of(media),

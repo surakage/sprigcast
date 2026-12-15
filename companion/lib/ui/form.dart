@@ -1,4 +1,4 @@
-import 'dart:ui' show DisplayFeatureState, DisplayFeatureType, PlatformDispatcher;
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:flutter/widgets.dart';
@@ -69,7 +69,7 @@ class FormOf {
 
 /// Whether the whole screen (not just this window) is tablet-sized right now.
 bool bigScreen() {
-  final views = PlatformDispatcher.instance.views;
+  final views = WidgetsBinding.instance.platformDispatcher.views;
   if (views.isEmpty) return false;
   final v = views.first;
   final size = v.physicalSize / v.devicePixelRatio;
@@ -143,8 +143,8 @@ class Readable extends StatelessWidget {
 }
 
 /// [base] with more room at the sides on a wide screen, so a list's cards keep a readable width ([most] points).
-EdgeInsets readablePadding(BuildContext context, EdgeInsets base, {double most = 680}) {
-  final width = MediaQuery.sizeOf(context).width;
+EdgeInsets readablePadding(BuildContext context, EdgeInsets base, {double most = 680, double? width}) {
+  width ??= MediaQuery.sizeOf(context).width;
   final extra = (width - most - base.horizontal) / 2;
   return extra <= 0 ? base : base.copyWith(left: base.left + extra, right: base.right + extra);
 }
