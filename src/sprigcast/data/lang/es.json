@@ -4697,5 +4697,6 @@
  "Set Up First": "Configúralo antes",
  "Open Audio Split…": "Abrir Audio dividido…",
  "Recording Devices": "Dispositivos de grabación",
- "Put apps in a channel in Tools → Audio Split first": "Pon apps en un canal en Herramientas → Audio dividido primero"
+ "Put apps in a channel in Tools → Audio Split first": "Pon apps en un canal en Herramientas → Audio dividido primero",
+ "No sound on air. Your {count} sounds show here once a bloom they're in is on air.": "No hay sonido al aire. Tus {count} sonidos aparecen aquí cuando un bloom donde están sale al aire."
 }

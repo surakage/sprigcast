@@ -4683,5 +4683,6 @@
  "Set Up First": "À configurer d'abord",
  "Open Audio Split…": "Ouvrir Audio séparé…",
  "Recording Devices": "Appareils d'enregistrement",
- "Put apps in a channel in Tools → Audio Split first": "Mettez d'abord des applis dans un canal dans Outils → Audio séparé"
+ "Put apps in a channel in Tools → Audio Split first": "Mettez d'abord des applis dans un canal dans Outils → Audio séparé",
+ "No sound on air. Your {count} sounds show here once a bloom they're in is on air.": "Aucun son à l'antenne. Vos {count} sons s'affichent ici dès qu'un bloom qui les contient passe à l'antenne."
 }
