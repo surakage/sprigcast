@@ -60,3 +60,30 @@ def test_switched_off_by_env(monkeypatch):
 
 def test_the_adb_port_is_only_knocked_on():
     assert phone_usb.adb_server_up(timeout=0.05) in (True, False)
+
+
+def test_stopping_lets_the_phones_go_off_the_callers_thread():
+    """Dew build 13: a garden switch held the window 337 ms stopping the USB link."""
+    import threading
+    import time
+
+    adb, slow = FakeAdb(), threading.Event()
+    run = adb.run
+
+    def slow_run(args):
+        if "--remove" in args:
+            slow.wait(2)
+        return run(args)
+    link = phone_usb.UsbLink(run=slow_run, find_adb=lambda: "adb", server_up=lambda: True)
+    link.ports = (4455,)
+    link.look()
+    assert link.usb()
+    t0 = time.monotonic()
+    link.stop()
+    assert time.monotonic() - t0 < 0.1 and not link.usb()
+    slow.set()
+    for _ in range(100):
+        if adb.reversed["R5CX"] == set():
+            break
+        time.sleep(0.02)
+    assert adb.reversed["R5CX"] == set()

@@ -44,7 +44,7 @@ class UsbLink:
         self.ports: tuple[int, ...] = ()
         self.linked: dict[str, tuple[int, ...]] = {}  # phone serial -> ports reversed on it
         self._wake = threading.Event()
-        self._stopping = False
+        self._stop = threading.Event()  # this loop's own: a loop started after a stop never sees an old one's
         self._thread: threading.Thread | None = None
 
     def use(self, ports) -> None:
@@ -57,29 +57,40 @@ class UsbLink:
             self.stop()
             return
         if self._thread is None:
-            self._stopping = False
-            self._thread = threading.Thread(target=self._loop, name="phone-usb", daemon=True)
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._loop, args=(self._stop,), name="phone-usb", daemon=True)
             self._thread.start()
         self._wake.set()
 
-    def stop(self) -> None:
-        self._stopping = True
+    def stop(self, wait: bool = False) -> None:
+        """Stops looking and lets the phones go. Off the window's thread (Dew build 13: a garden switch held the
+        window 337 ms here, joining the look and running `adb reverse --remove`): `wait` only for tests and exit."""
+        self._stop.set()
         self._wake.set()
         thread, self._thread = self._thread, None
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=3)
-        self._let_go()
+        linked, self.linked = self.linked, {}
+
+        def finish() -> None:
+            if thread is not None and thread is not threading.current_thread():
+                thread.join(timeout=3)
+            self._let_go(linked)
+        if wait:
+            finish()
+        else:
+            threading.Thread(target=finish, name="phone-usb-stop", daemon=True).start()
 
     def usb(self) -> bool:
         """A phone is linked by cable right now."""
         return bool(self.linked)
 
-    def _loop(self) -> None:
-        while not self._stopping:
+    def _loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
             try:
                 self.look()
             except Exception:  # noqa: BLE001 (a look that fails tries again next time)
                 log.exception("phone by USB: look failed")
+            if stop.is_set():
+                return
             self._wake.wait(LOOK_S)
             self._wake.clear()
 
@@ -122,8 +133,9 @@ class UsbLink:
             except Exception:  # noqa: BLE001 (the window is closing)
                 pass
 
-    def _let_go(self) -> None:
-        linked, self.linked = self.linked, {}
+    def _let_go(self, linked: dict[str, tuple[int, ...]] | None = None) -> None:
+        if linked is None:
+            linked, self.linked = self.linked, {}
         if not linked or not self._server_up():
             return
         adb = self._find_adb()

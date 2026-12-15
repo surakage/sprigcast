@@ -219,8 +219,12 @@ def qwebchannel_js() -> str:
 class PageSound(QObject):
     """One page's sound: the page script calls audio() and desktop(); the mixer reads read()."""
 
-    def __init__(self, on_desktop=None):
-        super().__init__()
+    def __init__(self, on_desktop=None, parent=None):
+        # Owned by its page (Qt parent), so it is deleted with the page on the window's thread. Held by Python
+        # alone, the last reference could go on the mixer's thread or in a garbage collection on any thread
+        # (the memory map's walk), and the page's web channel heard of it there: the page helper crashed in
+        # Qt6WebChannel.dll while idle (Dew, builds 12 and 13).
+        super().__init__(parent)
         self.ring = AudioRing(capacity=SAMPLE_RATE)  # at most a second behind
         self._heard = False  # said once in the log: the first sound this page sent to the mixer
         self.on_desktop = on_desktop
