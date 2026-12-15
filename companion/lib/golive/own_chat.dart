@@ -24,6 +24,9 @@ import 'extra_emotes.dart';
 const twitchEmote = 'https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0';
 const kickEmote = 'https://files.kick.com/emotes/{id}/fullsize';
 const kickRelay = 'wss://kickchat.slothbloom.com/v1/chat';
+
+/// Kick's watching-now count, from the same Worker (it holds SprigCast's Kick app sign-in).
+const kickViewers = 'https://kickchat.slothbloom.com/v1/viewers';
 const youtubeBase = 'https://www.youtube.com';
 const _agent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
@@ -57,6 +60,20 @@ class OwnChat extends ChangeNotifier {
   final Map<String, int> _count = {};
   Timer? _minute;
 
+  /// Watching now on each place the phone streams to, as the place says (user 2026-12-15: "a small viewer icon for
+  /// both live on device and live from main sprigcast"). Kick from its public channel data, YouTube from the stream's
+  /// own "watching now". Twitch gives no count without a sign-in, so it is left out (the PC's count covers it when
+  /// linked). A place with no number is missing here, never a made-up 0.
+  final Map<String, int> viewers = {};
+
+  /// Twitch's count needs a sign-in: Go Live hands in the phone's own (PhoneDetails.twitchViewers).
+  Future<int?> Function(String login)? twitchCount;
+  Timer? _viewTimer;
+  final Map<String, DateTime> _viewAt = {};
+
+  /// Everyone watching on the places that say, or null when none do.
+  int? get viewerTotal => viewers.isEmpty ? null : viewers.values.fold<int>(0, (a, b) => a + b);
+
   /// iPhone Screen Go Live: iOS suspends the app while the streamer is in a game (only the share extension runs), and a
   /// socket that died meanwhile says nothing (Hawthorn 2026-12-11: Twitch chat stayed quiet after 16 minutes away).
   /// Back in the app after [wakeAfter], every reader starts again.
@@ -89,6 +106,10 @@ class OwnChat extends ChangeNotifier {
       }
       PhoneLog.add('own chat: reading ${_readers.map((r) => r.place).join(', ')}');
       _count.clear();
+      _viewTimer = Timer(const Duration(seconds: 15), () {
+        lookViewers();
+        _viewTimer = Timer.periodic(const Duration(minutes: 1), (_) => lookViewers());
+      });
       _minute = Timer.periodic(const Duration(minutes: 1), (_) {
         PhoneLog.add('own chat: last minute ${_readers.map((r) => '${r.place} ${_count[r.place] ?? 0}').join(', ')}');
         _count.clear();
@@ -117,6 +138,10 @@ class OwnChat extends ChangeNotifier {
   void stop() {
     _minute?.cancel();
     _minute = null;
+    _viewTimer?.cancel();
+    _viewTimer = null;
+    viewers.clear();
+    _viewAt.clear();
     _life?.dispose();
     _life = null;
     _away = null;
@@ -149,6 +174,31 @@ class OwnChat extends ChangeNotifier {
   void _remove(String place, String id) {
     lines.removeWhere((o) => o.platform == place && o.id == id);
     notifyListeners();
+  }
+
+  /// Asks each place how many are watching (about once a minute while streaming; out of sight it waits).
+  @visibleForTesting
+  Future<void> lookViewers() async {
+    if (PhoneLog.away.value) return;
+    var changed = false;
+    for (final r in List.of(_readers)) {
+      final n = await r.viewers();
+      if (!_readers.contains(r)) return; // stopped meanwhile
+      if (n != null) {
+        changed |= viewers[r.place] != n;
+        viewers[r.place] = n;
+        _viewAt[r.place] = DateTime.now();
+      } else if (viewers.containsKey(r.place) &&
+          DateTime.now().difference(_viewAt[r.place]!) > const Duration(minutes: 3)) {
+        // a few failed looks in a row: the old number would mislead
+        viewers.remove(r.place);
+        changed = true;
+      }
+    }
+    if (changed) {
+      PhoneLog.add('own chat: watching ${viewers.entries.map((e) => '${e.key} ${e.value}').join(', ')}');
+      notifyListeners();
+    }
   }
 
   void _state(String place, String words) {
@@ -184,6 +234,9 @@ List<ChatPart> partsAt(String text, List<(int, int, String)> emotes) {
 
 abstract class _Reader {
   _Reader(this.chat, this.place, this.name);
+
+  /// Watching now, or null when this place doesn't say.
+  Future<int?> viewers() async => null;
   final OwnChat chat;
   final String place, name;
   bool _wanted = true;
@@ -266,6 +319,9 @@ abstract class _SocketReader extends _Reader {
 
 class _Twitch extends _SocketReader {
   _Twitch(OwnChat chat, String login) : super(chat, 'twitch', login);
+
+  @override
+  Future<int?> viewers() async => chat.twitchCount?.call(name);
 
   @override
   Uri get url => Uri.parse('wss://irc-ws.chat.twitch.tv:443');
@@ -426,6 +482,25 @@ class _Kick extends _SocketReader {
   _Kick(OwnChat chat, String slug) : super(chat, 'kick', slug);
 
   @override
+  Future<int?> viewers() async {
+    final c = chat._http()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await c
+          .getUrl(Uri.parse('$kickViewers?channel=${Uri.encodeQueryComponent(name)}'))
+          .timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      final text = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      final n = (jsonDecode(text) as Map)['viewers'];
+      return n is num ? n.toInt() : null;
+    } catch (_) {
+      return null;
+    } finally {
+      c.close(force: true);
+    }
+  }
+
+  @override
   Uri get url => Uri.parse('$kickRelay?channel=${Uri.encodeQueryComponent(name)}');
 
   @override
@@ -546,6 +621,23 @@ class _YouTube extends _Reader {
 
   @override
   void go() => _find();
+
+  /// The stream's own "watching now" (the count YouTube shows under a live video).
+  @override
+  Future<int?> viewers() async {
+    final video = _video;
+    if (video == null || _key.isEmpty) return null;
+    final text = await _get(
+      '$youtubeBase/youtubei/v1/updated_metadata?key=$_key&prettyPrint=false',
+      json: {
+        'context': {
+          'client': {'clientName': 'WEB', 'clientVersion': _version, 'hl': 'en'},
+        },
+        'videoId': video,
+      },
+    );
+    return text == null ? null : youtubeWatching(text);
+  }
 
   Future<String?> _get(String url, {Object? json}) async {
     final c = chat._http()..connectionTimeout = const Duration(seconds: 10);
@@ -790,4 +882,14 @@ ChatLine? youtubeEvent(Map item) {
     }
   }
   return null;
+}
+
+/// "watching now" from YouTube's updated metadata: the plain number when it gives one, else the words' digits.
+@visibleForTesting
+int? youtubeWatching(String text) {
+  final plain = RegExp(r'"originalViewCount"\s*:\s*"(\d+)"').firstMatch(text)?.group(1);
+  if (plain != null) return int.tryParse(plain);
+  final words = RegExp(r'"text"\s*:\s*"([\d,.\s]+)"\s*\}\s*,\s*\{\s*"text"\s*:\s*"\s*watching').firstMatch(text);
+  final digits = words?.group(1)?.replaceAll(RegExp(r'[^0-9]'), '');
+  return digits == null || digits.isEmpty ? null : int.tryParse(digits);
 }
