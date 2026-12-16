@@ -277,6 +277,16 @@ def test_main_window_parts(app, tmp_path, monkeypatch):
             assert w.center.currentIndex() == 0
             w._add_part_source(part.id)
         assert {s.id for s in col.part_uses(part.id)} == set(shows)
+        # (user 2026-12-16 "it always shrinks instead of fitting to the canvas") the engine's first size for a
+        # placed sprig leaves it filling its bloom: it was fitted again into 2/3 of the canvas
+        for show_id in shows:
+            show = col.scene(show_id)
+            placed = next(i for i in show.items if col.source(i.source).settings.get("scene") == part.id)
+            canvas = col.canvas(show.canvas)
+            w._place_new_sources({placed.source: (1920, 1080)})
+            assert placed.source not in w._start_sizes
+            assert placed.picture_rect((1920, 1080))[2] == pytest.approx(canvas.width) or \
+                placed.picture_rect((1920, 1080))[3] == pytest.approx(canvas.height)
         # give the part a vertical layout from the part editor, then remove it again
         w.selected_scene_id = part.id
         w._refresh_scenes()
@@ -478,7 +488,9 @@ def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
         monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Alerts box", "horizontal", True)))
         w._add_part()
         part = w._scene()
-        assert part.kind == "part" and [s.id for s in col.part_uses(part.id)] == [show.id]
+        # (user 2026-12-16 "single sprigs can be added") it goes in the bloom's vertical twin too
+        twins = [s.id for s in col.linked_with(show.id)]
+        assert part.kind == "part" and [s.id for s in col.part_uses(part.id)] == twins and len(twins) == 2
         assert w.center.currentIndex() == 1 and w.part_preview.hint is not None
         # select two sources in a show and turn them into a part: same picture, one placement
         w.selected_scene_id = show.id

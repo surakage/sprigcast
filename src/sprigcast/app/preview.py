@@ -13,7 +13,7 @@ import os
 import sys
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from sprigcast.app import safe_zones, theme
@@ -186,6 +186,8 @@ class Preview(QWidget):
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
         self.sprig_insides: dict[str, list] = {}
+        # (x, y, w, h) of this sprig that shows on its canvas when its bloom crops it: dragged leaves snap to its edges
+        self.shown_area: tuple[float, float, float, float] | None = None
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
@@ -729,9 +731,12 @@ class Preview(QWidget):
         self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]),
                               QPolygonF(self.canvas_rect()))
 
-    def _paint_sprig_samples(self, p: QPainter, placement) -> None:
+    def _paint_sprig_samples(self, p: QPainter, placement, through=None, clip: QPolygonF | None = None,
+                             depth: int = 0) -> None:
         """The idle plugins inside a sprig placed on this bloom: each one's sample where it shows on the canvas (its
-        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box."""
+        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box. A sprig inside the
+        sprig is followed the same way (through: a point of the layout holding the placement -> the canvas), so a
+        plugin two sprigs deep shows too (user 2026-12-16: Break & End Guard in Be Right Back's sprig drew blank)."""
         size = self.sizes.get(placement.source)
         quad = placement.quad(size) if size and size[0] and size[1] else None
         if not quad:
@@ -739,20 +744,26 @@ class Preview(QWidget):
         (x0, y0, u0, v0), (x1, y1, u1, _), (x2, y2, _, v2), (x3, y3, _, _) = quad
         if u1 == u0 or v2 == v0:
             return
+        place = through or (lambda px, py: (px, py))
 
-        def on_canvas(px: float, py: float) -> QPointF:  # a point of the sprig's picture -> this canvas -> widget
+        def to_canvas(px: float, py: float) -> tuple[float, float]:  # a point of the sprig's picture -> canvas
             a, b = (px / size[0] - u0) / (u1 - u0), (py / size[1] - v0) / (v2 - v0)
-            return self.to_widget(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
+            return place(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
 
-        outer = QPolygonF([self.to_widget(x0, y0), self.to_widget(x1, y1), self.to_widget(x3, y3),
-                           self.to_widget(x2, y2)]).intersected(QPolygonF(self.canvas_rect()))  # and the canvas
+        outer = QPolygonF([self.to_widget(*place(x, y)) for x, y in ((x0, y0), (x1, y1), (x3, y3), (x2, y2))])
+        outer = outer.intersected(clip if clip is not None else QPolygonF(self.canvas_rect()))  # and the canvas
         for inner in self.sprig_insides.get(placement.source, []):
+            if not inner.visible:
+                continue
+            if inner.source in self.sprig_insides and inner.source not in self.samples:
+                if depth < 8:  # (a sprig never holds itself: contains() refuses it; 8 is only a guard)
+                    self._paint_sprig_samples(p, inner, to_canvas, outer, depth + 1)
+                continue
             inner_size = self.sizes.get(inner.source)
-            inner_quad = inner.quad(inner_size) if inner.visible and inner_size and inner_size[0] and \
-                inner_size[1] else None
+            inner_quad = inner.quad(inner_size) if inner_size and inner_size[0] and inner_size[1] else None
             if not inner_quad or inner.source not in self.samples:
                 continue
-            tl, tr_, bl, br = (on_canvas(x, y) for x, y, _u, _v in inner_quad)
+            tl, tr_, bl, br = (self.to_widget(*to_canvas(x, y)) for x, y, _u, _v in inner_quad)
             shape = QPolygonF([tl, tr_, br, bl])
             if not shape.intersected(outer).isEmpty():
                 self._paint_sample_in(p, inner.source, shape, outer)
@@ -803,6 +814,16 @@ class Preview(QWidget):
             if chips is not None:
                 chips.append(QRectF(box))
         p.restore()
+
+    def _snap_rects(self) -> list:
+        """Boxes a dragged leaf's edges also snap to, besides the canvas: what shows of a cropped sprig, and the
+        clear middle of the safe zones while they're drawn (user 2026-12-16: placement easy to use; vertical)."""
+        rects = [self.shown_area] if self.shown_area else []
+        if self.safe_zones != "Off" and self.inner is None and self.editable and not self.live_look:
+            clear = safe_zones.clear_area(self.safe_zones, *self.aspect)
+            if clear is not None:
+                rects.append(clear)
+        return rects
 
     def _paint_safe_zones(self, p: QPainter) -> None:
         """Where the vertical apps put their buttons and captions: tinted boxes, and the clear middle outlined."""
@@ -993,6 +1014,38 @@ class Preview(QWidget):
         p.drawEllipse(pin, half * 1.2, half * 1.2)
         p.setBrush(ACCENT)
         p.drawEllipse(pin, 1.6, 1.6)
+        if self._drag is not None and self._drag[0] in ("move", "scale", "crop"):
+            self._paint_readout(p, item, size, (top_left, top_right, bottom_left, bottom_right))
+
+    def _paint_readout(self, p: QPainter, item, size, corners) -> None:
+        """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is
+        (moving) or how big it shows (resizing, cropping), in the canvas pixels Place shows."""
+        if self._drag[0] == "move":
+            text = f"X {round(item.x)}  ·  Y {round(item.y)}"
+        else:
+            w, h = item.drawn_size(size)
+            text = f"{round(w)} × {round(h)}"
+        font = QFont(p.font())
+        font.setPointSizeF(max(8.0, font.pointSizeF() * 0.9))
+        p.save()
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        pad_w, pad_h = 10.0, 4.0
+        width, height = metrics.horizontalAdvance(text) + 2 * pad_w, metrics.height() + 2 * pad_h
+        xs, ys = [c.x() for c in corners], [c.y() for c in corners]
+        left = (min(xs) + max(xs) - width) / 2
+        top = max(ys) + 8
+        if top + height > self.height() - 4:  # no room under it: above it, else inside the bottom edge
+            top = min(ys) - 8 - height if min(ys) - 8 - height > 4 else self.height() - 4 - height
+        left = max(4.0, min(left, self.width() - 4 - width))
+        pill = QRectF(left, top, width, height)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.setBrush(QColor(theme.PANEL))
+        p.drawRoundedRect(pill, height / 2, height / 2)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     # Mouse and keyboard --------------------------------------------------------------------
 
@@ -1102,7 +1155,7 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / scale
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)  # the others stay put while this one moves
-            others = self._drag_others if prefs["sources"] else []
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
             edit.move(item, start_item, size, delta, self._bounds(), snap,
                       edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
@@ -1116,7 +1169,7 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / self._scale()
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)
-            others = self._drag_others if prefs["sources"] else []
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
             edit.snap_resize(item, start_item, size, corner, point, self._bounds(), snap, keep_aspect=keep,
                              edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],

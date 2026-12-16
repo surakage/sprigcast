@@ -130,15 +130,16 @@ def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
         item = w._item()  # in the bloom's sprig
         assert w._kind_and_swatch(col.source(item.source), H)[0] == "capture_card"
         w._place_new_sources({item.source: (1920, 1080)})
-        assert (item.x, item.y, round(item.scale * 1920)) == (320, 180, 1280)  # 1280 x 720, centred
+        assert (item.x, item.y, round(item.scale * 1920)) == (0, 0, 1920)  # (user 2026-12-16) a card fills it
     finally:
         w.close()
         QSettings().clear()
 
 
 def test_new_sources_start_at_720p_but_text(tmp_path, monkeypatch):
-    """Every new source starts 1280 x 720 in the middle of a 1080p canvas, kept inside a vertical one; text
-    keeps the size its words make (user, 2026-11-19)."""
+    """A new window or camera starts 1280 x 720 in the middle of a 1080p canvas, kept inside a vertical one; text
+    keeps the size its words make (user, 2026-11-19). Since 2026-12-16 screens, games, capture cards and web pages
+    fill the canvas, and pictures and videos come in at their own size, shrunk only to fit."""
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
     from PySide6.QtWidgets import QApplication
@@ -155,13 +156,27 @@ def test_new_sources_start_at_720p_but_text(tmp_path, monkeypatch):
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
         w._pick_bloom("b")
+        w._add_item(SourceConfig(id="window", kind="window_capture", name="Window"))
         w._add_item(SourceConfig(id="screen", kind="display_capture", name="Screen"))
+        w._add_item(SourceConfig(id="page", kind="browser", name="Page", settings={"width": 1280, "height": 1024}))
+        w._add_item(SourceConfig(id="small", kind="media", name="Clip"))
+        w._add_item(SourceConfig(id="cam", kind="camera", name="Cam", settings={"name": "Facecam MK.2"}))
+        w._add_item(SourceConfig(id="alert", kind="browser", name="Alert",
+                                 settings={"file": str(tmp_path / "alert.html"), "width": 640, "height": 260}))
         w._add_item(SourceConfig(id="words", kind="text", name="Words"))
         w._add_item(SourceConfig(id="mic", kind="audio_input", name="Mic"))
-        assert set(w._start_sizes) == {"screen"}
-        w._place_new_sources({"screen": (2560, 1440)})
-        screen = next(i for s in col.scenes for i in s.items if i.source == "screen")
-        assert (screen.x, screen.y, round(2560 * screen.scale)) == (320, 180, 1280) and not w._start_sizes
+        w._add_item(SourceConfig(id="talk", kind="chat", name="Chat"))  # placed by _add_chat: never refitted
+        assert set(w._start_sizes) == {"window", "screen", "page", "small", "cam", "alert"}
+        w._place_new_sources({"window": (2560, 1440), "screen": (2560, 1440), "page": (1280, 1024),
+                              "small": (640, 360), "cam": (3840, 2160), "alert": (640, 260)})
+        at = {i.source: i for s in col.scenes for i in s.items}
+        assert (at["window"].x, at["window"].y, round(2560 * at["window"].scale)) == (320, 180, 1280)
+        assert (at["screen"].x, at["screen"].y, round(2560 * at["screen"].scale)) == (0, 0, 1920)  # fills
+        assert round(1024 * at["page"].scale) == 1080 and at["page"].y == 0  # a page of another shape: all of it
+        assert (round(640 * at["small"].scale), at["small"].x, at["small"].y) == (640, 640, 360)  # its own size
+        assert (round(3840 * at["cam"].scale), at["cam"].x, at["cam"].y) == (1920, 0, 0)  # a 4K camera: shrunk to fit
+        assert (round(640 * at["alert"].scale), at["alert"].x) == (640, 640)  # a page from a file: the size it's built
+        assert not w._start_sizes
         w._pick_bloom("v")
         from PySide6.QtGui import QImage
 
@@ -204,7 +219,7 @@ def test_a_picture_added_before_its_file_is_placed_by_the_file(tmp_path, monkeyp
         col.source("pic").settings["path"] = str(big)
         w._place_new_sources({"pic": (64, 64)})  # the engine hasn't read the new file yet: the file's size wins
         pic = next(i for s in col.scenes for i in s.items if i.source == "pic")
-        assert (round(3840 * pic.scale), pic.x, pic.y) == (1280, 320, 180) and not w._start_sizes
+        assert (round(3840 * pic.scale), pic.x, pic.y) == (1920, 0, 0) and not w._start_sizes  # shrunk to fit
     finally:
         w.close()
         QSettings().clear()
@@ -349,10 +364,51 @@ def test_new_leaves_start_in_the_canvas_shape_and_pages_fill_it(tmp_path, monkey
         w._add_item(SourceConfig(id="phone", kind="display_capture", name="Phone"))
         w._place_new_sources({"phone": (1080, 1920)})
         phone = next(i for s in col.scenes for i in s.items if i.source == "phone")
-        assert round(1920 * phone.scale) == 1280  # two thirds of the tall canvas, in its shape (720 x 1280)
+        assert round(1920 * phone.scale) == 1920  # a screen fills the tall canvas too (user 2026-12-16)
         w._pick_bloom("b")
         w._add_item(SourceConfig(id="mine", kind="browser", name="Mine", settings={"width": 500, "height": 300}))
         assert col.source("mine").settings["width"] == 500  # a size the user set is kept
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_the_control_api_starts_leaves_by_the_same_rule():
+    """Maple, build 15: through the API a 1920x1080 page hung 840 px off a vertical canvas (user 2026-12-16: pages
+    fill the canvas, pictures come in at their own size, nothing past the canvas)."""
+    import sprigcast.sources  # noqa: F401 (registers the built-in kinds)
+    from sprigcast.core.scene import SceneItem
+
+    col = SceneCollection(canvases=[Canvas(id=V, width=1080, height=1920)],
+                          sources=[SourceConfig(id="page", kind="browser", name="Page",
+                                                settings={"width": 1920, "height": 1080}),
+                                   SourceConfig(id="paint", kind="color", name="Paint",
+                                                settings={"width": 1920, "height": 1080}),
+                                   SourceConfig(id="dot", kind="color", name="Dot",
+                                                settings={"width": 100, "height": 100})],
+                          scenes=[Scene(id="v", name="Tall", canvas=V)])
+    layout = col.scene("v")
+    for source_id in ("page", "paint", "dot"):
+        item = SceneItem(source=source_id)
+        col.starting_place(item, col.source(source_id).kind, layout)
+        layout.items.append(item)
+    page, paint, dot = layout.items
+    assert (round(1920 * page.scale), page.x, round(page.y)) == (1080, 0, 656)  # as wide as the tall canvas
+    assert round(1920 * paint.scale) == 1080  # bigger than the canvas: fitted inside it
+    assert (dot.x, dot.y, dot.scale) == (0, 0, 1.0)  # small: OBS's place, as big as it is
+
+
+def test_text_from_the_api_starts_a_little_in_like_the_plus_menu():
+    """Maple, build 15: item.add with a text leaf sat at 0, 0 on both canvases; the + menu puts it 5% in, below
+    TikTok's tabs on a tall canvas."""
+    import sprigcast.sources  # noqa: F401 (registers the built-in kinds)
+    from sprigcast.core.scene import SceneItem
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080), Canvas(id=V, width=1080, height=1920)],
+                          sources=[SourceConfig(id="words", kind="text", name="Words", settings={"text": "Hi"})],
+                          scenes=[Scene(id="b", name="Main", canvas=H), Scene(id="v", name="Tall", canvas=V)])
+    wide, tall = SceneItem(source="words"), SceneItem(source="words")
+    col.starting_place(wide, "text", col.scene("b"))
+    col.starting_place(tall, "text", col.scene("v"))
+    assert (wide.x, wide.y, wide.scale) == (96, 54, 1.0)
+    assert (tall.x, tall.y) == (54, 230.4)
