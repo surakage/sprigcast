@@ -126,3 +126,20 @@ def test_align_and_copy_place(tmp_path, monkeypatch, canvas, W, H):
         assert (pic.x, pic.y, pic.scale, pic.rotation) == (cam.x, cam.y, cam.scale, cam.rotation)
     finally:
         w.close()
+
+
+def test_dragging_snaps_to_the_safe_zones_clear_middle():
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import safe_zones
+    from sprigcast.app.preview import Preview
+
+    QApplication.instance() or QApplication([])
+    pv = Preview("vertical", "Vertical", (1080, 1920))
+    pv.editable = True
+    assert pv._snap_rects() == []
+    choice = next(c for c in safe_zones.CHOICES if c != "Off" and safe_zones.clear_area(c, 1080, 1920))
+    pv.safe_zones = choice
+    assert pv._snap_rects() == [safe_zones.clear_area(choice, 1080, 1920)]
+    pv.shown_area = (540, 960, 540, 960)
+    assert pv._snap_rects()[0] == (540, 960, 540, 960)

@@ -815,6 +815,16 @@ class Preview(QWidget):
                 chips.append(QRectF(box))
         p.restore()
 
+    def _snap_rects(self) -> list:
+        """Boxes a dragged leaf's edges also snap to, besides the canvas: what shows of a cropped sprig, and the
+        clear middle of the safe zones while they're drawn (user 2026-12-16: placement easy to use; vertical)."""
+        rects = [self.shown_area] if self.shown_area else []
+        if self.safe_zones != "Off" and self.inner is None and self.editable and not self.live_look:
+            clear = safe_zones.clear_area(self.safe_zones, *self.aspect)
+            if clear is not None:
+                rects.append(clear)
+        return rects
+
     def _paint_safe_zones(self, p: QPainter) -> None:
         """Where the vertical apps put their buttons and captions: tinted boxes, and the clear middle outlined."""
         w, h = self.aspect
@@ -1145,8 +1155,7 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / scale
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)  # the others stay put while this one moves
-            others = (self._drag_others if prefs["sources"] else []) + \
-                ([self.shown_area] if prefs["edges"] and self.shown_area else [])
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
             edit.move(item, start_item, size, delta, self._bounds(), snap,
                       edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
@@ -1160,8 +1169,7 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / self._scale()
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)
-            others = (self._drag_others if prefs["sources"] else []) + \
-                ([self.shown_area] if prefs["edges"] and self.shown_area else [])
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
             edit.snap_resize(item, start_item, size, corner, point, self._bounds(), snap, keep_aspect=keep,
                              edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
