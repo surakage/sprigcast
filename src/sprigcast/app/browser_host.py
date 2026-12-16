@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import threading
 from typing import Any
 
@@ -175,6 +176,9 @@ def _big_memory() -> bool:
         return False
 
 
+AUDIO_SERVICE_KEEP_MS = 24 * 3600 * 1000  # Chromium's sound program, kept a day (Mac: see chromium_flags)
+
+
 def chromium_flags(current: str = "", card: tuple[int, int] | None = None) -> str:
     """Chromium's start flags with a cap on page processes: each site got its own (60-100 MB each), so five
     overlays from five sites cost five. Two keeps one crashing page from taking all of them down with it.
@@ -200,6 +204,12 @@ def chromium_flags(current: str = "", card: tuple[int, int] | None = None) -> st
         # Windows gives a LUID; Chromium takes it high part first.
         low, high = card
         flags = f"{flags} --use-adapter-luid={int(high)},{int(low) & 0xFFFFFFFF}"
+    if sys.platform == "darwin" and "--audio-service-quit-timeout-ms" not in flags:
+        # Chromium's sound runs in its own program, started when a page first plays and ended a minute after the
+        # last: each one was a new SprigCast program the Mac's desktop sound tap had to restart for, every time a
+        # bloom of pages came on air and again after it left (Maple, build 14: 10 of 10). Kept for the session, the
+        # tap leaves it out once.
+        flags = f"{flags} --audio-service-quit-timeout-ms={AUDIO_SERVICE_KEEP_MS}"
     if "--renderer-process-limit" in current:
         return flags.strip()  # set by hand (to test something): kept
     return f"{flags} --renderer-process-limit={RENDERER_LIMIT}".strip()
