@@ -942,8 +942,8 @@ class PngtuberSource(Source):
     def _level(self) -> float:
         if self._follow is not None:
             return _sound_level(self._follow)
-        if not self._resolved or self._hidden:
-            return 0.0
+        if not self._resolved or self._hidden or str(self.settings.get("listen_to") or "") == GUEST:
+            return 0.0  # (nobody on the guest link: quiet, never your own mic instead)
         mic = self._mic
         if mic is None:
             from sprigcast.sources.audio import SAMPLE_RATE, AudioRing, MicSource
