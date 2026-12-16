@@ -659,7 +659,7 @@ class MainWindow(QMainWindow):
         self.plugins_dir = plugins_dir
         self._report_future = None  # Export report, while it is being made on a worker
         self.plugin_report = None  # set by main.run() after loading plugins
-        self.selected_scene_id: str | None = collection.active_scenes.get(collection.canvases[0].id)
+        self.selected_scene_id = collection.active_scenes.get(collection.canvases[0].id)
         self.last_bloom_id = self.selected_scene_id  # where a sprig's ← Back goes
         self.selected_sound_id: str | None = None  # a sound picked in Build's library
         self._leaf_clipboard: list = []  # (item, its source) pairs copied from the Leaves list (Ctrl+C)
@@ -6645,10 +6645,36 @@ class MainWindow(QMainWindow):
         of that bloom drops its strip there too."""
         if not hasattr(self, "sound_strips"):
             return None
+        sprig = self._sprig_open()
+        if sprig is not None:
+            return frozenset(self._sprig_sounds(sprig))
         bloom_id = getattr(self, "last_bloom_id", None)
         if not any(s.id == bloom_id for s in self.collection.scenes):
             return None
         return frozenset(self.collection.sounds_in(bloom_id))
+
+    @property
+    def selected_scene_id(self) -> str | None:
+        """The bloom or sprig open in Build."""
+        return self.__dict__.get("_selected_scene_id")
+
+    @selected_scene_id.setter
+    def selected_scene_id(self, scene_id: str | None) -> None:
+        changed = self.__dict__.get("_selected_scene_id") != scene_id
+        self.__dict__["_selected_scene_id"] = scene_id
+        if changed and "_last_bloom_id" in self.__dict__:  # a sprig opened or closed: the Sound panel follows
+            self._show_sound_where()
+
+    def _sprig_open(self):
+        """The sprig open in Build, or None (a bloom is)."""
+        scene = self._scene() if self.__dict__.get("_selected_scene_id") else None
+        return scene if scene is not None and scene.kind == "part" else None
+
+    def _sprig_sounds(self, sprig) -> set[str]:
+        """(user 2026-12-16 "when i go to a sprig ... it should show this sprig") The sounds of a sprig's own
+        leaves: placed in it (or the sprigs inside it), and a capture's own sound (capture_of) beside its capture."""
+        placed = self.collection.placed_under([sprig.id])
+        return placed | {s.id for s in self.collection.sources if (s.settings or {}).get("capture_of") in placed}
 
     @property
     def last_bloom_id(self) -> str | None:
@@ -6670,6 +6696,11 @@ class MainWindow(QMainWindow):
         # The bloom's own shape for the canvas on screen: after Vertical -> Horizontal the header still named
         # "Be right back (vertical)" (Lichen, 0.6 test build 5). With no linked shape there, the bloom Back goes to
         # (Dew, build 15: a sprig open, Horizontal -> Vertical still named the horizontal bloom).
+        sprig = self._sprig_open()
+        if sprig is not None:  # a sprig open: This Sprig, its own leaves' sounds
+            self.sound_strips.set_where(sprig.name, sprig=True)
+            self.sound_strips.set_here(self._sprig_sounds(sprig))
+            return
         bloom = self._back_bloom()
         self.sound_strips.set_where(bloom.name if bloom else "")
         self.sound_strips.set_here(self.collection.sounds_in(bloom.id) if bloom else None)

@@ -591,10 +591,17 @@ class SoundStrips(QFrame):
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
 
-    def set_where(self, bloom: str) -> None:
-        """"Plays in <bloom>": whose sound you're hearing while you build."""
-        self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
-        self.chips["here"].setToolTip(tr("Only the sounds that play in {bloom}", bloom=bloom) if bloom else "")
+    def set_where(self, bloom: str, sprig: bool = False) -> None:
+        """"Plays in <bloom>": whose sound you're hearing while you build. sprig: a sprig is open, so the chip is
+        This Sprig and the line says "In <sprig>" (its own leaves' sounds; user 2026-12-16)."""
+        if sprig:
+            self.where.setText(tr("In {sprig}", sprig=bloom) if bloom else "")
+            self.chips["here"].setText(tt("This Sprig"))
+            self.chips["here"].setToolTip(tr("Only the sounds of the leaves in {sprig}", sprig=bloom) if bloom else "")
+        else:
+            self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
+            self.chips["here"].setText(tt("This Bloom"))
+            self.chips["here"].setToolTip(tr("Only the sounds that play in {bloom}", bloom=bloom) if bloom else "")
         self._fit_head()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
