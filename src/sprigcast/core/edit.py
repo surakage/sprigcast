@@ -124,6 +124,8 @@ def move(
             o, ol = rect[axis], rect[axis + 2]
             for target in (o, o + ol):  # line up with, or butt against, the other item's edges
                 options += [target - pos, target - (pos + length)]
+        cross = (item.y, h) if axis == 0 else (item.x, w)
+        options += [at - pos for at, _gaps in _even_spots(pos, length, cross, axis, others)]
         if not options:
             continue
         nearest = min(options, key=abs)
@@ -284,3 +286,58 @@ def snap_guides(item: SceneItem, size: Size, canvas: Size, *, edges: bool = True
             if any(abs(line - v) < 0.5 for v in mine):
                 found.append((axis, float(line)))
     return found
+
+
+def _beside(cross: tuple[float, float], axis: int, others) -> list[tuple[float, float]]:
+    """The others that sit level with the item across `axis` (they overlap it the other way), as (start, end)
+    along `axis`, in order."""
+    c, cl = cross
+    found = []
+    for rect in others:
+        o, ol = rect[1 - axis], rect[3 - axis]
+        if o < c + cl and c < o + ol and rect[axis + 2] > 0:
+            found.append((rect[axis], rect[axis] + rect[axis + 2]))
+    return sorted(found)
+
+
+def _even_spots(pos: float, length: float, cross: tuple[float, float], axis: int, others) -> list:
+    """Where along `axis` the item would sit evenly spaced with the leaves level with it (user 2026-12-16:
+    placement as easy as other apps): halfway between its two neighbours, or one more step in a row of two
+    (the same gap again past either end). Each as (position, gaps), the gaps being (start, end) spans that come
+    out equal."""
+    row = _beside(cross, axis, others)
+    before = [r for r in row if r[1] <= pos + length / 2]
+    after = [r for r in row if r[0] >= pos + length / 2]
+    spots = []
+    if before and after:
+        a, b = max(before, key=lambda r: r[1]), min(after, key=lambda r: r[0])
+        if b[0] - a[1] > length:
+            at = (a[1] + b[0] - length) / 2
+            spots.append((at, [(a[1], at), (at + length, b[0])]))
+    if len(before) >= 2:
+        b2, b1 = sorted(before, key=lambda r: r[1])[-2:]
+        gap = b1[0] - b2[1]
+        if gap > 0:
+            spots.append((b1[1] + gap, [(b2[1], b1[0]), (b1[1], b1[1] + gap)]))
+    if len(after) >= 2:
+        a1, a2 = sorted(after, key=lambda r: r[0])[:2]
+        gap = a2[0] - a1[1]
+        if gap > 0:
+            at = a1[0] - gap - length
+            spots.append((at, [(at + length, a1[0]), (a1[1], a2[0])]))
+    return spots
+
+
+def even_marks(item: SceneItem, size: Size, others) -> list[tuple[int, float, float, float]]:
+    """The equal gaps the item now sits in, as (axis, start, end, across): drawn while dragging as short
+    measured lines, so you see it's evenly spaced."""
+    if item.rotation % 360 != 0 or not others:
+        return []
+    w, h = item.drawn_size(size)
+    marks = []
+    for axis, (pos, length, cross) in enumerate(((item.x, w, (item.y, h)), (item.y, h, (item.x, w)))):
+        for at, gaps in _even_spots(pos, length, cross, axis, others):
+            if abs(at - pos) < 0.5:
+                middle = cross[0] + cross[1] / 2
+                marks += [(axis, a, b, middle) for a, b in gaps]
+    return marks
