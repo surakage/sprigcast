@@ -714,6 +714,7 @@ class MainWindow(QMainWindow):
             preview.reflowed.connect(self._on_reflowed)
             preview.opened.connect(self._on_preview_opened)
             preview.menu_requested.connect(self._on_preview_menu)
+            preview.quick_action.connect(self._on_quick_action)
             preview.swap_requested.connect(self._swap_shape)
             preview.sprig_dropped.connect(self._sprig_dropped)
             self.previews[canvas.id] = preview
@@ -733,6 +734,7 @@ class MainWindow(QMainWindow):
         self.part_preview.reflowed.connect(self._on_reflowed)
         self.part_preview.sprig_dropped.connect(self._sprig_dropped)
         self.part_preview.menu_requested.connect(self._on_preview_menu)
+        self.part_preview.quick_action.connect(self._on_quick_action)
         # The sprig's canvas gets the whole card: no header, no note (user, 2026-11-20: "the canvas is crowded").
         # The library opens and closes sprigs; Esc goes back to the bloom you came from.
         self.part_preview.show_title = False
@@ -8588,6 +8590,31 @@ class MainWindow(QMainWindow):
         self._center_on(item, size, ox, oy, cw, ch)
         self._changed()
         self._refresh_properties()
+
+    def _on_quick_action(self, canvas_id: str, action: str) -> None:
+        """The leaf quick bar over the picked leaf (app/quick_bar.py): Fit, Fill, Center, Align, Lock."""
+        item = self._item()
+        if item is None:
+            return
+        if action == "lock":
+            scene, index = self._scene(), self._item_index()
+            if scene is None or index is None:
+                return
+            self._toggle_lock_row(len(scene.items) - 1 - index)  # as the lock at the end of its Leaves row
+            self._refresh_properties()
+            for preview in (*self.previews.values(), self.part_preview):
+                preview.update()
+            return
+        if item.locked:
+            return
+        if action == "fit":
+            self._fit_item()
+        elif action == "fill":
+            self._fill_item()
+        elif action == "center":
+            self._center_item()
+        elif action.startswith("align:"):
+            self._align_item(action[6:])
 
     def _center_on(self, item: SceneItem, size, ox: float, oy: float, cw: float, ch: float) -> None:
         """Move the item so its box (turned as it is) sits in the middle of the area."""
