@@ -752,3 +752,24 @@ def test_push_key_is_set_by_pressing_it_then_enter():
     QTest.keyClick(box, Qt.Key.Key_F7)
     QTest.keyClick(box, Qt.Key.Key_Escape)
     assert page.push_key_text() == "F8"
+
+
+def test_ducking_turn_down_lists_only_real_sounds_and_can_leave_one_alone():
+    """(user 2026-12-16) Priority / Turn Down: × leaves a sound alone (duck_keep), + lists only the Sound list's
+    sounds with their type, never a switched-off global device."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage, duck_role
+
+    QApplication.instance() or QApplication([])
+    col = _collection(global_devices=False, global_sources=["mic-2"])
+    page = AudioPage(col, {})
+    page.finish()
+    assert page.duck_role == {"desktop": "down", "mic": "voice"}  # the switched-off global mic and the colour leaf: not listed
+    assert "·" in page._duck_words(col.source("desktop"))
+    page.set_duck_role("desktop", "keep")
+    page.apply_to(col)
+    assert col.source("desktop").settings["duck_keep"] is True and duck_role(col.source("desktop")) == "keep"
+    page.set_duck_role("desktop", "down")
+    page.apply_to(col)
+    assert col.source("desktop").settings["duck_keep"] is False and duck_role(col.source("desktop")) == "down"

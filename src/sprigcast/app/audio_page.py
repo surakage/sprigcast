@@ -66,6 +66,20 @@ def _hint(text: str) -> QLabel:
     return label
 
 
+DUCK_ROLES = ("voice", "down", "keep")
+
+
+def duck_role(source: SourceConfig) -> str:
+    """How a sound takes part in ducking: "voice" (Priority: counts as you talking), "keep" (left alone: duck_keep,
+    user 2026-12-16) or "down" (goes quieter while a voice talks; every other sound, as before)."""
+    from sprigcast.app.ducking_dialog import is_voice
+
+    settings = source.settings or {}
+    if is_voice(settings, source.kind):
+        return "voice"
+    return "keep" if settings.get("duck_keep") else "down"
+
+
 def has_sound(source: SourceConfig) -> bool:
     """Sounds that reach the mixer: mics, desktop sounds, videos and sound files, browser pages sending sound."""
     if source.kind in AUDIO_DEVICE_KINDS or source.kind in ("app_audio", "media"):
@@ -668,17 +682,20 @@ class AudioPage(QWidget):
         split.setObjectName("audioSplit")
         split.setFixedWidth(1)
         grid.addWidget(split, 0, 2, 1 + len(self.DUCK_TUNING), 1)
-        self.duck_lists: dict[bool, ChipRow] = {}
-        for at, (voice, label, tip) in enumerate(((True, "Priority", "These count as you talking"),
-                                                  (False, "Background", "These go down while you talk"))):
+        # (user 2026-12-16 "make the priority easier to understand ... the background sounds i want ducking to
+        # have priority over") Priority: the sounds that count as you talking. Turn Down: only the sounds you pick go
+        # quieter; a sound in neither list keeps its volume (duck_keep).
+        self.duck_lists: dict[str, ChipRow] = {}
+        for at, (role, label, tip) in enumerate((("voice", "Priority", "When these talk, the Turn Down sounds go quieter"),
+                                                 ("down", "Turn Down", "These go quieter while a Priority sound talks"))):
             name = QLabel(tt(label))
             name.setToolTip(tr(tip))
             chips = ChipRow()
-            self.duck_lists[voice] = chips
+            self.duck_lists[role] = chips
             grid.addWidget(name, 1 + at, 3)
             grid.addWidget(chips, 1 + at, 4)
-        said = QLabel(tr("Priority sounds count as you talking. Background sounds go down while you do. "
-                         "Click a sound to move it, or + to add one."))
+        said = QLabel(tr("When a Priority sound talks (your mic), the Turn Down sounds go quieter. Sounds in neither "
+                         "list keep their volume. Press + to add a sound, or × to take it off."))
         said.setObjectName("duckNote")
         said.setWordWrap(True)
         said.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
@@ -700,31 +717,46 @@ class AudioPage(QWidget):
         audio = self.collection.audio
         self._duck_loaded = {"ducking": bool(audio.ducking),
                              **{field: float(getattr(audio, field)) for field in self.duck_picks}}
-        from sprigcast.app.ducking_dialog import AUDIO_KINDS, is_voice
-
-        self.duck_voice = {s.id: is_voice(s.settings, s.kind) for s in self.collection.sources if s.kind in AUDIO_KINDS}
+        self.duck_role = {s.id: duck_role(s) for s in self._duck_sounds()}
         self.duck_on.setChecked(bool(audio.ducking))
         for field, pick in self.duck_picks.items():
             pick.set_value(float(getattr(audio, field)))  # a value set under More… lights none
         self._duck_enable(bool(audio.ducking))
         self._fill_duck_lists()
 
+    @property
+    def duck_voice(self) -> dict[str, bool]:
+        """Which sounds count as you talking (Priority), by id."""
+        return {sid: role == "voice" for sid, role in getattr(self, "duck_role", {}).items()}
+
+    def _duck_sounds(self) -> list[SourceConfig]:
+        """The sounds the Sound list shows (split.has_sound: plugins' and pages' sounds too), never a switched-off
+        global device or a sound that isn't in the mixer: the + list is your real sounds (user 2026-12-16)."""
+        from sprigcast.audio.split import has_sound as listed
+
+        return [s for s in self.collection.sources if listed(self.collection, s) and not self.collection.device_off(s)]
+
+    def _duck_words(self, source: SourceConfig) -> str:
+        """A sound's name and its type, as the Sound list shows them: "Elgato · Game"."""
+        kind = self._type_of(source)
+        return f"{source.name} · {tr(kind)}" if kind and kind.lower() != source.name.lower() else source.name
+
     def _fill_duck_lists(self) -> None:
-        """Priority and Background on the card (user 2026-12-02: no separate window): a chip's × moves the sound
-        to the other list, + brings one over."""
+        """Priority and Turn Down on the card (user 2026-12-02: no separate window): a chip's × takes the sound off
+        (it keeps its volume), + brings one in."""
         import html
 
         from sprigcast.app.sound_card import GROUP_COLOURS
 
-        for voice, chips in getattr(self, "duck_lists", {}).items():
+        names = {s.id: s for s in self.collection.sources}
+        for role, chips in getattr(self, "duck_lists", {}).items():
             while chips.count():
                 item = chips.takeAt(0)
                 if item.widget() is not None:
                     item.widget().deleteLater()
-            names = sorted((s for s in self.collection.sources if self.duck_voice.get(s.id) == voice),
-                           key=lambda s: s.name.lower())
-            other = tr("Background") if voice else tr("Priority")
-            for source in names:
+            picked = sorted((names[i] for i, r in self.duck_role.items() if r == role and i in names),
+                            key=lambda s: s.name.lower())
+            for source in picked:
                 chip = QLabel(self)
                 chip.setObjectName("audioChip")
                 chip.setAccessibleName(source.name)
@@ -732,12 +764,12 @@ class AudioPage(QWidget):
                 colour = GROUP_COLOURS.get(self._type_of(source), theme.MUTED)
                 chip.setText(f'<span style="color:{colour}">●</span>&nbsp; {html.escape(source.name)}'
                              f'&nbsp;&nbsp;<span style="color:{theme.LABEL}">×</span>')
-                chip.setToolTip(tr("Move {name} to {where}", name=source.name, where=other))
+                chip.setToolTip(tr("Take {name} off: it keeps its volume", name=source.name))
                 chip.setCursor(Qt.CursorShape.PointingHandCursor)
-                chip.mousePressEvent = (lambda _e, sid=source.id, v=voice:
-                                        QTimer.singleShot(0, self, lambda: self.set_duck_voice(sid, not v)))
+                chip.mousePressEvent = (lambda _e, sid=source.id:
+                                        QTimer.singleShot(0, self, lambda: self.set_duck_role(sid, "keep")))
                 chips.addWidget(chip)
-            if not names:
+            if not picked:
                 none = QLabel(tr("None yet"), self)
                 none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600;")
                 chips.addWidget(none)
@@ -745,25 +777,36 @@ class AudioPage(QWidget):
             add.setObjectName("trackAdd")
             add.setAutoDefault(False)
             add.setCursor(Qt.CursorShape.PointingHandCursor)
-            add.setToolTip(tr("Add to {where}", where=tr("Priority") if voice else tr("Background")))
-            add.clicked.connect(lambda _c=False, v=voice, b=add: self._duck_menu(v, b))
+            add.setToolTip(tr("Add to {where}", where=tr("Priority") if role == "voice" else tt("Turn Down")))
+            add.clicked.connect(lambda _c=False, r=role, b=add: self._duck_menu(r, b))
             chips.addWidget(add)
             chips.addStretch(1)
 
-    def _duck_menu(self, voice: bool, button: QPushButton) -> None:
-
+    def _duck_menu(self, role, button: QPushButton) -> None:
+        """Your sounds not in this list yet, each with its type; one in the other list says so (picking moves it)."""
+        if isinstance(role, bool):
+            role = "voice" if role else "down"
         menu = V1Menu("", button)
-        names = {s.id: s.name for s in self.collection.sources}
-        for sid in sorted((i for i, v in self.duck_voice.items() if v != voice), key=lambda i: names.get(i, "").lower()):
-            menu.addAction(names.get(sid, sid), lambda sid=sid: self.set_duck_voice(sid, voice))
+        sounds = {s.id: s for s in self._duck_sounds()}
+        other = {"voice": tt("Turn Down"), "down": tr("Priority")}[role]
+        for sid in sorted((i for i, r in self.duck_role.items() if r != role and i in sounds),
+                          key=lambda i: sounds[i].name.lower()):
+            words = self._duck_words(sounds[sid])
+            if self.duck_role[sid] in ("voice", "down"):
+                words += "  (" + tr("in {where}", where=other) + ")"
+            menu.addAction(words, lambda sid=sid: self.set_duck_role(sid, role))
         if menu.isEmpty():
             menu.addAction(tr("Every sound is here")).setEnabled(False)
         menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
 
     def set_duck_voice(self, source_id: str, voice: bool) -> None:
-        """Priority (counts as you talking) or Background (goes down): kept until Apply or Save."""
-        if source_id in self.duck_voice:
-            self.duck_voice[source_id] = voice
+        """Priority (counts as you talking) or Turn Down (goes quieter): kept until Apply or Save."""
+        self.set_duck_role(source_id, "voice" if voice else "down")
+
+    def set_duck_role(self, source_id: str, role: str) -> None:
+        """"voice" (Priority), "down" (Turn Down) or "keep" (in neither list: keeps its volume)."""
+        if source_id in getattr(self, "duck_role", {}) and role in DUCK_ROLES:
+            self.duck_role[source_id] = role
             self._fill_duck_lists()
 
     def _more_ducking(self) -> None:
@@ -1640,12 +1683,10 @@ class AudioPage(QWidget):
         if self.push_release.value() is not None:  # (a time set by hand in the file lights none: left as it is)
             audio.push_release_ms = int(self.push_release.value())
         audio.track_names = [e.text().strip() or TRACK_NAMES[i] for i, e in enumerate(self.track_names)]
-        from sprigcast.app.ducking_dialog import is_voice
-
-        for source in collection.sources:  # Priority / Background, only where it changed
-            voice = getattr(self, "duck_voice", {}).get(source.id)
-            if voice is not None and voice != is_voice(source.settings, source.kind):
-                source.settings = {**source.settings, "duck_voice": voice}
+        for source in collection.sources:  # Priority / Turn Down / neither, only where it changed
+            role = getattr(self, "duck_role", {}).get(source.id)
+            if role is not None and role != duck_role(source):
+                source.settings = {**source.settings, "duck_voice": role == "voice", "duck_keep": role == "keep"}
         if self.duck_on.isChecked() != self._duck_loaded["ducking"]:  # only what was changed here: More… saves its own
             audio.ducking = self.duck_on.isChecked()
         for field, pick in self.duck_picks.items():
