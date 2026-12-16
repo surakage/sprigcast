@@ -84,11 +84,11 @@ def test_saps_never_send_keys_or_links(api, monkeypatch):
 def test_web_page_smart_link_and_sound(api):
     out = api.run("source.new", {"name": "Alerts", "kind": "browser",
                                  "settings": {"url": "https://streamlabs.com/alert-box/v3/abc"}})
-    assert out["recognised"] == {"page": "Alerts", "service": "Streamlabs"}
+    assert out["recognized"] == {"page": "Alerts", "service": "Streamlabs"}
     assert (out["settings"]["width"], out["settings"]["height"]) == (800, 600)
     out = api.run("source.new", {"name": "Quiet", "kind": "browser",
                                  "settings": {"url": "https://example.com", "sound": "off"}})
-    assert out["recognised"] is None and out["settings"]["mute"] is True and "sound" not in out["settings"]
+    assert out["recognized"] is None and out["settings"]["mute"] is True and "sound" not in out["settings"]
     with pytest.raises(ApiError) as caught:
         api.run("source.set", {"source": "Quiet", "settings": {"sound": "loud"}})
     assert caught.value.code == "bad_request"

@@ -1788,14 +1788,14 @@ class NativeApi:
         if any(s.name == name for s in self.col.sources if s.kind != PART_KIND):
             raise ApiError("busy", f"There's already a source called {name!r}.", field="name", reason="already_exists")
         defaults = dict(getattr(source_class(kind), "defaults", None) or {})
-        recognised = self._smart_link(kind, settings)
+        recognized = self._smart_link(kind, settings)
         settings = _checked_settings(self.col, kind, settings)
         source = SourceConfig(id=self.col.new_source_id(kind), kind=kind, name=name, settings={**defaults, **settings})
         self.col.sources.append(source)
         self.host.commit("sources")
         out = {"id": source.id, "name": source.name, "kind": kind, "settings": dict(source.settings)}
         if kind == "browser":
-            out["recognised"] = recognised
+            out["recognized"] = recognized
         return out
 
     def _smart_link(self, kind: str, settings: dict[str, Any]) -> dict[str, str] | None:

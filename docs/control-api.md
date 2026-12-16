@@ -465,7 +465,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `source.get` | A source's settings. | `source`: name or id |
-| `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. A web page from a known service (Streamlabs, StreamElements, Sound Alerts, TikFinity...) gets its usual size and sound unless you send them, as the web page card does, and the answer's `recognised` says which (`{page, service}`, or null). | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
+| `source.new` | Make a source (a browser page, text, image...). Put it in a bloom with item.add. A web page from a known service (Streamlabs, StreamElements, Sound Alerts, TikFinity...) gets its usual size and sound unless you send them, as the web page card does, and the answer's `recognized` says which (`{page, service}`, or null). | `name`: name, `kind`: browser, text, image, color, media..., `settings` (optional): {key: value}, e.g. url, width, height |
 | `source.rename` | Give a source a new name. | `source`: name or id, `name`: new name |
 | `source.refresh` | Load a web page source again, now. `not_allowed` while the page isn't open (off screen): it loads fresh when it's shown. | `source`: name or id |
 | `source.standBy` | Show the joke "Please Stand By" card in place of a camera, capture card or phone leaf, or take it down (`on`, default: switch it). The stream goes on; the camera stays open, so it comes back at once. `source.changed` says when it changes (`settings.stand_by`). Hotkey `stand-by:<source id>` does the same. | `source`, `on?` |
