@@ -41,6 +41,9 @@
 
 #include "include/base/cef_callback.h"
 #include "include/cef_app.h"
+#if defined(_WIN32)
+#include "include/cef_sandbox_win.h"
+#endif
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
 #include "include/cef_command_line.h"
@@ -1045,6 +1048,14 @@ class App : public CefApp, public CefBrowserProcessHandler {
     if (!line->HasSwitch("renderer-process-limit")) line->AppendSwitchWithValue("renderer-process-limit", "2");
     // page_rest's sizes, to the byte and fresh.
     if (!line->HasSwitch("enable-precise-memory-info")) line->AppendSwitch("enable-precise-memory-info");
+#if defined(_WIN32)
+    // The network service's own sandbox (an LPAC one) needs every file of SprigCast readable by "ALL RESTRICTED
+    // APPLICATION PACKAGES", which an install folder doesn't give: it stays out; pages, graphics and the rest
+    // are sandboxed.
+    std::string off = line->GetSwitchValue("disable-features").ToString();
+    line->AppendSwitchWithValue("disable-features", off.empty() ? "NetworkServiceSandbox"
+                                                                : off + ",NetworkServiceSandbox");
+#endif
 #if defined(__APPLE__)
     // Chromium's audio service quits about a minute after the last page sound and starts as a new program with
     // the next one; each new program makes the Mac desktop sound tap restart to leave it out. Keep it for a day.
@@ -1072,9 +1083,43 @@ std::string CacheFolder(CefRefPtr<CefCommandLine> line) {
   return std::string();
 }
 
-int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
+#if defined(__linux__)
+std::string ReadSmall(const char* path) {
+  FILE* file = std::fopen(path, "r");
+  if (!file) return {};
+  char text[32] = {0};
+  size_t got = std::fread(text, 1, sizeof text - 1, file);
+  std::fclose(file);
+  std::string out(text, got);
+  while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+  return out;
+}
+
+// Chromium's Linux sandbox needs either chrome-sandbox beside this program owned by root with the setuid bit (a
+// package can set that; a .tar.gz or AppImage can't), or user namespaces, which Ubuntu 24.04's AppArmor keeps from
+// apps without a profile. With neither, Chromium would stop at start ("No usable sandbox"): pages run without it,
+// said once in the log. "" = usable, else why not.
+std::string LinuxSandboxMissing() {
+  char self[4096];
+  ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+  if (n > 0) {
+    self[n] = 0;
+    std::string helper(self);
+    helper = helper.substr(0, helper.rfind('/') + 1) + "chrome-sandbox";
+    struct stat info {};
+    if (stat(helper.c_str(), &info) == 0 && info.st_uid == 0 && (info.st_mode & S_ISUID)) return {};
+  }
+  if (ReadSmall("/proc/sys/kernel/unprivileged_userns_clone") == "0") return "user namespaces are off";
+  if (ReadSmall("/proc/sys/user/max_user_namespaces") == "0") return "user namespaces are off";
+  if (ReadSmall("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == "1")
+    return "AppArmor keeps user namespaces from apps without a profile, and chrome-sandbox isn't setuid root";
+  return {};
+}
+#endif
+
+int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line, void* sandbox_info) {
   CefRefPtr<App> app = new App();
-  int code = CefExecuteProcess(args, app, nullptr);
+  int code = CefExecuteProcess(args, app, sandbox_info);
   if (code >= 0) return code;  // one of Chromium's own processes (pages, graphics, network), not this one
 
   // The pipe is ours alone: anything else this process (or Chromium) prints goes to stderr.
@@ -1087,7 +1132,21 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
 #endif
 
   CefSettings settings;
-  settings.no_sandbox = true;
+  // Chromium's sandbox keeps a page's process from the rest of the PC (user 2026-12-16 "turn it on"): Windows
+  // (CEF's bootstrap), Mac (each helper app starts its sandbox) and Linux where the system lets it. --no-sandbox
+  // (SprigCast passes it after the helper stopped at start again and again) turns it off.
+  settings.no_sandbox = line->HasSwitch("no-sandbox");
+#if defined(_WIN32)
+  if (!sandbox_info) settings.no_sandbox = true;
+#elif defined(__linux__)
+  if (!settings.no_sandbox) {
+    std::string missing = LinuxSandboxMissing();
+    if (!missing.empty()) {
+      settings.no_sandbox = true;
+      Log(30, "page helper: Chromium's sandbox isn't available here (" + missing + "): pages run without it");
+    }
+  }
+#endif
   settings.windowless_rendering_enabled = true;
   settings.multi_threaded_message_loop = false;
   settings.persist_session_cookies = true;
@@ -1111,12 +1170,12 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
         g_mac_bundle + "/Contents/Frameworks/Chromium Embedded Framework.framework";
   }
 #endif
-  if (!CefInitialize(args, settings, app, nullptr)) {
+  if (!CefInitialize(args, settings, app, sandbox_info)) {
     Log(40, "page helper: Chromium didn't start (code " + std::to_string(CefGetExitCode()) + ")");
     return 1;
   }
   Log(20, "page helper: CEF " + std::string(CEF_VERSION) + " (Chromium " + std::to_string(CHROME_VERSION_MAJOR) +
-              ") ready");
+              ") ready" + (settings.no_sandbox ? ", without Chromium's sandbox" : ", sandboxed"));
   std::thread(Listen).detach();
   CefRunMessageLoop();
   g_pages.clear();
@@ -1130,20 +1189,31 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
 
 // The Mac's main (src/main_mac.mm) sets up Cocoa first, then comes here.
 std::string g_mac_bundle;
-int SprigCastPagesRun(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) { return RunHelper(args, line); }
+int SprigCastPagesRun(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
+  return RunHelper(args, line, nullptr);
+}
 
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(CEF_USE_BOOTSTRAP)
+// Windows with the sandbox: CEF's bootstrap.exe (shipped as SprigCastPages.exe) starts the sandbox, loads this
+// program (SprigCastPages.dll) and comes here, in every one of Chromium's processes.
+CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandbox_info, cef_version_info_t*) {
+  CefMainArgs args(instance);
+  CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
+  line->InitFromString(::GetCommandLineW());
+  return RunHelper(args, line, sandbox_info);
+}
+#elif defined(_WIN32)
 int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   CefMainArgs args(instance);
   CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
   line->InitFromString(::GetCommandLineW());
-  return RunHelper(args, line);
+  return RunHelper(args, line, nullptr);
 }
 #elif !defined(__APPLE__)
 int main(int argc, char* argv[]) {
   CefMainArgs args(argc, argv);
   CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
   line->InitFromArgv(argc, argv);
-  return RunHelper(args, line);
+  return RunHelper(args, line, nullptr);
 }
 #endif

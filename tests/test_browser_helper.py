@@ -92,3 +92,29 @@ def test_a_helper_that_keeps_ending_at_start_shows_on_its_pages():
     from pathlib import Path
 
     assert f'"{browser_helper.HELPER_DOWN}"' in Path(doctor.__file__).read_text(encoding="utf-8")  # one line for all
+
+
+def test_a_helper_that_keeps_stopping_at_start_goes_on_without_the_sandbox(monkeypatch, tmp_path):
+    """(user 2026-12-16 "turn it on") pages run in Chromium's sandbox; one that can't start in it, after 2 tries,
+    starts with --no-sandbox, said once in the log, rather than leaving every page blank."""
+    from sprigcast.app import browser_helper, cef_pages
+
+    program = tmp_path / "SprigCastPages"
+    program.write_text("")
+    monkeypatch.setenv("SPRIGCAST_PAGES_HELPER", str(program))
+    started = []
+
+    def popen(command, **_kwargs):
+        started.append(command)
+        raise OSError("not really")
+
+    monkeypatch.setattr(browser_helper.subprocess, "Popen", popen)
+    host = browser_helper.RemoteHost()
+    try:
+        assert host.cef == cef_pages.helper_path()
+        host._ensure()
+        host._quick_ends = browser_helper.SANDBOX_OFF_AFTER
+        host._ensure()
+        assert "--no-sandbox" not in started[0] and started[1][-1] == "--no-sandbox"
+    finally:
+        host.shutdown()

@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
 HELPER_DOWN = "Page helper keeps stopping"  # a page's status while its helper ends at start again and again
+SANDBOX_OFF_AFTER = 2  # quick ends in a row before the helper starts without Chromium's sandbox
 QUICK_END_S = 10.0  # a helper that ends sooner than this after its start waits twice as long each time...
 RESTART_MOST_S = 60.0  # ...up to this (Maple, build 15: a Mac helper that ended at once restarted every 2 s)
 HEADER = 64  # bytes before the two picture slots: seq (u64), width, height, slot, texture number (u32 each)
@@ -194,6 +195,7 @@ class RemoteHost:
         self.starts = 0  # helpers started (a test, and the log, can tell a restart)
         self._started_at = 0.0  # when the running helper started (monotonic)
         self._quick_ends = 0  # helpers in a row that ended soon after their start
+        self._sandbox_off = False  # started with --no-sandbox (it stopped at start again and again with it)
         self.card: tuple[int, int] | None = None  # the native engine's card (use_card): pages are drawn on it
         self._started_card: tuple[int, int] | None = None  # the card the running helper was given
         from PySide6.QtCore import QCoreApplication, QTimer
@@ -221,6 +223,13 @@ class RemoteHost:
                 from sprigcast.app import cef_pages
 
                 command = cef_pages.command(self.cef, self.card)
+                if self._quick_ends >= SANDBOX_OFF_AFTER:  # (a test's stand-in command is left as it is)
+                    if not self._sandbox_off:
+                        log.warning("page helper: it stopped at start %d times in a row; starting it without "
+                                    "Chromium's sandbox from now on", self._quick_ends)
+                    self._sandbox_off = True
+                if self._sandbox_off:
+                    command = [*command, "--no-sandbox"]
             try:
                 self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True, env=env)
