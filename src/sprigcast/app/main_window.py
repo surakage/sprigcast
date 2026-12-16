@@ -972,6 +972,21 @@ class MainWindow(QMainWindow):
         self._clips_follow = QTimer(self)
         self._clips_follow.timeout.connect(self._follow_stream_with_clips)
         self._clips_follow.start(1000)
+        self.set_discord_widget(None)  # Discord mode for PNGtubers: the saved voice widget (nothing runs until used)
+
+    def set_discord_widget(self, url: str | None) -> bool:
+        """(user 2026-12-16 guest PNGtubers, step 2) The StreamKit Voice Widget address PNGtubers read who talks on
+        Discord from (streamkit.discord.com/overlay, Voice Widget, your server and voice channel); "" turns it off.
+        None: the saved one. False when it isn't a voice widget address (nothing changes)."""
+        from sprigcast.core import discord_voice
+
+        saved = QSettings().value("discord/voice_widget", "", type=str) if url is None else url
+        if not discord_voice.set_widget(saved):
+            return False
+        if url is not None:
+            QSettings().setValue("discord/voice_widget", str(url).strip())
+            log.info("discord voice widget %s", "set" if str(url).strip() else "off")
+        return True
 
     # Building the UI ------------------------------------------------------
 
@@ -8443,6 +8458,51 @@ class MainWindow(QMainWindow):
             return None
         return self.browser_host.interact(source_id, source.settings, source.name, parent or self)
 
+
+    def _guest_for_pngtuber(self, guest_id: str | None = None):
+        from sprigcast.app.pngtuber_dialog import tuber_module
+
+        guests = tuber_module().guest_voices(self.collection)
+        return next((c for c in guests if guest_id is None or c.id == guest_id), None)
+
+    def guest_pngtuber(self, guest_id: str | None = None) -> str | None:
+        """The name of the PNGtuber already following this guest's voice (the guest link's guest), or None."""
+        from sprigcast.app.pngtuber_dialog import tuber_module
+
+        pngtuber = tuber_module()
+        guest = self._guest_for_pngtuber(guest_id)
+        if guest is None:
+            return None
+        want = (pngtuber.GUEST, pngtuber.SOUND + guest.id)
+        return next((c.name for c in self.collection.sources
+                     if c.kind == pngtuber.KIND and (c.settings or {}).get("listen_to") in want), None)
+
+    def add_guest_pngtuber(self, idle=None, talk=None, guest_id: str | None = None) -> str:
+        """(user 2026-12-16 "guest link first") Guest Link's "Add a PNGtuber": a PNGtuber that follows only the
+        guest's voice (their web page's own sound), in a sprig of its own in Plugins, on the bloom open in Build, in
+        the next free corner (beside yours). It follows whoever is on the guest link, so it's still theirs on the
+        next link (guest_id: only that page's voice). No pictures: the built-in Sloth until they pick their own on its
+        settings card. Returns the new leaf's source id; GuestError when no guest link guest is in."""
+        from sprigcast.app.guest import GuestError
+        from sprigcast.app.pngtuber_dialog import tuber_module
+
+        pngtuber = tuber_module()
+        guest = self._guest_for_pngtuber(guest_id)
+        if guest is None:
+            raise GuestError(tr("There's no guest yet. Add your guest link to a bloom first."))
+        cls = source_class(pngtuber.KIND)
+        settings = {**cls.defaults, "listen_to": pngtuber.GUEST if guest_id is None else pngtuber.SOUND + guest.id,
+                    "idle_picture": str(idle) if idle else "", "talk_picture": str(talk) if talk else ""}
+        config = SourceConfig(id=self.collection.new_source_id(pngtuber.KIND), kind=pngtuber.KIND,
+                              name=self._free_name(f"{guest.name} PNGtuber", "leaf"), settings=settings)
+        self.collection.sources.append(config)
+        part = self.collection.own_sprig(self._plugin_bloom(self._scene()), config.id, tuple(cls.own_sprig),
+                                         config.name, getattr(cls, "own_sprig_corner", None))
+        part.folder = self.collection.plugins_folder().id
+        log.info("guest link: PNGtuber added for the guest")
+        self._changed()
+        self._refresh_all()
+        return config.id
 
     def _pngtuber_dialog(self, title: str, settings: dict, source_id: str | None, primary: str = "Save"):
         """The PNGtuber's own card: a live meter of the sound it follows, and Try buttons for the one on screen."""
