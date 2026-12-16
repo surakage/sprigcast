@@ -23,7 +23,15 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
   ..answers['app.info'] = {
     'features': ['chatbot.phone'],
   }
-  ..answers['stream.status'] = {'on': true, 'seconds': 3725, 'frames': 3000, 'skipped': 0, 'places': []}
+  ..answers['stream.status'] = {
+    'on': true,
+    'seconds': 3725,
+    'frames': 3000,
+    'skipped': 0,
+    'places': [
+      {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+    ],
+  }
   ..answers['record.status'] = {'on': false}
   ..answers['blooms.list'] = {
     'blooms': [
