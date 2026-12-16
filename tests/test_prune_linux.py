@@ -75,7 +75,7 @@ def test_only_the_qt_sprigcast_uses_stays(tmp_path):
     write(qt / "plugins" / "xcbglintegrations" / "libqxcb-glx-integration.so", elf(["libQt6XcbQpa.so.6"]))
     write(qt / "plugins" / "platforminputcontexts" / "libibusplatforminputcontextplugin.so", elf())
     write(qt / "plugins" / "designer" / "libqwebengineview.so", elf())
-    # Qt's developer tools beside the WebEngine helper.
+    # Qt's developer tools and Qt WebEngine's helper (web pages run on CEF: never kept).
     write(qt / "libexec" / "QtWebEngineProcess", elf(["libQt6Core.so.6"]))
     write(qt / "libexec" / "uic", elf())
     write(qt / "resources" / "qtwebengine_resources.pak", b"pak")
@@ -88,12 +88,12 @@ def test_only_the_qt_sprigcast_uses_stays(tmp_path):
     assert {"QtCore.abi3.so", "QtGui.abi3.so", "Qt/lib/libQt6Core.so.6", "Qt/lib/libQt6Gui.so.6",
             "Qt/lib/libicuuc.so.73", "Qt/lib/libQt6XcbQpa.so.6", "Qt/lib/libxcb-cursor.so.0",
             "Qt/plugins/platforms/libqxcb.so", "Qt/plugins/xcbglintegrations/libqxcb-glx-integration.so",
-            "Qt/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so",
-            "Qt/libexec/QtWebEngineProcess", "Qt/resources/qtwebengine_resources.pak"} <= kept
+            "Qt/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so"} <= kept
     for gone in ("Qt3DCore.abi3.so", "QtCharts.abi3.so", "QtCore.pyi", "Qt/lib/libQt63DCore.so.6",
                  "Qt/lib/libQt6Charts.so.6", "Qt/lib/libavcodec.so.63.1.101",
                  "Qt/lib/libQt6EglFSDeviceIntegration.so.6", "Qt/plugins/platforms/libqeglfs.so",
-                 "Qt/plugins/designer/libqwebengineview.so", "Qt/libexec/uic",
+                 "Qt/plugins/designer/libqwebengineview.so", "Qt/libexec/uic", "Qt/libexec/QtWebEngineProcess",
+                 "Qt/resources/qtwebengine_resources.pak",
                  "Qt/resources/qtwebengine_devtools_resources.pak", "include/pyside.h"):
         assert gone not in kept, gone
 

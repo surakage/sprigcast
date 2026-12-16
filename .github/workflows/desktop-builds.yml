@@ -147,7 +147,7 @@ jobs:
           if [ "${{ matrix.system }}" = linux ]; then "$python" -c "import cv2; print('OpenCV', cv2.__version__)"; else
             ! "$python" -c "import cv2" 2>/dev/null || { echo "OpenCV is still in the Mac download" >&2; exit 1; }; fi
           "$python" -c "from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork, QtSvg, QtWebSockets; print('Qt modules OK')"
-          # Web pages: SprigCastPages (CEF) is in the build and Qt WebEngine is gone, or (no CEF yet) Qt WebEngine opens a page.
+          # Web pages: SprigCastPages (CEF) is in the build and Qt WebEngine is gone.
           "$python" packaging/qt_check.py
       # prune_mac.py: the Mac download keeps one architecture and only the Qt SprigCast uses. Every program and
       # library in it is for this Mac only, and both kinds of web page still open.

@@ -132,20 +132,13 @@ jobs:
           & $py -m sprigcast.tools.check
           & $py -c "from sprigcast import sprigcore; assert sprigcore.available(), sprigcore.dll_path(); print('native engine OK', sprigcore.adapters())"
           if ($LASTEXITCODE -ne 0) { throw "The installed copy can't load the native engine" }
-          # After pruning (prune.py): every Qt module SprigCast imports loads. Web pages run in SprigCastPages (CEF)
-          # with Qt WebEngine gone; a build with no CEF program still opens a page in Qt WebEngine (qt_check.py).
+          # After pruning (prune.py): every Qt module SprigCast imports loads, SprigCastPages (CEF, the web pages) is
+          # there and Qt WebEngine is gone (qt_check.py).
           & $py -c "from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork, QtSvg, QtWebSockets; print('Qt modules OK')"
           if ($LASTEXITCODE -ne 0) { throw "A Qt module SprigCast uses is missing after pruning" }
           $env:QT_QPA_PLATFORM = "offscreen"
           & $py packaging\qt_check.py
           if ($LASTEXITCODE -ne 0) { throw "Web pages can't open in the installed copy" }
-          $cef = Test-Path "packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.exe"
-          # On Qt WebEngine, web page sources play MP4 (H.264/AAC) with the codec engine laid over PySide6's
-          # (packaging/webengine_codecs.py), once one is pinned. On CEF, page_video converts them instead.
-          if ((-not $cef) -and (Test-Path packaging\webengine_codecs.json)) {
-            & $py packaging\webengine_probe.py --expect-h264
-            if ($LASTEXITCODE -ne 0) { throw "Web pages can't play H.264/AAC in the installed copy" }
-          }
           Remove-Item Env:QT_QPA_PLATFORM
           # Browser sources run in a helper started from SprigCast.exe (#451): it must start, open a page and
           # stay up (no restarts). Chromium doesn't paint offscreen on Windows, so frames aren't checked here.

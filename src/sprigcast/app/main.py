@@ -390,18 +390,8 @@ def run() -> None:
     if package:
         logging.warning("started inside the Windows app package %s (by a Microsoft Store app): settings and "
                         "pairings saved now are kept in that package's own copy, not SprigCast's", package)
-    # Web docks (app/custom_docks.py) need these set before the app exists. Qt WebEngine is only
-    # loaded when you have custom docks, so without any it costs no memory.
+    # One OpenGL context family for every view that draws with OpenGL (set before the app exists).
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
-    import os
-
-    from sprigcast.app.browser_host import chromium_flags
-
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = chromium_flags(os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""))
-    from sprigcast.app import custom_docks
-
-    if custom_docks.load():
-        custom_docks.import_web_engine()  # Qt WebEngine imported before the QApplication
     from sprigcast.app.theme import use_light_font_engine
 
     use_light_font_engine()  # 16 MB less than Qt's default on Windows

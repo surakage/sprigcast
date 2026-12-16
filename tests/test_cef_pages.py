@@ -64,12 +64,6 @@ def test_open_sends_the_page_spec_to_the_cef_program(helper_named):
     json.dumps(message)  # all of it goes down the pipe
 
 
-def test_open_sends_no_spec_to_the_qt_helper(monkeypatch):
-    monkeypatch.delenv(cef_pages.HELPER_ENV, raising=False)
-    host = RemoteHost(command=["python"])
-    assert "page" not in host._open_message("browser-1", {"url": "https://a.test"})
-
-
 def test_a_video_that_cant_play_becomes_the_page_note_once(helper_named, caplog):
     host = RemoteHost()
     line = browser_host.MEDIA_PREFIX + "h264 https://clips.test/a.mp4"
@@ -142,12 +136,16 @@ def test_a_web_panel_is_a_plain_page_with_its_sound_on_the_desktop():
     assert spec["scale"] == 1.5 and spec["fps"] == cef_pages.PANEL_FPS
 
 
-def test_the_bundled_program_is_used_unless_told_qt(monkeypatch, tmp_path):
+def test_the_bundled_program_is_used_unless_another_is_named(monkeypatch, tmp_path):
     monkeypatch.delenv(cef_pages.HELPER_ENV, raising=False)
     monkeypatch.setattr(cef_pages, "bundled", lambda: tmp_path / "SprigCastPages.exe")
     assert cef_pages.helper_path() == tmp_path / "SprigCastPages.exe"
-    monkeypatch.setenv(cef_pages.HELPER_ENV, "qt")
-    assert cef_pages.helper_path() is None
+    own = tmp_path / "own"
+    own.write_text("")
+    monkeypatch.setenv(cef_pages.HELPER_ENV, str(own))
+    assert cef_pages.helper_path() == own
+    monkeypatch.setenv(cef_pages.HELPER_ENV, str(tmp_path / "gone"))
+    assert cef_pages.helper_path() == tmp_path / "SprigCastPages.exe"  # named but not there: the bundled one
 
 
 def test_clicks_keys_and_cursors_go_by_the_pipe(helper_named):

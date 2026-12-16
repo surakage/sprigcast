@@ -105,20 +105,16 @@ def test_only_the_qt_sprigcast_uses_stays(tmp_path):
     assert prune_mac.main([str(home), "x86_64"]) == 0
 
     kept = {p.name for p in lib.iterdir()}
-    assert kept == {"QtCore.framework", "QtDBus.framework", "QtGui.framework", "QtWidgets.framework",
-                    "QtWebEngineCore.framework"}
+    assert kept == {"QtCore.framework", "QtDBus.framework", "QtGui.framework", "QtWidgets.framework"}  # no WebEngine
     assert (pyside / "QtWidgets.abi3.so").exists() and (pyside / "QtDBus.abi3.so").exists()
     assert not (pyside / "Qt3DCore.abi3.so").exists() and not (pyside / "QtMultimedia.abi3.so").exists()
     assert not (pyside / "QtWidgets.pyi").exists()
     assert (pyside / "Qt" / "plugins" / "platforms" / "libqcocoa.dylib").exists()
     assert not (pyside / "Qt" / "plugins" / "imageformats" / "libqpdf.dylib").exists()
     assert not (pyside / "Qt" / "plugins" / "sceneparsers").exists()
-    assert (pyside / "Qt" / "qml" / "QtQuick" / "qmldir").exists()
-    assert not (pyside / "Qt" / "qml" / "QtQuick" / "Controls").exists()
+    assert not (pyside / "Qt" / "qml" / "QtQuick").exists()  # web pages run on CEF: no Qt Quick either
     assert not (pyside / "Qt" / "qml" / "Qt3D").exists()
     assert not (pyside / "Designer.app").exists() and not (pyside / "Qt" / "metatypes").exists()
-    assert not list(lib.rglob("qtwebengine_devtools_resources.pak"))
-    assert (lib / "QtWebEngineCore.framework" / "Resources" / "Info.plist").exists()  # layout untouched
     # Every Mach-O left is this Mac's only.
     for f in prune_mac.mach_files(home):
         assert prune_mac.fat_table(f.read_bytes()[:4096]) is None, f

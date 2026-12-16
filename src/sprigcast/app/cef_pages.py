@@ -1,12 +1,12 @@
-"""Web page leaves drawn by CEF (native/pages, SprigCastPages) instead of Qt WebEngine.
+"""Web pages drawn by CEF (native/pages, SprigCastPages) on the newest Chromium.
 
-The user chose (2026-12-15) to move web pages to CEF on the newest Chromium and then take Qt WebEngine out of the
-download: Qt WebEngine's Chromium 140 stops YouTube at one minute on the PC (22 of 23 runs) where Chrome and OBS
-(CEF) play on. SprigCastPages speaks the same pipe messages as app/browser_helper.py's Qt helper, so RemoteHost
-drives either one; this module is the Python half: where the program is, how it is started, and what each page
-is to be (page_spec), worked out here so the program itself holds no SprigCast rules.
+The user chose (2026-12-15) to move web pages to CEF and take Qt WebEngine out of SprigCast: Qt WebEngine's
+Chromium 140 stopped YouTube at one minute on the PC (22 of 23 runs) where Chrome and OBS (CEF) play on.
+app/browser_helper.RemoteHost drives the program; this module is the Python half: where the program is, how it is
+started, and what each page is to be (page_spec), worked out here so the program itself holds no SprigCast rules.
 
-Used whenever the download carries it (Windows and Linux; the Mac next) or SPRIGCAST_PAGES_HELPER names it.
+The download carries it on Windows, Mac and Linux; SPRIGCAST_PAGES_HELPER names another copy (checks, or a copy
+built by hand when running from the source).
 """
 
 from __future__ import annotations
@@ -36,11 +36,16 @@ def bundled() -> Path | None:
 
 
 def helper_path() -> Path | None:
-    """SprigCastPages when it is there to use, else None (pages on Qt WebEngine, where a build still has it).
-    SPRIGCAST_PAGES_HELPER names another copy (the checks), or "qt" to stay on Qt WebEngine."""
+    """SprigCastPages when it is there to use, else None (web pages can't open, and say so).
+    SPRIGCAST_PAGES_HELPER names another copy (the checks, or one built by hand)."""
     named = os.environ.get(HELPER_ENV, "").strip()
-    if named.lower() == "qt":
-        return None
+    if not named:
+        return bundled()
+    path = Path(named)
+    if path.is_file():
+        return path
+    log.warning("web pages: %s names %s, which isn't there", HELPER_ENV, named)
+    return bundled()
     if not named:
         return bundled()
     path = Path(named)

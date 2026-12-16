@@ -13,7 +13,7 @@ import pytest
 from sprigcast import sprigcore
 from sprigcast.app.browser_helper import FrameSlot
 
-# Page textures are shared Direct3D textures: Windows only (app/browser_quick.py checks the same).
+# Page textures are shared Direct3D textures: Windows only (SprigCastPages makes them there).
 pytestmark = pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(),
                                 reason="sprigcore.dll isn't built here")
 

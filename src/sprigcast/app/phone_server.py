@@ -1577,7 +1577,7 @@ function gathered(peer) {
   });
 }
 // The phone's mic: Web Audio hears a WebRTC stream only from the stream itself (createMediaStreamSource), not
-// from the <video> playing it, so SprigCast's page sound script (app/browser_audio.py) heard silence and the
+// from the <video> playing it, so SprigCast's page sound script (Qt WebEngine's, before CEF) heard silence and the
 // mic never reached the mixer (PC 2026-11-26). Connected to the output, the script takes it to the mixer.
 let ears = null, heard = null;
 function hear(track) {

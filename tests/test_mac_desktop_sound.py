@@ -294,13 +294,12 @@ def test_a_page_part_read_on_the_next_look_doesnt_restart_the_tap(monkeypatch):
     assert 704 not in mac_desktop_sound.left_out()
 
 
-def test_chromiums_sound_program_is_kept_for_the_session_on_a_mac(monkeypatch):
-    """Maple build 14: it started with each bloom of pages and ended a minute after, restarting the tap each time."""
-    from sprigcast.app import browser_host
+def test_chromiums_sound_program_is_kept_for_the_session_on_a_mac():
+    """Maple build 14: it started with each bloom of pages and ended a minute after, restarting the tap each time.
+    SprigCastPages keeps it a day on macOS."""
+    from pathlib import Path
 
-    monkeypatch.setattr(browser_host.sys, "platform", "darwin")
-    flags = browser_host.chromium_flags("")
-    assert f"--audio-service-quit-timeout-ms={browser_host.AUDIO_SERVICE_KEEP_MS}" in flags
-    assert browser_host.chromium_flags("--audio-service-quit-timeout-ms=5").count("quit-timeout") == 1  # by hand
-    monkeypatch.setattr(browser_host.sys, "platform", "win32")
-    assert "quit-timeout" not in browser_host.chromium_flags("")
+    src = (Path(__file__).resolve().parents[1] / "native" / "pages" / "src" / "main.cpp").read_text(encoding="utf-8")
+    mac = src[src.index("#if defined(__APPLE__)\n    // Chromium's audio service"):]
+    mac = mac[: mac.index("#endif")]
+    assert '"audio-service-quit-timeout-ms", "86400000"' in mac

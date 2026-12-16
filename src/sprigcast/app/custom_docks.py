@@ -3,9 +3,9 @@
 Chat isn't one of these: the built-in Chat panel (app/chat_panel.py) reads your chats natively or
 shows a chat link itself, so chat never needs a second panel.
 
-The list lives in QSettings ("docks/custom") as JSON. A dock's browser is only created the first time
-the panel is shown, and Qt WebEngine is only loaded when at least one custom dock exists, so having none
-costs nothing. Pages share one saved browser profile, so signing in to Twitch once is remembered.
+The list lives in QSettings ("docks/custom") as JSON. A dock's page is only opened the first time the panel is
+shown, in SprigCastPages (CEF, app/cef_pages.py) like every web page, so having none costs nothing. Pages share
+SprigCastPages' saved profile, so signing in to Twitch once is remembered.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import re
 import uuid
 from dataclasses import asdict, dataclass
 
-from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -75,126 +75,32 @@ def preset_url(preset: str, channel: str) -> str:
 
 
 def _cef_host():
-    """SprigCastPages' host when pages run on CEF (app/cef_pages.py): web panels are pages there too."""
+    """SprigCastPages' host (app/browser_helper.RemoteHost): web panels are pages there too."""
     from sprigcast.sources import browser
 
     host = browser._host
     return host if getattr(host, "cef", None) is not None else None
 
 
-def _on_cef() -> bool:
+_panels_made = 0
+
+
+def web_engine_available() -> bool:
+    """Can web panels open? SprigCastPages is there."""
     from sprigcast.app import cef_pages
 
     return cef_pages.helper_path() is not None
 
 
-_panels_made = 0
-
-
-def import_web_engine() -> bool:
-    """Qt WebEngine imported now (it wants to be before the QApplication when there are web panels)."""
-    if _on_cef():
-        return True  # web panels are drawn by SprigCastPages: no Qt WebEngine to load
-    try:
-        from PySide6 import QtWebEngineWidgets  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
-def web_engine_available() -> bool:
-    """Is Qt WebEngine installed? Found, not imported: the first import (Chromium's bindings) was 51 ms of opening
-    Panels → Web panels on the PC while live (2026-11-18); it's imported when a web panel is first made."""
-    import importlib.util
-
-    if _on_cef():
-        return True
-    try:
-        return importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None
-    except (ImportError, ValueError):
-        return False
-
-
-_profile = None
-_views: list = []  # every web panel's view, deleted before the profile at quit
-
-
-def release() -> None:
-    """At quit: each web panel's page, then its view, now. Left to deleteLater they outlived the profile, and
-    Chromium said "Release of profile requested but WebEnginePage still not deleted" (PC, 2026-11-22)."""
-    import shiboken6
-
-    while _views:
-        view = _views.pop()
-        try:
-            if not shiboken6.isValid(view):
-                continue
-            page = view.page()
-            if page is not None and shiboken6.isValid(page):
-                shiboken6.delete(page)
-            shiboken6.delete(view)
-        except Exception:  # noqa: BLE001  quitting: never stop it
-            log.debug("web panels: a view at quit", exc_info=True)
-
-
-def _shared_profile():
-    """One persistent browser profile for every custom dock, so sign-ins and cookies are kept."""
-    global _profile
-    if _profile is None:
-        from PySide6.QtWebEngineCore import QWebEngineProfile
-
-        _profile = QWebEngineProfile("sprigcast-docks")
-        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
-        _profile.setPersistentStoragePath(f"{base}/web-docks")
-        _profile.setCachePath(f"{base}/web-docks-cache")
-        _profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
-    return _profile
-
-
-def own_window() -> bool:
-    """Web views get a window of their own inside the panel (below) unless SPRIGCAST_WEB_IN_WINDOW=1."""
-    import os
-
-    return os.environ.get("SPRIGCAST_WEB_IN_WINDOW") != "1"
-
-
-def warm_engine() -> bool:
-    """Start the browser engine now (the shared profile starts it): at start-up, before the window is shown, when
-    there are web panels, so the first one opened mid-stream doesn't stop the window while it starts."""
-    import time
-
-    if _profile is not None or not web_engine_available():
-        return False
-    began = time.perf_counter()
-    try:
-        _shared_profile()
-    except Exception:  # only a head start
-        log.warning("web panels: couldn't start the browser engine ahead", exc_info=True)
-        return False
-    log.info("web panels: the browser engine was started ahead (%d ms)", (time.perf_counter() - began) * 1000)
-    return True
-
-
 class WebDockBody(QWidget):
-    """Holds the page. The browser is made the first time the panel is shown, never before.
-
-    The browser is a window of its own, set inside the panel, and never a widget of SprigCast's window: the first
-    web view put into a window as a widget makes Qt destroy that whole window and build it again for the graphics
-    card, so SprigCast vanished and came back (and stopped for 1.3 s) the moment a chat link or web panel was
-    first shown (PC, live, 2026-11-21). In its own window only that small window is drawn by the graphics card,
-    and SprigCast's window is left as it is, so a PC that shows no web page pays nothing.
-
-    How: an empty QWindow sits in the panel through Qt's window container, which keeps it in place, shown and
-    hidden with the panel and moved along when the panel is popped out; the web view is a frameless window put
-    inside that one and kept its size."""
+    """Holds the page. The page is opened the first time the panel is shown, never before: a page in
+    SprigCastPages, shown by a CefView (app/cef_view.py) that follows the panel's size."""
 
     def __init__(self, url: str):
         super().__init__()
         self.url = url
         self.view = None
-        self._host = None  # the empty window in the panel that the web view's window sits in
-        self._holder = None  # the widget that keeps _host in place
-        self._attached_to = None  # the top window the view was last set into
+        self._cef = None
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self.placeholder = QLabel(tr("Loading…"))
@@ -206,86 +112,10 @@ class WebDockBody(QWidget):
         if self.view is not None:
             return
         host = _cef_host()
-        if host is not None:
-            self._load_on_cef(host)
-            return
-        try:
-            from PySide6.QtWebEngineCore import QWebEnginePage
-            from PySide6.QtWebEngineWidgets import QWebEngineView
-        except ImportError:
+        if host is None:
             self.placeholder.setText(tr("Web panels need SprigCast's page helper, which isn't installed."))
             return
-        if own_window():
-            from PySide6.QtGui import QWindow
-
-            # No parent widget: a web view anywhere under SprigCast's window, even as a window of its own, marks
-            # that window for rebuilding. It's deleted with this panel body instead.
-            self.view = view = QWebEngineView()
-            self.view.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
-            self.destroyed.connect(view.deleteLater)
-            # Its own native window now, still hidden, before it gets a page: a page added to a view that has
-            # none yet makes Qt look further up for a window to rebuild, and finds SprigCast's.
-            self.view.create()
-            self._host = QWindow()
-            self._holder = QWidget.createWindowContainer(self._host, self)
-            self._host.widthChanged.connect(self._fit)
-            self._host.heightChanged.connect(self._fit)
-        else:
-            self.view = QWebEngineView()
-        self.view.setPage(QWebEnginePage(_shared_profile(), self.view))
-        _views.append(self.view)
-        if len(_views) == 1:
-            from PySide6.QtWidgets import QApplication
-
-            app = QApplication.instance()
-            if app is not None:
-                app.aboutToQuit.connect(release)
-        if self.url and self.url != "about:blank":  # made ahead (the Chat panel's link): no page yet
-            self.view.setUrl(QUrl(self.url))
-        self._layout.removeWidget(self.placeholder)
-        self.placeholder.hide()
-        self._layout.addWidget(self._holder if self._holder is not None else self.view)
-        if self._holder is not None:
-            self._holder.installEventFilter(self)
-            if self._holder.isVisible():
-                self._attach()
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt naming)
-        from PySide6.QtCore import QEvent
-
-        if watched is self._holder and event.type() == QEvent.Type.Show:
-            self._attach()
-        return False
-
-    def _attach(self) -> None:
-        """Put the web view's window inside the panel's (the first time it shows, and again after the panel moved
-        to another window). It's shown out of sight first: until it is inside, it's a window on the desktop."""
-        top = self.window()
-        if self.view is None or self._host is None or self._attached_to is top:
-            return
-        self._attached_to = top
-        self._host.create()
-        self.view.windowHandle().setParent(self._host)
-        self.view.setGeometry(-32000, -32000, max(1, self._host.width()), max(1, self._host.height()))
-        self.view.show()
-        self._settled = False
-        QTimer.singleShot(0, self, self._settle)
-
-    def _settle(self) -> None:
-        # Showing a widget's window sets it back on the desktop on some systems: set inside again once shown.
-        if self.view is None or self._host is None:
-            return
-        handle = self.view.windowHandle()
-        handle.setParent(None)
-        handle.setParent(self._host)
-        self._settled = True
-        self._fit()
-
-    def _fit(self, *_) -> None:
-        if self.view is not None and self._host is not None and getattr(self, "_settled", False):
-            self.view.setGeometry(0, 0, max(1, self._host.width()), max(1, self._host.height()))
-
-    # On CEF (SprigCastPages): the panel's page is a page there, shown by a CefView -------------------------
+        self._load_on_cef(host)
 
     def _load_on_cef(self, host) -> None:
         from sprigcast.app.cef_view import CefView
@@ -319,16 +149,12 @@ class WebDockBody(QWidget):
 
     def set_url(self, url: str) -> None:
         self.url = url
-        if getattr(self, "_cef", None) is not None:
+        if self._cef is not None:
             self._cef_open()
-        elif self.view is not None:
-            self.view.setUrl(QUrl(url))
 
     def reload(self) -> None:
-        if getattr(self, "_cef", None) is not None:
+        if self._cef is not None:
             self._cef.reload(self._cef_id)
-        elif self.view is not None:
-            self.view.reload()
 
 
 class CustomDocksDialog(CardDialog):
@@ -486,8 +312,6 @@ def apply(window, docks: list[CustomDock]) -> None:
     from sprigcast.app.panels import Panel
 
     panels = window.panels
-    if docks and not window.isVisible():  # start-up: the engine starts now, not when a panel is first opened live
-        warm_engine()
     current = {key[len(PREFIX):]: panel for key, panel in panels.panels.items() if key.startswith(PREFIX)}
     wanted = {d.id: d for d in docks}
     for dock_id in current:
