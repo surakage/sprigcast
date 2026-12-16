@@ -39,8 +39,10 @@ def snap_settings() -> dict:
         "edges": q.value("editing/snap_edges", True, type=bool),
         "sources": q.value("editing/snap_sources", True, type=bool),
         "center": q.value("editing/snap_center", True, type=bool),
+        "thirds": q.value("editing/snap_thirds", False, type=bool),
     }
 ACCENT = QColor(theme.ACCENT)
+NUDGE_PILL_S = 1.2  # the X/Y pill stays this long after an arrow-key nudge
 
 
 _NATIVE_GESTURE = QEvent.Type.NativeGesture
@@ -974,6 +976,7 @@ class Preview(QWidget):
     def _paint_guides(self, p: QPainter) -> None:
         """While dragging: the lines the item has snapped to, across the whole canvas."""
         self._paint_even(p)
+        self._paint_thirds(p)
         guides = getattr(self, "_guides", None) if self._drag is not None else None
         if not guides:
             return
@@ -998,6 +1001,19 @@ class Preview(QWidget):
             for end_point in (wa, wb):
                 tick = QPointF(0, 5) if axis == 0 else QPointF(5, 0)
                 p.drawLine(end_point - tick, end_point + tick)
+        p.restore()
+
+    def _paint_thirds(self, p: QPainter) -> None:
+        """While dragging with thirds snapping on: the thirds lines, faint (where faces and text sit well)."""
+        prefs = getattr(self, "_drag_prefs", None)
+        if self._drag is None or not prefs or not prefs.get("thirds"):
+            return
+        bw, bh = self._bounds()
+        p.save()
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1, Qt.PenStyle.DotLine))
+        for share in (1 / 3, 2 / 3):
+            p.drawLine(self.to_widget(bw * share, 0), self.to_widget(bw * share, bh))
+            p.drawLine(self.to_widget(0, bh * share), self.to_widget(bw, bh * share))
         p.restore()
 
     def _paint_selection(self, p: QPainter) -> None:
@@ -1032,13 +1048,18 @@ class Preview(QWidget):
         p.drawEllipse(pin, half * 1.2, half * 1.2)
         p.setBrush(ACCENT)
         p.drawEllipse(pin, 1.6, 1.6)
-        if self._drag is not None and self._drag[0] in ("move", "scale", "crop"):
+        if (self._drag is not None and self._drag[0] in ("move", "scale", "crop")) or self._nudging():
             self._paint_readout(p, item, size, (top_left, top_right, bottom_left, bottom_right))
+
+    def _nudging(self) -> bool:
+        import time as _time
+
+        return self._drag is None and _time.monotonic() - getattr(self, "_nudged_at", -1e9) < NUDGE_PILL_S
 
     def _paint_readout(self, p: QPainter, item, size, corners) -> None:
         """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is
         (moving) or how big it shows (resizing, cropping), in the canvas pixels Place shows."""
-        if self._drag[0] == "move":
+        if self._drag is None or self._drag[0] == "move":
             text = f"X {round(item.x)}  ·  Y {round(item.y)}"
         else:
             w, h = item.drawn_size(size)
@@ -1136,6 +1157,11 @@ class Preview(QWidget):
                 self._drag_others = None
                 return
         index = edit.hit_test(self.scene.items, self.sizes, point)
+        was = self.selected_index
+        if was is not None and was != index and was in edit.hits(self.scene.items, self.sizes, point):
+            index = was  # the picked leaf, though under another here: it stays picked (a drag moves it)
+        # clicked on the picked leaf again: once let go without moving, the leaf under it is picked (_pick_under)
+        self._cycle_at = point if index is not None and index == was else None
         self.selected_index = index
         self.selected.emit(self.canvas_id, -1 if index is None else index)
         if index is not None:
@@ -1174,10 +1200,11 @@ class Preview(QWidget):
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)  # the others stay put while this one moves
             others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
+            thirds = prefs.get("thirds", False)
             edit.move(item, start_item, size, delta, self._bounds(), snap,
-                      edges=prefs["edges"], center=prefs["center"], others=others)
+                      edges=prefs["edges"], center=prefs["center"], others=others, thirds=thirds)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
-                                            center=prefs["center"], others=others) if snap else []
+                                            center=prefs["center"], others=others, thirds=thirds) if snap else []
             self._even = edit.even_marks(item, size, self._drag_others or []) \
                 if snap and prefs["sources"] else []
         elif mode == "scale":
@@ -1215,6 +1242,27 @@ class Preview(QWidget):
                 self.update()
             if moved:
                 self.edited.emit(self.canvas_id, True)
+            elif mode == "move" and getattr(self, "_cycle_at", None) is not None:
+                from PySide6.QtCore import QTimer
+                from PySide6.QtWidgets import QApplication
+
+                # after a double-click's wait, so a double-click still opens the sprig it's on
+                at = self._cycle_at
+                QTimer.singleShot(QApplication.doubleClickInterval(), self, lambda: self._pick_under(at))
+        self._cycle_at = None if self._drag is None else getattr(self, "_cycle_at", None)
+
+    def _pick_under(self, point) -> None:
+        """(user 2026-12-16) The picked leaf clicked again: the leaf under it there is picked, round to the top
+        again after the bottom one, so a big page can't hide a small leaf (design apps do this; OBS doesn't)."""
+        if getattr(self, "_cycle_cancelled", False) or self.scene is None or self._drag is not None:
+            self._cycle_cancelled = False
+            return
+        index = edit.next_under(self.scene.items, self.sizes, point, self.selected_index)
+        if index is None or index == self.selected_index:
+            return
+        self.selected_index = index
+        self.selected.emit(self.canvas_id, index)
+        self.update()
 
     def _reflow_selected(self) -> None:
         """A leaf that lays itself out (Chat) let go after a handle drag: the size it was dragged to becomes its own
@@ -1234,6 +1282,7 @@ class Preview(QWidget):
         self.update()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        self._cycle_cancelled = True  # a double-click opens; it doesn't pick the leaf underneath
         if event.button() != Qt.MouseButton.LeftButton or self.scene is None or not self.editable:
             return
         index = edit.hit_test(self.scene.items, self.sizes, self.to_canvas(event.position()))
@@ -1336,6 +1385,11 @@ class Preview(QWidget):
         factor = 10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
         edit.nudge(selected[0], dx * factor, dy * factor)
         self.edited.emit(self.canvas_id, True)
+        import time as _time
+        from PySide6.QtCore import QTimer
+
+        self._nudged_at = _time.monotonic()  # the X/Y pill shows a moment after each nudge
+        QTimer.singleShot(int(NUDGE_PILL_S * 1000) + 50, self, self.update)
         self.update()
 
     def _update_cursor(self, pos: QPointF) -> None:

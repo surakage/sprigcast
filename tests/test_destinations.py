@@ -172,13 +172,14 @@ def test_build_canvas_tabs_and_linking(app, tmp_path, monkeypatch):
         assert col.active_scenes["vertical"] == "v1"
         w._link_scene("v1", None)
         assert col.scene("v1").linked_to is None
-        # New blooms land on the tab you're on, and can be linked as they're made.
+        # (user 2026-12-16 "get live faster") New Bloom makes it on both canvases at once, already linked; the one
+        # on the tab you're on is picked
         answers = iter([("Gameplay", True)])
         monkeypatch.setattr(popups, "ask_text", lambda *a, **k: next(answers))
-        monkeypatch.setattr(popups, "ask_choice", lambda _w, _t, _l, items, *a, **k: items.index("BRB"))
         w._add_scene()
         new = col.scene(w.selected_scene_id)
-        assert new.canvas == "vertical" and new.linked_to == "h2"
+        main = next(s for s in col.scenes if s.kind == "show" and s.name == "Gameplay")
+        assert new.canvas == "vertical" and new.linked_to == main.id and main.canvas == "horizontal"
         # Live shows both canvases again.
         w._set_mode("live")
         assert w.previews["horizontal"].isVisible() and w.previews["vertical"].isVisible()

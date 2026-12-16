@@ -51,12 +51,37 @@ def contains(item: SceneItem, size: Size, point: Point) -> bool:
 
 def hit_test(items: Sequence[SceneItem], sizes: dict[str, Size], point: Point) -> int | None:
     """Index of the top-most visible, unlocked item under the point."""
+    under = hits(items, sizes, point)
+    return under[0] if under else None
+
+
+def hits(items: Sequence[SceneItem], sizes: dict[str, Size], point: Point) -> list[int]:
+    """Every visible, unlocked item under the point, top-most first (clicking again picks the next one down)."""
+    found = []
     for index in range(len(items) - 1, -1, -1):
         item = items[index]
         size = sizes.get(item.source)
         if item.visible and not item.locked and size and contains(item, size, point):
-            return index
-    return None
+            found.append(index)
+    return found
+
+
+def next_under(items: Sequence[SceneItem], sizes: dict[str, Size], point: Point, current: int | None) -> int | None:
+    """(user 2026-12-16) Clicking the picked leaf again picks the one under it at that point, round to the top
+    again after the bottom one; a big page can't hide a small leaf."""
+    under = hits(items, sizes, point)
+    if not under:
+        return None
+    if current not in under:
+        return under[0]
+    return under[(under.index(current) + 1) % len(under)]
+
+
+THIRDS = (1 / 3, 2 / 3)
+
+
+def _thirds(canvas: Size, axis: int) -> list[float]:
+    return [canvas[axis] * share for share in THIRDS]
 
 
 def handle_at(item: SceneItem, size: Size, point: Point, radius: float) -> int | None:
@@ -101,6 +126,7 @@ def move(
     edges: bool = True,
     center: bool = True,
     others: list[tuple[float, float, float, float]] = (),
+    thirds: bool = False,
 ) -> None:
     """Move by `delta`, then snap within `snap` canvas pixels (like OBS):
 
@@ -120,6 +146,9 @@ def move(
             options.append(limit / 2 - (pos + length / 2))
             pin = pos + length * align_share(item.align)[axis]  # the pin point, onto the center lines too
             options.append(limit / 2 - pin)
+        if thirds:  # (user 2026-12-16) the thirds lines: edges and middle, for faces and text
+            for line in _thirds(canvas, axis):
+                options += [line - pos, line - (pos + length / 2), line - (pos + length)]
         for rect in others:
             o, ol = rect[axis], rect[axis + 2]
             for target in (o, o + ol):  # line up with, or butt against, the other item's edges
@@ -271,7 +300,7 @@ def cover(size: tuple[int, int], canvas: tuple[int, int]) -> tuple[tuple[int, in
 
 
 def snap_guides(item: SceneItem, size: Size, canvas: Size, *, edges: bool = True, center: bool = True,
-                others: list[tuple[float, float, float, float]] = ()) -> list[tuple[int, float]]:
+                others: list[tuple[float, float, float, float]] = (), thirds: bool = False) -> list[tuple[int, float]]:
     """The lines the item now sits on, as (axis, position): drawn while dragging so you see it snapped."""
     if item.rotation % 360 != 0:
         return []
@@ -279,7 +308,8 @@ def snap_guides(item: SceneItem, size: Size, canvas: Size, *, edges: bool = True
     found = []
     for axis, (pos, length) in enumerate(((item.x, w), (item.y, h))):
         mine = (pos, pos + length / 2, pos + length, pos + length * align_share(item.align)[axis])
-        lines = ([0, canvas[axis]] if edges else []) + ([canvas[axis] / 2] if center else [])
+        lines = ([0, canvas[axis]] if edges else []) + ([canvas[axis] / 2] if center else []) + \
+            (_thirds(canvas, axis) if thirds else [])
         for rect in others:
             lines += [rect[axis], rect[axis] + rect[axis + 2]]
         for line in dict.fromkeys(lines):
