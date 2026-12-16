@@ -930,6 +930,39 @@ void main() {
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
   });
 
+  testWidgets('every Go Live page that was pushed has a Back at the top (iPad has no system Back)', (tester) async {
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    final live = PhoneLive();
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        theme: Canopy.theme(),
+        home: const Scaffold(body: Text('home')),
+      ),
+    );
+    for (final page in <Widget>[ReadyCheck(setup: s!, live: live, check: false), const GoLivePage()]) {
+      nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('goBack')), findsOneWidget, reason: '${page.runtimeType}');
+      expect(tester.getSize(find.byKey(const Key('goBack'))).width, greaterThanOrEqualTo(44));
+      expect(tester.getTopLeft(find.byKey(const Key('goBack'))).dx, lessThan(30));
+      await tester.tap(find.byKey(const Key('goBack')));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget, reason: '${page.runtimeType} goes back');
+    }
+    // the first page has nowhere to go back to: the logo stays
+    await tester.pumpWidget(MaterialApp(theme: Canopy.theme(), home: const GoLivePage()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('goBack')), findsNothing);
+    live.dispose();
+  });
+
   testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
     final s = await tester.runAsync(() async {
       FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
