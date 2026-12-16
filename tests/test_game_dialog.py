@@ -28,8 +28,9 @@ def test_game_dialog_one_dropdown(app):
                WindowInfo(hwnd=2, title="Elden Ring", process="eldenring.exe")]
     d = GameCaptureDialog({"mode": "any", "cursor": False, "fps_limit": 30}, windows, True)
     names = [d.capture.itemText(i) for i in range(d.capture.count()) if d.capture.itemData(i)]
-    assert names[0] == AUTO and names[-1] == HOTKEY and names[1].startswith("Elden")  # A to Z between
+    assert names[:2] == [AUTO, HOTKEY] and names[2].startswith("Elden")  # then the open windows A to Z
     assert not hasattr(d, "more") and d.mode() == "any" and not d.hotkey_note.isVisibleTo(d)
+    assert "full screen" in d.mode_note.text()  # (user 2026-12-16) a line on what the pick does
     changes, sound = d.values()
     assert sound and changes == {"mode": "any", "cursor": False, "see_through": False, "fps_limit": 0,
                                  "border": False, "title": "", "process": ""}
@@ -39,6 +40,7 @@ def test_game_dialog_one_dropdown(app):
     assert not sound and (changes["mode"], changes["title"], changes["process"]) == \
         ("window", "Elden Ring", "eldenring.exe")
     _pick(d, "hotkey")
+    assert "hotkey" in d.mode_note.text()
     assert d.hotkey_note.isVisibleTo(d) and d.values()[0]["process"] == ""  # empty until its key is pressed
 
 

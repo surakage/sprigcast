@@ -1,13 +1,13 @@
 """Game capture's settings: one drop-down for what to show, then the game's sound and pointer.
 
-    Game capture
-    Capture   [ ✦ Auto: any full-screen game     ▾ ]
-                ✦ Auto: any full-screen game
+    Game Capture
+    What to Capture [ ✦ Auto: Any Full-Screen Game     ▾ ]
+                  a line on what the pick does
+                ✦ Auto: Any Full-Screen Game
+                ⌨ Game in Front, on a Hotkey
                 ───────────────
                 🎮 Elden Ring          (open now, with its icon)
                 🌐 Firefox
-                ───────────────
-                ⌨ Game in front, on a hotkey
     Game sound                                    (●)
     Mouse pointer                                 ( )
                      [ Cancel ] [ Save ]
@@ -28,70 +28,84 @@ from sprigcast.app.card import CardDialog
 from sprigcast.app.window_list import WindowCombo, add_window
 from sprigcast.core.lang import tr, tt
 
-AUTO, HOTKEY = "Auto: any full-screen game", "Game in front, on a hotkey"
+AUTO, HOTKEY = "Auto: Any Full-Screen Game", "Game in Front, on a Hotkey"
 OFF = {"see_through": False, "fps_limit": 0, "border": False}  # the old "More" options, back to their defaults
 
 
-def _row(label: str, widget: QWidget) -> QHBoxLayout:
+def _row(label: str, widget: QWidget, note: str = "") -> QHBoxLayout:
+    """A switch row: its name, and under it (when given) one quiet line on what it's for."""
+    from PySide6.QtWidgets import QVBoxLayout
+
     row = QHBoxLayout()
     row.setContentsMargins(2, 0, 2, 0)
+    words = QVBoxLayout()
+    words.setSpacing(1)
     text = QLabel(tt(label))
-    text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-    row.addWidget(text, 1)
-    row.addWidget(widget)
+    text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+    words.addWidget(text)
+    if note:
+        line = QLabel(tr(note))
+        line.setWordWrap(True)
+        line.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
+        words.addWidget(line)
+    row.addLayout(words, 1)
+    row.addSpacing(12)
+    row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
     return row
+
+
+MODE_WORDS = {  # (user 2026-12-16 "easier to understand how to set things up") what each choice does, in a line
+    "any": "Shows whichever game goes full screen. Best for most games, nothing else to set up.",
+    "hotkey": "Shows the game in front when you press its hotkey. Good for windowed games you switch between.",
+    "window": "Shows only this window, even when it's behind others. Start the game first so it's in the list.",
+}
 
 
 class GameCaptureDialog(CardDialog):
     """windows: the open windows (win32_enum.WindowInfo); has_sound: the capture brings its own sound now.
-    list_windows: called again whenever the drop-down opens (None keeps the first list)."""
+    list_windows: called again whenever the drop-down opens (None keeps the first list).
+
+    (user 2026-12-16 "make it a dropdown to save space ... easier to understand how to set things up") Preview, then
+    What to Capture (one drop-down: Auto, the open games, Game in Front; a line under it says what the pick does),
+    then Sound and Pointer (each switch says what it's for)."""
 
     def __init__(self, settings: dict[str, Any], windows: list, has_sound: bool, parent: QWidget | None = None,
                  list_windows: Callable[[], list] | None = None, grab=None):
-        super().__init__("Game capture", parent, width=480)
+        super().__init__("Game Capture", parent, width=480)
         self.add_close()  # (V1 mockup 46) the red ×
         from sprigcast.app.live_stage import Switch
-        from sprigcast.app.pick_rows import ComboRows
-        from sprigcast.app.window_list import APP_ROLE, DETAIL_ROLE, label
         from sprigcast.app.starter import BOX_HEIGHT, combo_style
 
         self._list_windows = list_windows
         self._icons = QFileIconProvider()
         self.was_mode = str(settings.get("mode", "any"))
-        pick = self.section(tt("Capture"))
+        pick = self.section(tt("What to Capture"))
         self.capture = WindowCombo(self._reload)
         self.capture.setStyleSheet(combo_style())
         self.capture.setFixedHeight(BOX_HEIGHT)
         self.capture.setIconSize(QSize(18, 18))
         self.capture.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.capture.setAccessibleName(tt("What to Capture"))
+        self.capture.setMaxVisibleItems(12)
         pick.addWidget(self.capture)
-        box = self.capture
-
-        def texts(i: int) -> tuple[str, str]:
-            data = box.itemData(i)
-            if data[0] == "any":
-                return tr("Any full-screen game"), tr("Auto")
-            if data[0] == "hotkey":
-                return tr("Game in front"), tr("On a hotkey")
-            return label(box.itemData(i, APP_ROLE) or "", box.itemData(i, DETAIL_ROLE) or ""), str(data[2])
-
-        # (mockup 46) Any Full-Screen Game and Game in Front first, then the open games as rows under their header
-        self.capture_rows = ComboRows(box, texts, groups=[("mode", ""), ("window", "Open games")],
-                                      group=lambda i: "window" if box.itemData(i)[0] == "window" else "mode",
-                                      visible=6)
-        pick.addWidget(self.capture_rows)
+        self.mode_note = QLabel()
+        self.mode_note.setWordWrap(True)
+        self.mode_note.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
+        pick.addWidget(self.mode_note)
         self.hotkey_note = QLabel(tr("Set its key in Tools → Hotkeys."))
-        self.hotkey_note.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
+        self.hotkey_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700;"
+                                       " background: transparent;")
         pick.addWidget(self.hotkey_note)
         self._fill(list(windows), (self.was_mode, str(settings.get("title", "")), str(settings.get("process", ""))))
 
         self.sound = Switch()
         self.sound.setChecked(has_sound)
-        options = self.section(tt("Options"))
-        options.addLayout(_row(tr("Game sound"), self.sound))
+        options = self.section(tt("Sound and Pointer"))
+        options.addLayout(_row("Game Sound", self.sound,
+                               "Its own sound strip, so you can turn the game down without touching your mic."))
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", False)))
-        options.addLayout(_row(tr("Mouse pointer"), self.cursor))
+        options.addLayout(_row("Mouse Pointer", self.cursor, "Most games hide it. Turn on for games you play by mouse."))
         self.ok = self.add_buttons(tr("Save"))
         self.capture.currentIndexChanged.connect(lambda *_: self._mode_changed())
         self._mode_changed()
@@ -106,7 +120,7 @@ class GameCaptureDialog(CardDialog):
         return self._icons.icon(QFileInfo(path)) if path else icon("panel", theme.MUTED)
 
     def _fill(self, windows: list, pick: tuple[str, str, str]) -> None:
-        """Auto, the open windows A to Z, then With a hotkey. pick: (mode, title, process) to select."""
+        """Auto and Game in Front, then the open windows (games first, A to Z). pick: (mode, title, process) to select."""
         from sprigcast.app.icons import icon
         from sprigcast.app.names import window_app, window_detail, window_name
 
@@ -122,6 +136,7 @@ class GameCaptureDialog(CardDialog):
         box.blockSignals(True)
         box.clear()
         box.addItem(icon("gamepad", theme.ACCENT), tr(AUTO), ("any", "", ""))
+        box.addItem(icon("keyboard", theme.MUTED), tr(HOTKEY), ("hotkey", "", ""))  # the two ways that need no pick
         box.insertSeparator(box.count())
         for w in self.windows:
             app = window_app(w.title, w.process, getattr(w, "app", ""))
@@ -131,8 +146,6 @@ class GameCaptureDialog(CardDialog):
             app = window_name(title, process)
             add_window(box, icon("panel", theme.MUTED), app, window_detail(title, app, process),
                        ("window", title, process))  # not open right now: keep it
-        box.insertSeparator(box.count())
-        box.addItem(icon("keyboard", theme.MUTED), tr(HOTKEY), ("hotkey", "", ""))
         at = 0
         for i in range(box.count()):
             data = box.itemData(i)
@@ -156,6 +169,7 @@ class GameCaptureDialog(CardDialog):
         return str(data[0]) if data else "any"
 
     def _mode_changed(self) -> None:
+        self.mode_note.setText(tr(MODE_WORDS.get(self.mode(), MODE_WORDS["any"])))
         self.hotkey_note.setVisible(self.mode() == "hotkey")
 
     def values(self) -> tuple[dict[str, Any], bool]:
