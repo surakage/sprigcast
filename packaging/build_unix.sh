@@ -99,8 +99,10 @@ else
   mkdir -p "$site/sprigcast/engine/pages"
   cp -R "$build/pages/out/SprigCastPages.app" "$site/sprigcast/engine/pages/"
   cp "$build/pages/out/LICENSE.txt" "$site/sprigcast/engine/pages/"
-  # Only US English page texts (other languages fall back to it), as on Windows and Linux
-  find "$site/sprigcast/engine/pages/SprigCastPages.app/Contents/Frameworks/Chromium Embedded Framework.framework/Resources" \
+  # Only US English page texts (other languages fall back to it), as on Windows and Linux. The framework's
+  # Resources is a link to Versions/A/Resources, and find doesn't go into a link it is given unless told to (-H):
+  # without it this found nothing and every Mac download carried all ~50 MB of Chromium's page texts.
+  find -H "$site/sprigcast/engine/pages/SprigCastPages.app/Contents/Frameworks/Chromium Embedded Framework.framework/Resources" \
     -maxdepth 1 -type d -name '*.lproj' ! -name 'en.lproj' ! -name 'en_US.lproj' ! -name 'Base.lproj' -exec rm -rf {} +
 fi
 echo "Web page helper (CEF): $(du -sh "$site/sprigcast/engine/pages" | cut -f1)"
