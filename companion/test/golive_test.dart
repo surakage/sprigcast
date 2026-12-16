@@ -846,6 +846,123 @@ void main() {
     live.dispose();
   });
 
+  testWidgets('iPhone: a Screen stream still running when the app reopens gets its live page back', (tester) async {
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({
+        'golive.key.twitch': 'live_1',
+        'golive.on.twitch': 'on',
+        'golive.source': 'screen',
+      });
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    final calls = <String>[];
+    var running = true;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), (
+      call,
+    ) async {
+      calls.add(call.method);
+      if (call.method != 'status') return null;
+      return {
+        'battery': 80,
+        if (running)
+          'screenLive': {
+            'seconds': 960,
+            'fps': 30,
+            'kbps': 3400,
+            'places': [
+              {'name': 'Twitch', 'state': 'live', 'dropped': 2},
+            ],
+          },
+      };
+    });
+    final nav = GlobalKey<NavigatorState>();
+    final live = PhoneLive();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        theme: Canopy.theme(),
+        home: const Scaffold(body: Text('home')),
+      ),
+    );
+    final opened = await resumeScreenLive(nav.currentState, live: live, setup: s);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(opened, isTrue);
+    expect((live.live, live.source, live.seconds, live.kbps), (true, 'screen', 960, 3400));
+    expect(live.places['Twitch']?.state, 'live');
+    expect(live.places['Twitch']?.dropped, 2);
+    expect(find.byType(LiveScreen), findsOneWidget);
+    // a second look (the app comes to the front again) doesn't open another page
+    expect(await resumeScreenLive(nav.currentState, live: live, setup: s), isFalse);
+    // nothing running: nothing opens
+    running = false;
+    final idle = PhoneLive();
+    expect(await resumeScreenLive(nav.currentState, live: idle, setup: s), isFalse);
+    expect(idle.live, isFalse);
+    expect(calls.where((c) => c == 'status').length, 2);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  test('iPhone: Go Live while the old screen stream still runs picks it up instead of failing', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), (call) async {
+      if (call.method == 'allow') return {'camera': true, 'mic': true};
+      if (call.method == 'start') {
+        throw PlatformException(
+          code: 'live',
+          message: 'Your screen is still streaming. End that stream first.',
+          details: {'seconds': 300, 'kbps': 2900},
+        );
+      }
+      return null;
+    });
+    FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+    final s = GoSetup();
+    await s.load();
+    final live = PhoneLive();
+    await live.start(s, upright: false);
+    expect((live.live, live.starting, live.source, live.seconds, live.kbps), (true, false, 'screen', 300, 2900));
+    m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
+  });
+
+  testWidgets('every Go Live page that was pushed has a Back at the top (iPad has no system Back)', (tester) async {
+    final s = await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+      final s = GoSetup();
+      await s.load();
+      return s;
+    });
+    final live = PhoneLive();
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        theme: Canopy.theme(),
+        home: const Scaffold(body: Text('home')),
+      ),
+    );
+    for (final page in <Widget>[ReadyCheck(setup: s!, live: live, check: false), const GoLivePage()]) {
+      nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('goBack')), findsOneWidget, reason: '${page.runtimeType}');
+      expect(tester.getSize(find.byKey(const Key('goBack'))).width, greaterThanOrEqualTo(44));
+      expect(tester.getTopLeft(find.byKey(const Key('goBack'))).dx, lessThan(30));
+      await tester.tap(find.byKey(const Key('goBack')));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget, reason: '${page.runtimeType} goes back');
+    }
+    // the first page has nowhere to go back to: the logo stays
+    await tester.pumpWidget(MaterialApp(theme: Canopy.theme(), home: const GoLivePage()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('goBack')), findsNothing);
+    live.dispose();
+  });
+
   testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
     final s = await tester.runAsync(() async {
       FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});

@@ -110,6 +110,8 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
+    "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
+    "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
@@ -132,12 +134,9 @@ FEATURES = (
 
 
 def features() -> list[str]:
-    """FEATURES, plus browser.h264 when Web pages play H.264/AAC themselves (<video>, MediaSource, iframes: the
-    page engine with the codecs, whose overlay leaves app/page_video.MARKER). Without it only MP4 files play
-    (converted to WebM), not a streaming player such as Twitch's embed."""
-    from sprigcast.app.page_video import engine_plays_h264
-
-    return [*FEATURES, "browser.h264"] if engine_plays_h264() else list(FEATURES)
+    """FEATURES. (browser.h264, Web pages playing H.264/AAC themselves, isn't one: standard CEF has no H.264, so MP4
+    files are converted to WebM for pages, but a streaming player such as Twitch's embed can't play.)"""
+    return list(FEATURES)
 
 
 # What {"steps": [...], "one_step": true} and "dry_run": true may hold: changes to the garden only, so all of them
@@ -2700,6 +2699,181 @@ class NativeApi:
         if audio is not None:
             output.audio = audio
         self.host.commit("places")
+
+    # Audio Split (Tools → Audio Split): Music, SFX, TTS and Voice, each with the apps and devices put in it -------
+    def _split_channel(self, data) -> str:
+        from sprigcast.audio import split
+
+        wanted = _get(data, "channel", str).strip()
+        name = next((c for c in split.SPLIT_CHANNELS if c.lower() == wanted.lower()), None)
+        if name is None:
+            raise _missing(f"No Audio Split channel {wanted!r}: Music, SFX, TTS or Voice.", "channel", wanted)
+        return name
+
+    def _split_info(self) -> dict[str, Any]:
+        from sprigcast.audio import split
+
+        col = self.col
+        out = []
+        for ch in split.split_channels(col):
+            members = [col.source(i) for i in ch.sounds]
+            out.append({"name": ch.name, "on": split.is_on(col, ch.name), "mode": ch.mode, "mixed": ch.mixed,
+                        "streamDb": float(members[0].settings.get("volume_db", 0.0) or 0.0) if members else 0.0,
+                        "headphoneDb": ch.headphone_db, "apps": list(ch.apps),
+                        "devices": [{"device": d, "soundId": i} for d, i in zip(ch.devices, ch.device_ids)],
+                        "soundIds": list(ch.sounds)})
+        return {"on": split.split_enabled(col), "channels": out, "modes": list(split.MODES)}
+
+    def _split_changed(self, change: Callable[[], Any]) -> dict[str, Any]:
+        """Run one Audio Split change, log each sound it touched, and send the garden on once."""
+        before = {s.id: dict(s.settings or {}) for s in self.col.sources}
+        change()
+        held = getattr(self.host, "sound_changes", None)
+        for source in self.col.sources:
+            old = before.get(source.id)
+            if old is None or old == (source.settings or {}):
+                continue
+            if held is not None:
+                held.append((source, old))
+            else:
+                sound_changed(source, old)
+        self.host.commit("sound")
+        return self._split_info()
+
+    @action("audioSplit.get", "Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, SFX, TTS, "
+            "Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices.")
+    def audio_split_get(self, data):
+        return self._split_info()
+
+    @action("audioSplit.set", "Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and "
+            "desktop sound has their apps again; on: each comes back as it was.", on="?true or false")
+    def audio_split_set(self, data):
+        from sprigcast.audio import split
+
+        on = _get(data, "on", bool, optional=True)
+        on = not split.split_enabled(self.col) if on is None else on
+        return self._split_changed(lambda: split.set_split_on(self.col, on))
+
+    @action("audioSplit.toggle", "Turn Audio Split off if it's on, on if it's off.")
+    def audio_split_toggle(self, data):
+        return self.audio_split_set({})
+
+    @action("audioSplit.setChannel", "Change one Audio Split channel: on or off, who hears it (stream, me or both), "
+            "its stream volume (its sounds move together) and its headphone volume. Send only what changes.",
+            channel="Music, SFX, TTS or Voice", on="?true or false", mode="?stream, me or both",
+            streamDb="?-60 to 26", headphoneDb="?-60 to 0, on top of the stream volume")
+    def audio_split_set_channel(self, data):
+        from sprigcast.audio import split
+
+        name = self._split_channel(data)
+        on = _get(data, "on", bool, optional=True)
+        mode = _get(data, "mode", str, optional=True)
+        stream = _get(data, "streamDb", (int, float), optional=True)
+        ears = _get(data, "headphoneDb", (int, float), optional=True)
+        if mode is not None and mode not in split.MODES:
+            raise _bad("mode must be stream, me or both.", field="mode")
+        if on is None and mode is None and stream is None and ears is None:
+            raise _bad("Send on, mode, streamDb or headphoneDb.")
+
+        def change() -> None:
+            if on is not None:
+                split.set_on(self.col, name, on)
+            if mode is not None:
+                split.set_mode(self.col, name, mode)
+            if ears is not None:
+                split.set_headphones(self.col, name, float(ears))
+            if stream is not None:
+                members = [self.col.source(i) for i in next(
+                    c for c in split.split_channels(self.col) if c.name == name).sounds]
+                if members:  # like its slider: each sound keeps its own level beside the others
+                    step = float(stream) - float(members[0].settings.get("volume_db", 0.0) or 0.0)
+                    for sound in members:
+                        level = round(min(26.0, max(-60.0, float(sound.settings.get("volume_db", 0.0) or 0.0)
+                                                    + step)), 1)
+                        sound.settings = {**sound.settings, "volume_db": level}
+
+        return self._split_changed(change)
+
+    @action("audioSplit.addApp", "Put an app in an Audio Split channel (out of any other): its sound plays there "
+            "and only there. app is the program's name, e.g. Spotify.exe or Spotify.",
+            channel="Music, SFX, TTS or Voice", app="the app's name")
+    def audio_split_add_app(self, data):
+        from sprigcast.audio import split
+
+        name = self._split_channel(data)
+        app = _get(data, "app", str).strip()
+        if not app:
+            raise _bad("app is missing.", field="app")
+        return self._split_changed(lambda: split.add_app(self.col, name, app))
+
+    @action("audioSplit.removeApp", "Take an app out of every Audio Split channel: desktop sound has it again.",
+            app="the app's name")
+    def audio_split_remove_app(self, data):
+        from sprigcast.audio import split
+        from sprigcast.sources.app_audio import plain_app
+
+        app = _get(data, "app", str).strip()
+        if not any(plain_app(app) == plain_app(a) for c in split.split_channels(self.col) for a in c.apps):
+            raise _missing(f"{app!r} isn't in Audio Split.", "app", app)
+        return self._split_changed(lambda: split.remove_app(self.col, app))
+
+    # Leaf Record: a leaf records its own file next to the recording, with the sounds sent to it ------------------
+    def _leaf_record_info(self) -> dict[str, Any]:
+        from sprigcast.app import leaf_record
+
+        leaves = [{"leafId": leaf.id, "leaf": leaf.name,
+                   "sounds": [{"soundId": s.id, "sound": s.name} for s in leaf_record.sounds_in(self.col, leaf.id)]}
+                  for leaf in leaf_record.recorded(self.col)]
+        return {"leaves": leaves, "most": leaf_record.most(self.col.recording.encoder),
+                "recording": self.host.record_status() is not None}
+
+    @action("leafRecord.list", "The leaves that record a file of their own next to the recording (Leaf Record), "
+            "with the sounds in each file, and how many can at once here (most: 3 with a graphics card's encoder, "
+            "1 on the CPU).")
+    def leaf_record_list(self, data):
+        return self._leaf_record_info()
+
+    @action("leafRecord.set", "Turn a leaf's own file on or off (no on: toggle). Cameras, capture cards, screens, "
+            "windows, games and phones only; not while recording.", leaf="name or id", on="?true or false")
+    def leaf_record_set(self, data):
+        from sprigcast.app import leaf_record
+
+        source = self._source(data, "leaf")
+        if not leaf_record.can_record(source):
+            raise ApiError("not_allowed", f"{source.name!r} can't record on its own.", reason="kind")
+        on = _get(data, "on", bool, optional=True)
+        on = not leaf_record.is_on(source) if on is None else on
+        if on != leaf_record.is_on(source):
+            if self.host.record_status() is not None:
+                raise ApiError("busy", "Stop the recording to change this.", reason="recording")
+            if on and not leaf_record.room_for_one_more(self.col):
+                raise ApiError("not_allowed", f"Only {leaf_record.most(self.col.recording.encoder)} leaves can "
+                               "record on their own here.", reason="full")
+            leaf_record.set_on(source, on)
+            self.host.commit("sources")
+        return self._leaf_record_info()
+
+    @action("leafRecord.sendSound", "Put a sound in a recorded leaf's file, or take it out (no on: toggle). With "
+            "none sent, a leaf's file has its own sound (a capture card's).",
+            sound="name or id", leaf="name or id", on="?true or false")
+    def leaf_record_send_sound(self, data):
+        from sprigcast.app import leaf_record
+        from sprigcast.output.source_record import SENT
+
+        sound = self._sound(data)
+        leaf = self._source(data, "leaf")
+        if not leaf_record.is_on(leaf):
+            raise ApiError("not_allowed", f"{leaf.name!r} doesn't record on its own (leafRecord.set).",
+                           reason="not_recorded")
+        sent = leaf_record.sent_to(sound)
+        on = _get(data, "on", bool, optional=True)
+        on = leaf.id not in sent if on is None else on
+        now = [i for i in sent if i != leaf.id] + ([leaf.id] if on else [])
+        if now != sent:
+            if self.host.record_status() is not None:
+                raise ApiError("busy", "Stop the recording to change this.", reason="recording")
+            self._set_sound(sound, {SENT: now})
+        return self._leaf_record_info()
 
     @action("record.status", "Recording or not, for how long, the file, and whether it's paused.")
     def record_status(self, data):

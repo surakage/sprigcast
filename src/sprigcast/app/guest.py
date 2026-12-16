@@ -57,6 +57,9 @@ WORDS = {  # what the streamer sees for each state the host page reports
     "ended": "This guest link has ended.",
     "off": "Nobody joined for a minute, so the link turned off. Make a new one when you're ready.",
     "unknown": "Can't reach the guest link right now. Trying again.",
+    # the guest is on the link but SprigCast's guest leaf isn't (removed, or its page still loading on a slow PC):
+    # the call can't start without it (Mike's build 13 log 2026-12-13: links made and ended, no call ever started)
+    "no_leaf": "{name} is waiting for your guest leaf to load. If it isn't in a bloom, press Add to This Bloom.",
 }
 
 
@@ -82,8 +85,73 @@ def short(room: str) -> str:
     return (room or "")[:4] + "…"
 
 
+class _Kept:
+    """One HTTPS connection kept open for the status reads (every POLL_S while a link is in use). A fresh one each
+    time meant a TLS handshake and a Windows certificate check every 3 s: on a 4 GB AMD E2 they overlapped 1-5 s
+    stalls (Mike's build 13 log, 2026-12-13, "busy then: guest-state at do_handshake"). Used only for the plain
+    case (no proxy set, the real opener); one read at a time (the card's reader asks again only when the last is
+    back). A connection the server closed is opened again once."""
+
+    def __init__(self):
+        import threading
+
+        self._lock = threading.Lock()
+        self._conn = None
+        self._host = ""
+        self.opened = 0  # connections made (the log says how often, to see a server dropping them)
+
+    def request(self, method: str, url: str, headers: dict) -> tuple[int, bytes]:
+        import http.client
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(url)
+        path = parts.path + (f"?{parts.query}" if parts.query else "")
+        with self._lock:
+            for attempt in (0, 1):
+                if self._conn is None or self._host != parts.netloc:
+                    self.close_locked()
+                    self._conn = http.client.HTTPSConnection(parts.netloc, timeout=TIMEOUT_S)
+                    self._host = parts.netloc
+                    self.opened += 1
+                try:
+                    self._conn.request(method, path, headers=headers)
+                    reply = self._conn.getresponse()
+                    body = reply.read()
+                    if reply.will_close:
+                        self.close_locked()
+                    return int(reply.status), body
+                except (http.client.HTTPException, OSError):
+                    self.close_locked()
+                    if attempt:
+                        raise
+            raise OSError("unreachable")
+
+    def close_locked(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except OSError:
+                pass
+        self._conn = None
+
+    def close(self) -> None:
+        with self._lock:
+            self.close_locked()
+
+
+_kept = _Kept()
+
+
+def _plain_network() -> bool:
+    """No proxy set for https (urlopen would use it; a kept connection goes direct)."""
+    try:
+        return not urllib.request.getproxies().get("https")
+    except Exception:  # noqa: BLE001 (unknown: let urlopen decide)
+        return False
+
+
 def _request(method: str, path: str, key: str = "", opener: Opener = urllib.request.urlopen,
-             server: str = SERVER) -> tuple[int, dict]:
+             server: str = SERVER, keep: bool = False) -> tuple[int, dict]:
     from sprigcast import __version__
 
     headers = {"User-Agent": f"SprigCast/{__version__}", "Accept": "application/json"}
@@ -91,6 +159,12 @@ def _request(method: str, path: str, key: str = "", opener: Opener = urllib.requ
         headers["x-host-key"] = key
     request = urllib.request.Request(f"{server}{path}", method=method, headers=headers,
                                      data=b"" if method == "POST" else None)
+    if keep and opener is urllib.request.urlopen and server.startswith("https://") and _plain_network():
+        status, raw = _kept.request(method, f"{server}{path}", headers)
+        try:
+            return status, json.loads(raw or b"{}")
+        except ValueError:
+            return status, {}
     try:
         with opener(request, timeout=TIMEOUT_S) as reply:
             return int(getattr(reply, "status", 200)), json.loads(reply.read() or b"{}")
@@ -262,6 +336,7 @@ def end(collection, session: Session, opener: Opener = urllib.request.urlopen, s
 
 
 def _tell_ended(session: Session, opener: Opener, server: str) -> None:
+    _kept.close()  # no more status reads for this link
     try:
         status, _body = _request("DELETE", f"/v1/rooms/{session.room}", key=session.key, opener=opener,
                                  server=server)
@@ -276,6 +351,7 @@ def gone(collection, session: Session, why: str) -> list[str]:
     """The link ended on the server (it turned off with nobody on it, ran out, or was ended elsewhere): its leaf goes,
     as end() does, with nothing to tell the server."""
     removed = remove_leaves(collection, session.room)
+    _kept.close()
     log.info("guest link %s: ended by the service (%s), %d leaf(s) removed", short(session.room), why, len(removed))
     return removed
 
@@ -325,7 +401,8 @@ def words(state: str, guest: str = "") -> str:
 def state(session: Session, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> dict[str, Any]:
     """The call as the host page last reported it, with the words to show the streamer."""
     try:
-        status, body = _request("GET", f"/v1/rooms/{session.room}", key=session.key, opener=opener, server=server)
+        status, body = _request("GET", f"/v1/rooms/{session.room}", key=session.key, opener=opener, server=server,
+                                keep=True)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         status, body = 0, {}
     if status == 404:
@@ -335,10 +412,16 @@ def state(session: Session, opener: Opener = urllib.request.urlopen, server: str
     else:
         now = str(body.get("state", "waiting"))
     guest = str(body.get("guest", "") or "")
+    # host: the guest leaf's page is on the link (None from a Worker too old to say). Without it a guest who is in
+    # just waits: say so rather than "Waiting for your guest" with the guest right there.
+    host = body.get("host") if status == 200 else None
+    if host is False and body.get("here") and now in ("waiting", "left"):
+        now = "no_leaf"
     return {"state": now, "guest": guest, "here": bool(body.get("here")), "words": words(now, guest),
             "camera": bool(body.get("camera")), "mic": bool(body.get("mic")), "screen": bool(body.get("screen")),
             "tips": list(TIPS) if now == "failed" else [], "ends_in_s": int(body.get("ends_in_s", 0) or 0),
-            "asking": now == "asking" or bool(body.get("asking")), "status": status}
+            "asking": now == "asking" or bool(body.get("asking")), "status": status, "host": host,
+            "detail": str(body.get("detail", "") or "")[:120], "device": str(body.get("device", "") or "")[:40]}
 
 
 class Quiet:
@@ -346,7 +429,7 @@ class Quiet:
     left. seen() says when IDLE_S have gone by; a read that couldn't reach the service neither runs it out nor
     starts it again. A guest on the link, or asking to join, keeps it on."""
 
-    BUSY = ("asking", "connecting", "connected", "failed")
+    BUSY = ("asking", "connecting", "connected", "failed", "no_leaf")
 
     def __init__(self, now: float, limit: float = IDLE_S):
         self.limit = limit

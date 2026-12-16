@@ -68,14 +68,19 @@ final class PhoneLiveChannel {
       case "allow":
         allow(camera: (args["camera"] as? Bool) ?? true, result)
       case "status":
+        reattachScreen()
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
-        result([
+        var status: [String: Any] = [
           "battery": level < 0 ? -1 : Int((level * 100).rounded()),
           "charging": UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full,
           "heat": PhoneLiveStream.heatC(),
           "saver": ProcessInfo.processInfo.isLowPowerModeEnabled,
-        ])
+        ]
+        // a Screen stream still running in the extension after iOS closed and reopened the app: its last stats
+        // ({seconds, fps, kbps, places...}); Dart opens the live page again. Missing = nothing live.
+        if screenOn, let live = PhoneLiveBridge.liveScreen() { status["screenLive"] = live }
+        result(status)
       case "start":
         start(args, result)
       case "stop":
@@ -195,6 +200,15 @@ final class PhoneLiveChannel {
   }
 
   private static func start(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    // a Screen stream from before iOS closed the app is still going: never start a second one over it
+    reattachScreen()
+    if screenOn, PhoneLiveBridge.liveScreen() != nil {
+      PhoneLog.write("go live: start refused, a screen stream is still running")
+      return result(
+        FlutterError(
+          code: "live", message: "Your screen is still streaming. End that stream first.",
+          details: PhoneLiveBridge.liveScreen()))
+    }
     _ = stop()
     guard let plan = PhoneLivePlan(args) else {
       return result(FlutterError(code: "bad", message: "Pick a place with a stream key first.", details: nil))
@@ -255,6 +269,21 @@ final class PhoneLiveChannel {
       "averageKbps": kbpsCount > 0 ? kbpsSum / kbpsCount : 0, "hottest": hottest,
       "places": lastStats["places"] ?? [],
     ]
+  }
+
+  /// iOS closed the app in the background while the extension kept streaming the screen (iPad test 2026-12-15):
+  /// the fresh app takes the stream back, so stop, mute, pause and lock reach the extension and its events reach Dart.
+  private static func reattachScreen() {
+    guard !screenOn, camera == nil, let stats = PhoneLiveBridge.liveScreen() else { return }
+    screenOn = true
+    screenStarted = nil
+    sheetSeen = true
+    lastSeq = PhoneLiveBridge.events().compactMap { $0["seq"] as? Int }.max() ?? 0  // only new events from here
+    lastStats = stats
+    kbpsSum = 0
+    kbpsCount = 0
+    hottest = (stats["heat"] as? Double) ?? 0
+    PhoneLog.write("go live: the screen stream was still running after the app reopened (\((stats["seconds"] as? Int) ?? 0) s in); taken back")
   }
 
   /// The camera stream ended by itself (every place turned it away).
@@ -435,8 +464,9 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     session.beginConfiguration()
     defer { session.commitConfiguration() }
     session.sessionPreset = max(plan.width, plan.height) > 1280 ? .hd1920x1080 : .hd1280x720
+    CameraMultitask.allow(session)
     guard let input = cameraInput(front: front), session.canAddInput(input) else {
-      return "This iPhone's camera couldn't open."
+      return "This \(CameraMultitask.deviceName)'s camera couldn't open."
     }
     session.addInput(input)
     videoInput = input
@@ -445,7 +475,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     video.alwaysDiscardsLateVideoFrames = true
     video.setSampleBufferDelegate(self, queue: queue)
-    guard session.canAddOutput(video) else { return "This iPhone's camera couldn't open." }
+    guard session.canAddOutput(video) else { return "This \(CameraMultitask.deviceName)'s camera couldn't open." }
     session.addOutput(video)
     videoConnection = video.connection(with: .video)
     turn()

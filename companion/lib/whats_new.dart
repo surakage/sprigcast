@@ -1,8 +1,26 @@
 // The build number (set by CI from its run number, so every APK is told apart: before, every build said 0.1.0) and
 // "What's New": short notes in the streamer's words, newest first, shown once after an update and from the menu.
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const appVersion = '0.1.0';
+/// The version the streamer sees ("0.1.3"): the build's own name (--dart-define=BUILD_NAME) or pubspec's, then on
+/// an iPhone the installed copy's real version, read once at start (Hawthorn 2026-12-15: the menu and logs said
+/// 0.1.0 on 0.1.1-0.1.3, because App Store builds get their version when they're archived).
+String appVersion = const String.fromEnvironment('BUILD_NAME', defaultValue: '0.1.0');
+
+/// Reads the installed copy's version where the phone can say it (iPhone: the storefront channel's "install").
+Future<void> readAppVersion() async {
+  if (defaultTargetPlatform != TargetPlatform.iOS) return;
+  try {
+    final install = await const MethodChannel('sprigcast/storefront')
+        .invokeMapMethod<String, dynamic>('install')
+        .timeout(const Duration(seconds: 2));
+    final v = '${install?['version'] ?? ''}'.trim();
+    if (RegExp(r'^\d+(\.\d+)*$').hasMatch(v)) appVersion = v;
+  } catch (_) {}
+}
+
 const buildNumber = int.fromEnvironment('BUILD_NUMBER');
 const buildSha = String.fromEnvironment('BUILD_SHA');
 

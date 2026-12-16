@@ -46,7 +46,7 @@ def share_words(state: dict[str, Any]) -> str:
 
 
 def status_colour(state: str) -> str:
-    return {"connected": "#4fd08a", "connecting": "#f0b44a", "asking": "#f0b44a", "failed": "#e5484d",
+    return {"connected": "#4fd08a", "connecting": "#f0b44a", "asking": "#f0b44a", "no_leaf": "#f0b44a", "failed": "#e5484d",
             "ended": "#e5484d", "off": "#e5484d"}.get(state, theme.LABEL)
 
 
@@ -379,6 +379,8 @@ class GuestLinkCard(CardDialog):
         words = str(state.get("words", ""))
         if self.session is not None and now != self.last_state:
             self._log_state(now, state)
+        if self.session is not None:
+            self._log_details(state)
         self.last_state = now
         if self.session is not None and now in ("ended", "off"):  # it ended on the service: say why, tidy up
             self._turned_off(now, "nobody joined in time" if now == "off" else "it ran out or ended elsewhere")
@@ -428,16 +430,47 @@ class GuestLinkCard(CardDialog):
         """Each step of the call once, as it happens (no names, keys or addresses: logs go into Export report)."""
         room = _short(self.session)
         if now == "connected":
-            log.info("guest link %s: connected (camera %s, mic %s, screen %s)", room, *(
-                "on" if state.get(k) else "off" for k in ("camera", "mic", "screen")))
+            log.info("guest link %s: connected (camera %s, mic %s, screen %s; %s)", room, *(
+                "on" if state.get(k) else "off" for k in ("camera", "mic", "screen")),
+                state.get("device") or "device not said")
         elif now == "asking":
-            log.info("guest link %s: a guest asks to join", room)
+            log.info("guest link %s: a guest asks to join (%s)", room, state.get("device") or "device not said")
+        elif now == "no_leaf":
+            log.warning("guest link %s: the guest is in, but the guest leaf's page isn't on the link (the leaf was "
+                        "removed, or its page hasn't loaded yet)", room)
         elif now == "unknown":
             log.info("guest link %s: can't read its state (status %s)", room, state.get("status", "?"))
         elif now == "failed":
             log.warning("guest link %s: the call couldn't connect (network blocks direct calls)", room)
         else:
             log.info("guest link %s: %s", room, now)
+
+
+    def _log_details(self, state: dict) -> None:
+        """What else changed, once each (user 2026-12-15 "update logs to track these much better to find issues
+        faster"): the guest leaf's page reaching or leaving the link, and how a call went (the way it connected:
+        candidate kinds and protocol, never addresses; or what each side could offer when it failed)."""
+        room = _short(self.session)
+        seen = getattr(self, "_seen", None)
+        if seen is None or seen.get("room") != room:
+            seen = self._seen = {"room": room, "host": None, "detail": "", "started": self.clock()}
+        host = state.get("host")
+        if host is not None and host != seen["host"]:
+            after = int(self.clock() - seen["started"])
+            if host:
+                log.info("guest link %s: the guest leaf's page is on the link (%d s after the link was made)", room,
+                         after)
+            elif seen["host"] is not None:
+                log.info("guest link %s: the guest leaf's page left the link", room)
+            else:
+                log.info("guest link %s: the guest leaf's page isn't on the link yet", room)
+            seen["host"] = host
+        detail = str(state.get("detail") or "")
+        if detail and detail != seen["detail"]:
+            # e.g. "connected: host/srflx udp, 40 ms; pc host 2 srflx 1; guest host 1 srflx 1"
+            # (host = same network, srflx = through a router, relay; "none" from a side = it found no way out)
+            log.info("guest link %s: call %s", room, detail)
+        seen["detail"] = detail
 
 
 def _html(text: str) -> str:

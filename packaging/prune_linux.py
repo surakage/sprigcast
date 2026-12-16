@@ -30,6 +30,7 @@ def windows_list(name: str):
 
 
 QT_MODULES: set[str] = windows_list("QT_MODULES")
+WEB_MODULES: set[str] = windows_list("WEB_MODULES")  # Qt WebEngine's: only while pages still run on it
 QML_KEEP: dict[str, bool] = windows_list("QML_KEEP")
 QT_PLUGINS: set[str] = windows_list("QT_PLUGINS")
 # What a Linux desktop needs on top: X11's OpenGL glue, Wayland's window parts, the desktop's own look and file
@@ -122,7 +123,15 @@ def elf_files(folder: Path) -> list[Path]:
     return found
 
 
-def prune_pyside(pyside: Path) -> None:
+def pages_on_cef(site: Path) -> bool:
+    return (site / "sprigcast" / "engine" / "pages" / "SprigCastPages").is_file()
+
+
+def prune_pyside(pyside: Path, web: bool = True) -> None:
+    """web: Qt WebEngine (and Qt Quick) stay, for a build whose web pages still run on it (no SprigCastPages)."""
+    modules = QT_MODULES | WEB_MODULES if web else QT_MODULES
+    qml_keep = QML_KEEP if web else {}
+    libexec_keep = LIBEXEC_KEEP if web else set()
     qt = pyside / "Qt"
     lib = qt / "lib"
 
@@ -132,7 +141,7 @@ def prune_pyside(pyside: Path) -> None:
         remove(pyside / name)
     libexec = qt / "libexec"
     for f in libexec.iterdir() if libexec.is_dir() else []:
-        if f.name not in LIBEXEC_KEEP:
+        if f.name not in libexec_keep:
             remove(f)
 
     plugins = qt / "plugins"
@@ -146,9 +155,9 @@ def prune_pyside(pyside: Path) -> None:
     # QML modules: only the page's.
     qml = qt / "qml"
     for folder in qml.iterdir() if qml.is_dir() else []:
-        if folder.is_dir() and folder.name not in QML_KEEP:
+        if folder.is_dir() and folder.name not in qml_keep:
             remove(folder)
-        elif folder.is_dir() and not QML_KEEP[folder.name]:
+        elif folder.is_dir() and not qml_keep[folder.name]:
             for inner in folder.iterdir():
                 if inner.is_dir():
                     remove(inner)
@@ -156,11 +165,11 @@ def prune_pyside(pyside: Path) -> None:
     # Every library in Qt/lib reachable from what's kept. A name in DT_NEEDED is the library's soname
     # (libQt6Core.so.6), which is the file the wheel ships under that name.
     have = {f.name: f for f in lib.iterdir()} if lib.is_dir() else {}
-    roots = [pyside / f"{m}.abi3.so" for m in QT_MODULES]
+    roots = [pyside / f"{m}.abi3.so" for m in modules]
     roots += list(pyside.glob("libpyside6*.so*"))
     roots += elf_files(qml) if qml.is_dir() else []
     roots += elf_files(plugins) if plugins.is_dir() else []
-    roots += [libexec / name for name in LIBEXEC_KEEP]
+    roots += [libexec / name for name in libexec_keep]
     keep: set[str] = set()
     todo = [r for r in roots if r.exists()]
     while todo:
@@ -177,13 +186,16 @@ def prune_pyside(pyside: Path) -> None:
     # import it, as QtWebEngineWidgets does QtPrintSupport).
     for f in pyside.glob("Qt*.abi3.so"):
         module = f.name.split(".")[0]
-        if module not in QT_MODULES and f"libQt6{module[2:]}.so.6" not in keep:
+        if module not in modules and f"libQt6{module[2:]}.so.6" not in keep:
             remove(f)
 
     # Chromium's developer tools (the inspector): SprigCast never opens them or turns on remote debugging.
     remove(qt / "resources" / "qtwebengine_devtools_resources.pak")
     for f in (qt / "resources").glob("*.debug.pak"):
         remove(f)
+    if not web:  # Qt WebEngine's Chromium resources and page texts: CEF brings its own
+        remove(qt / "resources")
+        remove(qt / "translations" / "qtwebengine_locales")
 
 
 # Parts of Python only developers use, as prune.py leaves out on Windows: the 2to3 converter, help()'s topic texts,
@@ -235,7 +247,9 @@ def main(argv: list[str]) -> int:
     before = size(home)
 
     if (site / "PySide6").is_dir():
-        prune_pyside(site / "PySide6")
+        if not pages_on_cef(site):
+            print("SprigCastPages (CEF) isn't in the build: web pages won't open", file=sys.stderr)
+        prune_pyside(site / "PySide6", web=False)  # web pages run on CEF: no Qt WebEngine
     prune_python(home)
     for package in site.iterdir():
         if package.is_dir() and not package.name.lower().startswith("sprigcast"):

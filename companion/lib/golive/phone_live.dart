@@ -388,10 +388,14 @@ class PlaceNow {
 
 /// The phone's own battery, heat and saver, for the Ready Check.
 class PhoneStatus {
-  const PhoneStatus({this.battery = -1, this.charging = false, this.heatC = 0, this.saver = false});
+  const PhoneStatus({this.battery = -1, this.charging = false, this.heatC = 0, this.saver = false, this.screenLive});
   final int battery;
   final bool charging, saver;
   final double heatC;
+
+  /// iPhone/iPad: a Screen stream still running in the broadcast extension after iOS closed and reopened the app
+  /// (its last stats: seconds, fps, kbps, places...); null when nothing is live (Hawthorn PR 1894).
+  final Map<String, dynamic>? screenLive;
 
   /// Battery heat the phone itself starts slowing down at is ~40 °C; past 43 °C it gets hot to hold.
   String get heatWord => heatC <= 0
@@ -583,10 +587,33 @@ class PhoneLive extends ChangeNotifier {
         charging: r?['charging'] == true,
         heatC: (r?['heat'] as num?)?.toDouble() ?? 0,
         saver: r?['saver'] == true,
+        screenLive: r?['screenLive'] is Map ? Map<String, dynamic>.from(r!['screenLive'] as Map) : null,
       );
     } catch (_) {
       return const PhoneStatus();
     }
+  }
+
+  /// The app reopened while the iPhone's Screen stream kept going (iOS closed the app in the background, iPad
+  /// 2026-12-15, 16 minutes in): pick the stream back up from its last numbers, so the live page shows it and
+  /// Hold to End stops it. The channel has already taken the stream back, so its events come here again.
+  void resumeScreen(Map<String, dynamic> stats) {
+    if (live) return;
+    live = true;
+    starting = false;
+    source = 'screen';
+    summary = null;
+    endedWhy = null;
+    for (final raw in (stats['places'] as List?) ?? const []) {
+      final m = Map<String, dynamic>.from(raw as Map);
+      final p = places.putIfAbsent('${m['name']}', () => PlaceNow('${m['name']}'));
+      p.state = '${m['state'] ?? 'live'}';
+      p.words = '${m['words'] ?? p.state}';
+      if (p.state == 'live') p.wasLive = true;
+    }
+    onEvent({...stats, 'type': 'stats'});
+    PhoneLog.add('go live: picked the screen stream back up after the app reopened ($seconds s in)');
+    notifyListeners();
   }
 
   /// Start the stream. Throws a plain-words message when it can't.
@@ -670,6 +697,13 @@ class PhoneLive extends ChangeNotifier {
         popupsHidden = await _device.invokeMethod<bool>('popups', {'hide': true}).catchError((_) => false) == true;
       }
     } on PlatformException catch (e) {
+      // iPhone: the screen still streams from before iOS closed the app (Hawthorn PR 1894 refuses a second start):
+      // pick that stream up, so the live page opens with its End instead of a dead Go Live
+      if (e.code == 'live' && e.details is Map) {
+        starting = false;
+        resumeScreen(Map<String, dynamic>.from(e.details as Map));
+        return;
+      }
       throw e.message ?? 'The stream didn\'t start.';
     } finally {
       starting = false;

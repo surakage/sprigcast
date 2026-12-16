@@ -2138,6 +2138,7 @@ class MainWindow(QMainWindow):
                     stand_by_menu.fill(menu, config, lambda sid=item.source: self._stand_by_changed(sid),
                                        lambda now: popups.ask_text(self, tr("Stand By Card"), tr("Your own line"),
                                                                    now, "Save"))
+                self._add_leaf_record(menu, config)
             # By how often it's used (user, 2026-11-20): the item's own settings first, then Transform and
             # Order, then looks, then the rarer moves, and Remove last.
             if menu.actions():
@@ -4543,7 +4544,7 @@ class MainWindow(QMainWindow):
 
     def _edit_custom_docks(self) -> None:
         if not custom_docks.web_engine_available():
-            msgbox.warning(self, tr("SprigCast"), tr("Web panels need Qt WebEngine, which isn't installed."))
+            msgbox.warning(self, tr("SprigCast"), tr("Web panels need SprigCast's page helper, which isn't installed."))
             return
         dialog = custom_docks.CustomDocksDialog(custom_docks.load(), self)
         if modal(dialog):
@@ -5121,7 +5122,10 @@ class MainWindow(QMainWindow):
         self._sync_push_key()
         if getattr(self, "_audio_on_air", None) != self.collection.active_scenes:
             self._audio_shown = None  # another bloom on air: Live's Sound card lists its sounds
-            self._refresh_audio_soon()
+        # Every edit: a leaf with sound added or taken out of a bloom brings or takes its strip (Dew, 0.6 test
+        # build 14: a new web page had no strip until Silent was switched; a removed one stayed, meter stuck).
+        # Debounced 100 ms, and _refresh_audio redoes nothing when what it shows is the same.
+        self._refresh_audio_soon()
         self._chat_sources_changed()
         control = getattr(self, "control", None)
         if control is not None:
@@ -6312,15 +6316,16 @@ class MainWindow(QMainWindow):
         ordered = sorted(sounds, key=lambda s: s.name.lower())  # A to Z, like the Sound list on the left
         kinds = {s.id: s.kind for s in ordered}
         tags = {s.id: self._plays_in_tag(s) for s in ordered}
-        shown = (items, kinds, tags, self.collection.audio.ducking, hasattr(self, "sound_strips"),
-                 tuple(GROUP_COLOURS.items()))
-        if shown == getattr(self, "_audio_shown", None):
-            return  # nothing changed (Save in Settings redid every strip, holding SprigCast up ~0.7 s while live)
-        self._audio_shown = shown
         # Live lists the sounds of the blooms on air: one placed only in other blooms, or picked to play in
         # other blooms only, waits for them (user 2026-11-20: Starting Soon's music showed on Ending Soon).
         # "Always show" keeps one listed anyway.
         away = self.collection.sounds_off_here() | self.collection.sounds_off_air()
+        here = self._sounds_here_now()
+        shown = (items, kinds, tags, self.collection.audio.ducking, hasattr(self, "sound_strips"),
+                 tuple(GROUP_COLOURS.items()), frozenset(away), here)
+        if shown == getattr(self, "_audio_shown", None):
+            return  # nothing changed (Save in Settings redid every strip, holding SprigCast up ~0.7 s while live)
+        self._audio_shown = shown
         self._audio_on_air = dict(self.collection.active_scenes)
         listed = [i for i in items if i.id not in away or i.pinned]
         self.live_side.show_sound(listed, len(items) - len(listed))
@@ -6334,6 +6339,16 @@ class MainWindow(QMainWindow):
         """Live's "Mic first" switch: ducking on or off (amounts stay as set in the Ducking window)."""
         self.collection.audio.ducking = on
         self._changed()
+
+    def _sounds_here_now(self):
+        """The sounds in the bloom the Sound card's "Plays in" names (None: no bloom picked), so a leaf taken out
+        of that bloom drops its strip there too."""
+        if not hasattr(self, "sound_strips"):
+            return None
+        bloom_id = getattr(self, "last_bloom_id", None)
+        if not any(s.id == bloom_id for s in self.collection.scenes):
+            return None
+        return frozenset(self.collection.sounds_in(bloom_id))
 
     @property
     def last_bloom_id(self) -> str | None:
@@ -6381,8 +6396,16 @@ class MainWindow(QMainWindow):
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
             low_delay=bool(st.get("monitor_low_delay", False)) if config.kind == "audio_input" else None,
             music=bool(st.get("music_mode", False)),
+            leaf_files=self._leaf_files(config),
             split=self._split_channel(config),
         )
+
+    def _leaf_files(self, config) -> tuple:
+        """(leaf id, name, goes in) for each leaf that records on its own: the sound's pills under Goes To."""
+        from sprigcast.app import leaf_record
+
+        return tuple((leaf.id, leaf.name, any(s.id == config.id for s in leaf_record.sounds_in(self.collection, leaf.id)))
+                     for leaf in leaf_record.recorded(self.collection))
 
     def _split_channel(self, config) -> str | None:
         """(user 2026-12-15 "would this not be doubling it up") a sound Audio Split holds is heard as its channel
@@ -8519,6 +8542,39 @@ class MainWindow(QMainWindow):
         # In the log (Dew 2026-12-08: a leaf's show / hide left no trace): which kind of leaf, never its name
         log.info("leaf %s %s by hand (%s, %d twin%s)", item.source, "shown" if visible else "hidden",
                  config.kind if config is not None else "?", len(twins), "" if len(twins) == 1 else "s")
+
+    def _add_leaf_record(self, menu, config) -> None:
+        """(user 2026-12-15) Leaf Record: this leaf records its own file next to the recording, for editing."""
+        from sprigcast.app import leaf_record
+
+        if not leaf_record.can_record(config):
+            return
+        on = leaf_record.is_on(config)
+        toggle = menu.addAction(tt("Leaf Record"))
+        toggle.setCheckable(True)
+        toggle.setChecked(on)
+        recording = getattr(self, "recording", None) is not None
+        if recording:
+            toggle.setEnabled(False)
+            toggle.setToolTip(tr("Stop the recording to change this."))
+        elif not on and not leaf_record.room_for_one_more(self.collection):
+            toggle.setEnabled(False)
+            toggle.setToolTip(tr("{count} leaves record on their own already, the most this PC's encoder takes.",
+                                 count=leaf_record.most(self.collection.recording.encoder)))
+        else:
+            toggle.setToolTip(tr("Records this leaf on its own, next to the recording, for editing. Send a sound to "
+                                 "it from that sound's Goes To. It records while it's in a bloom."))
+        toggle.toggled.connect(lambda now, sid=config.id: self._set_leaf_record(sid, now))
+
+    def _set_leaf_record(self, source_id: str, on: bool) -> None:
+        from sprigcast.app import leaf_record
+
+        config = self.collection.source(source_id)
+        leaf_record.set_on(config, on)
+        log.info("leaf %s records on its own: %s", source_id, "on" if on else "off")
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
+        self._refresh_audio_soon()  # its pill under every sound's Goes To
 
     def _stand_by_changed(self, source_id: str) -> None:
         """Stand By switched or its card changed: saved (the engine reads the leaf's settings), Inside row tag updated."""

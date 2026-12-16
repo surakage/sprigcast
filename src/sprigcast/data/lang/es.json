@@ -4746,6 +4746,8 @@
  "times within": "veces en",
  "Timed out for": "Expulsado por",
  "Whole words or phrases you don't want in your chat": "Palabras o frases enteras que no quieres en tu chat",
+ "Ready and Paused": "Lista y en pausa",
+ "Paused clips save memory and the graphics card. They come back when you go live or record.": "Los clips en pausa ahorran memoria y tarjeta gráfica. Vuelven cuando sales en vivo o grabas.",
  "Link {name}'s Stream and Me sliders": "Vincular los controles Stream y Yo de {name}",
  "Linked: Stream and Me move together, each keeping its own level. Press to move them on their own.": "Vinculados: Stream y Yo se mueven juntos, cada uno con su propio nivel. Pulsa para moverlos por separado.",
  "Press to link Stream and Me so they move together, each keeping its own level.": "Pulsa para vincular Stream y Yo y que se muevan juntos, cada uno con su propio nivel.",
@@ -4770,5 +4772,15 @@
  "Saves a second file next to the recording without the leaves you pick, e.g. game and camera with no alerts or music. It uses one more encoder.": "Guarda un segundo archivo junto a la grabación sin las hojas que elijas, p. ej. juego y cámara sin alertas ni música. Usa un codificador más.",
  "Saves one more WAV per mic next to the recording, after its filters, so an editor can fix one voice without the rest.": "Guarda un WAV más por cada micrófono junto a la grabación, después de sus filtros, para que un editor pueda arreglar una voz sin tocar el resto.",
  "Switched on means it's left out of the copy. The recording itself keeps everything.": "Activado significa que queda fuera de la copia. La grabación en sí lo conserva todo.",
- "{count} left out": "{count} fuera"
+ "{count} left out": "{count} fuera",
+ "Leaf Record": "Grabación por hoja",
+ "Stop the recording to change this.": "Detén la grabación para cambiar esto.",
+ "{count} leaves record on their own already, the most this PC's encoder takes.": "{count} hojas ya se graban por separado, lo máximo que admite el codificador de este PC.",
+ "Records this leaf on its own, next to the recording, for editing. Send a sound to it from that sound's Goes To. It records while it's in a bloom.": "Graba esta hoja por separado, junto a la grabación, para editar. Envíale un sonido desde Va a de ese sonido. Graba mientras esté en un bloom.",
+ "Lit: {sound} is heard in {leaf}'s own file. With nothing sent to it, a leaf's own sound goes in.": "Encendido: {sound} se oye en el archivo propio de {leaf}. Si no se le envía nada, va el sonido propio de la hoja.",
+ "Records a leaf to its own file next to the recording, so an editor gets your capture card and webcam apart. Turn it on with Leaf Record in a leaf's right-click menu, then send a sound to it from that sound's Goes To.": "Graba una hoja en su propio archivo junto a la grabación, para editar tu capturadora y tu webcam por separado. Actívalo con Grabación por hoja en el menú del clic derecho de una hoja y envíale un sonido desde Va a de ese sonido.",
+ "No leaf records on its own yet.": "Ninguna hoja se graba por separado todavía.",
+ "Sound: {names}": "Sonido: {names}",
+ "{count} of {most} at once.": "{count} de {most} a la vez.",
+ "no sound": "sin sonido"
 }

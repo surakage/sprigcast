@@ -1,0 +1,134 @@
+name: Web pages (CEF)
+
+# SprigCastPages (native/pages): web page leaves on CEF, the newest stable Chromium (user 2026-12-15). Builds it
+# against CEF's own ready-made "minimal" build, then checks it through SprigCast's RemoteHost: pictures, sound,
+# Silent and Sound toggles, scripts, and YouTube played for two minutes (Qt WebEngine's Chromium 140 stopped YouTube
+# at one minute on the PC). The Windows program is kept as an artifact for the PC trial.
+on:
+  workflow_dispatch:
+    inputs:
+      cef_version:
+        description: "CEF version to build with (empty = newest stable)"
+        required: false
+  push:
+    branches: [main]
+    paths: ["native/pages/**", ".github/workflows/pages.yml", "src/sprigcast/app/cef_pages.py",
+            "src/sprigcast/app/cef_view.py", "src/sprigcast/app/custom_docks.py", "src/sprigcast/app/page_video.py",
+            "src/sprigcast/app/browser_helper.py", "tests/test_cef_pages.py"]
+  pull_request:
+    paths: ["native/pages/**", ".github/workflows/pages.yml", "src/sprigcast/app/cef_pages.py",
+            "src/sprigcast/app/cef_view.py", "src/sprigcast/app/custom_docks.py", "src/sprigcast/app/page_video.py",
+            "src/sprigcast/app/browser_helper.py", "tests/test_cef_pages.py"]
+
+jobs:
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows64
+            program: build/pages/out/SprigCastPages.exe
+          - os: ubuntu-24.04
+            platform: linux64
+            program: build/pages/out/SprigCastPages
+          - os: macos-latest
+            platform: macosarm64
+            arch: arm64
+            program: build/pages/out/SprigCastPages.app/Contents/MacOS/SprigCastPages
+          - os: macos-15-intel
+            platform: macosx64
+            arch: x86_64
+            program: build/pages/out/SprigCastPages.app/Contents/MacOS/SprigCastPages
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: CEF build (the pinned one, native/pages/cef.json, or the one asked for)
+        id: cef
+        shell: bash
+        env:
+          WANTED: ${{ inputs.cef_version }}
+        run: |
+          if [ -n "$WANTED" ]; then
+            python3 - "$WANTED" <<'EOF'
+          import json, sys
+          path = "native/pages/cef.json"
+          pin = json.load(open(path)); pin["version"] = sys.argv[1]; json.dump(pin, open(path, "w"), indent=2)
+          EOF
+          fi
+          read -r url sha1 < <(python3 native/pages/cef_pin.py url "${{ matrix.platform }}")
+          version=$(python3 -c "import json; print(json.load(open('native/pages/cef.json'))['version'])")
+          echo "CEF $version"
+          { echo "url=$url"; echo "sha1=$sha1"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
+      - name: Linux parts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libx11-dev libnss3 libatk-bridge2.0-0 \
+            libgbm1 libxkbcommon0 libasound2t64 libcups2 libxcomposite1 libxdamage1 libxrandr2 libpango-1.0-0 \
+            libegl1 libgl1 libopengl0 libdbus-1-3 libfontconfig1 xvfb
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S native/pages -B build/pages -A x64 -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
+          cmake --build build/pages --config Release
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S native/pages -B build/pages -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
+          cmake --build build/pages
+      - name: Build (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S native/pages -B build/pages -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+            -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
+          cmake --build build/pages -j 4
+      - name: Size
+        shell: bash
+        run: |
+          du -sh build/pages/out
+          du -ak build/pages/out | sort -n | tail -12
+      - name: SprigCast side
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}  # test_page_sound_toggles runs on it
+        run: |
+          uv sync --frozen
+          # Chromium needs a screen on Linux, as in the checks below.
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser.py \
+            tests/test_browser_helper.py tests/test_page_sound_toggles.py tests/test_web_page.py -rs
+      - name: Pictures, sound and toggles
+        shell: bash
+        env:
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
+          SPRIGCAST_CHECK_OUT: pages-check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen python native/pages/check.py basic
+      - name: YouTube for two minutes
+        shell: bash
+        env:
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
+          SPRIGCAST_CHECK_OUT: pages-check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen python native/pages/check.py youtube https://www.youtube.com/watch?v=aqz-KE-bpKQ 120
+      - name: Pictures from the checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-check-${{ matrix.platform }}
+          path: pages-check
+          if-no-files-found: ignore
+      - name: The program (for the PC trial)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SprigCastPages-windows-cef-${{ steps.cef.outputs.version }}
+          path: build/pages/out
+          retention-days: 14

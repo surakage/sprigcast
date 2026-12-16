@@ -1526,6 +1526,8 @@
     "sound.type",
     "clips.length",
     "automod.bans",
+    "audio.split",
+    "leaf.record",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -1918,6 +1920,152 @@
           "about": "times SprigCast's helper programs restarted since it opened"
         }
       ]
+    },
+    {
+      "name": "audioSplit.addApp",
+      "group": "audioSplit",
+      "about": "Put an app in an Audio Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.",
+      "fields": [
+        {
+          "name": "channel",
+          "required": true,
+          "about": "Music, SFX, TTS or Voice",
+          "type": "string",
+          "values": [
+            "Music",
+            "SFX",
+            "TTS",
+            "Voice"
+          ]
+        },
+        {
+          "name": "app",
+          "required": true,
+          "about": "the app's name",
+          "type": "string",
+          "accepts": "the app's name, e.g. Spotify.exe"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "audioSplit.get",
+      "group": "audioSplit",
+      "about": "Audio Split (Tools \u2192 Audio Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "Audio Split is on"
+        },
+        {
+          "name": "channels",
+          "type": "array",
+          "about": "{name, on, mode, mixed, streamDb, headphoneDb, apps, devices [{device, soundId}], soundIds}: Music, SFX, TTS, Voice"
+        },
+        {
+          "name": "modes",
+          "type": "array",
+          "about": "stream, me, both"
+        }
+      ]
+    },
+    {
+      "name": "audioSplit.removeApp",
+      "group": "audioSplit",
+      "about": "Take an app out of every Audio Split channel: desktop sound has it again.",
+      "fields": [
+        {
+          "name": "app",
+          "required": true,
+          "about": "the app's name",
+          "type": "string",
+          "accepts": "the app's name, e.g. Spotify.exe"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "audioSplit.set",
+      "group": "audioSplit",
+      "about": "Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "audioSplit.setChannel",
+      "group": "audioSplit",
+      "about": "Change one Audio Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.",
+      "fields": [
+        {
+          "name": "channel",
+          "required": true,
+          "about": "Music, SFX, TTS or Voice",
+          "type": "string",
+          "values": [
+            "Music",
+            "SFX",
+            "TTS",
+            "Voice"
+          ]
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "about": "stream, me or both",
+          "type": "string",
+          "values": [
+            "stream",
+            "me",
+            "both"
+          ]
+        },
+        {
+          "name": "streamDb",
+          "required": false,
+          "about": "-60 to 26",
+          "type": "number",
+          "min": -60.0,
+          "max": 26.0
+        },
+        {
+          "name": "headphoneDb",
+          "required": false,
+          "about": "-60 to 0, on top of the stream volume",
+          "type": "number",
+          "min": -60.0,
+          "max": 0.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "audioSplit.toggle",
+      "group": "audioSplit",
+      "about": "Turn Audio Split off if it's on, on if it's off.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "automod.addDefaults",
@@ -5041,6 +5189,82 @@
           "about": "for each shape, {canvas: {width, height}, items: [{id, name, kind, sprig, visible, shown, locked, x, y, scale_x, scale_y, rotation, align, crop, bounds, source_size, size, corners, box}]}"
         }
       ]
+    },
+    {
+      "name": "leafRecord.list",
+      "group": "leafRecord",
+      "about": "The leaves that record a file of their own next to the recording (Leaf Record), with the sounds in each file, and how many can at once here (most: 3 with a graphics card's encoder, 1 on the CPU).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "leaves",
+          "type": "array",
+          "about": "{leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own"
+        },
+        {
+          "name": "most",
+          "type": "integer",
+          "about": "how many can at once here (3, or 1 on the CPU)"
+        },
+        {
+          "name": "recording",
+          "type": "boolean",
+          "about": "recording now (changes wait until it stops)"
+        }
+      ]
+    },
+    {
+      "name": "leafRecord.sendSound",
+      "group": "leafRecord",
+      "about": "Put a sound in a recorded leaf's file, or take it out (no on: toggle). With none sent, a leaf's file has its own sound (a capture card's).",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "leaf",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "leafRecord.set",
+      "group": "leafRecord",
+      "about": "Turn a leaf's own file on or off (no on: toggle). Cameras, capture cards, screens, windows, games and phones only; not while recording.",
+      "fields": [
+        {
+          "name": "leaf",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "livecount.get",

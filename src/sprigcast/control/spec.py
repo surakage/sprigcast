@@ -103,6 +103,12 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tracks": {"type": "array", "items": "integer"},
     "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
     "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
+    # Audio Split (audioSplit.*) and Leaf Record (leafRecord.*)
+    "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
+    "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
+    "streamDb": {"type": "number"},
+    "headphoneDb": {"type": "number"},
+    "leaf": {"type": "string", "accepts": "name or id"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -146,6 +152,7 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("app.broadcast", "data"): {"type": "object"},
     **{(name, "id"): {"type": "string", "accepts": "chat line id (chat.received)"} for name in ("chat.delete", "chat.pin")},
     ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
+    ("audioSplit.setChannel", "mode"): {"type": "string", "values": ["stream", "me", "both"]},
     ("transition.set", "kind"): {"type": "string", "values": list(TRANSITION_KINDS)},
     ("hang.start", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
     ("hang.toggle", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
@@ -445,6 +452,13 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("ducking", "boolean", "Ducking is on"),
                     ("soundTypes", "array", "your Sound types in order: {name, color}")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
+    "audioSplit.get": [("on", "boolean", "Audio Split is on"),
+                       ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
+                                              "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
+                       ("modes", "array", "stream, me, both")],
+    "leafRecord.list": [("leaves", "array", "{leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own"),
+                        ("most", "integer", "how many can at once here (3, or 1 on the CPU)"),
+                        ("recording", "boolean", "recording now (changes wait until it stops)")],
     "source.get": [("id", "string", "its id"), ("name", "string", "its name"), ("kind", "string", "its kind"),
                    ("settings", "object", "its settings, as source.set takes them"),
                    ("loaded", "boolean", "running now"),

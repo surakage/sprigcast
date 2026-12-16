@@ -34,8 +34,16 @@ const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, 
 VoidCallback? goForget;
 
 class GoHeader extends StatelessWidget {
-  const GoHeader(this.title, {super.key, this.model});
+  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked});
   final String title;
+
+  /// A Back chevron at the top left whenever there is a page to go back to (user 2026-12-16 iPad: "there is no
+  /// way to go back if i accidentally press go live"; iPadOS has no system Back). Off where the page has its own
+  /// way out (Stream Ended's Done).
+  final bool back;
+
+  /// While true, Back does nothing (the stream is starting).
+  final bool Function()? backBlocked;
 
   /// The linked PC: the violet menu needs it (a phone that isn't linked has no menu yet).
   final CompanionModel? model;
@@ -51,7 +59,29 @@ class GoHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Image.asset(Canopy.logo, width: tight ? 24 : 30, height: tight ? 24 : 30),
+          if (back && Navigator.of(context).canPop())
+            Semantics(
+              button: true,
+              label: 'Back',
+              excludeSemantics: true,
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: IconButton(
+                  key: const Key('goBack'),
+                  tooltip: 'Back',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.arrow_back_ios_new_rounded, color: Canopy.bright, size: 22),
+                  onPressed: () {
+                    if (backBlocked?.call() == true) return;
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).maybePop();
+                  },
+                ),
+              ),
+            )
+          else
+            Image.asset(Canopy.logo, width: tight ? 24 : 30, height: tight ? 24 : 30),
           SizedBox(width: tight ? 8 : 10),
           Expanded(
             child: FittedBox(
@@ -384,7 +414,7 @@ class ReadyCheckState extends State<ReadyCheck> {
       body: SafeArea(
         child: Column(
           children: [
-            GoHeader('Ready Check', model: widget.model),
+            GoHeader('Ready Check', model: widget.model, backBlocked: () => widget.live.starting),
             Expanded(
               child: ListView(
                 padding: readablePadding(
@@ -608,6 +638,29 @@ class GoLiveButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// iPhone/iPad, when the app opens: a Screen stream that kept running in the broadcast extension while iOS closed
+/// the app gets its live page back, with its numbers and a working Hold to End (Hawthorn 2026-12-15 iPad log).
+Future<bool> resumeScreenLive(NavigatorState? nav, {PhoneLive? live, GoSetup? setup, CompanionModel? model}) async {
+  final l = live ?? phoneLive;
+  if (nav == null || l.live || l.starting) return false;
+  final st = await l.status();
+  final stats = st.screenLive;
+  if (stats == null || !nav.mounted) return false;
+  final s = setup ?? goSetup;
+  l.resumeScreen(stats);
+  ownChat
+    ..clear()
+    ..twitchCount = PhoneDetails(s).twitchViewers
+    ..start(s.chatToRead);
+  SystemChrome.setPreferredOrientations(_anyWay);
+  nav.push(
+    MaterialPageRoute(
+      builder: (_) => LiveScreen(live: l, setup: s, model: model),
+    ),
+  );
+  return true;
 }
 
 /// The live screen (gollive / golweak / golhold / golland / golbothlive).
@@ -2002,7 +2055,7 @@ class StreamEnded extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            GoHeader('Stream Ended', model: model),
+            GoHeader('Stream Ended', model: model, back: false),
             Expanded(
               child: ListView(
                 padding: readablePadding(

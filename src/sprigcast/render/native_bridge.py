@@ -39,6 +39,14 @@ LINK_RESET_WINDOW_S = 60.0  # ...within this long of each other (a stall is retr
 STILL_AFTER_S = 1.0  # a source that sent nothing for this long is treated as a still picture (kept for rebuilds)
 STATS_EVERY_S = 1.0
 SLOW_END_S = 0.03  # an output's end taking this long is logged (a 352 ms step at Stop, stream review 2026-11-23)
+def _software_here() -> bool:
+    """Whether only a software renderer draws here (sprigcore.software_only), False when that can't be told."""
+    try:
+        return bool(sprigcore.software_only())
+    except Exception:  # noqa: BLE001 (a look at the system only)
+        return False
+
+
 HUNG_GIVE_UP_S = 3.0  # a frame stuck this long (after the engine's own 2 s) and Python draws everything again
 # One of the engine's first frames (gl_engine.cpp START_FRAMES) is waited on longer: on a software renderer the
 # driver readies its shaders then, and the engine itself says it's expected (build 10's Mac runners, Apple Software
@@ -278,6 +286,9 @@ class NativeCanvases:
         self._hung_since: float | None = None  # when a stuck frame was first seen (no frame finished since)
         self._hung_ticks = -1
         self._hung_at_start = False  # that stuck frame is one of the engine's first (START_FRAMES)
+        # Drawing on the CPU (llvmpipe: no graphics card): a frame over 2 s is slow, not stuck (Lichen's VM,
+        # build 14), and Python's compositor would be slower still there, so it gets the start-up wait too.
+        self._on_cpu = sys.platform != "win32" and _software_here()
         self._hung_said = False
         self._faults = planned_faults(os.environ.get("SPRIGCAST_ENGINE_FAULT"))  # crash gate test on a PC
         self._began: float | None = None
@@ -1158,7 +1169,7 @@ class NativeCanvases:
             if self._hung_since is None:
                 self._hung_since = now
                 self._hung_at_start = stats.get("ticks", 0) < START_FRAMES
-            give_up = HUNG_AT_START_GIVE_UP_S if self._hung_at_start else HUNG_GIVE_UP_S
+            give_up = HUNG_AT_START_GIVE_UP_S if self._hung_at_start or self._on_cpu else HUNG_GIVE_UP_S
             if now - self._hung_since >= give_up:
                 # A frame that never ends (a call into Windows that never came back: PC test 2026-11-18). The
                 # engine can't be stopped from here; Python draws everything again and the engine is left alone.
@@ -1168,6 +1179,11 @@ class NativeCanvases:
                     self._hung_said = True
                     log.info("native engine: one of the first frames is still being drawn (the graphics driver "
                              "readies its shaders at start); waiting up to %.0f s", HUNG_AT_START_GIVE_UP_S)
+            elif self._on_cpu:
+                if not self._hung_said:
+                    self._hung_said = True
+                    log.warning("native engine: a frame is slow (drawn on the CPU: no graphics card here); waiting "
+                                "up to %.0f s", HUNG_AT_START_GIVE_UP_S)
             else:
                 log.warning("native engine: a frame is stuck")
         else:

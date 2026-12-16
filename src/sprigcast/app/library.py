@@ -446,6 +446,8 @@ class Library(QFrame):
 
     def set_small(self, small: bool) -> None:
         """The small list (a half-screen window): less edge and padding, so the tabs and Add still fit whole."""
+        self.asked_small = small
+        small = small or not self._room_for_wide()
         if small == self.small:
             return
         self.small = small
@@ -459,6 +461,24 @@ class Library(QFrame):
             f"#libraryTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
             # (user 2026-12-04) the same silver pick as Live | Build
             + theme.pick_checked("#libraryTabs QPushButton"))
+
+    def _room_for_wide(self) -> bool:
+        """Blooms | Sprigs with their roomy padding and the Add tile fit the card's width: with the desktop's own
+        type (Ubuntu 24.04 GNOME, the narrow column at 1280, Lichen build 14) they didn't, and Qt squeezed the Add
+        tile to a sliver. Then the small list's padding is used, which fits."""
+        if self.width() <= 0:
+            return True
+        bold = QFont(self.font())
+        bold.setWeight(QFont.Weight.Bold)
+        words = QFontMetrics(bold)
+        tabs = sum(words.horizontalAdvance(b.text()) + 2 * 10 + 2 for b in self.tab_buttons.values())
+        need = 12 + (3 + tabs + 2 + 3 + 2) + 10 + self.add.width() + 12  # edges, the pill and its Add
+        return need <= self.width()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        if self.small is not None:
+            self.set_small(getattr(self, "asked_small", False))
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""

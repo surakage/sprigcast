@@ -23,6 +23,8 @@ struct PhoneLivePlan {
   let fps: Int
   let kbps: Int
   let mic: Bool
+  /// Long Stream (Briar PR 1883): step down earlier: at "warm" heat, and at 20% battery when not charging.
+  let longStream: Bool
   let places: [(name: String, server: String, key: String)]
   let raw: [String: Any]
 
@@ -38,6 +40,7 @@ struct PhoneLivePlan {
     fps = max(15, min(60, (args["fps"] as? Int) ?? 30))
     kbps = max(500, min(9000, (args["kbps"] as? Int) ?? 4500))
     mic = (args["mic"] as? Bool) ?? true
+    longStream = (args["longStream"] as? Bool) ?? false
     places = Array(list.prefix(3))
     raw = args
   }
@@ -124,6 +127,7 @@ final class PhoneLiveStream {
   private var kbpsSamples = 0
   private var hottest = 0.0
   private var battery = -1  // read on main, used on [work]
+  private var charging = false  // plugged in (charging or full), read with [battery]
   private var frames = 0
   /// Off: Twitch's player keeps the first size, so a mid-stream size change showed the wide picture squeezed into
   /// the tall box (user test 2026-12-10). The stream keeps the shape the phone had at the start; turns fit inside.
@@ -179,6 +183,7 @@ final class PhoneLiveStream {
     outs.forEach { $0.start() }
     watchNetwork()
     ShareLog.write("go live: heat \(Self.heatWord()), Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
+    if plan.longStream { ShareLog.write("go live: Long Stream on (steps down when warm, or at 20% battery off the charger)") }
     readBattery()
     let t = DispatchSource.makeTimerSource(queue: work)
     t.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
@@ -498,8 +503,9 @@ final class PhoneLiveStream {
     lastSent = sent
     let behindMs = kbps > 0 ? waiting * 8 / kbps : 0
     let heat = Self.heatC()
-    let hot = heat >= 41
-    let lighterWhy = hot ? "hot" : ProcessInfo.processInfo.isLowPowerModeEnabled ? "saver" : ""
+    let hot = plan.longStream ? ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.fair.rawValue : heat >= 41
+    let lowBattery = plan.longStream && battery >= 0 && battery <= 20 && !charging
+    let lighterWhy = hot ? "hot" : ProcessInfo.processInfo.isLowPowerModeEnabled ? "saver" : lowBattery ? "battery" : ""
     if lighterWhy != lastLighter {
       lastLighter = lighterWhy
       onEvent?(["type": "lighter", "on": lighterWhy != "", "why": lighterWhy])
@@ -521,7 +527,11 @@ final class PhoneLiveStream {
         kbps = plan.kbps * 6 / 10
         lastStep = now
         video.setLimits(longSide: CGFloat(max(plan.width, plan.height)), bitrate: kbps * 1000)
-        ShareLog.write("go live: \(lighterWhy == "hot" ? "phone is hot" : "Low Power Mode"): quality lowered to \(kbps) kbps")
+        let why =
+          lighterWhy == "hot"
+          ? "phone is \(plan.longStream ? "warm (Long Stream)" : "hot")"
+          : lighterWhy == "battery" ? "battery at \(battery)% (Long Stream)" : "Low Power Mode"
+        ShareLog.write("go live: \(why): quality lowered to \(kbps) kbps")
       }
     } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > climbWait, now - lastStep > climbWait {
       hotStepped = false
@@ -564,7 +574,7 @@ final class PhoneLiveStream {
           + String(format: "memory %.0f MB", DirectStream.footprintMB())
           + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
           + (paused ? ", paused" : "")
-          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time, \(m.taps) taps cut, \(m.rubs) rubs cut" }() : ""))
+          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time (mic hears the game at \(audio.bleedDb) dB, mic opens at \(audio.micOpenDb) dBFS), \(m.taps) taps cut, \(m.rubs) rubs cut, \(audio.takeRawLine())" }() : ""))
     }
   }
 
@@ -597,7 +607,11 @@ final class PhoneLiveStream {
       UIDevice.current.isBatteryMonitoringEnabled = true
       let level = UIDevice.current.batteryLevel
       let pct = level < 0 ? -1 : Int((level * 100).rounded())
-      self.work.async { self.battery = pct }
+      let plugged = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+      self.work.async {
+        self.battery = pct
+        self.charging = plugged
+      }
     }
   }
 
@@ -677,7 +691,24 @@ enum PhoneLiveBridge {
       try? data.write(to: file, options: .atomic)
     }
     lock.unlock()
+    // the latest stats also go in the running file: a fresh app (iOS closed it in the background) finds the live
+    // Screen stream there and goes back to its live page (iPad test 2026-12-15)
+    if event["type"] as? String == "stats", running, let file = url("phone-live-running"),
+      let data = try? JSONSerialization.data(withJSONObject: event)
+    {
+      try? data.write(to: file, options: .atomic)
+    }
     notify(eventNote)
+  }
+
+  /// A Screen stream the extension is sending right now (stats within the last 15 s), else nil.
+  static func liveScreen() -> [String: Any]? {
+    guard running, let file = url("phone-live-running"),
+      let when = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
+      Date().timeIntervalSince(when) < 15
+    else { return nil }
+    let stats = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    return stats ?? [:]
   }
 
   static func events() -> [[String: Any]] {

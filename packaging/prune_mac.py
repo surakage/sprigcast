@@ -36,6 +36,7 @@ def windows_list(name: str):
 
 
 QT_MODULES: set[str] = windows_list("QT_MODULES")
+WEB_MODULES: set[str] = windows_list("WEB_MODULES")  # Qt WebEngine's: only while pages still run on it
 QML_KEEP: dict[str, bool] = windows_list("QML_KEEP")
 QT_PLUGINS: set[str] = windows_list("QT_PLUGINS")
 
@@ -178,7 +179,14 @@ def mach_files(folder: Path) -> list[Path]:
     return found
 
 
-def prune_pyside(pyside: Path, arch: str) -> None:
+def pages_on_cef(site: Path) -> bool:
+    return (site / "sprigcast" / "engine" / "pages" / "SprigCastPages.app").is_dir()
+
+
+def prune_pyside(pyside: Path, arch: str, web: bool = True) -> None:
+    """web: Qt WebEngine (and Qt Quick) stay, for a build whose web pages still run on it (no SprigCastPages)."""
+    modules = QT_MODULES | WEB_MODULES if web else QT_MODULES
+    qml_keep = QML_KEEP if web else {}
     qt = pyside / "Qt"
     lib = qt / "lib"
 
@@ -200,9 +208,9 @@ def prune_pyside(pyside: Path, arch: str) -> None:
     # QML modules: only the page's.
     qml = qt / "qml"
     for folder in qml.iterdir() if qml.is_dir() else []:
-        if folder.is_dir() and folder.name not in QML_KEEP:
+        if folder.is_dir() and folder.name not in qml_keep:
             remove(folder)
-        elif folder.is_dir() and not QML_KEEP[folder.name]:
+        elif folder.is_dir() and not qml_keep[folder.name]:
             for inner in folder.iterdir():
                 if inner.is_dir():
                     remove(inner)
@@ -216,12 +224,12 @@ def prune_pyside(pyside: Path, arch: str) -> None:
                 have[f.name] = binary
         elif f.name.endswith(".dylib"):
             have[f.name] = f
-    roots = [pyside / f"{m}.abi3.so" for m in QT_MODULES]
+    roots = [pyside / f"{m}.abi3.so" for m in modules]
     roots += list(pyside.glob("libpyside6*.dylib"))
     roots += [f for f in (qml.rglob("*.dylib") if qml.is_dir() else [])]
     roots += [f for f in (plugins.rglob("*.dylib") if plugins.is_dir() else [])]
     webengine = lib / "QtWebEngineCore.framework"
-    roots += [f for f in mach_files(webengine) if "Helpers" in f.parts] if webengine.is_dir() else []
+    roots += [f for f in mach_files(webengine) if "Helpers" in f.parts] if webengine.is_dir() and web else []
     needed: set[str] = set()
     todo = [r for r in roots if r.exists()]
     while todo:
@@ -239,7 +247,7 @@ def prune_pyside(pyside: Path, arch: str) -> None:
     # import it, as QtWebEngineWidgets does QtPrintSupport).
     for f in pyside.glob("Qt*.abi3.so"):
         module = f.name.split(".")[0]
-        if module not in QT_MODULES and f"{module}.framework" not in needed:
+        if module not in modules and f"{module}.framework" not in needed:
             remove(f)
 
     # Chromium's developer tools (the inspector): SprigCast never opens them or turns on remote debugging.
@@ -303,7 +311,9 @@ def main(argv: list[str]) -> int:
     before = size(home)
 
     if (site / "PySide6").is_dir():
-        prune_pyside(site / "PySide6", arch)
+        if not pages_on_cef(site):
+            print("SprigCastPages (CEF) isn't in the build: web pages won't open", file=sys.stderr)
+        prune_pyside(site / "PySide6", arch, web=False)  # web pages run on CEF: no Qt WebEngine
     prune_python(home, arch)
     for f in (site / "shiboken6").glob("*.pyi"):
         remove(f)

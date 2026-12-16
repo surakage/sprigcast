@@ -221,3 +221,30 @@ def test_leaf_records_stop_first_when_the_recording_loses_frames():
     assert names == ["HD60 X", "Webcam"] and why == "the recording was losing frames"
     assert all(f.recorder.stopped for f in files) and engine.taps == {}
     assert session.shed(5) == ([], "")  # nothing left to let go
+
+
+def test_leaf_record_is_set_on_the_leaf_and_its_sounds():
+    """(user 2026-12-15) Leaf Record: switched on the leaf, sounds sent from their own Goes To; Recording lists it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import leaf_record
+    from sprigcast.app.source_record_box import SourceRecordBox
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    col.sources += [SourceConfig(id="card", kind="camera", name="Cam Link"),
+                    SourceConfig(id="card-sound", kind="audio_input", name="Cam Link sound",
+                                 settings={"capture_of": "card"}),
+                    SourceConfig(id="web", kind="camera", name="Webcam"),
+                    SourceConfig(id="mic", kind="audio_input", name="Mic")]
+    assert SourceRecordBox(col).rows == []
+    for leaf in ("card", "web"):
+        leaf_record.set_on(col.source(leaf), True)
+    assert not leaf_record.can_record(col.source("mic"))
+    col.source("mic").settings["leaf_records"] = ["web"]
+    assert [s.id for s in leaf_record.sounds_in(col, "card")] == ["card-sound"]  # nothing sent: its own sound
+    assert [s.id for s in leaf_record.sounds_in(col, "web")] == ["mic"]
+    assert SourceRecordBox(col).rows == [("Cam Link", "Cam Link sound"), ("Webcam", "Mic")]
+    col.sources.append(SourceConfig(id="desk", kind="display_capture", name="Screen", settings={"leaf_record": True}))
+    assert len(leaf_record.recorded(col)) == 3 and not leaf_record.room_for_one_more(col)  # 3 at most, 1 on the CPU
+
