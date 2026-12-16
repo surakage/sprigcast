@@ -8530,9 +8530,28 @@ class MainWindow(QMainWindow):
             text, ok = popups.ask_text(self, tr(title), tr(label), suggested, primary="Save")
             return text.strip() or None if ok else None
 
+        made: list[str] = []
+
+        def add_guest() -> tuple[bool, str]:
+            """The card's "A Guest on Your Guest Link?" tile: the guest's own PNGtuber, its card opens after this one."""
+            from sprigcast.app.guest import GuestError
+
+            try:
+                made.append(self.add_guest_pngtuber())
+            except GuestError as exc:
+                return False, str(exc)
+            return True, tr("Added beside yours. Its card opens when you close this one, to pick their pictures.")
+
+        def open_guest(*_) -> None:
+            config = next((c for c in self.collection.sources if made and c.id == made[-1]), None)
+            if config is not None:
+                QTimer.singleShot(0, self, lambda: self._edit_source_settings(config))
+
+        has_guest = self.guest_pngtuber() is not None
         dialog = PngtuberDialog(title, settings, self, listen_choices=pngtuber._listen_choices(self.collection),
                                 level=level, react=react if source_id else None, primary=primary,
-                                ask_name=ask_name)
+                                ask_name=ask_name, add_guest=None if has_guest else add_guest)
+        dialog.finished.connect(open_guest)
         holder.append(dialog)
         return dialog
 
