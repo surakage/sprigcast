@@ -826,6 +826,29 @@ def set_chat_mode(channel: str, mode: str, on: bool) -> None:
     log.info("twitch chat: %s %s", mode, "on" if on else "off")
 
 
+def chat_settings(channel: str) -> dict:
+    """Twitch's whole chat settings for `channel` (slow_mode_wait_time, follower_mode_duration...), plus "shield".
+    Worker."""
+    def call(token, where, cid):
+        found = dict((_send("GET", f"/chat/settings?{where}", None, token, cid).get("data") or [{}])[0])
+        try:
+            shield = (_send("GET", f"/moderation/shield_mode?{where}", None, token, cid).get("data") or [{}])[0]
+            found["shield"] = bool(shield.get("is_active"))
+        except TwitchAuthError:
+            found["shield"] = False
+        return found
+
+    return _as_moderator(channel, SETTINGS_SCOPE, call)
+
+
+def set_chat_settings(channel: str, body: dict) -> None:
+    """PATCH Twitch's chat settings with `body` (any of slow_mode, slow_mode_wait_time, follower_mode,
+    follower_mode_duration, subscriber_mode, emote_mode). Worker."""
+    _as_moderator(channel, SETTINGS_SCOPE, lambda token, where, cid: _send(
+        "PATCH", f"/chat/settings?{where}", body, token, cid))
+    log.info("twitch chat: settings changed (%s)", ", ".join(sorted(body)))
+
+
 def clear_chat(channel: str) -> None:
     """Remove every message in `channel`'s chat (Twitch's /clear). Worker."""
     _as_moderator(channel, MOD_SCOPES[1], lambda token, where, cid: _send(

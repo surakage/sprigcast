@@ -1714,6 +1714,7 @@ class MainWindow(QMainWindow):
         tick("To canvas edges", "editing/snap_edges", now["edges"])
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
+        tick("To thirds", "editing/snap_thirds", now["thirds"], "Lines a third of the way in: good spots for faces and text")
         snap.addSeparator()
         reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:
@@ -2112,6 +2113,9 @@ class MainWindow(QMainWindow):
         if not on_item:
             self._fill_add_source_menu()
             menu.addMenu(tt(self.add_source_menu)).setText(tr("Add"))
+            if self._other_layouts(self._scene()):  # (user 2026-12-16) a draft of this canvas from the other one
+                menu.addAction(tt("Start Layout From Other Canvas")).triggered.connect(
+                    lambda _=False: self._layout_from_other())
             if self._leaf_clipboard:
                 menu.addSeparator()
                 self._add_copy_paste(menu, False)
@@ -2124,6 +2128,15 @@ class MainWindow(QMainWindow):
                 self._fill_capture_sound_menu(menu.addMenu(tt("Sound")), item.source)
             if item is not None and self.collection.source(item.source).kind == "camera":
                 self._fill_swap_camera_menu(menu.addMenu(tt("Swap camera")), item.source)
+            if item is not None:  # (user 2026-12-16) any leaf for another of its kind, keeping its place
+                from sprigcast.app.leaf_groups import swap_choices
+
+                choices = swap_choices(self.collection, item.source)
+                if choices:
+                    swap = menu.addMenu(tt("Swap With"))
+                    for other in choices[:25]:
+                        swap.addAction(literal(other.name)).triggered.connect(
+                            lambda _=False, sid=other.id: self._swap_leaf(sid))
             if item is not None and self.collection.source(item.source).kind == "browser" and self.browser_host:
                 menu.addAction(tt("Refresh page")).triggered.connect(
                     lambda _=False, sid=item.source: self.browser_host.reload(sid))
@@ -2160,6 +2173,9 @@ class MainWindow(QMainWindow):
                     align.addSeparator()
                 align.addAction(tt(acts[key]))
             transform.addAction(tt(acts["copy_place"]))
+            from_other = transform.addAction(tt("Start From Other Canvas"))
+            from_other.setEnabled(self._counterpart(self._scene(), item) is not None)
+            from_other.triggered.connect(lambda _=False: self._start_from_other())
             acts["paste_place"].setEnabled(bool(getattr(self, "_place_clipboard", None)))
             transform.addAction(tt(acts["paste_place"]))
             transform.addSeparator()
@@ -4239,7 +4255,8 @@ class MainWindow(QMainWindow):
         # Keys for things that are buttons on screen, so they need no menu.
         # (Ctrl+1 and Ctrl+2 are on the Live and Build tabs' own actions.)
         for keys, slot in ((["Ctrl+K", "Ctrl+Shift+P"], lambda: self._open_palette()),
-                           (["Ctrl+,"], lambda: self._open_settings())):
+                           (["Ctrl+,"], lambda: self._open_settings()),
+                           (["Ctrl+B"], lambda: self._quick_switch())):
             action = QAction(self)
             action.setShortcuts([QKeySequence(k) for k in keys])
             action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -5649,6 +5666,25 @@ class MainWindow(QMainWindow):
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
             self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
+    def _quick_switch(self) -> None:
+        """(user 2026-12-16) Ctrl+B in Build: from a sprig back to the bloom you came from, and from that bloom to
+        the sprig you were last editing."""
+        if self.mode != "build":
+            return
+        scene = self._scene()
+        ids = {s.id: s for s in self.collection.scenes}
+        if scene is not None and scene.kind == "part":
+            bloom = ids.get(getattr(self, "last_bloom_id", None) or "")
+            if bloom is not None:
+                self._pick_bloom(bloom.id)
+            return
+        sprig = ids.get(getattr(self, "_last_sprig_id", None) or "")
+        if sprig is not None:
+            self.selected_scene_id = sprig.id
+            self._refresh_scenes()
+            self._refresh_sources()
+            self._show_part_editor()
+
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""
         self.selected_scene_id = scene_id
@@ -6995,8 +7031,14 @@ class MainWindow(QMainWindow):
     def _add_scene(self) -> None:
         canvas_id = self.build_canvas  # the Build tab you're on
         title = f"New {canvas_id} {SHOW}"
+        enabled = [c.id for c in self.collection.canvases if c.enabled]
+        if len(enabled) > 1 and canvas_id in enabled:
+            title = f"New {SHOW}"
         name, ok = popups.ask_text(self, tt(title), tt("Name"), primary="Add")
         if not ok or not name.strip():
+            return
+        if len(enabled) > 1 and canvas_id in enabled:
+            self._add_bloom_everywhere(name, canvas_id, enabled)
             return
         linked = None
         shows = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != canvas_id]
@@ -7018,6 +7060,32 @@ class MainWindow(QMainWindow):
         self.collection.scenes.append(scene)
         self.collection.active_scenes.setdefault(canvas_id, scene.id)
         self.selected_scene_id = scene.id
+        self._changed()
+        self._refresh_all()
+
+    def _add_bloom_everywhere(self, name: str, canvas_id: str, canvases: list[str]) -> None:
+        """(user 2026-12-16 "get live faster") New Bloom makes it on every canvas that's on, already linked, so a
+        scene is made once, not once per canvas. What's in it is still set up on each canvas on its own. The
+        bloom on the main canvas comes first; the others are linked to it ("Starting Soon (Vertical)")."""
+        picked = self.selected_folder_id
+        here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        main: Scene | None = None
+        made: dict[str, Scene] = {}
+        for canvas in canvases:
+            folder = None
+            if here is not None:  # the folder of that name on each canvas, if it has one
+                folder = next((f.id for f in self.collection.folders_for(canvas) if f.name == here.name), None)
+            label = self._tall_name(main.name if main is not None else name, canvas)
+            bloom = Scene(id=self.collection.new_id("scene"), name=label, canvas=canvas,
+                          linked_to=main.id if main is not None else None, folder=folder)
+            self.collection.scenes.append(bloom)
+            # a name no other bloom has; its own twins may share it
+            bloom.name = self._free_name(label, "bloom", bloom)
+            main = main or bloom
+            self.collection.active_scenes.setdefault(canvas, bloom.id)
+            made[canvas] = bloom
+        self.selected_scene_id = made[canvas_id].id
+        self.last_bloom_id = made[canvas_id].id
         self._changed()
         self._refresh_all()
 
@@ -7124,6 +7192,51 @@ class MainWindow(QMainWindow):
             self._hug_placed(config, part, twin)
         self._changed()
 
+    def _add_part_to_blooms(self, part_id: str, bloom_ids: list[str]) -> None:
+        """(user 2026-12-16) One sprig into several blooms at once (ticked in a list, one Add); each goes in its twins
+        too, never twice in one bloom."""
+        by_id = {c.id: c for c in self.collection.sources}
+        part = self.collection.scene(part_id)
+        for bloom_id in bloom_ids:
+            bloom = next((s for s in self.collection.scenes if s.id == bloom_id and s.kind == "show"), None)
+            if bloom is None or self.collection.contains(part, bloom.id) or any(
+                    self.collection.part_of(by_id[i.source]) is self.collection.main_part(part)
+                    for i in bloom.items if i.source in by_id):
+                continue
+            self._add_part_source(part_id, bloom_id)
+            by_id = {c.id: c for c in self.collection.sources}
+
+    def sprig_shared_with(self, part: Scene | None) -> list[Scene]:
+        """For the edit-once line (user 2026-12-16): the other blooms that show this sprig (twins of the bloom being
+        built left out), so changing it changes them too. Empty: it's only here."""
+        if part is None or part.kind != "part":
+            return []
+        last_id = getattr(self, "last_bloom_id", None)
+        family = {s.id for s in self.collection.linked_with(last_id)} if last_id and any(
+            s.id == last_id for s in self.collection.scenes) else set()
+        seen, out = set(), []
+        for bloom in self.collection.part_uses(self.collection.main_part(part).id):
+            root = bloom.linked_to or bloom.id
+            if bloom.kind == "show" and bloom.id not in family and root not in seen:
+                seen.add(root)
+                out.append(bloom)
+        return out
+
+    def copy_sprig_just_here(self) -> None:
+        """The edit-once line's button: the sprig being edited becomes a copy only the bloom being built shows."""
+        scene = self._scene()
+        last_id = getattr(self, "last_bloom_id", None)
+        bloom = next((s for s in self.collection.scenes if s.id == last_id and s.kind == "show"), None)
+        if scene is None or scene.kind != "part" or bloom is None:
+            return
+        copy = self.collection.copy_sprig_for(scene, bloom)
+        self.selected_scene_id = self.collection.shape_for(copy, scene.canvas).id
+        self._changed()
+        self._refresh_all()
+        self._show_part_editor()
+        self.statusBar().showMessage(tr("{name} is now only in {bloom}.", name=repr(copy.name),
+                                        bloom=repr(bloom.name)), 5000)
+
     def _hug_placed(self, config: SourceConfig, part, scene) -> None:
         """A plugin card's sprig placed by hand starts cropped to its card, as one made by + Add (own_sprig): its
         box is the card, not the whole canvas (user 2026-12-08 "why is the outline longer than the actual
@@ -7193,6 +7306,27 @@ class MainWindow(QMainWindow):
                 lambda _=False, c=cam, sid=source_id: self._swap_camera(sid, c))
         if not others:
             menu.addAction(tt("No other camera")).setEnabled(False)
+
+    def _swap_leaf(self, other_id: str) -> None:
+        """Swap With: the picked placement shows another leaf instead, keeping its place, size, turn, crop and its
+        own effects. Both leaves stay in the garden."""
+        scene, item = self._scene(), self._item()
+        other = next((c for c in self.collection.sources if c.id == other_id), None)
+        if scene is None or item is None or other is None or item.locked:
+            return
+        before = next((c for c in self.collection.sources if c.id == item.source), None)
+        size = self.source_sizes.get(other_id)
+        old = self.source_sizes.get(item.source)
+        if size and old and size[0] and size[1] and old[0] and old[1] and not item.bounded:
+            # the same box on screen: its width kept, its own shape (crop is in the old picture's pixels: dropped)
+            shown_w = (old[0] - item.crop[0] - item.crop[2]) * item.scale
+            item.crop = (0, 0, 0, 0)
+            item.scale, item.scale_y = shown_w / size[0], None
+        item.source = other_id
+        log.info("leaf swapped in place (%s -> %s)", before.kind if before else "?", other.kind)
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
+        self.statusBar().showMessage(tr("Now showing {name} here.", name=repr(other.name)), 4000)
 
     def _use_real_camera(self) -> None:
         """Swap the virtual camera for the physical one behind it (same size and frame rate where it can)."""
@@ -7445,6 +7579,7 @@ class MainWindow(QMainWindow):
             self.part_preview.canvas_id = "part:"
             self.center.setCurrentIndex(0)
             return
+        self._last_sprig_id = scene.id  # Ctrl+B comes back to it (_quick_switch)
         canvas = self.collection.canvas(scene.canvas)
         if self.part_preview.canvas_id != f"part:{scene.id}":
             self.part_preview._image = None
@@ -8700,6 +8835,59 @@ class MainWindow(QMainWindow):
 
     PLACE_FIELDS = ("x", "y", "scale", "scale_y", "rotation", "crop", "align", "bounds", "bounds_size",
                     "bounds_align", "flip_x", "flip_y")
+
+    def _other_layouts(self, scene: Scene | None) -> list[Scene]:
+        """The layouts on the other canvases that go with this one: the sprig's other shapes and, for a bloom's
+        own sprig, the sprig each twin bloom uses (or the twin bloom itself, for a bloom)."""
+        if scene is None:
+            return []
+        if scene.kind == "show":
+            return self.collection.linked_with(scene.id)[1:]
+        main = self.collection.main_part(scene)
+        out = [s for s in self.collection.shapes(main) if s.canvas != scene.canvas]
+        last_id = getattr(self, "last_bloom_id", None)
+        last = next((s for s in self.collection.scenes if s.id == last_id), None)
+        if last is not None and last.kind == "show" and self.collection.leaf_sprig(last) is main:
+            for twin in self.collection.linked_with(last.id)[1:]:
+                sprig = self.collection.leaf_sprig(twin)
+                shape = self.collection.shape_for(sprig, twin.canvas) if sprig is not None else None
+                if shape is not None and shape.canvas == twin.canvas and all(shape.id != o.id for o in out):
+                    out.append(shape)
+        return out
+
+    def _counterpart(self, scene: Scene | None, item: SceneItem | None):
+        """The same leaf on another canvas: (its item, its layout), or None."""
+        if item is None:
+            return None
+        for other in self._other_layouts(scene):
+            found = next((i for i in other.items if i.source == item.source), None)
+            if found is not None:
+                return found, other
+        return None
+
+    def _start_from_other(self) -> None:
+        """(user 2026-12-16) The picked leaf takes its place from the other canvas, scaled to fit: a draft."""
+        scene, item = self._scene(), self._item()
+        found = self._counterpart(scene, item)
+        if found is None or item.locked:
+            return
+        other, layout = found
+        self.collection.place_from(item, scene, other, layout, self.source_sizes.get(item.source))
+        self._changed()
+        self._refresh_properties()
+
+    def _layout_from_other(self) -> None:
+        """Every leaf here that's also on the other canvas takes its place from there (one Undo puts it back)."""
+        scene = self._scene()
+        others = self._other_layouts(scene)
+        if scene is None or not others:
+            return
+        done = self.collection.layout_from(scene, others[0], self.source_sizes)
+        self.statusBar().showMessage(tr("{n} leaves placed as on the other canvas. Adjust them from here.", n=done)
+                                     if done else tr("Nothing here is on the other canvas yet."), 5000)
+        if done:
+            self._changed()
+            self._refresh_properties()
 
     def _copy_place(self) -> None:
         """Copy the selected leaf's place, size, turn and crop, to paste onto another leaf (OBS's Copy Transform)."""
