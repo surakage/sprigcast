@@ -267,3 +267,17 @@ def test_old_twitch_points_go_to_whoever_made_the_rewards(tmp_path, monkeypatch)
     monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
     monkeypatch.delattr(community, "legacy_owner", raising=False)
     assert chat_bot._legacy_twitch_owner() == "suraruisuh"
+
+
+def test_test_chat_never_reads_the_window_from_its_helper(monkeypatch):
+    """Dew, build 16: the first Test Chat held the window 1.7 s. Values read on the window are handed in."""
+    from sprigcast import chat_extras, community
+
+    def no_window():
+        raise AssertionError("Test Chat read the window from a helper thread")
+
+    monkeypatch.setattr(community, "window_api", no_window)
+    data, _ = chat_bot.add_presets(chat_bot.defaults(), ["join"])
+    chat_bot.save(data, taken={})
+    assert chat_bot.try_line("!join", user="Ivy", taken={}, on_air=[])["reply"].startswith("Ivy is in")
+    assert chat_bot._TRYING.taken is None and chat_extras._GIVEN.on_air is None
