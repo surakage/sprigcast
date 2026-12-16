@@ -1087,7 +1087,7 @@ typedef struct sc_mixer_source_settings {
     int delay_ms;    /* sync offset, 0 .. 2000 */
     uint32_t tracks; /* bit (1 << SC_TRACK_*) per track it goes to */
     int monitor;     /* also in the monitor mix */
-    int voice;       /* leads ducking, and is never ducked */
+    int voice;       /* 1: leads ducking, and is never ducked; 2: left alone (neither leads nor is ducked) */
     int bloom_out;   /* sound per bloom: none of its blooms is on air (fades out over 0.25 s) */
     float monitor_db; /* the monitor mix only: headphone volume in dB on top of gain (0 = the same; Audio Split) */
 } sc_mixer_source_settings;

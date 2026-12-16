@@ -44,6 +44,7 @@ from sprigcast.audio.mixer import (
     is_monitor_only,
     is_monitored,
     is_mono,
+    is_duck_kept,
     is_voice,
     monitor_db,
     source_gain,
@@ -810,7 +811,7 @@ class NativeMixer:
                 "balance": float(settings.get("balance", 0.0) or 0.0),
                 "delay_ms": int(settings.get("delay_ms", 0) or 0), "tracks": tuple(tracks),
                 "monitor": is_monitored(source) or is_monitor_only(source), "monitor_db": monitor_db(source),
-                "voice": is_voice(source),
+                "voice": is_voice(source), "duck_keep": is_duck_kept(source),
                 "bloom_out": getattr(source, "id", None) in self.bloom_out}
 
     def _filters(self, source, sound: _Sound, heard: dict) -> None:
