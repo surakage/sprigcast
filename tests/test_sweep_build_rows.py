@@ -161,3 +161,28 @@ def test_add_to_a_bloom_moves_the_sound_panels_plays_in(qapp, tmp_path, monkeypa
         assert other.name in w.sound_strips.where.text()
     finally:
         w.close()
+
+
+def test_plays_in_follows_the_canvas_tabs_with_a_sprig_open(qapp, tmp_path, monkeypatch):
+    """(Dew, 0.6 test build 15) a sprig open, Horizontal -> Vertical: the Sound panel's "Plays in" names the
+    vertical bloom Back goes to, not the horizontal one you came from."""
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepPlaysInCanvas")
+    try:
+        w.show()
+        ids = [c.id for c in col.canvases]
+        if len(ids) < 2:
+            pytest.skip("one canvas in the starter garden")
+        for scene in col.scenes:  # blooms with no shape on the other canvas linked to them
+            scene.linked_to = None
+        show = col.active_scene(ids[0])
+        w.selected_scene_id = show.id
+        w.last_bloom_id = show.id
+        w._add_part()
+        w.canvas_tabs.setCurrentIndex(1)
+        said = w.sound_strips.where.text()
+        w._close_part()
+        back = w._scene()
+        assert back is not None and back.canvas == ids[1]
+        assert back.name in said  # "Plays in" named the bloom Back lands on
+    finally:
+        w.close()
