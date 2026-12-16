@@ -90,8 +90,8 @@ def test_helpers_name_themselves_for_the_dock():
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app"
-    for helper in ("browser_helper.py", "plugin_helper.py"):
-        assert "linux_desktop.name_app()" in (src / helper).read_text(encoding="utf-8"), helper
+    # (Web pages run in SprigCastPages now, not a Python helper: browser_helper.py only talks to it.)
+    assert "linux_desktop.name_app()" in (src / "plugin_helper.py").read_text(encoding="utf-8")
 
 
 def test_wayland_desktops_run_sprigcasts_windows_through_xwayland(monkeypatch):
