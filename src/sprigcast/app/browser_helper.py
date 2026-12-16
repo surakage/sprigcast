@@ -28,6 +28,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+START_SLOW_MS = 50.0  # a helper start slower than this is logged with how long it took
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
 HELPER_DOWN = "Page helper keeps stopping"  # a page's status while its helper ends at start again and again
@@ -233,6 +234,7 @@ class RemoteHost:
                     self._sandbox_off = True
                 if self._sandbox_off:
                     command = [*command, "--no-sandbox"]
+            began = time.perf_counter()
             try:
                 self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True, env=env)
@@ -264,6 +266,10 @@ class RemoteHost:
 
             # The guest page's calls find the guest on the same Wi-Fi (its own address, not a made-up one)
             self._send({"op": "local_ips", "urls": [guest.SERVER]})
+            took = (time.perf_counter() - began) * 1000
+            if took >= START_SLOW_MS:  # Dew b16: garden-switch holds came while the helper was starting again
+                log.info("browser helper: starting it took %.0f ms on the %s thread", took,
+                         "window" if threading.current_thread() is threading.main_thread() else "a helper")
             return True
 
     def _send(self, message: dict) -> None:

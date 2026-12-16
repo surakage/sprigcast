@@ -636,9 +636,15 @@ class Page : public CefClient,
 
   void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override { Capturing(false); }  // (the UI thread)
 
-  void OnAudioStreamError(CefRefPtr<CefBrowser>, const CefString& message) override {
+  void OnAudioStreamError(CefRefPtr<CefBrowser> browser, const CefString& message) override {
     if (closing_ || g_quitting) return;  // the page (or the program) is ending: its sound ends with it
-    Log(30, "browser source " + id_ + ": its sound stopped: " + message.ToString());
+    // A page made again (a settings change: CSS, sound's road) ends its old browser's sound stream; Chromium says
+    // so only after the new browser is up ("Socket closed unexpectedly"). That's the old page, not a fault.
+    if (!browser_ || !browser || !browser->IsSame(browser_)) return;
+    // Chromium starts the stream again when the page plays on (build 16: the sound came back each time), so this
+    // is a note, not a warning.
+    Log(20, "browser source " + id_ + ": its sound stream ended (" + message.ToString() +
+                "); it starts again when the page plays sound");
   }
 
   // CefDisplayHandler
