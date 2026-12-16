@@ -1438,7 +1438,13 @@ def timed(now: float | None = None) -> str:
     chat_extras.timer_sent(item["id"])
     said = ""
     as_bot = item.get("send_as", "bot") == "bot"
-    for platform in item["places"]:  # each place its own fill-ins ({commands}, {channel}) and its own limit
+    # Only places you're live on now (Dew 2026-12-16, build 16: Kick refused a timed message while the stream went to
+    # Twitch and YouTube only)
+    live = chat_extras.live_places()
+    places = [p for p in item["places"] if live is None or p in live]
+    for platform in sorted(set(item["places"]) - set(places)):
+        log.info("chat bot: timed message not sent on %s (not live there)", platform)
+    for platform in places:  # each place its own fill-ins ({commands}, {channel}) and its own limit
         words = words_for(item, platform, "text")
         said = fill_words(words, platform, data=data)
         if chat_sap.uses(words):  # a Sap reads the web: filled and sent from a helper thread

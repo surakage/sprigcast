@@ -202,3 +202,22 @@ def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
     assert sent[-1] == "me hugs Moss"
     assert chat_bot.phone_run("nope")["sent"] is False
     assert chat_bot.set_timers_paused(True) is True and chat_bot.phone_list()["timersPaused"] is True
+
+
+def test_timed_messages_go_only_where_you_are_live(sent, on_air, live, monkeypatch, caplog):
+    """(Dew 2026-12-16, build 16) Kick refused a timed message while the stream went to Twitch and YouTube."""
+    places = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True: places.append(tuple(p)))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch", "youtube"})
+    data = setup(timed=[{"id": "t1", "text": "hi", "places": ["twitch", "youtube", "kick"]}])
+    data["timed"].update(min_lines=0, every_min=1)
+    chat_bot.save(data, taken={})
+    chat_bot.timed(now=0.0)
+    with caplog.at_level("INFO"):
+        chat_bot.timed(now=61.0)
+    assert places == [("twitch",), ("youtube",)]
+    assert "not sent on kick (not live there)" in caplog.text
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)  # can't tell: as before
+    places.clear()
+    chat_bot.timed(now=200.0)
+    assert places == [("twitch",), ("youtube",), ("kick",)]
