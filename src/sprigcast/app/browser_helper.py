@@ -332,6 +332,14 @@ class RemoteHost:
             self._frames.clear()
             again = bool(self._wanted) and not self._shut
         if again:
+            from sprigcast.core import windows_session
+
+            if windows_session.noticed() or windows_session.ending(proc.returncode):
+                # Windows is signing out or shutting down: it ended the helper, and a new one couldn't start
+                # (report SC-YKNQEC). No restart: SprigCast closes with Windows instead.
+                windows_session.notice(f"page helper ended, code {proc.returncode:#x}" if proc.returncode is not None
+                                       and proc.returncode >= 0 else f"page helper ended, code {proc.returncode}")
+                return
             if getattr(self, "_by_watchdog", False):
                 self._by_watchdog = False
                 log.info("browser helper restarted by the watchdog: opening its pages again")
