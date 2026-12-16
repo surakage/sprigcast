@@ -816,21 +816,97 @@ def _ledger_path():
     return community.data_file(POINTS_FILE)
 
 
+# Points belong to the account you're signed in with on each place (user 2026-12-16 "points should be set to the
+# account as well"): Twitch viewers' points under your Twitch account, Kick's under Kick's, YouTube's under YouTube's.
+# Signed out of a place = its points wait (never deleted); another account has its own; signing back in brings them
+# back. The file: {"month", "accounts": {"twitch:suraruisuh": {viewer key: row}}}; _LEDGER["viewers"] is the
+# accounts signed in now, put together (viewer keys start with their place, so they split back by it).
+OWNERS_EVERY_S = 5.0  # who's signed in is read again at most this often (QSettings, cheap)
+_STORE: dict[str, dict[str, dict]] = {}
+_OWNERS: dict[str, Any] = {"at": -1e9, "now": None}
+
+
+def _row(v: dict) -> dict:
+    return {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
+            "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
+
+
+def _signed_in(platform: str) -> str:
+    try:
+        from sprigcast.output import stream_details
+
+        return str(stream_details.account(platform) or "").strip().lower()
+    except Exception:  # noqa: BLE001 (no Qt settings yet: nobody)
+        return ""
+
+
+def owners(now: float | None = None) -> dict[str, str]:
+    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S)."""
+    now = time.monotonic() if now is None else now
+    if _OWNERS["now"] is None or now - _OWNERS["at"] >= OWNERS_EVERY_S:
+        _OWNERS["at"] = now
+        _OWNERS["now"] = {p: f"{p}:{a}" for p in PLACES if (a := _signed_in(p))}
+    return dict(_OWNERS["now"])
+
+
+def _split_back() -> None:
+    """The rows on show go back to their accounts (a place signed in only)."""
+    shown = _LEDGER.get("owners") or {}
+    for platform, owner in shown.items():
+        _STORE[owner] = {k: v for k, v in _LEDGER["viewers"].items() if k.split(":", 1)[0] == platform}
+
+
+def _show(found: dict[str, str]) -> None:
+    """The accounts signed in now on show. A place's points from before accounts (kept as "place:") go to the
+    first account that signs in there."""
+    merged: dict[str, dict] = {}
+    for platform, owner in found.items():
+        waiting = _STORE.pop(f"{platform}:", None)
+        if waiting:
+            _STORE.setdefault(owner, {}).update({k: v for k, v in waiting.items() if k not in _STORE[owner]})
+            log.info("chat bot: %s points from before accounts moved to the account signed in", platform)
+        merged.update(_STORE.get(owner) or {})
+    _LEDGER["viewers"] = merged
+    _LEDGER["owners"] = dict(found)
+
+
 def _ledger() -> dict[str, Any]:
     from sprigcast import community
 
     with _LEDGER_LOCK:
         if not _LEDGER:
             raw = community.load_json(_ledger_path())
-            viewers = raw.get("viewers") if isinstance(raw.get("viewers"), dict) else {}
-            _LEDGER.update(month=str(raw.get("month") or ""), viewers={
-                str(k): {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
-                         "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
-                for k, v in viewers.items() if isinstance(v, dict)})
+            accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
+            _STORE.clear()
+            for owner, viewers in accounts.items():
+                if isinstance(viewers, dict):
+                    _STORE[str(owner)] = {str(k): _row(v) for k, v in viewers.items() if isinstance(v, dict)}
+            old = raw.get("viewers") if isinstance(raw.get("viewers"), dict) else {}
+            if old:  # from before accounts: each place's go to the account signed in there now (a copy kept)
+                path = _ledger_path()
+                if path is not None:
+                    community.save_json(path.with_name("chat-bot-points.before-accounts.json"), raw)
+                found = owners()
+                for k, v in old.items():
+                    if isinstance(v, dict):
+                        platform = str(k).split(":", 1)[0]
+                        _STORE.setdefault(found.get(platform, f"{platform}:"), {})[str(k)] = _row(v)
+            _LEDGER.update(month=str(raw.get("month") or ""), viewers={}, owners={})
+            _show(owners())
+            if old:
+                save_points()
+        else:
+            found = owners()
+            if found != _LEDGER.get("owners"):  # signed in, out or as someone else: save, then theirs on show
+                _split_back()
+                _show(found)
+                save_points()
         month = community.month_of(time.time())
-        if _LEDGER["month"] != month:  # a new month: its leaderboard starts from nothing
-            for row in _LEDGER["viewers"].values():
-                row["month"] = 0
+        if _LEDGER["month"] != month:  # a new month: its leaderboard starts from nothing, for every account
+            _split_back()
+            for viewers in _STORE.values():
+                for row in viewers.values():
+                    row["month"] = 0
             _LEDGER["month"] = month
         return _LEDGER
 
@@ -840,7 +916,15 @@ def save_points() -> None:
 
     with _LEDGER_LOCK:
         if _LEDGER:
-            community.save_json(_ledger_path(), _LEDGER)
+            _split_back()
+            path = _ledger_path()
+            if path is not None:
+                community.save_json(path, {"month": _LEDGER["month"], "accounts": _STORE})
+
+
+def _owned(key: str) -> bool:
+    """A viewer's place has an account signed in (else their points wait)."""
+    return key.split(":", 1)[0] in (_ledger().get("owners") or {})
 
 
 def viewer_key(message) -> str:
@@ -855,6 +939,8 @@ def points_of(key: str) -> int:
 def add_points(key: str, amount: int, name: str = "") -> int:
     """Give (or, below 0, take) points; earned and this month's count only go up. The new balance."""
     with _LEDGER_LOCK:
+        if not _owned(key):
+            return 0  # signed out there: points wait for the account
         row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
                                                     "month": 0})
         if name:

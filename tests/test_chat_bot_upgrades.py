@@ -221,3 +221,33 @@ def test_timed_messages_go_only_where_you_are_live(sent, on_air, live, monkeypat
     places.clear()
     chat_bot.timed(now=200.0)
     assert places == [("twitch",), ("youtube",), ("kick",)]
+
+
+def test_points_follow_the_account_signed_in_on_each_place(tmp_path, monkeypatch):
+    """(user 2026-12-16) Points belong to the account: signed out = they wait, another account has its own,
+    signing back in brings them back. Points from before accounts go to whoever is signed in now (a copy kept)."""
+    import json
+
+    path = tmp_path / "chat-bot-points.json"
+    path.write_text(json.dumps({"month": "", "viewers": {
+        "twitch:v1": {"name": "Fern", "points": 50, "earned": 50, "month": 50},
+        "kick:k1": {"name": "Moss", "points": 7, "earned": 7, "month": 7}}}), encoding="utf-8")
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: path)
+    who = {"twitch": "suraruisuh", "kick": "", "youtube": ""}
+    monkeypatch.setattr(chat_bot, "_signed_in", lambda platform: who[platform])
+    assert chat_bot.points_of("twitch:v1") == 50
+    assert chat_bot.points_of("kick:k1") == 0  # nobody signed in on Kick: Moss's points wait
+    assert (tmp_path / "chat-bot-points.before-accounts.json").exists()
+    assert chat_bot.add_points("kick:k1", 5) == 0  # and none are earned there meanwhile
+    who["twitch"] = "otheraccount"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 0
+    chat_bot.add_points("twitch:v1", 3, "Fern")
+    who["twitch"], who["kick"] = "suraruisuh", "surakick"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 50 and chat_bot.points_of("kick:k1") == 7
+    chat_bot.save_points()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["accounts"]["twitch:otheraccount"]["twitch:v1"]["points"] == 3
+    assert saved["accounts"]["twitch:suraruisuh"]["twitch:v1"]["points"] == 50
+    assert saved["accounts"]["kick:surakick"]["kick:k1"]["points"] == 7 and "viewers" not in saved
