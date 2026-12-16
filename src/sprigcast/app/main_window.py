@@ -972,6 +972,21 @@ class MainWindow(QMainWindow):
         self._clips_follow = QTimer(self)
         self._clips_follow.timeout.connect(self._follow_stream_with_clips)
         self._clips_follow.start(1000)
+        self.set_discord_widget(None)  # Discord mode for PNGtubers: the saved voice widget (nothing runs until used)
+
+    def set_discord_widget(self, url: str | None) -> bool:
+        """(user 2026-12-16 guest PNGtubers, step 2) The StreamKit Voice Widget address PNGtubers read who talks on
+        Discord from (streamkit.discord.com/overlay, Voice Widget, your server and voice channel); "" turns it off.
+        None: the saved one. False when it isn't a voice widget address (nothing changes)."""
+        from sprigcast.core import discord_voice
+
+        saved = QSettings().value("discord/voice_widget", "", type=str) if url is None else url
+        if not discord_voice.set_widget(saved):
+            return False
+        if url is not None:
+            QSettings().setValue("discord/voice_widget", str(url).strip())
+            log.info("discord voice widget %s", "set" if str(url).strip() else "off")
+        return True
 
     # Building the UI ------------------------------------------------------
 

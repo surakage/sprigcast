@@ -86,5 +86,19 @@ def test_add_a_pngtuber_for_the_guest(pngtuber, tmp_path, monkeypatch):
         w._guest_session = None
         with pytest.raises(GuestError):
             w.add_guest_pngtuber()
+        from sprigcast.core import discord_voice
+
+        url = "https://streamkit.discord.com/overlay/voice/123456789012345678/987654321098765432"
+        assert not w.set_discord_widget("https://example.com") and discord_voice.widget() is None
+        assert w.set_discord_widget(url) and QSettings().value("discord/voice_widget") == url
+        assert w.set_discord_widget("") and discord_voice.widget() is None
     finally:
         w.close()
+
+
+def test_nobody_on_the_link_never_opens_your_mic(pngtuber):
+    col = _col()
+    col.sources = [c for c in col.sources if c.id != "g1"]
+    tuber = pngtuber.PngtuberSource("t", {**pngtuber.PngtuberSource.defaults, "listen_to": "guest"})
+    assert tuber.sound_to_follow(col) is None
+    assert tuber._level() == 0.0 and tuber._mic is None
