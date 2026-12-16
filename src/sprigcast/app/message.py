@@ -70,13 +70,13 @@ class MessageCard(CardDialog):
         self.heading.setVisible(not plain_title)
         self.mark.setVisible(not plain_title)
         self.label = QLabel(tr(text))
-        self.label.setVisible(bool(text))
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 15px;"
                                  " font-weight: 600;")  # (V1) never faded, the pop-ups' body size
         self.body.addWidget(self.label)
+        self.label.setVisible(bool(text))  # (Dew, build 16) once placed: before, it flashed as its own window
         self._row = QHBoxLayout()
         self._row.setSpacing(8)
         self._row.addStretch(1)

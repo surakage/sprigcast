@@ -1644,8 +1644,9 @@ class LiveSide(QWidget):
         line.addWidget(problem)
         tools_at = line.count()  # (Dew's sweep 45) Edit's tools go on this line, in place of the switch
         line.addWidget(switch)
-        switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         outer.addLayout(line)
+        # (Dew, build 16) shown only once placed: shown before, it flashed as a window of its own on Windows
+        switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         # One line high in Edit too: the tools on a second line made each place twice as tall, and the card showed
         # under two of them. A QPushButton sizes to its text, not its layout: give it the row's height.
         box.setFixedHeight(50 if self.editing else 44)
