@@ -1,0 +1,143 @@
+"""Chat Bot window upgrades (user 2026-12-16, mockups 287/3-6): Also Does sounds, cards and blooms with their own
+wait and level, Works In, Test Chat, smarter timed messages, Typo Help, Welcome Back Regulars and command stats."""
+
+from types import SimpleNamespace
+
+import pytest
+
+chat_bot = pytest.importorskip("sprigcast.chat_bot")
+
+
+@pytest.fixture
+def window(monkeypatch):
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastChatBotUpTest")
+    QSettings().clear()
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_bot, "_bot_tokens", lambda: None)
+    from sprigcast import chat_extras
+
+    monkeypatch.setattr(chat_extras, "blooms_on_air", lambda: [("g", "Gameplay")])
+    data = chat_bot.defaults()
+    data["commands"] = [{"name": "lurk", "reply": "{user} is lurking", "places": ["twitch"]},
+                        {"name": "hug", "reply": "hugs!", "places": ["twitch"]}]
+    chat_bot.save(data, taken={})
+    host = QWidget()
+    s = SimpleNamespace
+    host.collection = s(
+        scenes=[s(id="1", name="Gameplay", kind="show", linked_to=None),
+                s(id="2", name="Gameplay (Vertical)", kind="show", linked_to="1"),
+                s(id="3", name="Just Chatting", kind="show", linked_to=None),
+                s(id="4", name="Cam Sprig", kind="part", linked_to=None)],
+        sources=[s(name="Airhorn", kind="media"), s(name="Hype Card", kind="image"), s(name="Mic", kind="audio_input")])
+
+    from sprigcast.app.chat_bot_window import ChatBotWindow
+
+    w = ChatBotWindow(host, run=lambda job, back: back(job(), None))
+    yield w
+    w._keep_later.stop()
+    w.deleteLater()
+    host.deleteLater()
+
+
+def _saved(name):
+    return next(c for c in chat_bot.load()["commands"] if c["name"] == name)
+
+
+def test_garden_names_for_sounds_cards_and_blooms(window):
+    assert window.target_names("sound") == ["Airhorn"]
+    assert window.target_names("card") == ["Hype Card"]
+    assert window.target_names("bloom") == ["Gameplay", "Just Chatting"]  # no twin, no sprig
+
+
+def test_play_a_sound_with_its_own_wait_and_level(window, monkeypatch):
+    window.pick("lurk")
+    monkeypatch.setattr(window, "ask_target", lambda kind: "Airhorn")
+    index = window.action.findData("sound")
+    window.action.setCurrentIndex(index)
+    window._action_picked(index)
+    assert window.action.itemText(index) == "Play Airhorn"
+    window.action_wait.setValue(45)
+    window._apply_command()
+    assert _saved("lurk")["also"] == [{"kind": "sound", "target": "Airhorn", "cooldown_s": 45, "who": "everyone"}]
+    window.pick("hug")
+    assert window.action.itemText(index) == "Play a Sound…"
+    window.pick("lurk")
+    assert window.action.currentData() == "sound" and window.action_wait.value() == 45
+
+
+def test_nothing_picked_keeps_what_it_was(window, monkeypatch):
+    window.pick("lurk")
+    monkeypatch.setattr(window, "ask_target", lambda kind: "")
+    index = window.action.findData("bloom")
+    window.action.setCurrentIndex(index)
+    window._action_picked(index)
+    assert window.action.currentData() == ""
+    assert not window.action_wait.isEnabled()
+
+
+def test_a_mod_action_starts_moderators_and_nothing_else_clears_it(window):
+    window.pick("lurk")
+    index = window.action.findData("timeout")
+    window.action.setCurrentIndex(index)
+    window._action_picked(index)
+    assert window.action_for.currentData() == "moderators"
+    window._apply_command()
+    assert _saved("lurk")["action"] == "timeout" and _saved("lurk")["also"][0]["who"] == "moderators"
+    window.action.setCurrentIndex(0)
+    window._action_picked(0)
+    window._apply_command()
+    assert _saved("lurk")["also"] == [] and _saved("lurk")["action"] == ""
+
+
+def test_works_in_one_bloom(window):
+    window.pick("lurk")
+    window.works_in.setCurrentIndex(window.works_in.findText("Gameplay"))
+    window._apply_command()
+    assert _saved("lurk")["blooms"] == ["Gameplay"]
+    window.pick("lurk")
+    assert window.works_in.currentText() == "Gameplay"
+
+
+def test_test_chat_shows_the_reply_and_sends_nothing(window, monkeypatch):
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda *a, **k: sent.append(a))
+    window.test_line.setText("!lurk")
+    window.test_chat()
+    assert "Moplet is lurking" in window.test_reply.text() and not sent
+    window.test_line.setText("!nothing")
+    window.test_chat()
+    assert window.test_reply.text() == "No command matches that line."
+
+
+def test_timed_and_account_switches_are_kept(window):
+    window.skip_used.setChecked(False)
+    window.pause_breaks.setChecked(False)
+    window.typo_help.setChecked(False)
+    window.streak_text.setText("Back again, {user}!")
+    window._keep_settings()
+    data = chat_bot.load()
+    assert data["timed"]["skip_if_used_s"] == 0 and data["timed"]["pause_on_breaks"] is False
+    assert data["typo_help"] is False and data["streak"]["text"] == "Back again, {user}!"
+    window.streak_on.setChecked(False)
+    assert window.streak_text.isHidden()
+
+
+def test_stats_card_and_turn_off_unused(window, monkeypatch):
+    monkeypatch.setattr(chat_bot, "stats", lambda: {"commands": {"lurk": {"used": 3, "top": "twitch"}},
+                                                    "timers": {"t1": 2}, "never": ["hug"], "last": {}})
+    window.fill_stats()
+    assert not window.stats_card.isHidden()
+    text = window.stats_lines.text()
+    assert "!lurk  3 uses · mostly Twitch" in text and "Never used: !hug" in text
+    window._turn_off_unused()
+    assert _saved("hug")["enabled"] is False and window.turn_off_unused.isHidden()
+
+
+def test_no_stats_no_card(window, monkeypatch):
+    monkeypatch.setattr(chat_bot, "stats", lambda: {"commands": {}, "timers": {}, "never": ["hug"], "last": {}})
+    window.fill_stats()
+    assert window.stats_card.isHidden()
