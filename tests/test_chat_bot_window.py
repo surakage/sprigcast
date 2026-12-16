@@ -6,6 +6,12 @@ import pytest
 chat_bot = pytest.importorskip("sprigcast.chat_bot")
 
 
+def _page(key: str) -> int:
+    from sprigcast.app.chat_bot_window import PAGES
+
+    return next(i for i, (k, _w) in enumerate(PAGES) if k == key)
+
+
 @pytest.fixture
 def window(monkeypatch):
     from PySide6.QtCore import QCoreApplication, QSettings
@@ -89,7 +95,7 @@ def test_timed_messages_and_points_are_kept_as_you_change_them(window):
 
 def test_leaderboard_and_change_points(window):
     chat_bot.add_points("twitch:1", 50, "Moplet")
-    window.show_page(4)
+    window.show_page(_page("leaders"))
     assert window.leader_rows.count() == 2  # Moplet, then the stretch
     window.viewer.setEditText("Moplet")
     window.change.setValue(20)
@@ -175,8 +181,8 @@ def ignore_list(tmp_path, monkeypatch):
 
 def test_ignore_list_tab_adds_and_removes_names(window, ignore_list):
     """(mockup "Ignore List") your bot first with no Remove, names you add after, for one place or All."""
-    window.show_page(5)
-    assert window.pages.currentIndex() == 5
+    window.show_page(_page("ignore"))
+    assert window.pages.currentIndex() == _page("ignore")
     assert window.ignore_rows.count() == 2  # your bot + the stretch
     window.ignore_name.setText("@PebbleTon_Alt")
     window._add_ignored()
@@ -195,7 +201,7 @@ def test_ignore_list_tab_adds_and_removes_names(window, ignore_list):
 
 
 def test_ignore_list_switches_keep_at_once(window, ignore_list):
-    window.show_page(5)
+    window.show_page(_page("ignore"))
     assert window.known_bots.isChecked() and not window.own_account.isChecked()
     window.known_bots.setChecked(False)
     window.own_account.setChecked(True)
@@ -210,7 +216,7 @@ def test_chat_bot_opens_on_the_ignore_list(ignore_list):
     from sprigcast.app.chat_bot_window import ChatBotWindow
 
     w = ChatBotWindow(None, run=lambda job, back: back(None, None), page="ignore")
-    assert w.pages.currentIndex() == 5 and w.tabs.group.checkedId() == 5
+    assert w.pages.currentIndex() == _page("ignore") and w.tabs.group.checkedId() == _page("ignore")
     w._keep_later.stop()
     w.deleteLater()
 
