@@ -499,10 +499,10 @@ class PlaceChips(QWidget):
             chip.setAccessibleName(tr(name))
             chip.setAutoDefault(False)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            # (user 2026-12-16 "show only the icon not the black box behind it") on is the logo alone, off is faded
             chip.setStyleSheet(
                 "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 8px;"
                 " padding: 0; min-height: 0; min-width: 0; }"
-                f"QPushButton:checked {{ border-color: {theme.EDGE}; background: {theme.CHROME}; }}"
                 f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
             chip.toggled.connect(lambda _on, c=chip: self._shade(c))
             if on_change is not None:
