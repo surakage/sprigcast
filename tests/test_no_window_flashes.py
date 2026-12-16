@@ -21,7 +21,6 @@ def window(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
     QCoreApplication.setOrganizationName("SprigCastFlashTest")
     QSettings().clear()
-    from sprigcast import plugin_store
     from sprigcast.app import privacy
     from sprigcast.app.main_window import MainWindow
     from sprigcast.core.scene import Canvas, Scene, SceneCollection
@@ -30,10 +29,6 @@ def window(tmp_path, monkeypatch):
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
                           scenes=[Scene(id="a", name="A", canvas="horizontal")], active_scenes={"horizontal": "a"})
     col.recording.replay_seconds = 75  # a Custom clip length: its seconds box shows
-    for pid in ("slide_show", "countdown"):
-        plugin = next((p for p in plugin_store.catalog() if p.id == pid), None)
-        if plugin is not None:
-            plugin_store.install(tmp_path / "plugins", plugin)
     w = MainWindow(col, tmp_path / "scenes.json")
     w.show()
     yield w
