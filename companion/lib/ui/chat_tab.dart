@@ -12,6 +12,7 @@ import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_look.dart';
 import 'event_look.dart';
+import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
 import 'theme.dart';
 import '../log.dart';
 
@@ -459,6 +460,8 @@ class _ChatTabState extends State<ChatTab> {
             ? live.length
             : live.length - 1 - live.lastIndexOf(held.last);
         final connected = m.link == Link.connected;
+        final bot = m.chatBot;
+        final botQuick = bot == null ? const <BotCommand>[] : m.botLayout.quickOf(bot.commands);
         final pinned = m.pinned;
         return LayoutBuilder(
           builder: (context, box) {
@@ -621,23 +624,59 @@ class _ChatTabState extends State<ChatTab> {
                     ],
                   ),
                 ),
-                if (look.quick.isNotEmpty && connected && !short)
+                if (modesOn(m).isNotEmpty && !short)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
+                    child: Row(
+                      children: [
+                        Icon(Icons.tune_rounded, size: 16, color: Canopy.warn),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            modesOn(m).join(' · '),
+                            key: const Key('modesOn'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if ((look.quick.isNotEmpty || botQuick.isNotEmpty) && connected && !short)
                   SizedBox(
                     height: 44,
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       padding: EdgeInsets.fromLTRB(12, 4, 12, 6),
                       children: [
-                        for (final q in look.quick)
+                        // starred Chat Bot commands first (sent as the bot, Also Does too), then quick replies (sent
+                        // as you); a reply that is also a starred command shows once
+                        for (final c in botQuick)
                           Padding(
                             padding: const EdgeInsets.only(right: 7),
                             child: Semantics(
                               button: true,
-                              label: 'Send $q',
+                              label: 'Run ${c.name}',
                               excludeSemantics: true,
-                              child: _Pill(words: q, onTap: () => _send(q)),
+                              child: _BotPill(
+                                words: c.name,
+                                job: botColor(m.botLayout, c),
+                                onTap: () => sendBotCommand(context, m, c),
+                              ),
                             ),
                           ),
+                        for (final q in look.quick)
+                          if (!botQuick.any((c) => c.name.toLowerCase() == q.trim().toLowerCase()))
+                            Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: Semantics(
+                                button: true,
+                                label: 'Send $q',
+                                excludeSemantics: true,
+                                child: _Pill(words: q, onTap: () => _send(q)),
+                              ),
+                            ),
                       ],
                     ),
                   ),
@@ -755,6 +794,39 @@ String _count(int n) {
 }
 
 /// A small rounded pill: viewers, uptime, a quick reply, a filter.
+/// A starred Chat Bot command above the chat box: its key colour and a bolt, so it reads apart from quick replies.
+class _BotPill extends StatelessWidget {
+  const _BotPill({required this.words, required this.job, required this.onTap});
+  final String words;
+  final Job job;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: job.fill,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: job.edge, width: 1.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.smart_toy_rounded, size: 16, color: job.ink),
+          SizedBox(width: 5),
+          Text(
+            words,
+            maxLines: 1,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: job.ink),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _Pill extends StatelessWidget {
   const _Pill({this.icon, required this.words, this.on = false, this.onTap, this.label});
   final IconData? icon;
