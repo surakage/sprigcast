@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import leaf_groups, theme
@@ -170,3 +170,23 @@ class LeafFinder(QWidget):
     def active(self) -> bool:
         return bool(self.field.text().strip() or self.group)
 
+
+
+class ResizeWatch(QObject):
+    """Calls `then` once after the watched card changes size (the stack words fit themselves to the room)."""
+
+    def __init__(self, watched, then):
+        super().__init__(watched)
+        self.then = then
+        self.queued = False
+        watched.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize and not self.queued:
+            self.queued = True
+            QTimer.singleShot(0, self, self._run)
+        return False
+
+    def _run(self) -> None:
+        self.queued = False
+        self.then()

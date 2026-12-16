@@ -715,6 +715,7 @@ class MainWindow(QMainWindow):
             preview.opened.connect(self._on_preview_opened)
             preview.menu_requested.connect(self._on_preview_menu)
             preview.quick_action.connect(self._on_quick_action)
+            preview.hint_clicked.connect(self._fill_from_other)
             preview.swap_requested.connect(self._swap_shape)
             preview.sprig_dropped.connect(self._sprig_dropped)
             self.previews[canvas.id] = preview
@@ -735,6 +736,7 @@ class MainWindow(QMainWindow):
         self.part_preview.sprig_dropped.connect(self._sprig_dropped)
         self.part_preview.menu_requested.connect(self._on_preview_menu)
         self.part_preview.quick_action.connect(self._on_quick_action)
+        self.part_preview.hint_clicked.connect(self._fill_from_other)
         # The sprig's canvas gets the whole card: no header, no note (user, 2026-11-20: "the canvas is crowded").
         # The library opens and closes sprigs; Esc goes back to the bloom you came from.
         self.part_preview.show_title = False
@@ -1545,7 +1547,7 @@ class MainWindow(QMainWindow):
         self.at_back_word = leaf_find.stack_word("At the back")
         self.at_back_word.setToolTip(tr("The last row is drawn behind everything. Drag a row to change the order."))
         self.build_stage.left.addWidget(self.at_back_word)
-        self.build_stage.right_panel.splitterMoved.connect(lambda *_: self._stack_words())
+        self._leaves_watch = leaf_find.ResizeWatch(self.source_list.parentWidget(), self._stack_words)
         from sprigcast.app.empty import EmptyState
 
         self.inside_empty = EmptyState(tr("Nothing here yet. Add a camera, screen, text or sprig."), tr("+ Add something"),
@@ -5503,6 +5505,46 @@ class MainWindow(QMainWindow):
             return tr("Empty bloom"), tr("+ Add a sprig to fill it")
         return tr("{name} is empty", name=sprig.name), tr("Double-click to open it and add things")
 
+    def _fill_from_source(self, scene: Scene | None) -> Scene | None:
+        """The other canvas's layout an empty sprig layout can start from (it has leaves), or None."""
+        if scene is None or scene.kind != "part" or scene.items or scene.id != self.selected_scene_id:
+            return None
+        return next((o for o in self._other_layouts(scene) if o.items), None)
+
+    def _start_from_words(self, scene: Scene | None) -> str | None:
+        """The empty card's button (user 2026-12-16): "Start From Horizontal" when the other canvas has leaves."""
+        other = self._fill_from_source(scene)
+        if other is None:
+            return None
+        return tr("Start From {canvas}", canvas=self.collection.canvas(other.canvas).id.capitalize())
+
+    def _fill_from_other(self, _canvas_id: str = "") -> None:
+        """Start From Horizontal: an empty layout gets the other canvas's leaves, each placed as there and fitted to
+        this shape (place_from), a draft to move freely. A nested sprig gets its own placement, as add_shape gives
+        one (a placement's size follows the layout it sits in). One Undo takes it back."""
+        scene = self._scene()
+        other = self._fill_from_source(scene)
+        if other is None:
+            return
+        done = 0
+        for placed in other.items:
+            source = self.collection.source(placed.source)
+            if source is None:
+                continue
+            source_id = placed.source
+            if source.kind == PART_KIND:
+                own = source.model_copy(deep=True, update={"id": self.collection.new_id("part-src")})
+                self.collection.sources.append(own)
+                source_id = own.id
+            item = SceneItem(source=source_id, visible=placed.visible, locked=placed.locked)
+            scene.items.append(item)
+            self.collection.place_from(item, scene, placed, other, self.source_sizes.get(placed.source))
+            done += 1
+        self.statusBar().showMessage(tr("{n} leaves placed as on {canvas}. Move them freely from here.", n=done,
+                                        canvas=other.canvas.capitalize()), 5000)
+        self._changed()
+        self._refresh_all()
+
     def _refresh_previews(self) -> None:
         self._sync_engine_staged()
         in_place = self._in_place_state()
@@ -5529,6 +5571,7 @@ class MainWindow(QMainWindow):
             preview.show_title = self.mode == "build" and preview.twin  # Live shows just the picture
             index = self._item_index() if scene is not None and scene.id == self.selected_scene_id else None
             preview.hint = self._empty_hint(scene) if self.mode == "build" else None
+            preview.hint_button = self._start_from_words(scene) if preview.hint is not None else None
             preview.set_scene(scene, index)
             selected = self._item()
             preview.ghost_index = next((i for i, it in enumerate(scene.items) if it.source == selected.source),
@@ -5536,6 +5579,7 @@ class MainWindow(QMainWindow):
         part = self._scene()
         if part is not None and part.kind == "part" and self.part_preview.canvas_id == f"part:{part.id}":
             self.part_preview.hint = self._empty_hint(part)
+            self.part_preview.hint_button = self._start_from_words(part) if self.part_preview.hint else None
             self.part_preview.set_scene(part, self._item_index())
         self.live_panel.show_scenes(self.collection)
         if getattr(self, "mode", "build") == "live":
@@ -5825,18 +5869,31 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self, self._stack_words)
 
     def _stack_words(self) -> None:
-        """On top / At the back only while the rows all fit: a list that scrolls keeps its height for rows (the
-        words come back once there's room for them as well as every row)."""
+        """On top / At the back (user 2026-12-16 mockup): the words over the first row and right under the last,
+        only while every row fits with them: a list that scrolls keeps its height for rows."""
+        listed = self.source_list
         want = getattr(self, "_stack_words_want", False)
-        if want:
-            bar = self.source_list.verticalScrollBar()
-            words_h = self.on_top_word.sizeHint().height() + self.at_back_word.sizeHint().height() + 20
-            if self.on_top_word.isHidden():
-                rows_h = sum(self.source_list.sizeHintForRow(i) for i in range(self.source_list.count())
-                             if not self.source_list.item(i).isHidden())
-                want = rows_h + words_h <= self.source_list.viewport().height()
-            else:
-                want = bar.maximum() == 0
+        layout = self.build_stage.left
+        card = listed.parentWidget()
+        if want and card is not None:
+            rows_h = sum(listed.sizeHintForRow(i) for i in range(listed.count()) if not listed.item(i).isHidden())
+            rows_h += 2 * listed.frameWidth() + 4
+            words = (self.on_top_word, self.at_back_word)
+            others = 0
+            shown = 0
+            for i in range(layout.count()):
+                widget = layout.itemAt(i).widget()
+                if widget is None or widget is listed or widget.isHidden() and widget not in words:
+                    continue
+                others += widget.sizeHint().height()
+                shown += 1
+            margins = layout.contentsMargins()
+            room = card.height() - margins.top() - margins.bottom() - layout.spacing() * shown - others
+            room -= layout.itemAt(0).sizeHint().height() if layout.itemAt(0).widget() is None else 0  # the title row
+            want = rows_h <= room
+            listed.setMaximumHeight(rows_h if want else 16777215)  # the words sit right under the last row
+        else:
+            listed.setMaximumHeight(16777215)
         for word in (self.on_top_word, self.at_back_word):
             if word.isHidden() == want:
                 word.setVisible(want)
@@ -10690,6 +10747,7 @@ class MainWindow(QMainWindow):
             zoom_short = step == 1 or step >= 5
             zoom.out.setVisible(not zoom_short)
             zoom.inn.setVisible(not zoom_short)
+            zoom.thirds.setVisible(not zoom_short)  # (also in the canvas's right-click: Snapping > To thirds)
         for button in (self.link_button, self.safe_zone_button):  # their words stay in the tooltip and menu
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if step >= 3
                                       else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)

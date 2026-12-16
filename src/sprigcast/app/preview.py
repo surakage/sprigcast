@@ -174,6 +174,7 @@ class Preview(QWidget):
     zoom_changed = Signal()  # the zoom or the widget's size changed (Build's top-bar % follows it)
     # canvas id, what: the leaf quick bar was clicked: "fit", "fill", "center", "lock" or "align:<side>"
     quick_action = Signal(str, str)
+    hint_clicked = Signal(str)  # the empty card's button (Start From Horizontal): this canvas's id
 
     def __init__(self, canvas_id: str, title: str, aspect: tuple[int, int], parent: QWidget | None = None):
         super().__init__(parent)
@@ -223,6 +224,8 @@ class Preview(QWidget):
         self._inner_image: QImage | None = None
         self.empty_text = "Waiting for the renderer…"  # shown until the first frame arrives
         self.hint: tuple[str, str] | None = None  # an empty bloom or sprig: a title and a line, in a card
+        self.hint_button: str | None = None  # and a button on it (an empty canvas whose other canvas has leaves)
+        self._hint_button_rect: QRectF | None = None
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
@@ -608,11 +611,14 @@ class Preview(QWidget):
 
     def _paint_hint(self, p: QPainter, rect: QRectF) -> None:
         """A friendly card in the middle of an empty bloom or sprig, instead of a bare checkerboard."""
-        if self.hint is None or self.twin or self.inner is not None or rect.width() < 220:
+        # a tall canvas can be narrower than the card: the card may stand over its sides (it's the editor's own note)
+        room = max(rect.width(), min(self.width() - 24, 340.0) if self.hint_button else rect.width())
+        if self.hint is None or self.twin or self.inner is not None or room < 220:
             return
         from sprigcast.app import icons
 
         title, line = self.hint
+        button = self.hint_button
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         big = QFont(self.font())
@@ -620,9 +626,13 @@ class Preview(QWidget):
         big.setWeight(QFont.Weight.DemiBold)
         small = QFont(self.font())
         small.setPixelSize(12)
-        width = min(rect.width() - 40, max(QFontMetrics(big).horizontalAdvance(title),
-                                           QFontMetrics(small).horizontalAdvance(line)) + 56)
-        card = QRectF(0, 0, width, 112)
+        strong = QFont(self.font())
+        strong.setPixelSize(13)
+        strong.setWeight(QFont.Weight.Bold)
+        button_w = QFontMetrics(strong).horizontalAdvance(button) + 36 if button else 0
+        width = min(room - 40, max(QFontMetrics(big).horizontalAdvance(title),
+                                           QFontMetrics(small).horizontalAdvance(line), button_w) + 56)
+        card = QRectF(0, 0, width, 156 if button else 112)
         card.moveCenter(rect.center())
         p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
         p.setBrush(QColor(theme.PANEL))
@@ -635,6 +645,17 @@ class Preview(QWidget):
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(card.x() + 12, card.y() + 70, card.width() - 24, 22), Qt.AlignmentFlag.AlignCenter,
                    QFontMetrics(small).elidedText(line, Qt.TextElideMode.ElideRight, int(card.width() - 24)))
+        self._hint_button_rect = None
+        if button:
+            pill = QRectF(0, 0, min(button_w, card.width() - 24), 32)
+            pill.moveCenter(QPointF(card.center().x(), card.y() + 116))
+            p.setPen(QPen(QColor(theme.shade(theme.PEARL, -0.3)), 1))
+            p.setBrush(QColor(theme.PEARL))
+            p.drawRoundedRect(pill, 16, 16)
+            p.setFont(strong)
+            p.setPen(QColor(theme.PEARL_INK))
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, button)
+            self._hint_button_rect = pill
         p.restore()
 
     def _paint_empty_pages(self, p: QPainter) -> None:
@@ -1219,6 +1240,10 @@ class Preview(QWidget):
         if self.twin:
             if event.button() == Qt.MouseButton.LeftButton:
                 self.swap_requested.emit(self.canvas_id)
+            return
+        hint = self._hint_button_rect if self.hint is not None and self.hint_button else None
+        if hint is not None and event.button() == Qt.MouseButton.LeftButton and hint.contains(event.position()):
+            self.hint_clicked.emit(self.canvas_id)
             return
         bar = self._zoom_bar_at(event.position()) if event.button() == Qt.MouseButton.LeftButton else None
         if bar is not None:
