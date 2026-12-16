@@ -401,6 +401,10 @@ class WindowHost:
     def source_sizes(self) -> dict[str, tuple[int, int]]:
         return self.w.source_sizes
 
+    def hug_placed(self, config, part, layout) -> None:
+        """A plugin card's sprig placed by an app starts cropped to its card, as one placed by hand."""
+        self.w._hug_placed(config, part, layout)
+
     def screenshot(self, shapes: list[str], width: int | None, save: bool, as_data: bool) -> list[dict[str, Any]]:
         return self.w._screenshot(shapes, width, save, as_data)
 

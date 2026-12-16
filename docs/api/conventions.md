@@ -191,6 +191,8 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `chat.modes` | `chat.modes.get`, `chat.modes.set` {`place`, `slow`, `followersOnly`, `subsOnly`, `emoteOnly`, `shield`}, `chat.clear` {`place`}; event `chat.modes.changed` (group `chat`) |
 | `audio.split` | `audioSplit.get`, `audioSplit.set` {`on`}, `audioSplit.toggle`, `audioSplit.setChannel` {`channel`, `on`, `mode`, `streamDb`, `headphoneDb`}, `audioSplit.addApp` {`channel`, `app`}, `audioSplit.removeApp` {`app`} |
 | `leaf.record` | `leafRecord.list`, `leafRecord.set` {`leaf`, `on`}, `leafRecord.sendSound` {`sound`, `leaf`, `on`} |
+| `build.quick` | `bloom.quickLayout` {`layout`, `bloom`, `sprig`, `shape`}, `bloom.startFromCanvas` {`shape`, `bloom`, `sprig`}, `sprig.addToBlooms` {`sprig`, `blooms`}, `sprig.copyForBloom` {`sprig`, `bloom`}, `item.swap` {`item`, `source`} |
+| `chatbot.saps` | `chatbot.saps`, `chatbot.sap` {`sap`, `field`} |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |
 | `events.chat` | Events `chat.received`, `chat.deleted`, `chat.cleared` (group `chat`, asked for by name), `chat.recent`, and the phone chat page at `/phone` |
 | `chat.parts` | `chat.received` has `parts` (words and emote pictures), `badgeInfo` and `first` |
