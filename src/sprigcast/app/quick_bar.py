@@ -49,15 +49,56 @@ def bar_size(room: float) -> tuple[float, float, bool]:
     return 0.0, 0.0, False
 
 
+def clear(corners, height: float, area: QRectF) -> bool:
+    """Is there room for a pill this tall above or below the leaf, so it covers none of it?"""
+    ys = [c.y() for c in corners]
+    return min(ys) - GAP - height >= area.top() + 4 or max(ys) + GAP + height <= area.bottom() - 4
+
+
+def small_size() -> tuple[float, float]:
+    """The icons-only pill's width and height."""
+    return len(CELLS) * SMALL_W + DIVIDER_W + 2 * PAD, SMALL_H + 2 * PAD
+
+
+def block_size(words: bool) -> tuple[float, float]:
+    """The pill folded into two rows of three, to stand beside a leaf as tall as the canvas."""
+    cw, ch = (CELL_W, CELL_H) if words else (SMALL_W, SMALL_H)
+    return 3 * cw + 2 * PAD, 2 * ch + 2 * PAD
+
+
+def beside(corners, width: float, height: float, area: QRectF) -> QRectF | None:
+    """The folded pill beside the leaf (right, else left), level with its middle, or None when neither side has
+    room. (Lichen, build 16: on a short Vertical canvas the bar sat across the picked leaf and hid it.)"""
+    xs, ys = [c.x() for c in corners], [c.y() for c in corners]
+    if height > area.height() - 8:
+        return None
+    top = max(area.top() + 4, min((min(ys) + max(ys) - height) / 2, area.bottom() - 4 - height))
+    if max(xs) + GAP + width <= area.right() - 4:
+        return QRectF(max(xs) + GAP, top, width, height)
+    if min(xs) - GAP - width >= area.left() + 4:
+        return QRectF(min(xs) - GAP - width, top, width, height)
+    return None
+
+
 def place(corners, width: float, height: float, area: QRectF) -> QRectF:
     """Where the pill goes for a leaf whose box has these widget corners: centred above it, else below it, else
-    inside its top (a leaf filling the whole canvas), kept on the preview `area`."""
+    (no room either side: a leaf as tall as the canvas) along the preview's top or bottom edge, whichever covers less
+    of the leaf, kept on the preview `area`. (Lichen, build 16: on a short Vertical canvas it sat across the middle of
+    the picked leaf and hid it.)"""
     xs, ys = [c.x() for c in corners], [c.y() for c in corners]
     left = (min(xs) + max(xs) - width) / 2
-    top = min(ys) - GAP - height
-    if top < area.top() + 4:
-        below = max(ys) + GAP
-        top = below if below + height <= area.bottom() - 4 else max(min(ys), area.top()) + 8
+    above, below = min(ys) - GAP - height, max(ys) + GAP
+    if above >= area.top() + 4:
+        top = above
+    elif below + height <= area.bottom() - 4:
+        top = below
+    else:
+        up, down = area.top() + 4, area.bottom() - 4 - height
+
+        def covers(at: float) -> float:
+            return max(0.0, min(at + height, max(ys)) - max(at, min(ys)))
+
+        top = up if covers(up) <= covers(down) else down
     left = max(area.left() + 4, min(left, area.right() - 4 - width))
     top = max(area.top() + 4, min(top, area.bottom() - 4 - height))
     return QRectF(left, top, width, height)
@@ -67,10 +108,19 @@ def cells(pill: QRectF, words: bool) -> dict[str, QRectF]:
     """Each cell's rect in the pill, by key."""
     cw, ch = (CELL_W, CELL_H) if words else (SMALL_W, SMALL_H)
     out, x = {}, pill.left() + PAD
+    if folded(pill, words):  # two rows of three
+        for i, (key, *_rest) in enumerate(CELLS):
+            out[key] = QRectF(pill.left() + PAD + (i % 3) * cw, pill.top() + PAD + (i // 3) * ch, cw, ch)
+        return out
     for key, *_ in CELLS:
         out[key] = QRectF(x, pill.top() + PAD, cw, ch)
         x += cw + (DIVIDER_W if key == DIVIDER_AFTER else 0)
     return out
+
+
+def folded(pill: QRectF, words: bool) -> bool:
+    """Is this pill the two-row one (block_size)?"""
+    return pill.height() > 1.5 * ((CELL_H if words else SMALL_H) + 2 * PAD)
 
 
 def tooltip(key: str, locked: bool, cropping: bool) -> str:
@@ -127,7 +177,7 @@ def paint(p: QPainter, pill: QRectF, words: bool, hover: str | None, locked: boo
             text = tr("Locked") if key == "lock" and locked else tr(word)
             p.drawText(QRectF(rect.left(), spot.bottom() + 3, rect.width(), 16),
                        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, text)
-        if key == DIVIDER_AFTER:
+        if key == DIVIDER_AFTER and not folded(pill, words):
             x = rect.right() + DIVIDER_W / 2
             p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
             p.drawLine(QPointF(x, rect.top() + 10), QPointF(x, rect.bottom() - 10))
