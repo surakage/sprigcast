@@ -251,11 +251,11 @@ class SapError(Exception):
     """Worded for the window."""
 
 
-def _with_key(url: str, sap: dict | None) -> tuple[str, dict[str, str]]:
+def _with_key(url: str, sap: dict | None, key: str | None = None) -> tuple[str, dict[str, str]]:
     headers = {"User-Agent": "SprigCast Chat Bot", "Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
     if not sap or not sap.get("key_in"):
         return url, headers
-    key = _key(sap["name"])
+    key = _key(sap["name"]) if key is None else key
     if not key:
         return url, headers
     kind, _, field = sap["key_in"].partition(":")
@@ -277,11 +277,11 @@ def _parse(body: bytes, kind: str) -> Any:
     return stripped
 
 
-def _get(url: str, sap: dict | None) -> Any:
+def _get(url: str, sap: dict | None, key: str | None = None) -> Any:
     """The parsed answer (dict/list for JSON, text otherwise). Raises SapError."""
     if not _is_link(url):
         raise SapError("Only https:// links can be used.")
-    full, headers = _with_key(url, sap)
+    full, headers = _with_key(url, sap, key)
     request = urllib.request.Request(full, headers=headers)
     try:
         with _OPEN[0](request, timeout=TIMEOUT_S) as reply:
@@ -297,7 +297,8 @@ def _get(url: str, sap: dict | None) -> Any:
     return _parse(body, kind.lower())
 
 
-def read(url: str, sap: dict | None = None, now: float | None = None, fetch: bool = True) -> tuple[Any, float]:
+def read(url: str, sap: dict | None = None, now: float | None = None, fetch: bool = True,
+         key: str | None = None) -> tuple[Any, float]:
     """(parsed answer, its time.monotonic()) from the cache while it's fresh, else fetched (fetch=False: the last
     answer however old, never waiting). One fetch at a time per link: others asking meanwhile wait for it.
     Raises SapError."""
@@ -320,13 +321,13 @@ def read(url: str, sap: dict | None = None, now: float | None = None, fetch: boo
             return kept[1], kept[0]
         raise SapError("The site didn't answer in time")
     try:
-        parsed = _get(url, sap)
+        parsed = _get(url, sap, key)
         with _LOCK:
             _CACHE[url] = (time.monotonic(), parsed, (sap or {}).get("name", ""))
             if len(_CACHE) > 200:  # quick links with {user} in them: never grows without end
                 for old in sorted(_CACHE, key=lambda u: _CACHE[u][0])[:50]:
                     del _CACHE[old]
-        if sap:
+        if sap and sap.get("name"):
             _track(sap["name"], parsed)
         return parsed, _CACHE[url][0]
     finally:
@@ -460,6 +461,18 @@ def went_live(templates: list[str]) -> None:
 
 # Filling a reply ------------------------------------------------------------------------------------------------
 
+def _hinted(sap: dict, parsed: Any, path: str) -> str:
+    """A ready-made Sap's short names (its fields_hint): {sap:apex.rp} reads global.rank.rankScore. A real path
+    of the answer wins over a short name."""
+    if _field(parsed, path) is not None or not sap.get("preset"):
+        return path
+    try:
+        hint = preset(sap["preset"])["fields_hint"]
+    except ValueError:
+        return path
+    return hint.get(path, path)
+
+
 def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float | None) -> str:
     ref, fallback = _split_fallback(inside)
     ref = ref.strip()
@@ -477,10 +490,12 @@ def _one(inside: str, fill_link: Callable[[str], str], fetch: bool, now: float |
         parsed, at = read(sap["url"], sap, now, fetch)
         if path == "age" and _field(parsed, "age") is None:
             return ago((time.monotonic() if now is None else now) - at)
+        path = _hinted(sap, parsed, path)
         value = _field(parsed, path)
         mod = ""
         if value is None and "." in path and path.rsplit(".", 1)[1] in MODS:
             path, mod = path.rsplit(".", 1)
+            path = _hinted(sap, parsed, path)
             value = _field(parsed, path)
         elif value is None and path in MODS:  # {sap:followers.gained}: a plain-text Sap
             path, mod = "", path
@@ -519,15 +534,23 @@ def fill(template: str, fill_link: Callable[[str], str], fetch: bool = True, now
     return "".join(out)
 
 
-def fields(name_or_url: str) -> dict[str, Any]:
+def fields(sap: dict | str, key: str = "") -> dict[str, Any]:
     """For the window's field picker and Test (on a helper thread): {"fields": {path: value}, "error": ""}. A fresh
-    read every time it's asked (it's what you'll get)."""
-    sap = _saps().get(str(name_or_url).lower())
-    url = sap["url"] if sap else str(name_or_url).strip()
+    read every time it's asked (it's what you'll get). sap: a saved Sap's name, a link, or a Sap not saved yet (a
+    dict with url, key_in, style) with the key typed for it in key; nothing is saved."""
+    unsaved = isinstance(sap, dict)
+    if unsaved:
+        url = str(sap.get("url") or "").strip()
+        sap = {"name": "", "url": url, "key_in": str(sap.get("key_in") or ""),
+               "style": sap.get("style") if sap.get("style") in STYLES else "plain", "cache_s": CACHE_DEFAULT_S}
+    else:
+        name_or_url = str(sap)
+        sap = _saps().get(name_or_url.lower())
+        url = sap["url"] if sap else name_or_url.strip()
     with _LOCK:
         _CACHE.pop(url, None)
     try:
-        parsed, _ = read(url, sap)
+        parsed, _ = read(url, sap, key=key if unsaved else None)
     except SapError as exc:
         return {"fields": {}, "error": str(exc)}
     found = flatten(parsed)

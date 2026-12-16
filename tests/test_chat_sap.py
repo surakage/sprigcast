@@ -241,3 +241,24 @@ def test_plain_random_still_rolls(sent):
     chat_bot.heard(msg("!roll"), taken={})
     chat_bot.heard(msg("!roll"), taken={})
     assert sent[0].startswith("5 ") and sent[0] != sent[1]
+
+
+def test_an_unsaved_sap_is_looked_at_with_the_key_typed_for_it(web):
+    answers, asked = web
+    answers[APEX] = {"rp": 1234}
+    got = chat_sap.fields({"url": APEX, "key_in": "query:auth", "style": "commas"}, key="TYPED")
+    assert got == {"fields": {"rp": "1,234"}, "error": ""}
+    assert asked[-1][0] == APEX + "?auth=TYPED"
+    assert chat_bot.load()["saps"] == []  # nothing saved
+
+
+def test_a_ready_made_saps_short_names_work_with_their_endings(web, sent, monkeypatch):
+    answers, _ = web
+    monkeypatch.setattr(plugin_hooks, "output_since", lambda what: 5.0 if what == "stream" else None)
+    url = "https://api.mozambiquehe.re/bridge?player=P&platform=PC"
+    answers[url] = {"global": {"rank": {"rankScore": 900, "rankName": "Gold"}}}
+    setup([{"name": "rp", "reply": "{sap:apex.rp} {sap:apex.rank} {sap:apex.rp.gained} {sap:apex.nope|?}"}],
+          [{"name": "apex", "url": url, "preset": "apex", "style": "commas"}])
+    chat_bot.tick(now=6.0)
+    chat_bot.heard(msg("!rp"), taken={})
+    assert sent[-1] == "900 Gold +0 ?"
