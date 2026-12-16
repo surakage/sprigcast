@@ -8007,7 +8007,18 @@ class MainWindow(QMainWindow):
 
     def _name_scene(self, scene, name: str) -> None:
         if name.strip() and name.strip() != scene.name:
+            own = self.collection.own_sprig_of(scene) if scene.kind == "show" else None
+            old = scene.name
             scene.name = self._free_name(name, "sprig" if scene.kind == "part" else "bloom", scene)
+            if scene.kind == "show" and scene.linked_to is None:
+                # (user 2026-12-16 "things feel redundant") one rename: its twins that carried its name follow
+                # ("Main (Vertical)" -> "Stream (Vertical)"), and so does its own sprig
+                for twin in self.collection.linked_with(scene.id)[1:]:
+                    if twin.name in (old, self._tall_name(old, twin.canvas)):
+                        twin.name = self._free_name(self._tall_name(scene.name, twin.canvas), "bloom", twin)
+                if own is not None:
+                    scene, name = own, scene.name
+                    scene.name = self._free_name(name, "sprig", scene)
             if scene.kind == "part":
                 main = self.collection.main_part(scene)
                 for shape in self.collection.shapes(main):

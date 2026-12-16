@@ -17,10 +17,16 @@ from __future__ import annotations
 
 import random
 
-STYLES = ("bars", "dark", "light", "static", "loading", "construction", "paused", "coffee")
+# Privacy covers (user 2026-12-16): SprigCast's own picture stickers (data/privacy/<key>.webp, 512 px, about 50 KB
+# each) on a Night Canopy card, each with its own words. Listed after the drawn styles.
+PICTURES = ("secret", "vault", "undercover", "stop", "bouncer", "witness", "censored", "padlock", "napping",
+            "curtain")
+STYLES = ("bars", "dark", "light", "static", "loading", "construction", "paused", "coffee", *PICTURES)
 STYLE_NAMES = {"bars": "Color Bars", "dark": "Canopy Dark", "light": "Canopy Light", "static": "TV Static",
                "loading": "Stuck Loading", "construction": "Under Construction", "paused": "Game Paused",
-               "coffee": "Coffee Break"}
+               "coffee": "Coffee Break", "secret": "Shh, Secret", "vault": "The Vault", "undercover": "Undercover",
+               "stop": "Hold Up", "bouncer": "Backstage Only", "witness": "Identity Hidden", "censored": "Censored",
+               "padlock": "Private", "napping": "Do Not Disturb", "curtain": "Behind the Curtain"}
 SURPRISE = "random"  # stand_by_style "random": a different style each time Stand By goes on (pick_style)
 # Each style's own words (title lines wide, title lines tall, subtitle): the same joke, told its own way
 WORDS = {
@@ -28,6 +34,16 @@ WORDS = {
     "construction": (["UNDER CONSTRUCTION"], ["UNDER", "CONSTRUCTION"], "Please Stand By"),
     "paused": (["GAME PAUSED"], ["GAME", "PAUSED"], "Press Start to Continue"),
     "coffee": (["BRB: COFFEE"], ["BRB:", "COFFEE"], "Please Stand By"),
+    "secret": (["SHHH... SECRET"], ["SHHH...", "SECRET"], "Back in a moment"),
+    "vault": (["LOCKED IN THE VAULT"], ["LOCKED IN", "THE VAULT"], "Nothing to see here"),
+    "undercover": (["UNDERCOVER"], ["UNDER", "COVER"], "You didn't see anything"),
+    "stop": (["HOLD UP!"], ["HOLD", "UP!"], "Private moment, back soon"),
+    "bouncer": (["BACKSTAGE ONLY"], ["BACKSTAGE", "ONLY"], "Not on the list, sorry"),
+    "witness": (["IDENTITY HIDDEN"], ["IDENTITY", "HIDDEN"], "For their own protection"),
+    "censored": (["CENSORED"], ["CENSORED"], "Wrapped up for now"),
+    "padlock": (["PRIVATE"], ["PRIVATE"], "Locked for a sec"),
+    "napping": (["DO NOT DISTURB"], ["DO NOT", "DISTURB"], "Napping, back soon"),
+    "curtain": (["BEHIND THE CURTAIN"], ["BEHIND THE", "CURTAIN"], "The show resumes shortly"),
 }
 TITLE = "PLEASE STAND BY"
 SUBTITLE = "Technical Difficulties"
@@ -112,6 +128,9 @@ def _draw(style: str, line: str, w: int, h: int):
     try:
         drawer = {"bars": _bars, "static": _static, "loading": _loading, "construction": _construction,
                   "paused": _paused, "coffee": _coffee}.get(style)
+        if style in PICTURES:
+            _picture_card(p, w, h, style, line)
+            return image
         if drawer is not None:
             band, colours = drawer(p, w, h)
         else:
@@ -486,3 +505,54 @@ def _coffee(p, w, h):
     p.setPen(Qt.PenStyle.NoPen)
     _rect(p, cx - s * 0.75, top + s, cx + s * 0.75, top + s * 1.06, "#c9d6cd")  # the table
     return (top + s * 1.2, h * 0.95), ("#b07000", "#1f2e27", "#eef4ef")
+
+
+# Privacy covers ------------------------------------------------------------------------------------------------
+
+_STICKERS: dict[str, object] = {}  # key -> QImage, read once
+
+
+def sticker(key: str):
+    """A privacy cover's picture (QImage with see-through edges), read from data/privacy once; None if missing."""
+    if key not in _STICKERS:
+        from pathlib import Path
+
+        from PySide6.QtGui import QImage
+
+        image = QImage(str(Path(__file__).resolve().parents[1] / "data" / "privacy" / f"{key}.webp"))
+        _STICKERS[key] = None if image.isNull() else image
+    return _STICKERS[key]
+
+
+def _picture_card(p, w, h, style, line):
+    """Night Canopy with a soft glow, the sticker (left on a wide card, on top on a tall one) and its words beside
+    or under it. Colors as the Canopy Dark card."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QRadialGradient
+
+    bg = QColor("#14211b")
+    p.fillRect(QRectF(0, 0, w, h), bg)
+    tall = h > w
+    if tall:
+        box = QRectF(w * 0.12, h * 0.07, w * 0.76, h * 0.46)
+        words = (0.0, w, h * 0.54, h * 0.95)
+    else:
+        box = QRectF(w * 0.05, h * 0.1, w * 0.42, h * 0.8)
+        words = (w * 0.47, w * 0.50, h * 0.08, h * 0.92)
+    glow = QRadialGradient(box.center(), max(box.width(), box.height()) * 0.62)
+    glow.setColorAt(0.0, QColor(61, 220, 132, 70))
+    glow.setColorAt(1.0, QColor(61, 220, 132, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(glow)
+    p.drawEllipse(box.center(), box.width() * 0.62, box.height() * 0.62)
+    picture = sticker(style)
+    if picture is not None:
+        size = picture.size().scaled(round(box.width()), round(box.height()), Qt.AspectRatioMode.KeepAspectRatio)
+        shown = picture.scaled(size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        p.drawImage(QPointF(box.center().x() - shown.width() / 2, box.center().y() - shown.height() / 2), shown)
+    x0, ww, top, bottom = words
+    p.save()
+    p.translate(x0, 0)
+    _words(p, round(ww), h if tall else max(h, round(ww) + 1), (top, bottom), ("#ffc44d", "#ecf3ee", "#14211b"),
+           line, style)
+    p.restore()

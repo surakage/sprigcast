@@ -1554,6 +1554,8 @@
     "chat.modes",
     "audio.split",
     "leaf.record",
+    "build.quick",
+    "chatbot.saps",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -2248,6 +2250,52 @@
       "oneStep": false
     },
     {
+      "name": "bloom.quickLayout",
+      "group": "bloom",
+      "about": "Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and its game, screen or page put in a common place made for each canvas's shape. Everything else stays; edit.undo puts it back.",
+      "fields": [
+        {
+          "name": "layout",
+          "required": true,
+          "about": "camCorner, gameCam or justChatting",
+          "type": "string",
+          "values": [
+            "camCorner",
+            "gameCam",
+            "justChatting"
+          ]
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom to lay out",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig to lay out",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "bloom.remove",
       "group": "bloom",
       "about": "Remove a bloom (in every shape). Its sources stay while other blooms use them.",
@@ -2286,6 +2334,39 @@
             "vertical"
           ],
           "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "bloom.startFromCanvas",
+      "group": "bloom",
+      "about": "Every leaf in one shape of a bloom (or sprig) takes its place from the other canvas, scaled to fit: a draft to adjust (Build's Start From Other Canvas). edit.undo puts it back.",
+      "fields": [
+        {
+          "name": "shape",
+          "required": true,
+          "about": "horizontal or vertical: the shape to change",
+          "type": "string",
+          "values": [
+            "horizontal",
+            "vertical"
+          ]
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig",
+          "type": "string",
+          "accepts": "name or id"
         }
       ],
       "looksOnly": false,
@@ -2794,6 +2875,43 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "chatbot.sap",
+      "group": "chatbot",
+      "about": "One Sap field's value as chat would show it, e.g. {sap: \"apex\", field: \"rp.gained\"}. Answers the last value read at once (never waits on the site) and reads it again in the background when it's old, so ask again for the newest.",
+      "fields": [
+        {
+          "name": "sap",
+          "required": true,
+          "about": "the Sap's name",
+          "type": "string",
+          "accepts": "a Sap's name (chatbot.saps)"
+        },
+        {
+          "name": "field",
+          "required": false,
+          "about": "a field, e.g. rp or rp.high",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chatbot.saps",
+      "group": "chatbot",
+      "about": "The Chat Bot's Saps (live data from a website, Chat Bot \u2192 Sap): name, site, style, cacheS, hasKey and preset. Keys and links are never sent.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "saps",
+          "type": "array",
+          "about": "{name, site, style, cacheS, hasKey, preset}; never keys or links"
+        }
+      ]
     },
     {
       "name": "chatbot.timers",
@@ -5128,6 +5246,55 @@
       ]
     },
     {
+      "name": "item.swap",
+      "group": "item",
+      "about": "Show another source in a leaf's place, keeping its place, size, turn and its own effects (Build's Swap With). Both sources stay in the garden.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": true,
+          "about": "the source to show",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "item.toggle",
       "group": "item",
       "about": "Show it if hidden, hide it if shown.",
@@ -7350,6 +7517,52 @@
           "about": "{id, name, kind, filters (how many)}"
         }
       ]
+    },
+    {
+      "name": "sprig.addToBlooms",
+      "group": "sprig",
+      "about": "Put a sprig in several blooms at once (Build's Add to Blooms), each on every canvas it has. A bloom that already shows it, or is inside it, is skipped.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "blooms",
+          "required": true,
+          "about": "the blooms' names or ids",
+          "type": "array",
+          "items": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sprig.copyForBloom",
+      "group": "sprig",
+      "about": "Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's name and id.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": true,
+          "about": "the bloom that gets the copy",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "sprig.remove",

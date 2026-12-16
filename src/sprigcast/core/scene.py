@@ -1577,6 +1577,30 @@ class SceneCollection(BaseModel):
                  if p is not None]
         return next((p for p in parts if p.name == show.name), parts[0] if parts else None)
 
+    def own_sprig_of(self, show: Scene) -> Scene | None:
+        """(user 2026-12-16 "things feel redundant") The sprig that is this bloom's own: named after the bloom (or
+        its main twin) and shown by no other bloom family. Build can show it as the bloom itself, and renaming the
+        bloom renames it. None for a bloom showing only shared sprigs."""
+        family = self.linked_with(show.id)
+        root = next((b for b in family if b.linked_to is None), family[0])
+        part = self.bloom_sprig(root)
+        if part is None or part.name not in {b.name for b in family}:
+            return None
+        ids = {b.id for b in family}
+        if any(user.id not in ids for user in self.part_uses(part.id)):
+            return None
+        return part
+
+    def own_sprigs(self) -> dict[str, str]:
+        """Every bloom's own sprig: sprig id -> the bloom (main twin) it belongs to."""
+        found: dict[str, str] = {}
+        for bloom in self.scenes:
+            if bloom.kind == "show" and bloom.linked_to is None:
+                part = self.own_sprig_of(bloom)
+                if part is not None:
+                    found.setdefault(part.id, bloom.id)
+        return found
+
     def leaf_sprig(self, show: Scene) -> Scene | None:
         """The sprig a leaf added to a bloom goes in: the one named after it, else its top one that isn't a plugin's
         own sprig. None: the bloom needs a sprig of its own. A bloom holding only plugin sprigs put a new camera
