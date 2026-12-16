@@ -629,7 +629,7 @@ class _ChatTabState extends State<ChatTab> {
                     padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
                     child: Row(
                       children: [
-                        Icon(Icons.tune_rounded, size: 16, color: Canopy.standBy),
+                        Icon(Icons.tune_rounded, size: 16, color: Canopy.warn),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -637,7 +637,7 @@ class _ChatTabState extends State<ChatTab> {
                             key: const Key('modesOn'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Canopy.standBy, fontWeight: FontWeight.w800, fontSize: 13),
+                            style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 13),
                           ),
                         ),
                       ],
