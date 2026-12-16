@@ -2,7 +2,7 @@
 // shown on the chat page", "with mod capabilities as well"). Two sides:
 //  - Commands: a key per Chat Bot command the streamer made on the PC (new ones appear by themselves). Tap sends it as
 //    the bot (its Also Does runs too); a command that needs a name or words asks first. Organize: hold and drag to
-//    move, tap for colour, Show On Chat (up to 5, shown above the chat box) or Hide. Timers pause/resume up top.
+//    move, tap for Show On Chat (up to 5, shown above the chat box) or Hide. Timers pause/resume up top.
 //  - Mod: chat modes per place (Slow, Followers, Subs, Emotes; Shield held 1 s), Auto Mod with Recent Bans and Undo,
 //    and Find A Chatter (recent chatters: Timeout, Ban after a yes).
 // All over the phone link; each part shows only when the PC offers it (chatbot.phone, chat.modes, automod.bans,
@@ -15,17 +15,9 @@ import '../api/model.dart';
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
 
-/// Key colours a streamer can pick (the colour sheet's job colours that suit a key); the first is the default.
-const botColors = [
-  Canopy.chat,
-  Canopy.apply,
-  Canopy.clip,
-  Job(Canopy.camera, Color(0xFFFFFFFF), Color(0xFF17675E)),
-  Job(Canopy.standBy, Color(0xFF2A1A00), Color(0xFF8A5F0A)),
-  Job(Canopy.menu, Color(0xFFFFFFFF), Color(0xFF55309A)),
-];
-
-Job botColor(BotLayout layout, BotCommand c) => botColors[(layout.colors[c.name] ?? 0).clamp(0, botColors.length - 1)];
+/// A key's colour says its job, like every button in SprigCast (colour sheet: one colour, one job): Chat lime for a
+/// command that sends chat, Clip magenta when it also makes a clip. Not picked per key, so colours never mix jobs.
+Job botColor(BotLayout layout, BotCommand c) => c.alsoDoes.contains('clip') ? Canopy.clip : Canopy.chat;
 
 final Set<String> _sending = {};
 
@@ -167,8 +159,7 @@ class _BotTabState extends State<BotTab> {
               if (organize) ...[
                 const SizedBox(height: 10),
                 Text(
-                  'Hold a key and drag it to move it. Tap a key to star it for the Chat page, change its colour, '
-                  'or hide it.',
+                  'Hold a key and drag it to move it. Tap a key to star it for the Chat page or hide it.',
                   style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -541,7 +532,7 @@ class BotKey extends StatelessWidget {
   }
 }
 
-/// A key's settings while organizing: Show On Chat (up to 5; when full, pick one to swap out), its colour, Hide.
+/// A key's settings while organizing: Show On Chat (up to 5; when full, pick one to swap out) and Hide.
 class _KeySheet extends StatefulWidget {
   const _KeySheet({required this.model, required this.command});
   final CompanionModel model;
@@ -622,39 +613,6 @@ class _KeySheetState extends State<_KeySheet> {
                 ],
               ),
             ],
-            const SizedBox(height: 16),
-            Text(
-              'Colour',
-              style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final (i, job) in botColors.indexed)
-                  Semantics(
-                    button: true,
-                    selected: (layout.colors[c.name] ?? 0) == i,
-                    label: 'Colour ${i + 1}',
-                    child: GestureDetector(
-                      onTap: () => _save((l) => i == 0 ? l.colors.remove(c.name) : l.colors[c.name] = i),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: job.fill,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: (layout.colors[c.name] ?? 0) == i ? Canopy.pickRing : job.edge,
-                            width: (layout.colors[c.name] ?? 0) == i ? 3.5 : 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
             const SizedBox(height: 16),
             BotSwitch(
               key: const Key('botHide'),
@@ -777,7 +735,7 @@ class _ModSideState extends State<ModSide> {
         child: BotSwitch(
           key: Key('mode-$key'),
           icon: icon,
-          iconColor: isOn ? Canopy.standBy : Canopy.muted,
+          iconColor: isOn ? Canopy.warn : Canopy.muted,
           label: label,
           sub: isOn ? onWords : 'Off',
           value: isOn,
