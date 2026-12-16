@@ -131,6 +131,24 @@ def link_text(text: str) -> str:
     return url
 
 
+# Auto-fit: how far right and down the page draws something (text, pictures, video, a background or a border)
+FIT_JS = r"""(() => {
+  let right = 0, bottom = 0;
+  for (const e of document.querySelectorAll("body *")) {
+    const s = getComputedStyle(e);
+    if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) continue;
+    const box = e.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) continue;
+    const draws = (e.childElementCount === 0 && (e.textContent || "").trim()) ||
+      /^(IMG|VIDEO|CANVAS|SVG|IFRAME|PICTURE)$/i.test(e.tagName) ||
+      s.backgroundImage !== "none" || !/rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor) ||
+      parseFloat(s.borderTopWidth) > 0;
+    if (!draws) continue;
+    right = Math.max(right, box.right);
+    bottom = Math.max(bottom, box.bottom);
+  }
+  return [Math.ceil(right), Math.ceil(bottom)];
+})()"""
 PREVIEW_ID = "page-preview"  # the pop-up's own page in SprigCastPages (closed with the pop-up)
 PREVIEW_FPS = 10  # the preview page draws at this rate...
 PREVIEW_SHOW_MS = 250  # ...and the pop-up shows its newest picture this often: light while you set it up
@@ -350,6 +368,18 @@ class WebPageDialog(CardDialog):
         self.size_pick.setAccessibleName(tr("Common sizes"))
         self.size_pick.activated.connect(self._pick_size)
         grid.addWidget(self.size_pick, 2, 0)
+        # Auto-fit (user 2026-12-16): the Resolution of what the page really draws, measured in the preview
+        self.fit_button = QPushButton(tt("Fit to page"))
+        self.fit_button.setToolTip(tr("Sets the Resolution to the size of what the page shows now (see Preview), so "
+                                      "it lines up without empty space around it."))
+        self.fit_button.setAutoDefault(False)
+        self.fit_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fit_button.clicked.connect(self._fit)
+        grid.addWidget(self.fit_button, 3, 0)
+        self.fit_note = _muted("")
+        self.fit_note.setWordWrap(True)
+        self.fit_note.hide()
+        grid.addWidget(self.fit_note, 4, 0, 1, 2)
         grid.addWidget(field_label("Frame rate"), 0, 1)
         rate = QHBoxLayout()
         rate.setSpacing(8)
@@ -439,6 +469,16 @@ class WebPageDialog(CardDialog):
                          "Starts the page fresh each time a bloom with it goes on air.")
         self.body.addWidget(how)
 
+        # Style switches instead of CSS (user 2026-12-16): the usual fixes in one tap each
+        style, box = _section(tt("Style"))
+        self._switch_row(box, "see_through", bool(s.get("see_through", False)), "See-through background",
+                         "Hides the page's own background, so only its alerts, chat or widgets show on stream.")
+        self._switch_row(box, "hide_scrollbars", bool(s.get("hide_scrollbars", False)), "Hide scroll bars",
+                         "No scroll bars on the page, even when it's longer than the leaf.")
+        self._switch_row(box, "outline_text", bool(s.get("outline_text", False)), "Outline text",
+                         "A thin dark edge around the page's text, so chat reads on any background.")
+        self.body.addWidget(style)
+
         # Custom CSS, folded away until you want it.
         # (mockup 48) its own card, the title and a chevron that opens it
         css_card, css_box = _section()
@@ -462,7 +502,7 @@ class WebPageDialog(CardDialog):
         yes = self.add_buttons(tr(primary))
         self.yes = yes
         if self.wide:
-            self._two_columns((where, look, preview_card), (sound_card, how, css_card))
+            self._two_columns((where, look, preview_card), (sound_card, how, style, css_card))
         # Smart links fill in a NEW page only, and only what the streamer hasn't changed by hand since.
         self.suggested_name = ""
         self._canvas = canvas
@@ -477,7 +517,8 @@ class WebPageDialog(CardDialog):
         self._preview_wait.timeout.connect(lambda: self.preview.show_page(self.values()))
         for changed in (self.url.textChanged, self.file.textChanged, self.width_box.valueChanged,
                         self.height_box.valueChanged, self.css.textChanged, self.zoom.currentIndexChanged,
-                        self.link_tab.toggled):
+                        self.link_tab.toggled, *(self.switches[key].toggled
+                                                 for key in ("see_through", "hide_scrollbars", "outline_text"))):
             changed.connect(lambda *_: self._preview_wait.start())
         self.finished.connect(lambda _code: self.preview.stop())
         self._preview_wait.start()  # the page as it is now
@@ -597,6 +638,28 @@ class WebPageDialog(CardDialog):
             self.height_box.setValue(size[1])
         self.size_pick.setCurrentIndex(0)  # a pick, not a setting: the boxes say the size
 
+    def _fit(self) -> None:
+        host = PagePreview.host()
+        if host is None or not self.preview._open:
+            self._say_fit(tr("Paste a link or pick a file first: the size comes from the preview."))
+            return
+        ok, value = host.eval(PREVIEW_ID, FIT_JS, timeout=2.0)
+        if not ok or not isinstance(value, list) or len(value) != 2:
+            self._say_fit(tr("The page didn't answer yet: try again once the preview shows it."))
+            return
+        w, h = (int(v) + (int(v) % 2) for v in value)  # even numbers suit encoders
+        if w < 8 or h < 8:
+            self._say_fit(tr("Nothing on the page to fit yet. An alert box shows only during an alert: use Common "
+                             "sizes for it."))
+            return
+        self.width_box.setValue(min(w, 7680))
+        self.height_box.setValue(min(h, 7680))
+        self._say_fit(tr("Fitted to what the page shows: {w} × {h}.", w=w, h=h))
+
+    def _say_fit(self, text: str) -> None:
+        self.fit_note.setText(text)
+        self.fit_note.show()
+
     def _show_css(self, shown: bool) -> None:
         self.css.setVisible(shown)
         from sprigcast.app import icons
@@ -627,4 +690,7 @@ class WebPageDialog(CardDialog):
             "zoom": float(self.zoom.currentData() or 1.0),
             "keep_running": not self.switches["sleep"].isChecked(),
             "reload_on_air": self.switches["reload_on_air"].isChecked(),
+            "see_through": self.switches["see_through"].isChecked(),
+            "hide_scrollbars": self.switches["hide_scrollbars"].isChecked(),
+            "outline_text": self.switches["outline_text"].isChecked(),
         }

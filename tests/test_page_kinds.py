@@ -100,3 +100,50 @@ def test_the_pop_up_previews_the_page_and_closes_it_after(monkeypatch):
     dialog.reject()
     app.processEvents()
     assert host.closed == [PREVIEW_ID]
+
+
+def test_style_switches_add_their_css():
+    from sprigcast.sources.browser import STYLE_CSS, page_css
+
+    css = page_css({"css": "body { color: red }", "see_through": True, "outline_text": True})
+    assert "color: red" in css and STYLE_CSS["see_through"] in css and STYLE_CSS["outline_text"] in css
+    assert STYLE_CSS["hide_scrollbars"] not in css
+    assert page_css({"css": "x"}) == "x"  # none on: the page's CSS alone (old pages unchanged)
+
+
+def test_fit_to_page_takes_what_the_preview_draws(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.web_page_dialog import WebPageDialog
+    from sprigcast.sources import browser
+    from sprigcast.sources.browser import DEFAULTS
+
+    answers = {"value": [401, 699]}
+
+    class Host:
+        def open(self, *_):
+            pass
+
+        def close(self, *_):
+            pass
+
+        def take(self, _):
+            return None
+
+        def eval(self, _id, _code, timeout=5.0):
+            return True, answers["value"]
+
+    monkeypatch.setattr(browser, "_host", Host())
+    app = QApplication.instance() or QApplication([])
+    dialog = WebPageDialog("New Web Page", {**DEFAULTS}, primary="Add", canvas=(1920, 1080))
+    dialog.url.setText("https://example.com/chat")
+    dialog.preview.show_page(dialog.values())
+    dialog.switches["see_through"].setChecked(True)
+    dialog._fit()
+    values = dialog.values()
+    assert (values["width"], values["height"]) == (402, 700) and values["see_through"] is True
+    answers["value"] = [0, 0]  # an alert box between alerts: nothing to fit, the size stays
+    dialog._fit()
+    assert dialog.values()["width"] == 402 and "Nothing on the page" in dialog.fit_note.text()
+    dialog.reject()
+    app.processEvents()

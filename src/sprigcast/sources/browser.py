@@ -42,6 +42,18 @@ DEFAULTS: dict[str, Any] = {
     "keep_running": False,
     "reload_on_air": False,
     "zoom": 1.0,
+    "see_through": False,
+    "hide_scrollbars": False,
+    "outline_text": False,
+}
+
+# Style switches (user 2026-12-16): what OBS asks you to write CSS for, as switches (page_css adds them).
+STYLE_CSS = {
+    "see_through": "html, body { background: transparent !important; background-color: transparent !important; }",
+    "hide_scrollbars": "::-webkit-scrollbar { display: none !important; }\n"
+                       "html, body { overflow: hidden !important; scrollbar-width: none !important; }",
+    "outline_text": "body, body * { text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, "
+                    "1px 1px 0 #000, 0 0 3px #000 !important; }",
 }
 
 # Page zoom choices (its settings card): smaller or bigger text and pictures in the same size of leaf.
@@ -61,6 +73,9 @@ def page_css(settings: dict[str, Any]) -> str:
     """The CSS put in the page: its own Custom CSS, plus its zoom (CSS zoom, so two pages from the same site keep
     their own zoom, which Chromium's zoom levels, kept per site, would not)."""
     css = str(settings.get("css", "") or "")
+    for key, rule in STYLE_CSS.items():
+        if settings.get(key):
+            css = f"{css}\n{rule}"
     zoom = page_zoom(settings)
     if zoom != 1.0:
         css = f"{css}\nhtml {{ zoom: {zoom:g} !important; }}"
