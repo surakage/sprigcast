@@ -71,10 +71,16 @@ def test_a_menu_made_at_start_opens_in_the_apps_font(qapp):
     from sprigcast.app import theme
     from sprigcast.app.menu_look import click_list
 
+    sheet, palette, font = qapp.styleSheet(), qapp.palette(), qapp.font()
     theme.apply_theme(qapp)
-    menu = click_list(None)
-    menu.addAction("Camera")
-    menu.setFont(QFont("DejaVu Serif", 11))
-    menu.aboutToShow.emit()
-    assert menu.font().family() == qapp.font().family()
-    menu.deleteLater()
+    try:
+        menu = click_list(None)
+        menu.addAction("Camera")
+        menu.setFont(QFont("DejaVu Serif", 11))
+        menu.aboutToShow.emit()
+        assert menu.font().family() == qapp.font().family()
+        menu.deleteLater()
+    finally:  # the app's look goes back: later tests (the 1024-wide window's tools) see the plain one
+        qapp.setStyleSheet(sheet)
+        qapp.setPalette(palette)
+        qapp.setFont(font)

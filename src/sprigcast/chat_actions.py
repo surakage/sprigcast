@@ -207,7 +207,32 @@ def ban(message: Any, args: list[str]) -> str | None:
     return _moderate(message, args, "ban")
 
 
-RUNNERS = {"shoutout": shoutout, "clip": clip, "marker": marker, "timeout": timeout, "ban": ban}
+def sound(message: Any, args: list[str], target: str = "") -> str | None:
+    """Also Does: play a sound (or any media leaf) by its name, from the start."""
+    del message, args
+    _api_run("media.play", {"media": target})
+    log.info("chat bot: sound played")
+    return None
+
+
+def card(message: Any, args: list[str], target: str = "") -> str | None:
+    """Also Does: show a leaf (a card, a picture) by its name."""
+    del message, args
+    _api_run("item.show", {"item": target})
+    log.info("chat bot: card shown")
+    return None
+
+
+def bloom(message: Any, args: list[str], target: str = "") -> str | None:
+    """Also Does: put a bloom on air (Mods only unless you pick otherwise)."""
+    del message, args
+    _api_run("bloom.show", {"bloom": target})
+    log.info("chat bot: bloom switched")
+    return None
+
+
+RUNNERS = {"shoutout": shoutout, "clip": clip, "marker": marker, "timeout": timeout, "ban": ban, "sound": sound,
+           "card": card, "bloom": bloom}
 
 
 def register() -> None:
