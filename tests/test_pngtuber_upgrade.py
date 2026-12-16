@@ -299,3 +299,35 @@ def test_guest_tile_adds_a_pngtuber_for_the_guest_link_guest(tuber):  # noqa: F8
     dialog.listen.setCurrentIndex(dialog.listen.findData(guest))  # this one is the guest's: no tile
     assert dialog.guest_tile.isHidden()
     assert PngtuberDialog("PNGtuber", {}).guest_tile is None
+
+
+def test_discord_call_fold_lists_people_and_keeps_the_pick(tuber, monkeypatch):  # noqa: F811
+    """(user 2026-12-16 guest PNGtubers, step 2) paste the Voice Widget once; people in the call show in Listens To."""
+    from sprigcast.app.pngtuber_dialog import PngtuberDialog
+    from sprigcast.core import discord_voice
+
+    state = {"url": "", "people": [("111", "Jamie", False), ("222", "Rin", True)]}
+    monkeypatch.setattr(discord_voice, "widget", lambda: state["url"] or None)
+    monkeypatch.setattr(discord_voice, "people", lambda: list(state["people"]))
+
+    def set_discord(url):
+        if url and not discord_voice.parse_widget(url):
+            return False
+        state["url"] = url
+        return True
+
+    d = PngtuberDialog("PNGtuber", {"listen_to": "discord:222"}, set_discord=set_discord,
+                       listen_choices=[("auto", "Your mic (Auto)"), (tuber.GUEST, "Your guest (Guest Link)")])
+    assert d.listen.currentData() == "discord:222"  # kept while Discord is off, never Auto
+    d._use_discord(set_discord, "https://example.com/nope")
+    assert "isn't a Voice Widget" in d.discord_note.text() and not state["url"]
+    d._use_discord(set_discord, "https://streamkit.discord.com/overlay/voice/123456/654321")
+    labels = [d.listen.itemText(i) for i in range(d.listen.count())]
+    assert "Jamie (Discord)" in labels and "Rin (Discord)" in labels and d.listen.currentData() == "discord:222"
+    assert d.discord_off.isVisibleTo(d.discord) or d.discord_off.isHidden() is False
+    state["people"] = [("111", "Jamie", False)]  # Rin left the call: the pick stays
+    d._fill_discord()
+    assert d.listen.currentData() == "discord:222" and d.values()["listen_to"] == "discord:222"
+    d._use_discord(set_discord, "")
+    assert not state["url"] and d.discord_off.isHidden()
+    d.done(0)
