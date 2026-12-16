@@ -113,3 +113,22 @@ def test_critter_speech_critters_sit_beside_their_bubbles_middle():
     side = box.avatar_side
     assert box._critter_foot(0, side - 4) == side - 4  # a short bubble: at its foot
     assert box._critter_foot(0, 200) == 100 + side / 2  # a tall one: its middle
+
+
+def test_ticker_shows_the_newest_whole_at_the_right_end():
+    """(user 2026-12-16) "newest message is cut off need to find the best way for chat to show horizontally": read left
+    to right, the newest sits whole at the right end; one too long for the bar ends on a whole word with "…"."""
+    box = chat.ChatBox({"chat_look": "ticker", "width": 600, "height": 56})
+    lines = _lines(3)
+    box.draw(lines, 0.0)
+    _kind, _bar, band, _at, win, _shift, _started = box.scene
+    inked = np.nonzero((np.abs(band[..., :3].astype(int) - band[0, 0, :3].astype(int)).sum(axis=2) > 60).any(axis=0))[0]
+    assert win - 40 < inked.max() < win  # the newest message's last word near the right end, inside the bar
+    long = Line(ChatMessage(platform="twitch", user="milkdog151", text="I did say I'd show him how to do it too but "
+                            "he's streaming right now so maybe later tonight after the raid is over", color="#ff8c42"),
+                time.monotonic())
+    box.draw([*lines, long], 0.0)
+    fitted = box._fit_runs(box._head(long.message) + box._body(long.message, box.colour), 300)
+    assert fitted[-1][1] == "…" and sum(r[3] for r in fitted) + sum(box._gap(r) for r in fitted[:-1]) <= 300
+    assert all(r[1] in long.message.text.split() for r in fitted if r[0] == "text" and r[1] != "…")  # whole words
+    assert box.scene[5] <= box.scene[4]  # the slide never asks for more than one bar's width

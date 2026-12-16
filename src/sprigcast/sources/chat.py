@@ -446,7 +446,8 @@ class ChatBox:
 
         get = lambda key: settings.get(key, DEFAULTS[key])  # noqa: E731
         self.edge = str(settings.get("ticker_edge") or "bottom")  # a Ticker's canvas edge (Collection.fit_tickers)
-        self._ticker_newest: int | None = None  # the Ticker's first (newest) message last drawn
+        self._ticker_newest: int | None = None  # the Ticker's newest message last drawn
+        self._ticker_fade: tuple = (0, None)  # how wide the Ticker's fade under its CHAT tab is, and its colour
         self.look_key = str(get("chat_look")) if str(get("chat_look")) in LOOKS else "card"
         L = self.look = LOOKS[self.look_key]
         self.new = L.full or L.ticker  # one of the 2026-12-08 looks (Big Text, Minimal, Clean Outline are the old ones)
@@ -799,6 +800,37 @@ class ChatBox:
     def fps(self) -> float:
         return TICKER_FPS if self.look.ticker else ANIMATE_PER_S
 
+    def _fade_ramp(self, zone: int) -> np.ndarray:
+        ramp = self.__dict__.get("_ramp")
+        if ramp is None or ramp.shape[1] != zone:
+            ramp = self.__dict__["_ramp"] = (np.linspace(0.0, 1.0, zone, dtype=np.float32) ** 1.5)[None, :, None]
+        return ramp
+
+    def _fit_runs(self, runs: list, most: float) -> list:
+        """The runs cut to `most` wide on a whole word, with "…" after, when they're longer (the ticker's newest)."""
+        if sum(r[3] for r in runs) + sum(self._gap(r) for r in runs[:-1]) <= most:
+            return runs
+        dots = self.font.getlength("…")
+        kept: list = []
+        used = 0.0
+        for run in runs:
+            step = (self._gap(kept[-1]) if kept else 0.0) + run[3]
+            if used + step + self.space + dots > most:
+                if run[0] == "text" and not any(r[0] in ("text", "emote") for r in kept):  # one long word: cut it
+                    word = run[1]
+                    room = most - used - (self._gap(kept[-1]) if kept else 0.0) - dots
+                    while word and self.font.getlength(word) > room:
+                        word = word[:-1]
+                    if word:
+                        kept.append(("text", word + "…", run[2], self.font.getlength(word + "…")))
+                        return kept
+                break
+            kept.append(run)
+            used += step
+        colour = next((r[2] for r in reversed(kept) if r[0] == "text"), self.colour)
+        kept.append(("text", "…", colour, dots))
+        return kept
+
     def _fade(self, pixels: np.ndarray) -> None:
         zone = max(1, round(self.height * FADE_SHARE))
         ramp = np.linspace(0.0, 1.0, zone, dtype=np.float32)[:, None]
@@ -811,8 +843,13 @@ class ChatBox:
             _kind, bar, band, (x0, y0), win, shift, started = self.scene
             out = bar.copy()
             done = min(1.0, max(0.0, (now - started) / TICKER_SLIDE_S)) if started else 1.0
-            at = round(shift * (1.0 - done) ** 3)  # eased out: quick, then settling
+            at = shift - round(shift * (1.0 - done) ** 3)  # eased out: quick, then settling
             out[y0:y0 + band.shape[0], x0:x0 + win] = band[:, at:at + win]
+            zone, fill = self._ticker_fade
+            if zone > 1:  # older messages fade into the bar's colour as they reach the CHAT tab
+                part = out[y0:y0 + band.shape[0], x0:x0 + zone, :3].astype(np.float32)
+                keep = self._fade_ramp(zone)
+                out[y0:y0 + band.shape[0], x0:x0 + zone, :3] = (part * keep + fill * (1.0 - keep)).astype(np.uint8)
             return out
         image, pixels, placed = self.scene
         out = pixels.copy()
@@ -965,12 +1002,13 @@ class ChatBox:
         texts.append((wrapped, top + round(4 * u), centre, None))
 
     def _draw_ticker(self, lines: list[Line], now: float | None) -> np.ndarray:
-        """Ticker: a CHAT tab, then the newest messages one after another, running right to left."""
+        """Ticker: a CHAT tab, then the messages one after another, the newest at the right end."""
         from PIL import Image, ImageChops, ImageDraw
 
         u, w, h = self.u, self.width, self.height
         if not any(not line.message.notice or line.message.text for line in lines):  # (Dew, 0.6 test build 2) no
             self.scene = ("ticker", np.zeros((h, w, 4), np.uint8), np.zeros((1, 1, 4), np.uint8), (0, 0), 0, 1, False)
+            self._ticker_fade = (0, None)
             return self.scene[1].copy()  # messages: no empty CHAT bar on stream
         # the rounded bar alone: the look's box color behind it showed square corners (Dew, 0.6 test build 2)
         bar = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -999,32 +1037,48 @@ class ChatBox:
         win = max(1, w - x0 - round(self.radius))
         band_h = max(1, h - 2 * border)
         # (user 2026-12-13 "i just want it to stay still and only move when a message comes in so that i can always
-        # see the most recent message") the newest message sits first, right after the CHAT tab, older ones after it
-        # until the bar ends; a new message slides in from the left, pushing the rest along, then all stands still.
-        newest = [line for line in lines[-20:]][::-1]
-        runs: list = []
-        starts: dict[int, float] = {}  # id of each message -> where it starts in the strip
-        for line in newest:
+        # see the most recent message") it stands still and moves only when a message comes in. (user 2026-12-16
+        # "newest message is cut off need to find the best way for chat to show horizontally") read left to right like
+        # any line: the newest sits whole at the right end, older ones before it, fading out under the CHAT tab; a new
+        # one slides in from the right, pushing the rest left. One too long for the whole bar ends on a word with "…".
+        pad, apart = round(20 * u), round(28 * u + self.space)
+        groups: list[tuple[int, list, int]] = []  # newest first: (id of the message, its runs, its width)
+        room = 0
+        for line in lines[-20:][::-1]:
             message = line.message
-            if runs:  # each message starts on a whole pixel, so sliding it along draws it the same
-                at = sum(r[3] for r in runs) + sum(self._gap(r) for r in runs) + self._gap(("space",))
-                runs.append(("space", "", None, 28 * u + math.ceil(at + 28 * u) - (at + 28 * u)))
-            starts[id(message)] = sum(r[3] for r in runs) + sum(self._gap(r) for r in runs)
-            if message.notice:
-                runs.extend(self._body(message, self._text_colour(message)))
-            else:
-                runs.extend(self._head(message) + self._body(message, self._text_colour(message)))
+            runs = self._body(message, self._text_colour(message))
+            if not message.notice:
+                runs = self._head(message) + runs
+            if not runs:
+                continue
+            if not groups:
+                runs = self._fit_runs(runs, win - 2 * pad)
+            width = math.ceil(sum(r[3] for r in runs) + sum(self._gap(r) for r in runs[:-1]))
+            groups.append((id(message), runs, width))
+            room += width + apart
+            if room > 2 * win:  # enough to fill the bar even as the newest slides in
+                break
         before = self._ticker_newest
-        self._ticker_newest = id(newest[0].message) if newest else None
-        shift = round(starts.get(before, 0.0)) if before is not None else 0  # how far the one first before moves
+        self._ticker_newest = groups[0][0] if groups else None
+        ends: dict[int, int] = {}  # id of each message -> how far its right end is left of the newest one's
+        back = 0
+        for key, _runs, width in groups:
+            ends[key] = back
+            back += width + apart
+        shift = min(win, ends.get(before, 0)) if before is not None else 0  # how far the one there before moves
         fill = self.bubble if self.bubble[3] else (18, 26, 22, 240)
         strip = Image.new("RGBA", (win + shift, band_h), fill)
-        if runs:
-            self._runs_at(strip, ImageDraw.Draw(strip, "RGBA"), runs, round(20 * u),
-                          (band_h - self.line_h) / 2, [], ticker=True)
+        draw = ImageDraw.Draw(strip, "RGBA")
+        right = win + shift - pad
+        for key, runs, width in groups:  # each starts on a whole pixel, so sliding it along draws it the same
+            x = right - ends[key] - width
+            if x + width < 0:
+                break
+            self._runs_at(strip, draw, runs, x, (band_h - self.line_h) / 2, [], ticker=True)
         band = np.asarray(strip, dtype=np.uint8)
         pixels = np.asarray(bar, dtype=np.uint8).copy()
         self.scene = ("ticker", pixels, band, (x0, y0), win, shift, time.monotonic() if shift else 0.0)
+        self._ticker_fade = (min(round(48 * u), win // 4), np.asarray(fill[:3], np.float32))
         return self.frame(time.monotonic() if now is None else now)
 
 
