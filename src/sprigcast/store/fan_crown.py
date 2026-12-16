@@ -50,7 +50,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 18, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 19, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
@@ -187,7 +187,12 @@ class Crown:
                  "longestMinutes": int(r.get("longest", 0)) // 60} for r in rows[:most]]
 
 
-CROWN = Crown(community.data_file("fan_crown.json"))
+def _crown_for(crown: Crown, path: Path | None) -> None:
+    crown.__init__(path)
+    crown.load()
+
+
+CROWN = community.board("fan_crown.json", Crown(community.account_file("fan_crown.json")), _crown_for)
 CROWN.load()
 REWARD = community.OwnReward(TITLE, 500, "Take the crown!")
 _SETTINGS: dict[str, Any] = {}  # the Fan Crown leaf's settings (the first one), for the event handler

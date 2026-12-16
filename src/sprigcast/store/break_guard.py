@@ -83,7 +83,7 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 18, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 19, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
           "new": "The TikTok tab is gone and the guard no longer stops or starts TikTok."}
@@ -962,6 +962,8 @@ class RaidPicks:
 
         twitch.unlisten(self.reader)  # (one shared link per channel: twitch.listen)
         self.reader = twitch.listen(login, lambda m: self.heard(api, m))
+        if login != self.login:
+            self.reward = None  # another Twitch account's reward isn't used (rewards are per account, 2026-12-16)
         self.login, self.cost = login, cost
         if self.asking:
             return
@@ -972,7 +974,12 @@ class RaidPicks:
 
             try:
                 reward = self.reward or twitch_auth.own_reward(PICK_TITLE, cost, PICK_PROMPT)
-                twitch_auth.pause_reward(reward, False, cost)
+                try:
+                    twitch_auth.pause_reward(reward, False, cost)
+                except twitch_auth.NotFound:  # deleted on Twitch since: made again once
+                    log.info("break guard: the raid suggestion reward was gone on Twitch; making it again")
+                    reward = twitch_auth.own_reward(PICK_TITLE, cost, PICK_PROMPT)
+                    twitch_auth.pause_reward(reward, False, cost)
                 self.reward = reward
                 log.info("break guard: viewer raid picks open")
             except twitch_auth.MissingScope:
@@ -999,6 +1006,8 @@ class RaidPicks:
 
                 try:
                     twitch_auth.pause_reward(reward, True)
+                except twitch_auth.NotFound:
+                    self.reward = None  # deleted on Twitch: nothing to pause (made again next time)
                 except Exception as exc:  # noqa: BLE001
                     log.info("break guard: couldn't pause the raid suggestion reward: %s", _twitch_reason(exc))
 

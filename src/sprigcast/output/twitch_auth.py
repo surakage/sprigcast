@@ -66,6 +66,10 @@ class TwitchAuthError(Exception):
     """Something the user has to act on, worded for them."""
 
 
+class NotFound(TwitchAuthError):
+    """Twitch has no such thing (404): a reward deleted on Twitch, say. Trying again won't help."""
+
+
 class Pending(Exception):
     """The user hasn't approved the code yet (or we were asked to slow down)."""
 
@@ -687,6 +691,8 @@ def _send(method: str, path: str, body: dict | None, token: str, cid: str) -> di
             message = ""
         if exc.code == 403:
             raise TwitchAuthError("You're not a moderator in this chat.") from exc
+        if exc.code == 404:
+            raise NotFound(_plain(message) or "Twitch has no such thing") from exc
         raise TwitchAuthError(_plain(message) or f"Twitch said {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise TwitchAuthError(f"Couldn't reach Twitch: {exc}") from exc

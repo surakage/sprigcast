@@ -175,6 +175,7 @@ class OwnReward:
         self._tried = -TRY_AGAIN_S
         self._asked = ""  # the name setting last given to ensure() once made or found
         self._old: str | None = None  # the id of the reward this plugin made before, once read
+        self._old_for = ""  # the Twitch account _old was read for
         self.manages_on = False  # its plugin turns it on and off itself (First Five, Critter Catch's jars)
         _REWARDS.append(self)
 
@@ -187,6 +188,7 @@ class OwnReward:
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
+        picked = _this_accounts(self.key, picked)
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
             self.live_cost = _picked_cost("twitch", picked)
@@ -202,8 +204,9 @@ class OwnReward:
 
     def _made_before(self) -> str:
         """The id of the reward this plugin made before rewards were picked (plugins-data/reward-ids.json)."""
-        if self._old is None:
-            self._old = str(_remembered(self.key).get("id", "") or "")
+        account = _account()
+        if self._old is None or self._old_for != account:  # (per Twitch account)
+            self._old, self._old_for = str(_remembered(self.key).get("id", "") or ""), account
         return self._old
 
     def settle(self, redemption_id: str, keep: bool) -> None:
@@ -214,13 +217,182 @@ class OwnReward:
 
     def change(self, title: str | None = None, cost: int | None = None, paused: bool | None = None,
                enabled: bool | None = None) -> None:
-        from sprigcast.output import twitch_auth
-
         if self.id:
             if cost is not None:  # (Fan Crown's price after a claim) the cost ensure() compares against
                 self._cost_given = self.live_cost = cost
             args = (self.id, None if title is None else title[:45], cost, paused)
-            twitch_call(twitch_auth.change_reward, *(args if enabled is None else (*args, enabled)))
+            twitch_call(self.change_reward, *(args if enabled is None else (*args, enabled)))
+
+    def change_reward(self, reward_id: str, *args) -> None:
+        """change_reward on a helper thread. A reward Twitch no longer has (deleted there) is said once, by name,
+        and not tried again until another is picked (Dew, build 16: 23 tries at rewards Twitch said don't exist)."""
+        from sprigcast.output import twitch_auth
+
+        try:
+            twitch_auth.change_reward(reward_id, *args)
+        except twitch_auth.NotFound:
+            gone_reward(reward_id, self.title)
+            if self.id == reward_id:
+                self.id = ""
+
+
+_READING: set[str] = set()  # Twitch accounts whose reward list is being read now
+_UNREADABLE: set[str] = set()  # accounts whose list couldn't be read this run: their picks are used as before
+_ASKED_AT: dict[str, float] = {}  # account -> when its list was last read again for a reward it didn't have
+
+
+def on_this_account(reward_id: str) -> bool:
+    """Whether the signed-in Twitch account has this reward (user 2026-12-16: rewards are per account; signed in as
+    another account, the first one's rewards aren't used, and they come back when it signs in again). Signed out:
+    no. The account's list not read yet: not for now (it is read once, on a helper thread)."""
+    from sprigcast import rewards
+
+    account = _account()
+    if not reward_id or not account:
+        return False
+    if account in _UNREADABLE:
+        return True  # no list to go by (a missing permission, Twitch unreachable): Twitch says if it's not there
+    listed = rewards.LAST_FOR.get("twitch") == account
+    if listed and any(r.id == reward_id for r in rewards.LAST.get("twitch", [])):
+        return True
+    now = time.monotonic()
+    if account not in _READING and (not listed or now - _ASKED_AT.get(account, -1e9) > RELIST_S):
+        _READING.add(account)
+        _ASKED_AT[account] = now
+
+        def read() -> None:
+            try:
+                rewards.list_rewards("twitch")
+            except Exception as exc:  # noqa: BLE001
+                _UNREADABLE.add(account)
+                log.info("community: the Twitch rewards couldn't be read (%s); picked rewards are used as they are",
+                         exc)
+            finally:
+                _READING.discard(account)
+
+        twitch_call(read)
+    return False
+
+
+# Boards per Twitch account (user 2026-12-16 "yes": like rewards and Chat Bot points) ------------------------------
+
+def legacy_owner() -> str:
+    """The Twitch login today's (pre-accounts) plugin files belong to: the account with the most rewards in
+    plugins-data/reward-ids.json (only that account's rewards are there), "" when it holds none."""
+    data = load_json(_ids_file())
+    owners = [(len(v), k) for k, v in data.items() if k and k != "kick" and isinstance(v, dict) and v]
+    return max(owners)[1] if owners else ""
+
+
+def account_file(name: str) -> Path | None:
+    """plugins-data/accounts/twitch-<login>/<name> for the Twitch account signed in now; None signed out (the board
+    is paused: nothing read or written, nothing deleted). The old plugins-data/<name> moves to the account it
+    belongs to (legacy_owner, else the first account signed in), kept beside as <name>.before-accounts."""
+    base = data_file(name)
+    account = _account().strip().lower()
+    if base is None or not account:
+        return None
+    safe = "".join(c for c in account if c.isalnum() or c in "_-") or "account"
+    path = base.parent / "accounts" / f"twitch-{safe}" / name
+    try:
+        if base.exists() and not path.exists() and (legacy_owner().lower() or account) == account:
+            with _SAVING:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                raw = base.read_bytes()
+                path.write_bytes(raw)
+                base.with_name(name + ".before-accounts").write_bytes(raw)
+                base.unlink()
+            log.info("community: a plugin board moved to its Twitch account's folder (backup kept)")
+    except OSError as exc:
+        log.info("community: a plugin board couldn't move to its account's folder (%s)", exc)
+    return path
+
+
+_BOARDS: list[tuple[str, Any, Callable[[Any, Path | None], None]]] = []  # (file name, object, reload(obj, path))
+_BOARDS_FOR = [""]  # the Twitch account the boards were loaded for
+
+
+def board(name: str, obj: Any, reload: Callable[[Any, Path | None], None]) -> Any:
+    """A plugin's board object (made with its account's file), loaded again by reload(obj, path) when the signed-in
+    Twitch account changes (follow_accounts, on the window thread)."""
+    _BOARDS.append((name, obj, reload))
+    return obj
+
+
+def follow_accounts() -> None:
+    """Once a second on the window thread: another Twitch account signed in (or signed out), every board loads that
+    account's file (signed out: an empty, paused board). Each saved after every change, so nothing is lost."""
+    account = _account().strip().lower()
+    if account == _BOARDS_FOR[0]:
+        return
+    _BOARDS_FOR[0] = account
+    for name, obj, reload in list(_BOARDS):
+        try:
+            reload(obj, account_file(name))
+        except Exception:  # noqa: BLE001
+            log.info("community: a plugin board didn't load for the account", exc_info=True)
+    log.info("community: plugin boards follow the Twitch account now %s", "signed in" if account else "(signed out)")
+
+
+_PICKS_BY_ACCOUNT: dict | None = None  # plugins-data/reward-picks.json: {Twitch login: {plugin reward key: id}}
+
+
+def _picks_file() -> Path | None:
+    return data_file("reward-picks.json")
+
+
+def _this_accounts(key: str, picked: str) -> str:
+    """The reward a plugin uses with the Twitch account signed in now (user 2026-12-16: rewards are per account).
+    A pick the account has is remembered for it; one it doesn't have (picked while another account was signed in)
+    gives way to this account's own pick from before, so signing in again brings its rewards back as they were.
+    Signed out, or nothing of this account's: none."""
+    global _PICKS_BY_ACCOUNT
+    account = _account()
+    if not account:
+        return ""
+    if _PICKS_BY_ACCOUNT is None:
+        _PICKS_BY_ACCOUNT = load_json(_picks_file())
+    mine = _PICKS_BY_ACCOUNT.get(account)
+    mine = mine if isinstance(mine, dict) else {}
+    if picked and not is_gone(picked) and on_this_account(picked):
+        chosen = picked
+    elif picked:
+        back = str(mine.get(key) or "")
+        return back if back and not is_gone(back) and on_this_account(back) else ""
+    else:
+        chosen = ""  # None picked with this account signed in: forgotten for it too
+    if str(mine.get(key) or "") != chosen:
+        with _SAVING:
+            if chosen:
+                mine[key] = chosen
+            else:
+                mine.pop(key, None)
+            _PICKS_BY_ACCOUNT[account] = mine
+            save_json(_picks_file(), _PICKS_BY_ACCOUNT)
+    return chosen
+
+
+RELIST_S = 60.0  # a picked reward the account's list doesn't have: the list is read again at most this often
+
+GONE: set[tuple[str, str]] = set()  # (account, reward id) Twitch said that account doesn't have: not asked again
+
+
+def is_gone(reward_id: str) -> bool:
+    return (_account(), reward_id) in GONE
+
+
+def gone_reward(reward_id: str, title: str = "") -> None:
+    """A picked reward Twitch no longer has: said once (by its name) and left alone from now on."""
+    if is_gone(reward_id):
+        return
+    GONE.add((_account(), reward_id))
+    from sprigcast import rewards
+
+    listed = next((r for r in rewards.LAST.get("twitch", []) if r.id == reward_id), None)
+    title = str(getattr(listed, "title", "") or title)  # its name on Twitch when last read, else the plugin's
+    log.warning('community: the signed-in Twitch account has no reward "%s" (another account\'s, or deleted on '
+                "Twitch), so SprigCast leaves it alone. Pick or make one in Tools > Rewards and the plugin's settings.",
+                title[:45] or "a reward")
 
 
 

@@ -46,7 +46,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 19, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 20, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
@@ -143,7 +143,7 @@ class Board:
                 for r in rows[:most]]
 
 
-BOARD = Board(community.data_file("first_five.json"))
+BOARD = community.board("first_five.json", Board(community.account_file("first_five.json")), Board.__init__)
 REWARDS = [community.OwnReward(CLAIM_TITLE.format(place=p), 100, "Be one of the first five!") for p in PLACES]
 for _reward in REWARDS:
     _reward.manages_on = True  # one place shows at a time: Tools → Rewards → Show In leaves these to First Five

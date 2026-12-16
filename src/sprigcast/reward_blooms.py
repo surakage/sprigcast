@@ -99,7 +99,10 @@ def follow(api: Any) -> None:
     _SEEN[0] = key
     for platform, picks in _picks().items():
         for reward_id in list(picks):
-            if community.managed_by_plugin(platform, reward_id):
+            if community.managed_by_plugin(platform, reward_id) or community.is_gone(reward_id):
+                continue
+            if platform == "twitch" and not community.on_this_account(reward_id):
+                _SEEN[0] = None  # another Twitch account's (or its list not read yet): looked at again next second
                 continue  # First Five, Critter Catch's jars: their plugin turns them on and off
             want = wants_on(platform, reward_id, on_air)
             if want is None or _TOLD.get((platform, reward_id)) == want:
@@ -116,7 +119,10 @@ def _tell(platform: str, reward_id: str, on: bool) -> None:
         if platform == "twitch":
             from sprigcast.output import twitch_auth
 
-            twitch_auth.change_reward(reward_id, None, None, None, on)
+            try:
+                twitch_auth.change_reward(reward_id, None, None, None, on)
+            except twitch_auth.NotFound:  # deleted on Twitch: said once by name, not asked about again
+                community.gone_reward(reward_id)
             return
         now = next((r for r in rewards._kick_list() if r.id == reward_id), None)
         if now is not None and now.enabled != on:
@@ -127,6 +133,7 @@ def _tell(platform: str, reward_id: str, on: bool) -> None:
 
 
 def _look() -> None:
+    community.follow_accounts()  # plugin boards load the signed-in Twitch account's files
     if any(_picks().values()):  # nothing picked (most people): not even the window is looked for
         follow(community.window_api())
 

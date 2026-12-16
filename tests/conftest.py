@@ -27,6 +27,7 @@ if sys.platform == "win32":
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "real_accounts: plugin rewards checked per Twitch account")
     _collect_on_main_thread()
     _settings_in_a_folder()
 
@@ -67,6 +68,18 @@ def _no_link_watch():
 
 
 _no_link_watch()
+
+
+@pytest.fixture(autouse=True)
+def _rewards_on_any_account(monkeypatch, request):
+    """Plugin rewards are per Twitch account (community.on_this_account, user 2026-12-16); tests that aren't about
+    that use their picked ids as they are. tests/test_reward_gone.py checks the real thing."""
+    if "real_accounts" in request.keywords:
+        return
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "on_this_account", lambda reward_id: bool(reward_id))
 
 
 @pytest.fixture(autouse=True)
