@@ -4805,5 +4805,17 @@
  "right side": "el lado derecho",
  "middle down": "el centro vertical",
  "top edge": "el borde de arriba",
- "bottom edge": "el borde de abajo"
+ "bottom edge": "el borde de abajo",
+ "On top": "Arriba del todo",
+ "At the back": "Al fondo",
+ "More ▾": "Más ▾",
+ "No leaf here matches. Clear the search to see them all.": "Ninguna hoja coincide. Borra la búsqueda para verlas todas.",
+ "The first row is drawn over everything below it": "La primera fila se dibuja sobre todo lo que hay debajo",
+ "The last row is drawn behind everything. Drag a row to change the order.": "La última fila se dibuja detrás de todo. Arrastra una fila para cambiar el orden.",
+ "Cameras": "Cámaras",
+ "Screens": "Pantallas",
+ "Pages": "Páginas",
+ "Screens and Games": "Pantallas y juegos",
+ "Pictures and Videos": "Imágenes y vídeos",
+ "Text and Chat": "Texto y chat"
 }

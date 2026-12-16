@@ -189,6 +189,10 @@ class BuildStage(QWidget):
         self.tools_bar = ToolsBar()
         self.tools_row = self.tools_bar.row
         middle.addWidget(self.tools_bar)
+        from sprigcast.app.edit_once import EditOnceLine
+
+        self.edit_once = EditOnceLine()  # a sprig other blooms show too: say so over the canvas
+        middle.addWidget(self.edit_once)
         self.card = QFrame()
         self.card.setObjectName("buildCard")
         self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"

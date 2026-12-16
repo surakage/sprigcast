@@ -1015,8 +1015,9 @@ class Preview(QWidget):
     def _paint_thirds(self, p: QPainter) -> None:
         """While dragging with thirds snapping on: the thirds lines, faint (where faces and text sit well)."""
         prefs = getattr(self, "_drag_prefs", None)
-        if self._drag is None or not prefs or not prefs.get("thirds"):
-            return
+        dragging = self._drag is not None and prefs and prefs.get("thirds")
+        if not dragging and not (getattr(self, "thirds_shown", False) and self.editable):
+            return  # (the Thirds Grid switch beside the zoom shows them while a leaf is picked, too)
         bw, bh = self._bounds()
         p.save()
         p.setPen(QPen(QColor(255, 255, 255, 70), 1, Qt.PenStyle.DotLine))

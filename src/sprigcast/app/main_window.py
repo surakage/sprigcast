@@ -815,6 +815,7 @@ class MainWindow(QMainWindow):
         self.build_bar = BuildBar()
         self.build_stage = BuildStage(self.library, self.build_bar)
         self.build_stage.card_slot.addWidget(self.center)
+        self.build_stage.edit_once.copy_here.connect(self.copy_sprig_just_here)
         from sprigcast.app import canvas_window
 
         self.canvas_window = None  # Build's canvas in a window of its own (the monitor button in the top bar)
@@ -1525,7 +1526,26 @@ class MainWindow(QMainWindow):
         add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
         add.setMenu(self.add_source_menu)
         self.build_stage.add_slot.addWidget(add)
+        from sprigcast.app import leaf_find
+
+        # Find a leaf (user 2026-12-16): a search box and kind chips once the list is long, and the stack in words
+        self.leaf_finder = leaf_find.LeafFinder()
+        self.leaf_finder.changed.connect(self._filter_leaves)
+        self.leaf_finder.hide()
+        self.build_stage.left.addWidget(self.leaf_finder)
+        self.on_top_word = leaf_find.stack_word("On top")
+        self.on_top_word.setToolTip(tr("The first row is drawn over everything below it"))
+        self.build_stage.left.addWidget(self.on_top_word)
         self.build_stage.left.addWidget(self.source_list, 1)
+        self.no_match = QLabel(tr("No leaf here matches. Clear the search to see them all."))
+        self.no_match.setWordWrap(True)
+        self.no_match.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; background: transparent;")
+        self.no_match.hide()
+        self.build_stage.left.addWidget(self.no_match)
+        self.at_back_word = leaf_find.stack_word("At the back")
+        self.at_back_word.setToolTip(tr("The last row is drawn behind everything. Drag a row to change the order."))
+        self.build_stage.left.addWidget(self.at_back_word)
+        self.build_stage.right_panel.splitterMoved.connect(lambda *_: self._stack_words())
         from sprigcast.app.empty import EmptyState
 
         self.inside_empty = EmptyState(tr("Nothing here yet. Add a camera, screen, text or sprig."), tr("+ Add something"),
@@ -5751,9 +5771,75 @@ class MainWindow(QMainWindow):
         empty = self.source_list.count() == 0
         self.source_list.setVisible(not empty)
         self.inside_empty.setVisible(empty)
+        self._filter_leaves()
+        self._refresh_edit_once(scene)
         self._updating = False
         self._refresh_sprig_icons()
         self._refresh_properties()
+
+    def _refresh_edit_once(self, scene: Scene | None) -> None:
+        """The edit-once line over the canvas: shown while editing a sprig other blooms show too."""
+        line = self.build_stage.edit_once
+        if scene is None or scene.kind != "part":
+            line.hide()
+            return
+        others = self.sprig_shared_with(scene)
+        if not others:
+            line.hide()
+            return
+        part = self.collection.main_part(scene)
+        last_id = getattr(self, "last_bloom_id", None)
+        here = next((s for s in self.collection.scenes if s.id == last_id and s.kind == "show"), None)
+        if here is not None and not self.collection.contains(here, part.id):
+            here = None  # the sprig was opened from the list, not from this bloom
+        line.show_for(part.name, [b.name for b in others], here.name if here is not None else None)
+
+    def _filter_leaves(self) -> None:
+        """Find a leaf: rows that don't match the search or the picked kind are hidden (nothing is rebuilt). The
+        box and chips show only for a long list, or while a search is still typed in."""
+        finder = getattr(self, "leaf_finder", None)
+        if finder is None:
+            return
+        from sprigcast.app import leaf_find
+
+        count = self.source_list.count()
+        rows = [self.source_list.item(i) for i in range(count)]
+        kinds = [str(row.data(ROLE_KIND) or "") for row in rows]
+        long_list = count >= leaf_find.SHOW_FROM
+        if not long_list and finder.active() and count == 0:
+            finder.clear()
+        finder.setVisible(long_list or finder.active())
+        if not finder.isHidden():
+            finder.set_kinds(kinds)
+        text, group = finder.text(), finder.group
+        shown = 0
+        for row, kind in zip(rows, kinds):
+            hide = not leaf_find.row_matches(str(row.data(ROLE_NAME) or row.text()), kind, text, group)
+            if row.isHidden() != hide:
+                row.setHidden(hide)
+            shown += not hide
+        self.no_match.setVisible(count > 0 and shown == 0)
+        if count:
+            self.source_list.setVisible(shown > 0)  # the note sits under the search, not under an empty list
+        self._stack_words_want = count >= 2 and shown > 0
+        QTimer.singleShot(0, self, self._stack_words)
+
+    def _stack_words(self) -> None:
+        """On top / At the back only while the rows all fit: a list that scrolls keeps its height for rows (the
+        words come back once there's room for them as well as every row)."""
+        want = getattr(self, "_stack_words_want", False)
+        if want:
+            bar = self.source_list.verticalScrollBar()
+            words_h = self.on_top_word.sizeHint().height() + self.at_back_word.sizeHint().height() + 20
+            if self.on_top_word.isHidden():
+                rows_h = sum(self.source_list.sizeHintForRow(i) for i in range(self.source_list.count())
+                             if not self.source_list.item(i).isHidden())
+                want = rows_h + words_h <= self.source_list.viewport().height()
+            else:
+                want = bar.maximum() == 0
+        for word in (self.on_top_word, self.at_back_word):
+            if word.isHidden() == want:
+                word.setVisible(want)
 
     def _refresh_sprig_icons(self) -> None:
         """The Sprigs list's icons say what each sprig holds: kept right as leaves come and go (user's PC,

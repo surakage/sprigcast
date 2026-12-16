@@ -4791,5 +4791,17 @@
  "right side": "le bord droit",
  "middle down": "le milieu vertical",
  "top edge": "le bord du haut",
- "bottom edge": "le bord du bas"
+ "bottom edge": "le bord du bas",
+ "On top": "Au-dessus",
+ "At the back": "À l'arrière",
+ "More ▾": "Plus ▾",
+ "No leaf here matches. Clear the search to see them all.": "Aucune feuille ne correspond. Effacez la recherche pour toutes les voir.",
+ "The first row is drawn over everything below it": "La première ligne est dessinée par-dessus tout le reste",
+ "The last row is drawn behind everything. Drag a row to change the order.": "La dernière ligne est dessinée derrière tout. Faites glisser une ligne pour changer l'ordre.",
+ "Cameras": "Caméras",
+ "Screens": "Écrans",
+ "Pages": "Pages",
+ "Screens and Games": "Écrans et jeux",
+ "Pictures and Videos": "Images et vidéos",
+ "Text and Chat": "Texte et chat"
 }

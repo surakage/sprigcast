@@ -60,6 +60,7 @@ PATHS = {
     'place-center': '<rect T_ x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v6M9 12h6"/>',
     'place-align': '<path d="M4.5 4v16"/><rect T_ x="7.5" y="6" width="12" height="4.6" rx="1.3"/><rect T_ x="7.5" y="13.4" width="8" height="4.6" rx="1.3"/>',
     'place-crop': '<path d="M7 3v14h14M3 7h14v14"/>',
+    'thirds': '<rect T_ x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14M15 5v14M3 9.7h18M3 14.3h18"/>',
     'align-left': '<path d="M4.5 4v16"/><rect T_ x="7.5" y="6" width="12" height="4.6" rx="1.3"/><rect T_ x="7.5" y="13.4" width="8" height="4.6" rx="1.3"/>',
     'align-hmid': '<path d="M12 3v18"/><rect T_ x="5" y="6" width="14" height="4.6" rx="1.3"/><rect T_ x="7.5" y="13.4" width="9" height="4.6" rx="1.3"/>',
     'align-right': '<path d="M19.5 4v16"/><rect T_ x="4.5" y="6" width="12" height="4.6" rx="1.3"/><rect T_ x="8.5" y="13.4" width="8" height="4.6" rx="1.3"/>',
