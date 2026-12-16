@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
+HELPER_DOWN = "Page helper keeps stopping"  # a page's status while its helper ends at start again and again
 QUICK_END_S = 10.0  # a helper that ends sooner than this after its start waits twice as long each time...
 RESTART_MOST_S = 60.0  # ...up to this (Maple, build 15: a Mac helper that ended at once restarted every 2 s)
 HEADER = 64  # bytes before the two picture slots: seq (u64), width, height, slot, texture number (u32 each)
@@ -576,7 +577,12 @@ class RemoteHost:
         return "plays on desktop audio" if sound is not None and sound.on_desktop_reason else ""
 
     def page_note(self, source_id: str) -> str:
-        """What the page said is wrong (a video that can't play), for the source's status."""
+        """What the page said is wrong (a video that can't play), for the source's status; first, a helper that
+        ends at start 3 times in a row (Maple, build 15: 146 crashes in 4 min with "Ready to go live" showing)."""
+        proc = self.proc
+        running_well = proc is not None and proc.poll() is None and time.monotonic() - self._started_at > QUICK_END_S
+        if self._quick_ends >= 3 and not running_well:
+            return HELPER_DOWN
         return self._notes.get(source_id, "")
 
     def reload(self, source_id: str) -> None:

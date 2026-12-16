@@ -396,6 +396,10 @@ def _sources(c: Checkup) -> list[Finding]:
             continue
         if status and status.startswith("Sound plays on desktop"):  # a page's note, not a problem
             continue
+        if status == "Page helper keeps stopping":  # every page is blank: one line for all of them
+            if not any(f.area == tr("Web pages") for f in found):
+                found.append(Finding("bad", tr("Web pages"), tr("Web pages can't show: SprigCast's page helper keeps stopping as it starts. Restart SprigCast, and send a report if it keeps happening.")))
+            continue
         if status and status.startswith("Video can't play"):  # the page works; one video on it can't play
             what = "it's H.264 (MP4), which the page engine can't play yet" if "H.264" in status else \
                 "its format isn't supported"

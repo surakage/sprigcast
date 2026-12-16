@@ -307,6 +307,13 @@ const bool g_watch_sign_ins = GetEnvironmentVariableA("SPRIGCAST_PAGE_REQUESTS_O
 #else
 const bool g_watch_sign_ins = std::getenv("SPRIGCAST_PAGE_REQUESTS_OFF") == nullptr;
 #endif
+bool IsYouTubeEmbed(const std::string& address) {
+  std::string host = HostOf(address);
+  if (host.rfind("www.", 0) == 0) host = host.substr(4);
+  if (host != "youtube.com" && host != "youtube-nocookie.com" && host != "m.youtube.com") return false;
+  return PathOf(address).rfind("/embed/", 0) == 0;
+}
+
 std::mutex g_sign_ins_lock;
 std::map<std::string, int> g_sign_ins_by_page;
 std::map<std::string, std::string> g_sign_ins_last;
@@ -747,14 +754,21 @@ class Page : public CefClient,
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
                                                                  CefRefPtr<CefRequest>, bool is_navigation, bool,
                                                                  const CefString&, bool&) override {
-    if (is_navigation) return nullptr;
-    return this;  // a host check per request (sign-ins, videos), nothing that waits
+    return this;  // a host check per request (sign-ins, videos, YouTube embeds), nothing that waits
   }
 
   // CefResourceRequestHandler (on Chromium's network thread): a lookup, nothing that waits but a file's first bytes
   ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                                    CefRefPtr<CefRequest> request, CefRefPtr<CefCallback>) override {
-    if (request->GetResourceType() != RT_MEDIA) {
+    cef_resource_type_t type = request->GetResourceType();
+    if (type == RT_MAIN_FRAME || type == RT_SUB_FRAME) {
+      // YouTube's embed player says Error 153 when it's opened with no Referer (a bare youtube.com/embed/...
+      // link as the page, Maple build 15): Chrome would send the page it's embedded in; we say SprigCast's site.
+      if (request->GetReferrerURL().empty() && IsYouTubeEmbed(request->GetURL().ToString()))
+        request->SetReferrer("https://sprigcast.slothbloom.com/", REFERRER_POLICY_DEFAULT);
+      return RV_CONTINUE;
+    }
+    if (type != RT_MEDIA) {
       if (g_watch_sign_ins) SignIn(browser, frame, request);
       return RV_CONTINUE;
     }
