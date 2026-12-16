@@ -21,7 +21,7 @@ import 'fit_test.dart' show loadFonts;
 
 FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
   ..answers['app.info'] = {
-    'features': ['chatbot.phone'],
+    'features': ['chatbot.phone', 'chat.modes', 'automod.bans', 'chat.moderate'],
   }
   ..answers['stream.status'] = {
     'on': true,
@@ -30,6 +30,7 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
     'skipped': 0,
     'places': [
       {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+      {'place': 'out-2', 'name': 'Kick', 'service': 'kick', 'state': 'live'},
     ],
   }
   ..answers['record.status'] = {'on': false}
@@ -41,45 +42,56 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
         'shapes': {'horizontal': 'b1'},
         'onAir': ['horizontal'],
       },
-      {
-        'id': 'b2',
-        'name': 'Be Right Back',
-        'shapes': {'horizontal': 'b2'},
-        'onAir': [],
-      },
     ],
+  }
+  ..answers['chat.recent'] = {
+    'lines': [
+      for (final (i, (p, u, t)) in const [
+        ('twitch', 'MossyMoth', 'that boss fight was wild'),
+        ('kick', 'acornpal', 'gg everyone'),
+        ('twitch', 'pip_fan', 'the new overlay looks so clean'),
+        ('twitch', 'night_owl', 'can you show the map again?'),
+        ('kick', 'canopy_cat', 'lets gooo'),
+      ].indexed)
+        {'platform': p, 'id': '$i', 'user': u, 'userId': 'u$i', 'text': t},
+    ],
+    'reading': {'twitch': 'live', 'kick': 'live'},
   }
   ..answers['chatbot.list'] = {
     'commands': [
-      {'name': '!discord', 'level': 'everyone', 'on': true},
-      {'name': '!socials', 'level': 'everyone', 'on': true},
-      {'name': '!lurk', 'level': 'everyone', 'on': true},
-      {
-        'name': '!clip',
-        'level': 'subs',
-        'alsoDoes': ['clip'],
-        'on': true,
-      },
-      {'name': '!so', 'level': 'mods', 'on': true},
-      {
-        'name': '!brb',
-        'level': 'mods',
-        'alsoDoes': ['bloom'],
-        'on': true,
-      },
+      {'name': '!discord', 'group': 'Links', 'on': true},
+      {'name': '!socials', 'group': 'Links', 'on': true},
+      {'name': '!schedule', 'group': 'Links', 'on': true},
+      {'name': '!lurk', 'group': 'Fun', 'on': true},
       {
         'name': '!hydrate',
-        'level': 'everyone',
+        'group': 'Fun',
         'alsoDoes': ['sound'],
         'on': true,
       },
-      {'name': '!schedule', 'level': 'everyone', 'on': true},
+      {
+        'name': '!clip',
+        'level': 'subs',
+        'group': 'Stream',
+        'alsoDoes': ['clip'],
+        'on': true,
+      },
+      {'name': '!so', 'level': 'mods', 'group': 'Mods', 'asks': 'user', 'on': true},
+      {
+        'name': '!brb',
+        'level': 'mods',
+        'group': 'Stream',
+        'alsoDoes': ['bloom'],
+        'on': true,
+      },
       if (many) ...[
-        {'name': '!deaths', 'level': 'everyone', 'on': true},
-        {'name': '!quote', 'level': 'everyone', 'on': true},
-        {'name': '!raffle', 'level': 'mods', 'on': true},
+        {'name': '!deaths', 'group': 'Fun', 'on': true},
+        {'name': '!quote', 'group': 'Fun', 'on': true},
+        {'name': '!raffle', 'level': 'mods', 'group': 'Mods', 'on': true},
+        {'name': '!specs', 'group': 'Links', 'on': true},
+        {'name': '!uptime', 'group': 'Stream', 'on': true},
       ],
-      {'name': '!old', 'level': 'everyone', 'on': false},
+      {'name': '!old', 'on': false},
     ],
     'timers': [
       {'id': 't1', 'name': 'Socials', 'everyMin': 15, 'on': true},
@@ -90,16 +102,37 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
     'automod': {'on': true},
   }
   ..answers['chatbot.run'] = {'sent': true}
-  ..answers['chatbot.timers'] = {'paused': true};
+  ..answers['chatbot.timers'] = {'paused': true}
+  ..answers['chat.modes.get'] = {
+    'places': {
+      'twitch': {'slow': 0, 'followersOnly': -1, 'subsOnly': true, 'emoteOnly': false, 'shield': false},
+      'kick': {'slow': 0, 'followersOnly': -1, 'subsOnly': false, 'emoteOnly': false},
+    },
+  }
+  ..answers['automod.bans'] = {
+    'bans': [
+      {'id': 'x1', 'when': 1765860000, 'platform': 'twitch', 'user': 'cheap_viewers_4u', 'rule': 'Bot sales'},
+      {'id': 'x2', 'when': 1765859000, 'platform': 'kick', 'user': 'buyfollows99', 'rule': 'Links'},
+    ],
+  };
 
 void main() {
   final shots = Platform.environment['SHOTS'];
   setUpAll(loadFonts);
 
-  Future<(CompanionModel, FakeSprigCast)> open(WidgetTester tester, Size size, TargetPlatform platform) async {
+  Future<(CompanionModel, FakeSprigCast)> open(
+    WidgetTester tester,
+    Size size,
+    TargetPlatform platform, {
+    String? layout,
+  }) async {
     debugDefaultTargetPlatformOverride = platform;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id, 'firstRunSeen': 'yes'});
+    FlutterSecureStorage.setMockInitialValues({
+      'whatsNewSeen': whatsNew.first.id,
+      'firstRunSeen': 'yes',
+      'bot.layout': ?layout,
+    });
     for (final call in ['toggle', 'isEnabled']) {
       tester.binding.defaultBinaryMessenger.setMockMessageHandler(
         'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
@@ -141,9 +174,16 @@ void main() {
     final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
     await tester.runAsync(() async {
       final png = await (await boundary.toImage(pixelRatio: 2)).toByteData(format: ui.ImageByteFormat.png);
-      await File('$shots/chat-bot-$name.png').writeAsBytes(png!.buffer.asUint8List());
+      await File('$shots/bot-$name.png').writeAsBytes(png!.buffer.asUint8List());
     });
   }
+
+  Future<void> toBot(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.smart_toy_rounded).first);
+    await settle(tester);
+  }
+
+  const fiveStarred = '{"quick":["!discord","!so","!clip","!hydrate","!brb"],"colors":{"!so":5,"!clip":2}}';
 
   const sizes = [
     (name: 'iphone-se', size: Size(320, 568), platform: TargetPlatform.iOS),
@@ -153,73 +193,137 @@ void main() {
     (name: 'ipad-sideways', size: Size(1366, 1024), platform: TargetPlatform.iOS),
   ];
   for (final d in sizes) {
-    testWidgets('the Chat Bot card fits: ${d.name}', (tester) async {
-      final (model, _) = await open(tester, d.size, d.platform);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('botAutoMod')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pump();
-      expect(find.text('Chat Bot'), findsOneWidget);
+    testWidgets('the Bot tab fits: ${d.name}', (tester) async {
+      final (model, _) = await open(tester, d.size, d.platform, layout: fiveStarred);
+      await toBot(tester);
       expect(find.text('3 running'), findsOneWidget);
-      expect(find.text('3 More'), findsOneWidget); // 11 on, 8 on the card
+      expect(find.text('!discord'), findsWidgets);
       expect(find.text('!old'), findsNothing);
       expect(tester.takeException(), isNull);
       await shot(tester, d.name);
+      await tester.tap(find.text('Mod'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      await shot(tester, '${d.name}-mod');
       await close(tester, model);
     });
   }
 
-  testWidgets('fire a command, pause the timers, flip Auto Mod, follow the PC', (tester) async {
+  testWidgets('send, ask who first, pause timers, organize, star for Chat', (tester) async {
     final (model, pc) = await open(tester, const Size(412, 892), TargetPlatform.android);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('botAutoMod')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await toBot(tester);
     await tester.tap(find.text('!discord'));
     await settle(tester);
     expect(pc.got.any((g) => g['do'] == 'chatbot.run' && '${g['data']}'.contains('!discord')), isTrue);
     expect(find.text('Sent !discord'), findsOneWidget);
+
+    // !so needs a name: asked first, sent with it
+    await tester.tap(find.text('!so'));
+    await settle(tester);
+    expect(find.text('!so: Who?'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('botArgs')), 'MossyMoth');
+    await tester.tap(find.text('Send'));
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chatbot.run' && '${g['data']}'.contains('MossyMoth')), isTrue);
 
     await tester.tap(find.byKey(const Key('botTimers')));
     await settle(tester);
     expect(pc.got.any((g) => g['do'] == 'chatbot.timers' && '${g['data']}'.contains('true')), isTrue);
     expect(find.text('Paused'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('botAutoMod')));
+    // groups narrow the keys
+    await tester.tap(find.widgetWithText(Chip2, 'Mods'));
     await settle(tester);
-    expect(pc.got.any((g) => g['do'] == 'automod.set' && '${g['data']}'.contains('false')), isTrue);
-    expect(model.chatBot!.automodOn, isFalse);
+    expect(find.text('!discord'), findsNothing);
+    expect(find.text('!raffle'), findsOneWidget);
+    await tester.tap(find.widgetWithText(Chip2, 'All'));
+    await settle(tester);
 
-    // the PC turns Auto Mod back on and resumes the timers
-    pc.event('chatbot.changed', {
-      'timersPaused': false,
-      'automod': {'on': true},
-    });
+    // organize: tap a key for its sheet, star it for the Chat page
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await tester.tap(find.byKey(const Key('botOrganize')));
     await settle(tester);
-    expect(find.text('3 running'), findsOneWidget);
-    expect(model.chatBot!.automodOn, isTrue);
+    await shot(tester, 'organize');
+    await tester.tap(find.text('!lurk'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('botStar')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('botHide')));
+    await settle(tester);
+    expect(model.botLayout.quick, ['!lurk']);
+    expect(model.botLayout.hidden, {'!lurk'});
+    await tester.tap(find.text('Done').last);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('botDone')));
+    await settle(tester);
+    expect(find.text('!lurk'), findsNothing); // hidden from the tab, still on the Chat page
 
-    // the rest are in All Commands
-    await tester.tap(find.text('3 More'));
+    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
     await settle(tester);
-    expect(find.text('All Commands'), findsWidgets);
-    await tester.tap(find.text('!raffle'));
+    expect(find.text('!lurk'), findsOneWidget);
+    await tester.tap(find.text('!lurk'));
     await settle(tester);
-    expect(pc.got.any((g) => g['do'] == 'chatbot.run' && '${g['data']}'.contains('!raffle')), isTrue);
+    expect(pc.got.any((g) => g['do'] == 'chatbot.run' && '${g['data']}'.contains('!lurk')), isTrue);
     expect(tester.takeException(), isNull);
     await close(tester, model);
   });
 
-  testWidgets('no card for a PC without chatbot.phone', (tester) async {
+  testWidgets('Mod: chat modes, Auto Mod with Undo, a chatter timed out', (tester) async {
+    final (model, pc) = await open(tester, const Size(412, 892), TargetPlatform.android);
+    await toBot(tester);
+    await tester.tap(find.text('Mod'));
+    await settle(tester);
+    await shot(tester, 'mod-modes');
+    expect(find.text('Only subscribers can chat'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mode-emoteOnly')));
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chat.modes.set' && '${g['data']}'.contains('emoteOnly: true')), isTrue);
+
+    await tester.tap(find.text('Auto Mod').first);
+    await settle(tester);
+    await shot(tester, 'mod-automod');
+    expect(find.text('cheap_viewers_4u'), findsOneWidget);
+    await tester.tap(find.text('Undo').first);
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'automod.unban' && '${g['data']}'.contains('x1')), isTrue);
+    await tester.tap(find.byKey(const Key('botAutoMod')));
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'automod.set' && '${g['data']}'.contains('on: false')), isTrue);
+
+    await tester.tap(find.text('Chatters'));
+    await settle(tester);
+    await shot(tester, 'mod-chatters');
+    await tester.tap(find.text('Act').first);
+    await settle(tester);
+    await tester.tap(find.text('Timeout 10 Minutes'));
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chat.timeout' && '${g['data']}'.contains('600')), isTrue);
+    expect(tester.takeException(), isNull);
+    await close(tester, model);
+  });
+
+  testWidgets('the Chat page: 5 starred, then quick replies, and the modes that are on', (tester) async {
+    final (model, _) = await open(tester, const Size(412, 892), TargetPlatform.android, layout: fiveStarred);
+    await tester.runAsync(model.loadChatModes);
+    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
+    await settle(tester);
+    expect(find.byKey(const Key('modesOn')), findsOneWidget);
+    expect(find.text('Subs Only on Twitch'), findsOneWidget);
+    expect(find.text('!so'), findsOneWidget);
+    expect(find.text('!discord'), findsOneWidget); // the quick reply !discord shows once
+    expect(tester.takeException(), isNull);
+    await shot(tester, 'chat-page');
+    await close(tester, model);
+  });
+
+  testWidgets('no Bot tab for a PC without chatbot.phone', (tester) async {
     final (model, _) = await open(tester, const Size(412, 892), TargetPlatform.android);
+    expect(find.byIcon(Icons.smart_toy_rounded), findsWidgets);
     model.features = {};
     await tester.runAsync(model.loadChatBot);
     model.notifyListeners();
     await tester.pump();
-    expect(find.text('Chat Bot'), findsNothing);
+    expect(find.byIcon(Icons.smart_toy_rounded), findsNothing);
     await close(tester, model);
   });
 }

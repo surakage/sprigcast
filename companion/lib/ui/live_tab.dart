@@ -12,7 +12,6 @@ import '../log.dart';
 import '../golive/phone_live.dart';
 import '../golive/setup.dart';
 import 'action_disc.dart';
-import 'chat_bot_card.dart';
 import 'my_buttons.dart';
 import 'details_sheet.dart';
 import 'form.dart';
@@ -236,7 +235,6 @@ class _LiveTabState extends State<LiveTab> {
       _blooms(connected),
       SizedBox(height: gap),
       MyButtons(model: m),
-      if (m.chatBot != null) ...[SizedBox(height: gap), ChatBotCard(model: m)],
     ];
   }
 
