@@ -49,6 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
+from sprigcast import chat_sap
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,9 @@ FILLS = (
     ("{commands}", "The commands viewers can use on that place"),
     ("{randomuser}", "Someone who chatted in the last 10 minutes"),
     ("{random:1-100}", "A random number in that range"),
+    ("{random:1-12:keep}", "A random number that stays the same for each viewer all stream"),
+    ("{sap:name.field}", "Live data from a Sap (Chat Bot > Sap); .gained .start .high .low, {sap:name.age}"),
+    ("{sap:https://...}", "The text a web link sends back (like customapi / urlfetch)"),
     ("{pick:yes|no|maybe}", "One of the choices, at random"),
     ("{count}", "How many times the command was used"),
     ("{points}", "The viewer's points ({pointsname}: what points are called)"),
@@ -197,7 +201,7 @@ POINT_DEFAULTS = {"enabled": False, "name": "Leaves", "amount": 10, "every_min":
 
 
 def defaults() -> dict[str, Any]:
-    return {"enabled": True, "bot": {}, "commands": [],
+    return {"enabled": True, "bot": {}, "commands": [], "saps": [],
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": []},
             "points": dict(POINT_DEFAULTS)}
 
@@ -235,8 +239,8 @@ def _command(raw: dict) -> dict:
     name = _word(raw.get("name"))
     if not NAME_RE.match(name):
         raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
-    replies = _own_texts(raw.get("replies"))
-    reply = str(raw.get("reply") or "").strip() or next(iter(replies.values()), "")
+    replies = {p: chat_sap.convert(t) for p, t in _own_texts(raw.get("replies")).items()}
+    reply = chat_sap.convert(str(raw.get("reply") or "").strip()) or next(iter(replies.values()), "")
     if not reply:
         raise ValueError(f"!{name} needs a reply.")
     aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
@@ -276,8 +280,9 @@ def _timed(raw: dict) -> dict:
     base = defaults()["timed"]
     items, seen = [], set()
     for n, item in enumerate(raw.get("items") or []):
-        texts = _own_texts((item or {}).get("texts"))
-        text = (str((item or {}).get("text") or "").strip() or next(iter(texts.values()), ""))[:REPLY_MAX]
+        texts = {p: chat_sap.convert(t) for p, t in _own_texts((item or {}).get("texts")).items()}
+        text = (chat_sap.convert(str((item or {}).get("text") or "").strip())
+                or next(iter(texts.values()), ""))[:REPLY_MAX]
         if not text:
             continue
         key = str(item.get("id") or "").strip() or f"t{n + 1}"
@@ -312,6 +317,7 @@ def clean(data: dict) -> dict:
         commands.append(command)
     out["commands"] = sorted(commands, key=lambda c: c["name"])
     out["timed"] = _timed(data.get("timed") if isinstance(data.get("timed"), dict) else {})
+    out["saps"] = chat_sap.clean(data.get("saps"))
     out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
     if out["points"]["enabled"]:
         for key in ("points_word", "top_word", "give_word"):
@@ -342,7 +348,10 @@ def load() -> dict[str, Any]:
                 _DATA.update(clean(raw))
             except ValueError:
                 log.info("chat bot: the saved file had a mistake; its commands were left out")
-                _DATA.update(clean({**raw, "commands": []}))
+                try:
+                    _DATA.update(clean({**raw, "commands": []}))
+                except ValueError:
+                    _DATA.update(clean({**raw, "commands": [], "saps": []}))
         return json.loads(json.dumps(_DATA))
 
 
@@ -927,6 +936,8 @@ class _Run:
         self.info_at = -1e9
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
         self.earn_at: float | None = None
+        self.stream_since: float | None = None  # the stream per-stream things belong to
+        self.kept: dict[tuple[str, ...], int] = {}  # {random:a-b:keep}: (command, viewer, range) -> number
 
     def reset(self) -> None:
         self.__init__()
@@ -990,20 +1001,42 @@ def _random_user(platform: str, now_mono: float | None = None) -> str:
     return random.choice(names) if names else ""
 
 
-def _random_number(spec: str) -> str:
-    low, _, high = (spec or "1-100").partition("-")
+def _random_number(spec: str, keep_for: tuple[str, ...] = ()) -> str:
+    """{random:1-100}; {random:1-12:keep}: the same viewer gets the same number all stream, for this command
+    (keep_for: (command, viewer)); a new stream rolls fresh ones."""
+    spec, _, keep = (spec or "1-100").partition(":")
+    low, _, high = spec.strip().partition("-")
     try:
         a, b = int(low), int(high or low)
     except ValueError:
         a, b = 1, 100
-    return str(random.randint(min(a, b), max(a, b)))
+    if keep.strip().lower() != "keep" or not keep_for or not keep_for[-1]:
+        return str(random.randint(min(a, b), max(a, b)))
+    _new_stream_check()
+    key = (*keep_for, f"{min(a, b)}-{max(a, b)}")
+    if key not in RUN.kept:
+        if len(RUN.kept) > 20000:  # a huge chat over a very long stream: never grows without end
+            RUN.kept.clear()
+        RUN.kept[key] = random.randint(min(a, b), max(a, b))
+    return str(RUN.kept[key])
+
+
+def _new_stream_check() -> bool:
+    """True once when a new stream started (or the first look): per-stream things start over."""
+    since = _live_since()
+    if since is not None and since != RUN.stream_since:
+        RUN.stream_since = since
+        RUN.kept.clear()
+        return True
+    return False
 
 
 def fill_words(template: str, platform: str, message=None, args=(), count: int = 0, data: dict | None = None,
-               slow: bool = False) -> str:
+               slow: bool = False, command: str = "") -> str:
     """template with its fill-ins (FILLS) for a place; one not known stays as typed. message None: a timed message
     (no one asked: {user} and {target} are left empty). slow: also the ones that ask the web about someone
-    ({targetgame}, {followage}): only on a helper thread (left empty otherwise)."""
+    ({targetgame}, {followage}) and fetch a Sap's link: only on a helper thread (otherwise empty, and a Sap gives
+    its last answer). command: whose {random:a-b:keep} it is."""
     args = [str(a) for a in args]
     user = str(getattr(message, "user", "") or "") if message is not None else ""
     data = load() if data is None else data
@@ -1040,7 +1073,8 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         if key == "randomuser":
             return _random_user(platform)
         if key == "random":
-            return _random_number(extra or "")
+            viewer = f"{platform}:{getattr(message, 'user_id', '') or user.lower()}" if message is not None else ""
+            return _random_number(extra or "", (command, viewer))
         if key == "pick":
             choices = [c.strip() for c in (extra or "").split("|") if c.strip()]
             return random.choice(choices) if choices else ""
@@ -1048,11 +1082,29 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             return time.strftime("%I:%M %p").lstrip("0")
         return match.group(0)
 
-    return " ".join(_FILL.sub(one, template).split())
+    def in_link(match: re.Match) -> str:  # a quick Sap link's own fill-ins, made link-safe
+        said = one(match)
+        return said if said == match.group(0) else urllib.parse.quote(said, safe="")
+
+    found = chat_sap.spans(template)
+    if not found:
+        return " ".join(_FILL.sub(one, template).split())
+    # Each {sap:...} is set aside first (it may hold {user} inside), and what a site sends back is never read as
+    # fill-ins of ours
+    held, pieces, at = [], [], 0
+    for start, end, _inside in found:
+        pieces.append(template[at:start] + f"\x00{len(held)}\x00")
+        held.append(template[start:end])
+        at = end
+    pieces.append(template[at:])
+    filled = _FILL.sub(one, "".join(pieces))
+    answers = [chat_sap.fill(sap, lambda link: _FILL.sub(in_link, link), fetch=slow) for sap in held]
+    filled = re.sub("\x00(\\d+)\x00", lambda m: answers[int(m.group(1))].replace("\x00", ""), filled)
+    return " ".join(filled.split())
 
 
-def fill(reply: str, message, args: list[str], count: int) -> str:
-    return fill_words(reply, message.platform, message, args, count)
+def fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
+    return fill_words(reply, message.platform, message, args, count, command=command)
 
 
 def _find(word: str, data: dict) -> dict | None:
@@ -1128,19 +1180,19 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     log.info("chat bot: !%s answered", command["name"])
     as_bot = command["send_as"] == "bot"
     reply = words_for(command, message.platform)  # each place its own words (user 2026-12-13)
-    if any(word in reply.lower() for word in SLOW_WORDS):
+    if any(word in reply.lower() for word in SLOW_WORDS) or chat_sap.uses(reply):
         from sprigcast.core import workers
 
-        def later(reply=reply, count=command["count"]):
-            said = fill_words(reply, message.platform, message, args, count, slow=True)
+        def later(reply=reply, count=command["count"], name=command["name"]):
+            said = fill_words(reply, message.platform, message, args, count, slow=True, command=name)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
                 _send_now(said, (message.platform,), as_bot)
 
         if not _act(command, message, args, as_bot, then=later):
             workers.run(later, name="chat-bot")
-        return fill(reply, message, args, command["count"])
-    answer = fill(reply, message, args, command["count"])
+        return fill(reply, message, args, command["count"], command["name"])
+    answer = fill(reply, message, args, command["count"], command["name"])
     if not _act(command, message, args, as_bot,
                 then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot)):
         say(answer, (message.platform,), as_bot=as_bot)
@@ -1211,9 +1263,21 @@ def timed(now: float | None = None) -> str:
         return ""
     log.info("chat bot: timed message sent")
     said = ""
+    as_bot = item.get("send_as", "bot") == "bot"
     for platform in item["places"]:  # each place its own fill-ins ({commands}, {channel}) and its own limit
-        said = fill_words(words_for(item, platform, "text"), platform, data=data)
-        say(said, (platform,), as_bot=item.get("send_as", "bot") == "bot")
+        words = words_for(item, platform, "text")
+        said = fill_words(words, platform, data=data)
+        if chat_sap.uses(words):  # a Sap reads the web: filled and sent from a helper thread
+            from sprigcast.core import workers
+
+            def later(words=words, platform=platform):
+                text = fill_words(words, platform, data=data, slow=True).strip()[:REPLY_MAX]
+                if text:
+                    _send_now(text, (platform,), as_bot)
+
+            workers.run(later, name="chat-bot")
+            continue
+        say(said, (platform,), as_bot=as_bot)
     return said
 
 
@@ -1389,9 +1453,25 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
+    if _new_stream_check():
+        _went_live()
     _wants_info(now)
     timed(now)
     _earn(now)
+
+
+def _went_live() -> None:
+    """A new stream: the Saps a .gained / .start / .high / .low uses are read once now (on a helper thread)."""
+    data = load()
+    if not data["enabled"] or not data.get("saps"):
+        return
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] if t["enabled"] for p in PLACES]
+    texts = [t for t in texts if chat_sap.uses(t)]
+    if texts:
+        from sprigcast.core import workers
+
+        workers.run(chat_sap.went_live, texts, name="chat-bot")
 
 
 def wanted(_collection=None) -> bool:
