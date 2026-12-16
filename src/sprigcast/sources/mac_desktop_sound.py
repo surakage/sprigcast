@@ -107,8 +107,12 @@ def plays_no_sound(pid: int, name: str) -> bool:
         return False
     if pid not in _silent:
         args = program_args(pid)
-        kind = next((a.split("=", 1)[1] for a in args or [] if a.startswith("--type=")), "")
-        sub = next((a.split("=", 1)[1] for a in args or [] if a.startswith("--utility-sub-type=")), "")
+        if not args:
+            # Not readable yet (a page part just starting): left out for now and read again on the next look, not
+            # kept as "plays sound" for good, which restarted the tap for each new renderer (Maple, build 14).
+            return False
+        kind = next((a.split("=", 1)[1] for a in args if a.startswith("--type=")), "")
+        sub = next((a.split("=", 1)[1] for a in args if a.startswith("--utility-sub-type=")), "")
         _silent[pid] = bool(kind) and kind != "utility" or (kind == "utility" and bool(sub) and "audio" not in sub.lower())
         if len(_silent) > 500:
             _silent.clear()
