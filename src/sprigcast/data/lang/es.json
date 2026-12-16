@@ -4961,5 +4961,14 @@
  "Right-click a sprig, then Add to Blooms, to put it in many blooms at once. In a bloom, + then Plugin adds one straight in.": "Clic derecho en un sprig y luego Añadir a blooms para ponerlo en muchos blooms a la vez. En un bloom, + y luego Plugin añade uno directamente.",
  "Twitch Extension pairs SprigCast's Twitch extension with your channel.": "Extensión de Twitch vincula la extensión de Twitch de SprigCast con tu canal.",
  "A command can also play a sound, show a card or switch blooms, and Test Chat tries a line without sending it. Sap puts live numbers, like your rank, in a reply. It all runs on your PC, with no account.": "Un comando también puede reproducir un sonido, mostrar una tarjeta o cambiar de bloom, y Probar chat prueba una línea sin enviarla. Sap pone números en vivo, como tu rango, en una respuesta. Todo funciona en tu PC, sin cuenta.",
- "{where} Tools also has Audio Split. Give music, sound effects, TTS and voice chat their own sound channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on Low Delay to hear it with almost no wait. No extra drivers needed.": "{where} Herramientas también tiene Audio dividido. Da a la música, los efectos de sonido, el TTS y el chat de voz su propio canal de sonido, y elige Directo, Yo o Ambos para cada uno, con un nivel de auriculares aparte. ¿Tocas un instrumento? Activa Baja latencia para oírlo casi sin espera. Sin drivers extra."
+ "{where} Tools also has Audio Split. Give music, sound effects, TTS and voice chat their own sound channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on Low Delay to hear it with almost no wait. No extra drivers needed.": "{where} Herramientas también tiene Audio dividido. Da a la música, los efectos de sonido, el TTS y el chat de voz su propio canal de sonido, y elige Directo, Yo o Ambos para cada uno, con un nivel de auriculares aparte. ¿Tocas un instrumento? Activa Baja latencia para oírlo casi sin espera. Sin drivers extra.",
+ "Shh, Secret": "Shh, secreto",
+ "The Vault": "La cámara acorazada",
+ "Undercover": "De incógnito",
+ "Hold Up": "Alto ahí",
+ "Backstage Only": "Solo backstage",
+ "Identity Hidden": "Identidad oculta",
+ "Censored": "Censurado",
+ "Do Not Disturb": "No molestar",
+ "Behind the Curtain": "Tras el telón"
 }

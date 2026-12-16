@@ -4947,5 +4947,14 @@
  "Right-click a sprig, then Add to Blooms, to put it in many blooms at once. In a bloom, + then Plugin adds one straight in.": "Clic droit sur un sprig, puis Ajouter aux blooms, pour le mettre dans plusieurs blooms à la fois. Dans un bloom, + puis Plugin en ajoute un directement.",
  "Twitch Extension pairs SprigCast's Twitch extension with your channel.": "Extension Twitch associe l'extension Twitch de SprigCast à ta chaîne.",
  "A command can also play a sound, show a card or switch blooms, and Test Chat tries a line without sending it. Sap puts live numbers, like your rank, in a reply. It all runs on your PC, with no account.": "Une commande peut aussi jouer un son, afficher une carte ou changer de bloom, et Tester le chat essaie une ligne sans l'envoyer. Sap met des chiffres en direct, comme ton rang, dans une réponse. Tout tourne sur ton PC, sans compte.",
- "{where} Tools also has Audio Split. Give music, sound effects, TTS and voice chat their own sound channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on Low Delay to hear it with almost no wait. No extra drivers needed.": "{where} Outils propose aussi Audio séparé. Donne à la musique, aux effets sonores, au TTS et au chat vocal leur propre canal de son, puis choisis Stream, Moi ou Les deux pour chacun, avec un niveau casque à part. Tu joues d'un instrument ? Active Faible latence pour l'entendre presque sans attente. Aucun pilote en plus."
+ "{where} Tools also has Audio Split. Give music, sound effects, TTS and voice chat their own sound channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on Low Delay to hear it with almost no wait. No extra drivers needed.": "{where} Outils propose aussi Audio séparé. Donne à la musique, aux effets sonores, au TTS et au chat vocal leur propre canal de son, puis choisis Stream, Moi ou Les deux pour chacun, avec un niveau casque à part. Tu joues d'un instrument ? Active Faible latence pour l'entendre presque sans attente. Aucun pilote en plus.",
+ "Shh, Secret": "Chut, secret",
+ "The Vault": "Le coffre-fort",
+ "Undercover": "Incognito",
+ "Hold Up": "Minute",
+ "Backstage Only": "Coulisses seulement",
+ "Identity Hidden": "Identité cachée",
+ "Censored": "Censuré",
+ "Do Not Disturb": "Ne pas déranger",
+ "Behind the Curtain": "Derrière le rideau"
 }

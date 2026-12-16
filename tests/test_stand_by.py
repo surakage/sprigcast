@@ -85,3 +85,17 @@ def test_surprise_me_picks_a_new_style_each_time():
         assert stand_by.shown(leaf.settings)[0] == looks[-1] in stand_by.STYLES
     assert all(a != b for a, b in zip(looks, looks[1:])) and len(set(looks)) > 2
     assert stand_by.shown({"stand_by_style": "paused"}) == ("paused", "")
+
+
+def test_privacy_covers_are_choices_with_their_pictures_and_words():
+    """(user 2026-12-16) ten privacy cover pictures, each its own Stand By card, drawn wide and tall."""
+    assert len(stand_by.PICTURES) == 10 and set(stand_by.PICTURES) <= set(stand_by.STYLES)
+    for key in stand_by.PICTURES:
+        assert key in stand_by.STYLE_NAMES and key in stand_by.WORDS
+        picture = stand_by.sticker(key)
+        assert picture is not None and max(picture.width(), picture.height()) <= 512
+        for w, h in ((640, 360), (360, 640)):
+            image = stand_by.paint(key, "", w, h)
+            assert (image.width(), image.height()) == (w, h)
+            middle = image.pixelColor(w // 4 if w > h else w // 2, h // 2 if w > h else h // 3)
+            assert middle.name() != "#14211b"  # the sticker is drawn, not just the background
