@@ -87,26 +87,18 @@ def test_thread_names_group_the_numbered_ones():
     assert "python threads" in __import__("sprigcast.core.pacing", fromlist=["x"]).memory_line()
 
 
-def test_chromium_gets_a_cap_on_page_processes(monkeypatch):
-    from sprigcast.app import browser_host
-    from sprigcast.app.browser_host import chromium_flags
-
-    monkeypatch.setattr(browser_host, "_big_memory", lambda: False)
-    auto = "--autoplay-policy=no-user-gesture-required --enable-precise-memory-info"
-    assert chromium_flags("") == f"{auto} --renderer-process-limit=2"
-    assert chromium_flags("--enable-gpu") == f"--enable-gpu {auto} --renderer-process-limit=2"
-    assert chromium_flags("--renderer-process-limit=5") == f"--renderer-process-limit=5 {auto}"  # set by hand: kept
-
-
 def test_chromium_is_given_a_smaller_graphics_budget_on_big_pcs(monkeypatch):
-    """PC 2026-11-24: 34 overlays held 1.9 GB in the page helper; told 512 MB, 344 MB less."""
-    from sprigcast.app import browser_host
+    """PC 2026-11-24: 34 overlays held 1.9 GB in the page helper; told 512 MB, 344 MB less. (Autoplay, the page
+    process cap and precise memory are set by SprigCastPages itself, native/pages.)"""
+    from pathlib import Path
 
+    from sprigcast.app import browser_host, cef_pages
+
+    monkeypatch.delenv("SPRIGCAST_PAGES_FLAGS", raising=False)
     monkeypatch.setattr(browser_host, "_big_memory", lambda: True)
-    assert "--force-gpu-mem-available-mb=512" in browser_host.chromium_flags("")
-    assert browser_host.chromium_flags("--force-gpu-mem-available-mb=256").count("force-gpu-mem") == 1  # by hand
+    assert "--force-gpu-mem-available-mb=512" in cef_pages.command(Path("SprigCastPages"))
     monkeypatch.setattr(browser_host, "_big_memory", lambda: False)
-    assert "force-gpu-mem" not in browser_host.chromium_flags("")  # small PCs: Chromium's own choice
+    assert not any("force-gpu-mem" in a for a in cef_pages.command(Path("SprigCastPages")))  # small PCs: Chromium's
 
 
 @pytest.fixture
@@ -304,11 +296,11 @@ def test_live_right_click_is_one_canvas_card(window):
 
 def test_chromium_draws_pages_on_the_engines_card(monkeypatch):
     """CRGPlays, 2026-11-27: Chromium drew pages on the laptop's HD 630 while the engine drew on the GTX 1070."""
-    from sprigcast.app import browser_helper, browser_host
+    from pathlib import Path
 
+    from sprigcast.app import browser_host, cef_pages
+
+    monkeypatch.delenv("SPRIGCAST_PAGES_FLAGS", raising=False)
     monkeypatch.setattr(browser_host, "_big_memory", lambda: False)
-    flags = browser_host.chromium_flags("", card=(0xD1A2, 0))
-    assert "--use-adapter-luid=0,53666" in flags  # Chromium reads "<high part>,<low part>" in decimal
-    assert browser_host.chromium_flags("--use-adapter-luid=1,2", card=(5, 0)).count("--use-adapter-luid") == 1
-    assert "--use-adapter-luid" not in browser_host.chromium_flags("")
-    assert browser_helper._card_text("53666,0") == (53666, 0) and browser_helper._card_text("") is None
+    assert "--use-adapter-luid=0,53666" in cef_pages.command(Path("p"), card=(0xD1A2, 0))  # "<high>,<low>" decimal
+    assert not any("--use-adapter-luid" in a for a in cef_pages.command(Path("p")))

@@ -56,7 +56,7 @@ MODULES = [
     "sprigcast.app.health_page", "sprigcast.app.about", "sprigcast.app.support", "sprigcast.app.busy_pc",
     "sprigcast.app.lowend", "sprigcast.app.optimize", "sprigcast.app.connections_page",
     "sprigcast.app.getting_started", "sprigcast.app.media_dialog", "sprigcast.app.game_dialog",
-    "sprigcast.app.camera_popup", "sprigcast.app.web_page_dialog", "sprigcast.app.browser_quick",
+    "sprigcast.app.camera_popup", "sprigcast.app.web_page_dialog",
     "sprigcast.app.source_record_box", "sprigcast.app.signin_dialog", "sprigcast.app.settings_file",
     "sprigcast.app.projector", "sprigcast.app.stream_details_dialog",
     # The 10-minute memory line's map (core/pacing.py watch_memory): its first load on the window's thread held the

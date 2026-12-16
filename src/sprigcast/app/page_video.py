@@ -1,6 +1,6 @@
 """Page videos the page engine can't play (H.264/AAC MP4), turned into WebM it can.
 
-The pip PySide6 Qt WebEngine has no H.264/AAC, so a page's MP4 clip (StreamBridge's Random Clip Player plays
+Standard CEF (SprigCastPages) has no H.264/AAC, so a page's MP4 clip (StreamBridge's Random Clip Player plays
 Twitch clips from its local cache) fails and the page shows an empty player. Every media request a page makes for
 an MP4 (by its name, or any video on this computer's own servers) is sent to a small server here first:
 
@@ -10,7 +10,6 @@ an MP4 (by its name, or any video on this computer's own servers) is sent to a s
 - Anything else (WebM, MP3, an MP4 with VP9/AV1/Opus inside) goes straight back to where the page asked for it.
 - If converting fails, the page gets the original back and says the video can't play, as before.
 
-Nothing is installed when the page engine plays H.264 itself (the codec build lays MARKER next to it).
 Only the page's own requests can use the server: its address has a secret made at start.
 """
 
@@ -33,7 +32,6 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-MARKER = "webengine-codecs.txt"  # in PySide6's folder once the page engine with H.264/AAC is laid over it
 CACHE_BYTES = 1536 * 1024 * 1024
 CONVERT_TIMEOUT_S = 180.0
 MP4_SUFFIXES = (".mp4", ".m4v", ".mov", ".m4a", ".3gp")
@@ -47,15 +45,6 @@ MIN_RATE, HW_MAX_RATE, SW_MAX_RATE = 1_500_000, 6_000_000, 8_000_000
 HW_ENCODERS = (("av1_nvenc", {"preset": "p1", "tune": "hq"}), ("av1_amf", {"usage": "transcoding", "quality": "speed"}),
                ("av1_qsv", {"preset": "veryfast"}))
 SW_ENCODER = ("libvpx", {"deadline": "realtime", "cpu-used": "8", "lag-in-frames": "0", "auto-alt-ref": "0"})
-
-
-def engine_plays_h264() -> bool:
-    try:
-        import PySide6
-
-        return (Path(PySide6.__file__).parent / MARKER).is_file()
-    except Exception:
-        return False
 
 
 def is_mp4_head(head: bytes) -> bool:
@@ -583,12 +572,11 @@ class PageVideos:
 # The page engine side -----------------------------------------------------------------------------------------
 
 _videos: PageVideos | None = None
-_interceptors: list = []
 
 
 def for_cef() -> PageVideos | None:
     """The converter's server for pages on CEF (native/pages), made once; None when it's off or can't start.
-    SprigCastPages sends a page's media requests by it the same way as install()'s interceptor (VideoRoute)."""
+    SprigCastPages sends a page's media requests by it (VideoRoute in native/pages)."""
     global _videos
     if os.environ.get("SPRIGCAST_PAGE_VIDEO_OFF"):
         return None
@@ -605,46 +593,3 @@ def for_cef() -> PageVideos | None:
             log.exception("page videos: not started")
             return None
     return _videos
-
-
-def install(profile, base: str | None) -> bool:
-    """Send the profile's media requests by the server (once per profile). False when it isn't needed (the page
-    engine plays H.264) or can't be (no folder, the server didn't start)."""
-    global _videos
-    if not base or engine_plays_h264() or os.environ.get("SPRIGCAST_PAGE_VIDEO_OFF"):
-        return False
-    try:
-        from PySide6.QtCore import QUrl
-        from PySide6.QtWebEngineCore import (
-            QWebEngineUrlRequestInfo,
-            QWebEngineUrlRequestInterceptor,
-        )
-
-        if _videos is None:
-            from PySide6.QtCore import QStandardPaths
-
-            # The local cache folder (%LOCALAPPDATA%), not the roaming profile: up to CACHE_BYTES of clips.
-            cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation) or base
-            _videos = PageVideos(Path(cache) / "page-videos")
-        videos = _videos
-        media = QWebEngineUrlRequestInfo.ResourceType.ResourceTypeMedia
-
-        class Interceptor(QWebEngineUrlRequestInterceptor):
-            def interceptRequest(self, info):  # on the window's thread: a lookup, nothing that waits
-                try:
-                    if info.resourceType() != media:
-                        return
-                    target = videos.route(info.requestUrl().toString(QUrl.ComponentFormattingOption.FullyEncoded))
-                    if target:
-                        info.redirect(QUrl(target))
-                except Exception:
-                    log.exception("page video: a request")
-
-        interceptor = Interceptor()
-        profile.setUrlRequestInterceptor(interceptor)
-        _interceptors.append(interceptor)  # the profile doesn't own it
-        log.info("page videos: MP4s pages can't play are converted (port %d)", videos.port)
-        return True
-    except Exception:
-        log.exception("page videos: not installed")
-        return False

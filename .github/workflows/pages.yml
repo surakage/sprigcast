@@ -95,14 +95,11 @@ jobs:
         shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}  # test_page_sound_toggles runs on it
         run: |
           uv sync --frozen
-          # The Qt WebEngine helper's tests (test_browser_helper: pictures, sound, notes) need Qt WebEngine to paint under Qt's offscreen
-          # platform, which it does on Linux only (on Windows they skip themselves); a Mac runs the CEF ones. Pages on
-          # CEF are checked on every system in the next step.
-          tests=(tests/test_cef_pages.py tests/test_browser.py tests/test_page_sound_toggles.py)
-          if [ "$RUNNER_OS" != macOS ]; then tests+=(tests/test_browser_helper.py); fi
-          uv run --frozen pytest -q -p no:cacheprovider "${tests[@]}" -rs
+          uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser.py \
+            tests/test_browser_helper.py tests/test_page_sound_toggles.py tests/test_web_page.py -rs
       - name: Pictures, sound and toggles
         shell: bash
         env:

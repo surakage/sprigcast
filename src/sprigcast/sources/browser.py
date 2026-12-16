@@ -1,12 +1,12 @@
 """A web page as a source: alerts, chat overlays, goal bars, TikFinity widgets, any URL or local HTML file.
 
-Pages are drawn by Qt WebEngine (Chromium) on the UI thread by app/browser_host.py; this class only
-asks for a page and picks up its newest frame. A page that nothing on screen shows is closed (its
+Pages are drawn by SprigCastPages (CEF, the newest Chromium) in its own process (app/browser_helper.py); this
+class only asks for a page and picks up its newest frame. A page that nothing on screen shows is closed (its
 Chromium process ends) unless "Keep running when hidden" is on, which keeps an alert box connected.
 
 Settings: url, file (a local .html instead of a URL), width, height, fps (used when custom_fps is on,
 else STANDARD_FPS), css, mute, audio_to_mixer (the page's sound goes to its own strip in SprigCast
-instead of the desktop, app/browser_audio.py), keep_running (off: the page sleeps while not on screen),
+instead of the desktop, app/page_sound.py), keep_running (off: the page sleeps while not on screen),
 reload_on_air (reload the page each time a bloom showing it goes on air), never_rest (a page kept running is
 not put to rest after ten minutes off screen: for one that must go on working unseen).
 """
@@ -26,8 +26,7 @@ log = logging.getLogger(__name__)
 # Same idea as OBS's default, so overlays made for OBS look the same here.
 DEFAULT_CSS = "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"
 
-RELEASE_AFTER_S = 120  # a page kept running but hidden this long lets go of its graphics device (app/browser_quick.py)
-REST_AFTER_S = 600  # a page kept running but hidden this long is put to rest until shown again (app/page_rest.py)
+RELEASE_AFTER_S = 120  # a page kept running but hidden this long may be slow to draw its first picture back
 STANDARD_FPS = 30  # smooth enough for alerts and widgets, and light
 
 DEFAULTS: dict[str, Any] = {
@@ -83,7 +82,7 @@ def sound_to_mixer(settings: dict[str, Any]) -> bool:
 
 
 class Host(Protocol):
-    """What the UI provides (app/browser_host.BrowserHost). All methods may be called from any thread."""
+    """What the UI provides (app/browser_helper.RemoteHost). All methods may be called from any thread."""
 
     def open(self, source_id: str, settings: dict[str, Any]) -> None: ...
 
@@ -108,7 +107,7 @@ def set_host(host: Host | None) -> None:
 
 def use_card(luid: tuple[int, int] | None) -> None:
     """The native engine draws on this graphics card (its LUID; None: no engine): the browser helper draws pages
-    on it too, so their pictures never pass through memory (app/browser_quick.py). Any thread."""
+    on it too (Chromium's adapter: app/cef_pages.command). Any thread."""
     use = getattr(_host, "use_card", None)
     if use is not None:
         try:
@@ -195,8 +194,8 @@ class BrowserSource(Source):
         return not (self._keep_running() and self._open) or self._device_let_go()
 
     def _device_let_go(self) -> bool:
-        """Kept running but hidden RELEASE_AFTER_S or longer: the page let go of its graphics device
-        (app/browser_quick.py), so its first picture back takes a moment and a switch waits for it too."""
+        """Kept running but hidden RELEASE_AFTER_S or longer: Chromium may have let its drawing go, so its first
+        picture back takes a moment and a switch waits for it too."""
         paused = getattr(self, "_paused_at", None)
         return paused is not None and time.monotonic() - paused >= RELEASE_AFTER_S
 

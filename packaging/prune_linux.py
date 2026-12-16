@@ -247,10 +247,9 @@ def main(argv: list[str]) -> int:
     before = size(home)
 
     if (site / "PySide6").is_dir():
-        web = not pages_on_cef(site)
-        print("Web pages run on CEF (SprigCastPages): Qt WebEngine left out" if not web else
-              "Web pages run on Qt WebEngine: it stays")
-        prune_pyside(site / "PySide6", web=web)
+        if not pages_on_cef(site):
+            print("SprigCastPages (CEF) isn't in the build: web pages won't open", file=sys.stderr)
+        prune_pyside(site / "PySide6", web=False)  # web pages run on CEF: no Qt WebEngine
     prune_python(home)
     for package in site.iterdir():
         if package.is_dir() and not package.name.lower().startswith("sprigcast"):

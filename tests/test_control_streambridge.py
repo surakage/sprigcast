@@ -466,14 +466,7 @@ def test_pages_see_where_they_are():
                  "obsSourceVisibleChanged", "obsStreamingStarted", "obsRecordingStopped", '"SprigCast"'):
         assert name in shim
     assert "__VERSION__" not in shim
-    import types
-
-    host = types.SimpleNamespace(_state={"blooms": {"horizontal": "Chatting", "vertical": "Shorts"},
-                                         "shapes": {"web": "vertical"}, "streaming": True, "recording": False})
-    page_state = browser_host.BrowserHost.page_state
-    assert page_state(host, "web") == {"bloom": "Shorts", "blooms": {"horizontal": "Chatting", "vertical": "Shorts"},
-                                      "shape": "vertical", "streaming": True, "recording": False}
-    assert page_state(host, "other")["bloom"] == "Chatting"
+    # Each page's own bloom and shape from this state is worked out in SprigCastPages (native/pages PageState).
 
 
 def test_main_window_page_state():

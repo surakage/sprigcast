@@ -23,7 +23,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "sprigcast"
 QT_MODULES = ("QtCore", "QtGui", "QtWidgets", "QtNetwork", "QtSvg", "QtOpenGL", "QtOpenGLWidgets", "QtQml",
-              "QtQuick", "QtMultimedia", "QtWebEngineCore", "QtWebEngineWidgets", "QtWebEngineQuick")
+              "QtQuick", "QtMultimedia")
 STORE = {p.stem for p in (SRC / "store").glob("*.py") if not p.stem.startswith("_")}
 
 # Older cases, kept until tidied: (file under src/sprigcast, class or function, name).
@@ -250,7 +250,7 @@ def test_each_check_catches_its_trap(tmp_path, monkeypatch):
         "from PySide6.QtWidgets import QWidget\n"
         "from sprigcast.store import countdown\n"
         "def setup(profile, widget, app):\n"
-        "    profile.httpUserAgent = 'Chrome'\n"
+        "    profile.windowTitle = 'Chrome'\n"
         "    if widget.isVisible:\n"
         "        app.processEvents()\n"
         "class Page(QWidget):\n"

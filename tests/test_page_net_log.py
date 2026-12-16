@@ -9,7 +9,6 @@ def test_the_page_says_refused_requests_and_video_errors_as_console_errors():
     assert 'observe({type: "resource", buffered: true})' in js and "responseStatus" in js
     assert "s >= 400" in js and "host(e.name)" in js and "e.name}" not in js  # the host only
     assert "HTMLMediaElement" in js and "v.error.code" in js
-    assert browser_host.NET_JS is js
 
 
 def test_its_lines_are_logged_with_the_page_errors():

@@ -930,6 +930,12 @@ class App : public CefApp, public CefBrowserProcessHandler {
     if (!line->HasSwitch("renderer-process-limit")) line->AppendSwitchWithValue("renderer-process-limit", "2");
     // page_rest's sizes, to the byte and fresh.
     if (!line->HasSwitch("enable-precise-memory-info")) line->AppendSwitch("enable-precise-memory-info");
+#if defined(__APPLE__)
+    // Chromium's audio service quits about a minute after the last page sound and starts as a new program with
+    // the next one; each new program makes the Mac desktop sound tap restart to leave it out. Keep it for a day.
+    if (!line->HasSwitch("audio-service-quit-timeout-ms"))
+      line->AppendSwitchWithValue("audio-service-quit-timeout-ms", "86400000");
+#endif
   }
 
   IMPLEMENT_REFCOUNTING(App);

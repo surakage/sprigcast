@@ -134,12 +134,9 @@ FEATURES = (
 
 
 def features() -> list[str]:
-    """FEATURES, plus browser.h264 when Web pages play H.264/AAC themselves (<video>, MediaSource, iframes: the
-    page engine with the codecs, whose overlay leaves app/page_video.MARKER). Without it only MP4 files play
-    (converted to WebM), not a streaming player such as Twitch's embed."""
-    from sprigcast.app.page_video import engine_plays_h264
-
-    return [*FEATURES, "browser.h264"] if engine_plays_h264() else list(FEATURES)
+    """FEATURES. (browser.h264, Web pages playing H.264/AAC themselves, isn't one: standard CEF has no H.264, so MP4
+    files are converted to WebM for pages, but a streaming player such as Twitch's embed can't play.)"""
+    return list(FEATURES)
 
 
 # What {"steps": [...], "one_step": true} and "dry_run": true may hold: changes to the garden only, so all of them

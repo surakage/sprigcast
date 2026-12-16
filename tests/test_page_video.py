@@ -146,11 +146,6 @@ def test_a_playable_file_on_a_local_server_goes_back_to_it(tmp_path):
         site.shutdown()
 
 
-def test_nothing_is_installed_when_the_engine_plays_h264(monkeypatch):
-    monkeypatch.setattr(pv, "engine_plays_h264", lambda: True)
-    assert pv.install(object(), "/tmp") is False
-
-
 def test_a_dropped_request_leaves_no_traceback(tmp_path, caplog):
     import socket
 
@@ -192,11 +187,8 @@ def test_a_clip_on_a_server_is_read_once_then_converted(tmp_path):
         site.shutdown()
 
 
-
-def test_pages_say_browser_h264_only_with_the_codec_engine(monkeypatch):
+def test_pages_never_say_browser_h264():
+    """Standard CEF has no H.264: MP4 files are converted for pages, but the feature isn't claimed."""
     from sprigcast.control import native
 
-    monkeypatch.setattr(pv, "engine_plays_h264", lambda: False)
     assert "browser.h264" not in native.features()
-    monkeypatch.setattr(pv, "engine_plays_h264", lambda: True)
-    assert "browser.h264" in native.features()
