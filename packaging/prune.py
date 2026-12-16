@@ -110,7 +110,9 @@ def prune_pyside(pyside: Path, web: bool = True) -> None:
     roots = [pyside / f"{m}.pyd" for m in modules] + ([pyside / "QtWebEngineProcess.exe"] if web else [])
     roots += [f for f in qml.rglob("*.dll")] if qml.is_dir() else []
     roots += [f for f in plugins.rglob("*.dll")] if plugins.is_dir() else []
-    roots += [f for f in pyside.glob("*.dll") if not f.name.lower().startswith(("qt6",) + FFMPEG)]
+    # PySide's own DLLs, but not its QML one without web pages: it pulls in Qt6Qml (5 MB) and QtQml for nothing.
+    roots += [f for f in pyside.glob("*.dll") if not f.name.lower().startswith(("qt6",) + FFMPEG)
+              and (web or not f.name.lower().startswith("pyside6qml"))]
     needed: set[str] = set(QT_ALWAYS)
     todo = [r for r in roots if r.exists()]
     while todo:
@@ -119,8 +121,10 @@ def prune_pyside(pyside: Path, web: bool = True) -> None:
                 needed.add(name)
                 todo.append(dlls[name])
     for name, f in dlls.items():
-        if name.startswith("qt6") and name not in needed:
+        if (name.startswith("qt6") or (not web and name.startswith("pyside6qml"))) and name not in needed:
             remove(f)
+    for f in pyside.glob("*.lib"):  # C import libraries, for building extensions only
+        remove(f)
     # Python modules: the ones SprigCast imports, plus each one whose Qt DLL stays (a kept module can
     # import it, as QtWebEngineWidgets does QtPrintSupport).
     for f in pyside.glob("Qt*.pyd"):
@@ -182,6 +186,10 @@ def main() -> None:
     for rel in ("libs", "Lib/venv", "Lib/lib2to3", "Lib/pydoc_data"):
         remove(home / rel)
     for f in (home / "DLLs").glob("_test*.pyd"):
+        remove(f)
+    # The libraries' command-line tools (Qt Designer, f2py, pyav...): uv's launchers hold the build folder's path,
+    # so they never ran on a user's PC anyway (build_windows.ps1 2a). SprigCast's own .cmd tools stay.
+    for f in (home / "Scripts").glob("*.exe"):
         remove(f)
 
     # Libraries' own test folders (numpy's are 8 MB) and type hints (.pyi, for editors only). SprigCast's
