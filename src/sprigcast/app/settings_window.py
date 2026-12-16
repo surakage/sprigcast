@@ -1426,7 +1426,8 @@ class SettingsWindow(QDialog):
             self.hide_from_capture.setChecked(privacy.hidden())
             self.hide_from_capture.setEnabled(privacy.supported())
             prbox.addWidget(self.hide_from_capture)
-            private.setVisible(privacy.supported())  # Windows' own window setting
+            if not privacy.supported():  # Windows' own window setting. Only ever hidden here: shown before it has a
+                private.hide()  # parent, Windows flashed it as a window of its own (Dew, build 15)
 
             from sprigcast.app import logbook
 
