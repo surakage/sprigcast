@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from PySide6.QtCore import QFileInfo, QSize, Qt
+from PySide6.QtCore import QFileInfo, QSize, Qt, QTimer
 from PySide6.QtWidgets import QFileIconProvider, QHBoxLayout, QLabel, QWidget
 
 from sprigcast.app import theme
@@ -59,6 +59,8 @@ MODE_WORDS = {  # (user 2026-12-16 "easier to understand how to set things up") 
     "hotkey": "Shows the game in front when you press its hotkey. Good for windowed games you switch between.",
     "window": "Shows only this window, even when it's behind others. Start the game first so it's in the list.",
 }
+# (user 2026-12-16) the list shows games it knows (run from Steam, Epic, GOG, Xbox, Riot, EA, Ubisoft, Battle.net or
+# itch folders); Show All Windows adds everything else, for a game installed elsewhere or an emulator.
 
 
 class GameCaptureDialog(CardDialog):
@@ -79,6 +81,8 @@ class GameCaptureDialog(CardDialog):
         self._list_windows = list_windows
         self._icons = QFileIconProvider()
         self.was_mode = str(settings.get("mode", "any"))
+        self.show_all = False  # (user 2026-12-16 "recognizing games only") games only until Show All Windows
+        self._last_pick = (self.was_mode, str(settings.get("title", "")), str(settings.get("process", "")))
         pick = self.section(tt("What to Capture"))
         self.capture = WindowCombo(self._reload)
         self.capture.setStyleSheet(combo_style())
@@ -96,7 +100,8 @@ class GameCaptureDialog(CardDialog):
         self.hotkey_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700;"
                                        " background: transparent;")
         pick.addWidget(self.hotkey_note)
-        self._fill(list(windows), (self.was_mode, str(settings.get("title", "")), str(settings.get("process", ""))))
+        self._all_windows = list(windows)
+        self._fill(self._all_windows, self._last_pick)
 
         self.sound = Switch()
         self.sound.setChecked(has_sound)
@@ -107,7 +112,7 @@ class GameCaptureDialog(CardDialog):
         self.cursor.setChecked(bool(settings.get("cursor", False)))
         options.addLayout(_row("Mouse Pointer", self.cursor, "Most games hide it. Turn on for games you play by mouse."))
         self.ok = self.add_buttons(tr("Save"))
-        self.capture.currentIndexChanged.connect(lambda *_: self._mode_changed())
+        self.capture.currentIndexChanged.connect(lambda *_: self._picked())
         self._mode_changed()
         from sprigcast.app.source_preview import add_preview
 
@@ -117,7 +122,12 @@ class GameCaptureDialog(CardDialog):
         path = getattr(w, "path", "")
         from sprigcast.app.icons import icon
 
-        return self._icons.icon(QFileInfo(path)) if path else icon("panel", theme.MUTED)
+        found = self._icons.icon(QFileInfo(path)) if path else None
+        if found is not None and not found.isNull():
+            return found
+        from sprigcast.sources.app_audio import is_game_path
+
+        return icon("gamepad", theme.ACCENT) if is_game_path(path) else icon("panel", theme.MUTED)
 
     def _fill(self, windows: list, pick: tuple[str, str, str]) -> None:
         """Auto and Game in Front, then the open windows (games first, A to Z). pick: (mode, title, process) to select."""
@@ -129,9 +139,12 @@ class GameCaptureDialog(CardDialog):
 
         # Games first: run from a launcher's games folder (Steam, Epic, GOG, Xbox / Game Pass, Riot, EA, Ubisoft,
         # Battle.net, itch), then the other windows (user 2026-12-15: games installed through those)
-        self.windows = sorted(windows, key=lambda w: (not is_game_path(getattr(w, "path", "") or ""),
-                                                      window_app(w.title, w.process, getattr(w, "app", "")).lower(),
-                                                      w.title.lower()))
+        games = [w for w in windows if is_game_path(getattr(w, "path", "") or "")]
+        shown = windows if self.show_all else games
+        self.hidden_windows = len(windows) - len(shown)
+        self.windows = sorted(shown, key=lambda w: (not is_game_path(getattr(w, "path", "") or ""),
+                                                    window_app(w.title, w.process, getattr(w, "app", "")).lower(),
+                                                    w.title.lower()))
         box = self.capture
         box.blockSignals(True)
         box.clear()
@@ -141,11 +154,20 @@ class GameCaptureDialog(CardDialog):
         for w in self.windows:
             app = window_app(w.title, w.process, getattr(w, "app", ""))
             add_window(box, self._icon(w), app, window_detail(w.title, app, w.process), ("window", w.title, w.process))
+        if not self.windows:
+            box.addItem(icon("gamepad", theme.MUTED), tr("No games open right now"), None)
+            item = box.model().item(box.count() - 1)
+            if item is not None:
+                item.setEnabled(False)
         if mode == "window" and (title or process) and not any(
                 process and w.process.lower() == process.lower() for w in self.windows):
             app = window_name(title, process)
             add_window(box, icon("panel", theme.MUTED), app, window_detail(title, app, process),
-                       ("window", title, process))  # not open right now: keep it
+                       ("window", title, process))  # not open right now (or not a game we know): keep it
+        if self.hidden_windows:
+            box.insertSeparator(box.count())
+            box.addItem(icon("panel", theme.MUTED), tr("Show All Windows ({value} more)", value=self.hidden_windows),
+                        ("all", "", ""))
         at = 0
         for i in range(box.count()):
             data = box.itemData(i)
@@ -159,14 +181,26 @@ class GameCaptureDialog(CardDialog):
         box.blockSignals(False)
 
     def _reload(self) -> None:
-        if self._list_windows is None:
-            return
+        if self._list_windows is not None:
+            self._all_windows = list(self._list_windows())
         data = self.capture.currentData() or ("any", "", "")
-        self._fill(list(self._list_windows()), data)
+        self._fill(self._all_windows, data if data[0] != "all" else self._last_pick)
+
+    def _picked(self) -> None:
+        """Show All Windows: every open window joins the list (the pick stays), and the list opens again."""
+        data = self.capture.currentData()
+        if data and data[0] == "all":
+            self.show_all = True
+            self._fill(self._all_windows, self._last_pick)
+            QTimer.singleShot(0, self, self.capture.showPopup)
+            return
+        if data:
+            self._last_pick = tuple(data)
+        self._mode_changed()
 
     def mode(self) -> str:
         data = self.capture.currentData()
-        return str(data[0]) if data else "any"
+        return str(data[0]) if data and data[0] != "all" else str(self._last_pick[0])
 
     def _mode_changed(self) -> None:
         self.mode_note.setText(tr(MODE_WORDS.get(self.mode(), MODE_WORDS["any"])))
@@ -174,7 +208,8 @@ class GameCaptureDialog(CardDialog):
 
     def values(self) -> tuple[dict[str, Any], bool]:
         """(settings changes, game sound on)."""
-        mode, title, process = self.capture.currentData() or ("any", "", "")
+        data = self.capture.currentData()
+        mode, title, process = data if data and data[0] != "all" else self._last_pick
         out: dict[str, Any] = {"mode": mode, "cursor": self.cursor.isChecked(), **OFF}
         if mode == "window":
             out["title"], out["process"] = title, process
