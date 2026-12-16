@@ -962,6 +962,8 @@ class RaidPicks:
 
         twitch.unlisten(self.reader)  # (one shared link per channel: twitch.listen)
         self.reader = twitch.listen(login, lambda m: self.heard(api, m))
+        if login != self.login:
+            self.reward = None  # another Twitch account's reward isn't used (rewards are per account, 2026-12-16)
         self.login, self.cost = login, cost
         if self.asking:
             return

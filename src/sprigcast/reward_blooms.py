@@ -99,7 +99,10 @@ def follow(api: Any) -> None:
     _SEEN[0] = key
     for platform, picks in _picks().items():
         for reward_id in list(picks):
-            if community.managed_by_plugin(platform, reward_id) or reward_id in community.GONE:
+            if community.managed_by_plugin(platform, reward_id) or community.is_gone(reward_id):
+                continue
+            if platform == "twitch" and not community.on_this_account(reward_id):
+                _SEEN[0] = None  # another Twitch account's (or its list not read yet): looked at again next second
                 continue  # First Five, Critter Catch's jars: their plugin turns them on and off
             want = wants_on(platform, reward_id, on_air)
             if want is None or _TOLD.get((platform, reward_id)) == want:
