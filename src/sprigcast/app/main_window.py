@@ -972,6 +972,21 @@ class MainWindow(QMainWindow):
         self._clips_follow = QTimer(self)
         self._clips_follow.timeout.connect(self._follow_stream_with_clips)
         self._clips_follow.start(1000)
+        self.set_discord_widget(None)  # Discord mode for PNGtubers: the saved voice widget (nothing runs until used)
+
+    def set_discord_widget(self, url: str | None) -> bool:
+        """(user 2026-12-16 guest PNGtubers, step 2) The StreamKit Voice Widget address PNGtubers read who talks on
+        Discord from (streamkit.discord.com/overlay, Voice Widget, your server and voice channel); "" turns it off.
+        None: the saved one. False when it isn't a voice widget address (nothing changes)."""
+        from sprigcast.core import discord_voice
+
+        saved = QSettings().value("discord/voice_widget", "", type=str) if url is None else url
+        if not discord_voice.set_widget(saved):
+            return False
+        if url is not None:
+            QSettings().setValue("discord/voice_widget", str(url).strip())
+            log.info("discord voice widget %s", "set" if str(url).strip() else "off")
+        return True
 
     # Building the UI ------------------------------------------------------
 
@@ -7992,7 +8007,18 @@ class MainWindow(QMainWindow):
 
     def _name_scene(self, scene, name: str) -> None:
         if name.strip() and name.strip() != scene.name:
+            own = self.collection.own_sprig_of(scene) if scene.kind == "show" else None
+            old = scene.name
             scene.name = self._free_name(name, "sprig" if scene.kind == "part" else "bloom", scene)
+            if scene.kind == "show" and scene.linked_to is None:
+                # (user 2026-12-16 "things feel redundant") one rename: its twins that carried its name follow
+                # ("Main (Vertical)" -> "Stream (Vertical)"), and so does its own sprig
+                for twin in self.collection.linked_with(scene.id)[1:]:
+                    if twin.name in (old, self._tall_name(old, twin.canvas)):
+                        twin.name = self._free_name(self._tall_name(scene.name, twin.canvas), "bloom", twin)
+                if own is not None:
+                    scene, name = own, scene.name
+                    scene.name = self._free_name(name, "sprig", scene)
             if scene.kind == "part":
                 main = self.collection.main_part(scene)
                 for shape in self.collection.shapes(main):

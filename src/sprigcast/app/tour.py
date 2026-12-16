@@ -190,6 +190,8 @@ def _menu_path(opens: Opens, path: tuple[str, ...], ring: tuple[str, ...]) -> li
     menu.aboutToShow.emit()  # menus that fill themselves as they open (+ Add, plugins' tools)
     for name in (*path, None):
         menu.ensurePolished()
+        if hasattr(menu, "_ready"):  # V1Menu's width for each row's words and notes, now its rows are in
+            menu._ready()
         menu.adjustSize()
         on = None if name is None else next((a for a in menu.actions() if a.menu() is not None
                                              and _plain(a.text()) == _plain(tr(name))), None)
@@ -335,7 +337,9 @@ def _stops() -> list[Stop]:
                                        "mic as its own WAV.",
              computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())
              # (C1) File > Trim and Export
-             ) + " " + tr("File → Trim and Export cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok."),
+             ) + " " + tr("File → Trim and Export cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok.")
+             # (tour refresh 2026-12-16) Leaf Record, PRs 1877/1878
+             + " " + tr("Leaf Record, in a leaf's right-click menu, also saves that leaf, like your camera, as a file of its own for editing."),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
@@ -356,12 +360,17 @@ def _stops() -> list[Stop]:
              "groups you build once and use in many blooms, like a camera with its frame. Leaves are the single things "
              "inside: your camera, screen, text and pictures."), _attr("library"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Next lights up once "
-             "it's made."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
+             "it's made.") + " " + tr(
+             # (tour refresh 2026-12-16) New Bloom on every canvas + Start From, PRs 1916/1919
+             "A new bloom is made on every canvas; an empty one offers Start From Horizontal to copy your leaves over."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
              "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(
              # (tour rule) leaf Show/Hide transitions, PR 1656
-             "Show Transition and Hide Transition there fade or slide a leaf in and out."), _named("leavesCard"),
+             "Show Transition and Hide Transition there fade or slide a leaf in and out.") + " " + tr(
+             # (tour refresh 2026-12-16) find a leaf, Swap With, PRs 1916/1919
+             "Swap With trades a leaf for another and keeps its spot. Once the list is long, a search above it finds a leaf by name."),
+             _named("leavesCard"),
              mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
@@ -369,23 +378,36 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then Camera, then New…, and pick "
              "your camera. Next lights up once it's in."), _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "camera"), opens=_add_menu, path=("Camera",), ring=("New…",)),
-        Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again, then Display Capture, then New…, for your "
+        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, then Display Capture, then New…, for your "
              "screen. Game Capture, just below, is for a game.") if systems.has("game_capture") else tr(
              "Try it: press the green + again, then Display Capture, then New…, for your screen. A game shows "
-             "the same way, or pick Window Capture for just its window."), _attr("add_button"), mode="build",
+             "the same way, or pick Window Capture for just its window.")) + " " + tr(
+             # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
+             "Web Pages shows an overlay link or a chat pop-out: paste the link and it names and sizes itself, with a "
+             "live preview."), _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "screen"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
         Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
              "to scan, and Phone Screen, your phone's screen for mobile games: over its USB cable, or over Wi-Fi from the "
-             "SprigCast phone app."), _attr("add_button"),
-             mode="build", opens=_add_menu, ring=("Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)")),
+             "SprigCast phone app.") + " " + tr(
+             # (tour refresh 2026-12-16) Co-Stream Bloom, PRs 1738/1739
+             "Streaming with a friend? Co-Stream Bloom, at the bottom, sets up two cameras and two screens, on this PC or by link."),
+             _attr("add_button"), mode="build", opens=_add_menu,
+             ring=("Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)", "Co-Stream Bloom…")),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
-             "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()), _attr("center"), mode="build"),
+             "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
+             # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
+             "A picked leaf gets a bar to Fit, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
+             "Layouts, above the canvas, puts your camera and game in a common spot in one click."),
+             _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
              _named("inspectorCard"), mode="build"),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "
              "changes too. Plugins are added here: the + beside Sprigs, then Plugins, makes one, like Alerts or a Goal "
-             "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more."), _tabs_and_add, mode="build",
+             "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more.") + " " + tr(
+             # (tour refresh 2026-12-16) Add to Blooms, + Add > Plugin, PRs 1916/1922
+             "Right-click a sprig, then Add to Blooms, to put it in many blooms at once. In a bloom, + then Plugin adds one "
+             "straight in."), _tabs_and_add, mode="build",
              prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",)),
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
              "filters, who hears it, and where it goes."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
@@ -421,13 +443,18 @@ def _stops() -> list[Stop]:
              + " " + tr("From the store, Instant Replay plays your last seconds back with one hotkey, and Save This "
                         "Replay keeps the moment in your Clips folder.")
              # (P3) Tools > Loudness Meter
-             + " " + tr("Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down."), _menu(tr("Tools")),
+             + " " + tr("Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.")
+             # (tour refresh 2026-12-16) Tools > Twitch Extension, PR 1901
+             + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
              "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
-             "bot account.", where=_menus_at()), _menu(tr("Tools")),
+             "bot account.", where=_menus_at()) + " " + tr(
+             # (tour refresh 2026-12-16) Chat Bot upgrades + Sap, PRs 1915/1918/1929
+             "A command can also play a sound, show a card or switch blooms, and Test Chat tries a line without sending it. "
+             "Sap puts live numbers, like your rank, in a reply. It all runs on your PC, with no account."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Rewards…", "Chat Bot…")),
-        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Give games, music, Discord and more their own sound "
+        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Give music, sound effects, TTS and voice chat their own sound "
              "channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on "
              "Low Delay to hear it with almost no wait. No extra drivers needed.",
              where=_menus_at()),

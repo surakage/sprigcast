@@ -69,10 +69,10 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 9, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 10, "adds": "Source",
           "works_with": "Your mic",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "Can follow your guest link guest's voice: give your guest a PNGtuber of their own."}
+          "new": "Give your guests PNGtubers of their own: follows your guest link guest, or someone in your Discord call."}
 
 log = logging.getLogger(__name__)
 
@@ -655,6 +655,7 @@ def hop_height(t: float, height: float) -> int:
 SOUND = "sound:"
 DEVICE = "device:"
 GUEST = "guest"  # (user 2026-12-16) whoever is in on the guest link now: kept from one link to the next
+DISCORD = "discord:"  # someone in your Discord call (core/discord_voice: Discord's own voice widget says who talks)
 
 
 def guest_voices(collection) -> list:
@@ -676,6 +677,14 @@ def _listen_choices(collection=None) -> list[tuple[str, str]]:
         for s in sorted(sounds, key=lambda s: s.name.lower()):
             out.append((SOUND + s.id, s.name))
         out.append((GUEST, "Your guest (Guest Link)"))
+        try:
+            from sprigcast.core import discord_voice
+
+            if discord_voice.widget():
+                for key, name, _talking in discord_voice.people():
+                    out.append((DISCORD + key, f"{name} (Discord)"))
+        except Exception:  # noqa: BLE001 (an older SprigCast without it)
+            log.debug("pngtuber: couldn't list Discord", exc_info=True)
     out.append((DEVICE + "default", "Default mic (from Windows)"))
     try:
         from sprigcast.sources.audio import device_label, list_audio_devices
@@ -698,6 +707,8 @@ def check_listen(col, value) -> str:
         return text
     if text.lower() in (GUEST, "your guest", "your guest (guest link)"):
         return GUEST
+    if text.startswith(DISCORD) and len(text) > len(DISCORD):
+        return text
     bare = text[len(SOUND):] if text.startswith(SOUND) else text
     for s in sounds:
         if bare == s.id or bare.lower() == s.id.lower() or bare.lower() == s.name.lower():
@@ -942,8 +953,19 @@ class PngtuberSource(Source):
     def _level(self) -> float:
         if self._follow is not None:
             return _sound_level(self._follow)
-        if not self._resolved or self._hidden:
-            return 0.0
+        setting = str(self.settings.get("listen_to") or "")
+        if setting.startswith(DISCORD):  # someone on Discord: talking or not, never a mic of ours
+            if self._hidden:
+                return 0.0
+            from sprigcast.core import discord_voice
+
+            if not discord_voice.level(setting[len(DISCORD):]):
+                return 0.0
+            # Discord only says talking or not: a level halfway between Talk at and Yell at (talks, never yells)
+            talk, yell = float(self.settings.get("talk_at", -38.0)), float(self.settings.get("yell_at", -12.0))
+            return 10 ** (((talk + max(talk, yell)) / 2) / 20)
+        if not self._resolved or self._hidden or str(self.settings.get("listen_to") or "") == GUEST:
+            return 0.0  # (nobody on the guest link: quiet, never your own mic instead)
         mic = self._mic
         if mic is None:
             from sprigcast.sources.audio import SAMPLE_RATE, AudioRing, MicSource
