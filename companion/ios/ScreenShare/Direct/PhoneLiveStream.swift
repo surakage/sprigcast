@@ -574,7 +574,7 @@ final class PhoneLiveStream {
           + String(format: "memory %.0f MB", DirectStream.footprintMB())
           + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
           + (paused ? ", paused" : "")
-          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time, \(m.taps) taps cut, \(m.rubs) rubs cut" }() : ""))
+          + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time (mic hears the game at \(audio.bleedDb) dB, mic opens at \(audio.micOpenDb) dBFS), \(m.taps) taps cut, \(m.rubs) rubs cut" }() : ""))
     }
   }
 
@@ -691,7 +691,24 @@ enum PhoneLiveBridge {
       try? data.write(to: file, options: .atomic)
     }
     lock.unlock()
+    // the latest stats also go in the running file: a fresh app (iOS closed it in the background) finds the live
+    // Screen stream there and goes back to its live page (iPad test 2026-12-15)
+    if event["type"] as? String == "stats", running, let file = url("phone-live-running"),
+      let data = try? JSONSerialization.data(withJSONObject: event)
+    {
+      try? data.write(to: file, options: .atomic)
+    }
     notify(eventNote)
+  }
+
+  /// A Screen stream the extension is sending right now (stats within the last 15 s), else nil.
+  static func liveScreen() -> [String: Any]? {
+    guard running, let file = url("phone-live-running"),
+      let when = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
+      Date().timeIntervalSince(when) < 15
+    else { return nil }
+    let stats = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    return stats ?? [:]
   }
 
   static func events() -> [[String: Any]] {

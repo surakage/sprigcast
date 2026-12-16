@@ -309,6 +309,15 @@ final class AudioEncoder {
   private var talkLevel: Float = 0
   private var talkHold = 0
   private var duck: Float = 0.5
+  /// Game sound the mic hears from the phone's own speaker (iPad test 2026-12-15: no headphones, the game ducked
+  /// itself 95% of the time). [gameLevel] follows the game like [talkLevel] follows the mic; [bleed] is the lowest
+  /// mic/game ratio seen lately (drops at once, climbs over ~6 s), so only a voice well above the bleed counts as talking.
+  private var gameLevel: Float = 0
+  private var bleed: Float = 0.3
+  /// For the 10 s log: how loud the speaker's game is in the mic, in dB under the game itself.
+  var bleedDb: Int { Int((20 * log10(max(bleed, 0.0001))).rounded()) }
+  /// For the 10 s log: where Screen's mic gate opens right now (follows the streamer's voice).
+  var micOpenDb: Int { micGate.openDb }
   /// Samples spent ducked / mixed since the log last asked (for the 10 s line).
   private var duckedFrames = 0, mixedFrames = 0
 
@@ -345,12 +354,26 @@ final class AudioEncoder {
     let follow = 1 - exp(-1 / (0.005 * rate)), fall = 1 - exp(-1 / (0.08 * rate))
     let down = 1 - exp(-1 / (0.005 * rate)), up = 1 - exp(-1 / (0.25 * rate))
     let hold = Int(0.6 * rate)
+    let bleedUp = 1 - exp(-1 / (6 * rate))
+    let gameFall = 1 - exp(-1 / (0.3 * rate))  // slower than the mic: covers the speaker-to-mic delay
+    let game0 = buffer.floatChannelData![0]
+    // Screen: only sound loud enough to open the mic gate (the voice is +6 dB here) counts as talking, so what the
+    // shut gate lets through (far voices, the room) can't duck the game
+    let talkAt: Float = gateOn && cleanMic ? max(0.012, micGate.openNow * 2 * 0.7) : 0.012
     var loudest: Float = 0
     for i in 0..<frames {
       let voice = i < n ? micWaiting[i] * 2 : 0  // +6 dB
       let a = abs(voice)
       talkLevel += (a - talkLevel) * (a > talkLevel ? follow : fall)
-      if talkLevel > 0.012 { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }  // about -38 dBFS = talking
+      let g = abs(game0[i])
+      gameLevel += (g - gameLevel) * (g > gameLevel ? follow : gameFall)
+      if gameLevel > 0.01 {  // game audible: learn how much of it the mic picks up
+        let ratio = min(talkLevel / gameLevel, 4)
+        bleed += (ratio - bleed) * (ratio < bleed ? follow : bleedUp)
+      }
+      // about -38 dBFS = talking, and at least ~8 dB over the game the mic hears from the speaker
+      let talking = talkLevel > max(talkAt, gameLevel * bleed * 2.5)
+      if talking { talkHold = hold } else if talkHold > 0 { talkHold -= 1 }
       // -24 dB while talking, else -6 dB (user 2026-12-11: -16 dB wasn't heard as ducking under a loud game)
       let target: Float = talkHold > 0 ? 0.063 : 0.5
       duck += (target - duck) * (target < duck ? down : up)
@@ -447,7 +470,16 @@ struct MicGate {
   /// Screen's mic (bottom mic, no iOS voice processing): only a voice close to the phone opens it, and it shuts
   /// much deeper (user 2026-12-11: voices and noise far away came through). Camera keeps the softer settings.
   private let openAt: Float, closeAt: Float, shutTo: Float, lowHz: Float
+  private let strict: Bool
+  /// Screen: how loud the streamer's own voice has been lately (rises at once while the gate is open, falls over
+  /// ~20 s). The gate only opens for sound within ~14 dB of it, so voices and noises far from the phone stay out
+  /// (iPad test 2026-12-15: "the mic picked up every sound that is far away"; the iPad's mics hear the whole room).
+  private var voice: Float = 0
+  /// For the 10 s log: the open point right now, in dBFS.
+  var openDb: Int { Int((20 * log10(max(openNow, 0.0001))).rounded()) }
+  private(set) var openNow: Float = 0.025
   init(strict: Bool = false) {
+    self.strict = strict
     // Screen: 150 Hz (user 2026-12-11: fingers shifting and the phone moving in the hand still came through; those
     // thumps sit low, a voice on a phone mic keeps what makes it clear)
     lowHz = strict ? 150 : 100
@@ -509,14 +541,22 @@ struct MicGate {
     // aren't cut (user 2026-12-11: speech felt cut at 0.25 s / 150 ms)
     let closing = 1 - exp(-1 / (0.25 * rate))
     let hold = Int(0.45 * rate)
+    let voiceFall = 1 - exp(-1 / (20 * rate))
     for i in 0..<Int(buffer.frameLength) {
       var loud: Float = 0
       for ch in 0..<channels { loud = max(loud, abs(data[ch][i])) }
       level += (loud - level) * (loud > level ? up : down)
-      if level > openAt {
+      var openPoint = openAt, closePoint = closeAt
+      if strict {
+        if !shut, level > voice { voice = level } else { voice -= voice * voiceFall }
+        openPoint = max(openAt, voice * 0.2)  // within ~14 dB of the streamer's own voice
+        closePoint = max(closeAt, openPoint * 0.5)
+        openNow = openPoint
+      }
+      if level > openPoint {
         shut = false
         holdLeft = hold
-      } else if level < closeAt {
+      } else if level < closePoint {
         if holdLeft > 0 { holdLeft -= 1 } else { shut = true }
       }
       let target: Float = shut ? shutTo : 1
