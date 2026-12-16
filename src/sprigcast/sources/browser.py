@@ -359,7 +359,8 @@ class BrowserSource(Source):
 
     def _note_sound(self) -> None:
         """Status from what the page and its sound say: a video that can't play first, then desktop sound."""
-        if _host is None or not (self.status == "ok" or self.status in _PAGE_NOTES):
+        if _host is None or not (self.status == "ok" or self.status in _PAGE_NOTES or
+                                 self.status.startswith("Reloaded itself")):
             return
         page = getattr(_host, "page_note", lambda _id: "")(self.id)
         sound = getattr(_host, "sound_note", lambda _id: "")(self.id)
