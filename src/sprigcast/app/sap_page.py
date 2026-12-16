@@ -64,6 +64,13 @@ def pill(words: str, colours: str, tip: str = "") -> QPushButton:
     return button
 
 
+def plain_pill(words: str, tip: str = "") -> QPushButton:
+    """A pill with no job colour (a small tool like Copy), in the app's own button look."""
+    button = pill(words, "", tip)
+    button.setStyleSheet(theme.button_style(14, "6px 20px") + SMALL_PILL)
+    return button
+
+
 def label(text: str, css: str, wrap: bool = False) -> QLabel:
     out = QLabel(text)
     out.setStyleSheet(css)
@@ -305,7 +312,7 @@ class SapPage(QWidget):
         key_row.setContentsMargins(0, 0, 0, 0)
         key_row.setSpacing(8)
         key_row.addWidget(self.key, 1)
-        self.get_key = pill("Get a Free Key", theme.CANCEL_COLORS, "Opens the site's page for a free key")
+        self.get_key = pill("Get a Free Key", theme.INFO_COLORS, "Opens the site's page for a free key")
         self.get_key.clicked.connect(self._open_key_page)
         key_row.addWidget(self.get_key)
         holder = QWidget()
@@ -352,7 +359,9 @@ class SapPage(QWidget):
         self.code = field()
         self.code.setReadOnly(True)
         use.addWidget(self.code, 1)
-        self.copy = pill("Copy", theme.CANCEL_COLORS, "Copy the fill-in, to paste into a reply")
+        # (user 2026-12-16 "make sure everything follows the branding") one colour per job: slate is Cancel's, so
+        # Copy is a plain pill and Get a Free Key (opens a page to read) is Information blue
+        self.copy = plain_pill("Copy", "Copy the fill-in, to paste into a reply")
         self.copy.clicked.connect(lambda: copy(self.code.text(), self.bot_window._say))
         use.addWidget(self.copy)
         inside.addLayout(use)
@@ -725,7 +734,7 @@ class AddSapDialog(CardDialog):
         krow.setContentsMargins(0, 0, 0, 0)
         krow.setSpacing(8)
         krow.addWidget(self.key, 1)
-        self.get_key = pill("Get a Free Key", theme.CANCEL_COLORS, "Opens the site's page for a free key")
+        self.get_key = pill("Get a Free Key", theme.INFO_COLORS, "Opens the site's page for a free key")
         self.get_key.clicked.connect(self._open_key_page)
         krow.addWidget(self.get_key)
         self.key_label = QLabel(tt("Free Key"))

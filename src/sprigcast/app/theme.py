@@ -961,6 +961,16 @@ SAP_COLORS = (
     "QPushButton:enabled:pressed { background: #2aa99d; }"
     "QPushButton:disabled { background: rgba(47, 184, 171, 0.35); color: rgba(6, 43, 40, 0.6);"
     " border: 1px solid rgba(31, 138, 128, 0.5); }")
+# Info (the colour sheet's Information blue, as Details and Help): "read more about it", here a button that opens a
+# web page to read (a Sap's Get a Free Key). Deeper than Apply's sky blue.
+INFO_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#8fb6ee", "#3d7fd6", 0.5), 0.45) + ";"
+    " color: #081a33; border: 1px solid #2c5fa3; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#a1c2f2", "#4d8cde", 0.5), 0.5) + ";"
+    " border-color: #2c5fa3; }"
+    "QPushButton:enabled:pressed { background: #3570c0; }"
+    "QPushButton:disabled { background: rgba(61, 127, 214, 0.35); color: rgba(8, 26, 51, 0.6);"
+    " border: 1px solid rgba(44, 95, 163, 0.5); }")
 # Test (user 2026-12-16): violet, "try it, nothing is sent" (a Sap's Test, Test Chat).
 TEST_COLORS = (
     "QPushButton:enabled { background: " + pearl_fill(mix("#cdb6ff", "#9a7be8", 0.5), 0.45) + ";"
