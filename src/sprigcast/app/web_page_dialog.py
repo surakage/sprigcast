@@ -166,7 +166,7 @@ class PagePreview(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumHeight(150)
         self.setStyleSheet(f"QLabel {{ background: {theme.CARD}; border: 1px solid {theme.EDGE};"
-                           f" border-radius: 12px; color: {theme.LABEL}; }}")
+                           f" border-radius: 12px; color: {theme.MUTED}; }}")
         self.setText(tr("Paste a link or pick a file to see the page here."))
         self.setWordWrap(True)
         self._settings: dict[str, Any] | None = None
@@ -216,12 +216,10 @@ class PagePreview(QLabel):
         # A checkerboard under it, so a see-through page reads as see-through
         canvas = QPixmap(scaled.size())
         canvas.fill(Qt.GlobalColor.transparent)
+        from sprigcast.app.filters_dialog import _checker_brush  # the Filters pop-up's soft theme checkerboard
+
         painter = QPainter(canvas)
-        step = 10
-        for y in range(0, canvas.height(), step):
-            for x in range(0, canvas.width(), step):
-                painter.fillRect(x, y, step, step, Qt.GlobalColor.darkGray if (x // step + y // step) % 2
-                                 else Qt.GlobalColor.gray)
+        painter.fillRect(canvas.rect(), _checker_brush())
         painter.drawImage(0, 0, scaled)
         painter.end()
         self.setPixmap(canvas)
@@ -373,11 +371,7 @@ class WebPageDialog(CardDialog):
         self.fit_button.setToolTip(tr("Sets the Resolution to the size of what the page shows now (see Preview), so "
                                       "it lines up without empty space around it."))
         self.fit_button.setAutoDefault(False)
-        self.fit_button.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE};"
-                                      f" border-radius: 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
-                                      " padding: 8px 12px; }"
-                                      f"QPushButton:hover {{ background: {theme.RAISED_HOVER};"
-                                      f" border-color: {theme.ACCENT}; }}")
+        self.fit_button.setStyleSheet(theme.button_style(12, "6px 12px"))  # same as Browse
         self.fit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.fit_button.clicked.connect(self._fit)
         grid.addWidget(self.fit_button, 3, 0)
