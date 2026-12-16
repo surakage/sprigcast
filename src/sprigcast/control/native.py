@@ -116,6 +116,8 @@ FEATURES = (
     "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
     "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
     "chatbot.saps",        # chatbot.saps, chatbot.sap
+    "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
+    "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
@@ -1832,6 +1834,37 @@ class NativeApi:
         self.host.commit("items")
         return {"source": source.name, "degrees": degrees % 360, "items": len(items)}
 
+    def _rename_scene(self, scene: Scene, name: str) -> None:
+        name = name.strip()
+        if not name:
+            raise _bad("name is empty.", field="name")
+        rename = getattr(self.host, "rename_scene", None)
+        if rename is not None:  # Build's own rename: twins and the bloom's own sprig follow (#1926)
+            rename(scene, name)
+            return
+        scene.name = name
+        self.host.commit("scenes")
+
+    @action("bloom.rename", "Give a bloom a new name, as renaming it in Build: its twins on the other canvases that "
+            "carried its name follow (\"Main (Vertical)\" becomes \"Stream (Vertical)\"), and so does its own sprig. "
+            "A name already taken gets a number. Answers the names it has now.", bloom="name or id", name="new name")
+    def bloom_rename(self, data):
+        bloom = self._bloom(data)
+        if bloom.linked_to:
+            bloom = next((s for s in self.col.scenes if s.id == bloom.linked_to), bloom)
+        self._rename_scene(bloom, _get(data, "name", str))
+        own = self.col.own_sprig_of(bloom)
+        return {"bloom": bloom.name, "bloomId": bloom.id,
+                "twins": [{"bloom": t.name, "bloomId": t.id} for t in self.col.linked_with(bloom.id)[1:]],
+                "sprig": own.name if own is not None else None}
+
+    @action("sprig.rename", "Give a sprig a new name, in every shape and every bloom it's in. A name already taken "
+            "gets a number.", sprig="name or id", name="new name")
+    def sprig_rename(self, data):
+        part = self.col.main_part(self._sprig(data))
+        self._rename_scene(part, _get(data, "name", str))
+        return {"sprig": part.name, "sprigId": part.id}
+
     @action("source.rename", "Give a source a new name.", source="name or id", name="new name")
     def source_rename(self, data):
         source = self._source(data, "source")
@@ -2356,6 +2389,47 @@ class NativeApi:
         paused = chat_bot.set_timers_paused(_get(data, "paused", bool))
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
+
+    @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
+            "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
+            "stream before's).")
+    def chatbot_stats(self, data):
+        from sprigcast import chat_bot
+
+        return chat_bot.stats()
+
+    @action("chatbot.try", "Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, "
+            "starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no "
+            "reply. A reply with a Sap in it reads the site, at most 3 seconds.", text="the chat line, e.g. !uptime",
+            platform="?twitch (default), youtube or kick", who="?everyone (default), subscribers, vips or moderators",
+            user="?the name it's from")
+    def chatbot_try(self, data):
+        from sprigcast import chat_bot
+
+        who = _get(data, "who", str, optional=True, default="everyone")
+        if who not in chat_bot.TRY_BADGES:
+            raise _bad("who must be everyone, subscribers, vips or moderators.", field="who")
+        return chat_bot.try_line(_get(data, "text", str)[:500], _get(data, "platform", str, True, "twitch"), who,
+                                 _get(data, "user", str, True, "Moplet")[:40] or "Moplet")
+
+    @action("chatbot.raffle", "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a "
+            "winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",
+            draw="?true to pick a winner")
+    def chatbot_raffle(self, data):
+        import random
+
+        from sprigcast import chat_extras
+
+        draw = _get(data, "draw", bool, optional=True, default=False)
+        with chat_extras._LOCK:
+            entries = list(chat_extras.STREAM.entries.values())
+            if not draw:
+                return {"entries": len(entries)}
+            if not entries:
+                return {"entries": 0, "winner": None}
+            name, platform = random.choice(entries)
+            chat_extras.STREAM.entries.clear()
+        return {"entries": len(entries), "winner": {"user": name, "platform": platform}}
 
     @action("chatbot.saps", "The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, "
             "cacheS, hasKey and preset. Keys and links are never sent.")

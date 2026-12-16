@@ -1556,6 +1556,8 @@
     "leaf.record",
     "build.quick",
     "chatbot.saps",
+    "chatbot.extras",
+    "bloom.rename",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -2312,6 +2314,28 @@
       "oneStep": false
     },
     {
+      "name": "bloom.rename",
+      "group": "bloom",
+      "about": "Give a bloom a new name, as renaming it in Build: its twins on the other canvases that carried its name follow (\"Main (Vertical)\" becomes \"Stream (Vertical)\"), and so does its own sprig. A name already taken gets a number. Answers the names it has now.",
+      "fields": [
+        {
+          "name": "bloom",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "new name",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "bloom.show",
       "group": "bloom",
       "about": "Put a bloom on air.",
@@ -2856,6 +2880,36 @@
       ]
     },
     {
+      "name": "chatbot.raffle",
+      "group": "chatbot",
+      "about": "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",
+      "fields": [
+        {
+          "name": "draw",
+          "required": false,
+          "about": "true to pick a winner",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "entries",
+          "type": "integer",
+          "about": "how many joined"
+        },
+        {
+          "name": "winner",
+          "type": [
+            "object",
+            "null"
+          ],
+          "about": "{user, platform} with draw true; null when nobody joined"
+        }
+      ]
+    },
+    {
       "name": "chatbot.run",
       "group": "chatbot",
       "about": "Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.",
@@ -2914,6 +2968,36 @@
       ]
     },
     {
+      "name": "chatbot.stats",
+      "group": "chatbot",
+      "about": "Command Stats for this stream (or the last one, until you go live again): commands {name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the stream before's).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "commands",
+          "type": "object",
+          "about": "{name: {used, top}} this stream"
+        },
+        {
+          "name": "timers",
+          "type": "object",
+          "about": "{id: times sent}"
+        },
+        {
+          "name": "never",
+          "type": "array",
+          "about": "turned-on commands nobody used"
+        },
+        {
+          "name": "last",
+          "type": "object",
+          "about": "the stream before's"
+        }
+      ]
+    },
+    {
       "name": "chatbot.timers",
       "group": "chatbot",
       "about": "Pause or resume every timed message.",
@@ -2927,6 +3011,62 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "chatbot.try",
+      "group": "chatbot",
+      "about": "Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no reply. A reply with a Sap in it reads the site, at most 3 seconds.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "the chat line, e.g. !uptime",
+          "type": "string"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default), youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "who",
+          "required": false,
+          "about": "everyone (default), subscribers, vips or moderators",
+          "type": "string",
+          "values": [
+            "everyone",
+            "subscribers",
+            "vips",
+            "moderators"
+          ]
+        },
+        {
+          "name": "user",
+          "required": false,
+          "about": "the name it's from",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "reply",
+          "type": "string",
+          "about": "what the bot would say (empty: nothing)"
+        },
+        {
+          "name": "does",
+          "type": "array",
+          "about": "what Also Does would do"
+        },
+        {
+          "name": "why",
+          "type": "string",
+          "about": "why there's no reply"
+        }
+      ]
     },
     {
       "name": "clip.save",
@@ -7579,6 +7719,28 @@
       ],
       "looksOnly": false,
       "oneStep": true
+    },
+    {
+      "name": "sprig.rename",
+      "group": "sprig",
+      "about": "Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "new name",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "sprig.state",

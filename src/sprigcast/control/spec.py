@@ -120,6 +120,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "blooms": {"type": "array", "items": "string"},
     "sap": {"type": "string", "accepts": "a Sap's name (chatbot.saps)"},
     "field": {"type": "string"},
+    "who": {"type": "string", "values": ["everyone", "subscribers", "vips", "moderators"]},
+    "draw": {"type": "boolean"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -480,6 +482,12 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],
+    "chatbot.stats": [("commands", "object", "{name: {used, top}} this stream"), ("timers", "object", "{id: times sent}"),
+                      ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],
+    "chatbot.try": [("reply", "string", "what the bot would say (empty: nothing)"),
+                    ("does", "array", "what Also Does would do"), ("why", "string", "why there's no reply")],
+    "chatbot.raffle": [("entries", "integer", "how many joined"),
+                       ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
     "chatbot.saps": [("saps", "array", "{name, site, style, cacheS, hasKey, preset}; never keys or links")],
     "leafRecord.list": [("leaves", "array", "{leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own"),
                         ("most", "integer", "how many can at once here (3, or 1 on the CPU)"),
