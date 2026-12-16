@@ -89,11 +89,6 @@ def test_surprise_me_picks_a_new_style_each_time():
 
 def test_privacy_covers_are_choices_with_their_pictures_and_words():
     """(user 2026-12-16) ten privacy cover pictures, each its own Stand By card, drawn wide and tall."""
-    from PySide6.QtGui import QGuiApplication
-
-    QGuiApplication.instance() or QGuiApplication([])
-    from sprigcast.core import stand_by
-
     assert len(stand_by.PICTURES) == 10 and set(stand_by.PICTURES) <= set(stand_by.STYLES)
     for key in stand_by.PICTURES:
         assert key in stand_by.STYLE_NAMES and key in stand_by.WORDS

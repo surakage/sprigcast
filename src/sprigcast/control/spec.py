@@ -115,6 +115,11 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "streamDb": {"type": "number"},
     "headphoneDb": {"type": "number"},
     "leaf": {"type": "string", "accepts": "name or id"},
+    # Build's faster setup (bloom.quickLayout, sprig.addToBlooms...) and the Chat Bot's Saps
+    "layout": {"type": "string", "values": ["camCorner", "gameCam", "justChatting"]},
+    "blooms": {"type": "array", "items": "string"},
+    "sap": {"type": "string", "accepts": "a Sap's name (chatbot.saps)"},
+    "field": {"type": "string"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -161,6 +166,7 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     **{(name, "id"): {"type": "string", "accepts": "chat line id (chat.received)"} for name in ("chat.delete", "chat.pin")},
     ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
     ("audioSplit.setChannel", "mode"): {"type": "string", "values": ["stream", "me", "both"]},
+    ("bloom.startFromCanvas", "shape"): {"type": "string", "values": ["horizontal", "vertical"]},
     ("transition.set", "kind"): {"type": "string", "values": list(TRANSITION_KINDS)},
     ("hang.start", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
     ("hang.toggle", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
@@ -474,6 +480,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],
+    "chatbot.saps": [("saps", "array", "{name, site, style, cacheS, hasKey, preset}; never keys or links")],
     "leafRecord.list": [("leaves", "array", "{leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own"),
                         ("most", "integer", "how many can at once here (3, or 1 on the CPU)"),
                         ("recording", "boolean", "recording now (changes wait until it stops)")],
