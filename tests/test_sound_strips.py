@@ -291,3 +291,22 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
     assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - (strips.scroller.height() - STRIP_H)
     strips.deleteLater()
+
+
+def test_the_add_button_stays_whole_after_the_look_is_applied():
+    """(Lichen, build 16: Build's Sound + cut to 30x18 in a short Vertical window) the bare style's min-height: 0
+    undid its fixed size once the look was applied; it keeps 30x30, and a wrapped header gives the room back."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id=f"s{i}", name=f"Sound {i}") for i in range(3)], {})
+    strips.ensurePolished()
+    assert strips.add.minimumSizeHint().expandedTo(strips.add.minimumSize()).height() >= 30
+    strips._wrap(True)
+    assert strips.layout().spacing() == 4
+    strips._wrap(False)
+    assert strips.layout().spacing() == 10
