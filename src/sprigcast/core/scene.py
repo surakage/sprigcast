@@ -1488,6 +1488,68 @@ class SceneCollection(BaseModel):
         self._refit_placements(part, canvas_id, (src.width, src.height), (dst.width, dst.height))
         return shape
 
+    def copy_sprig_for(self, part: Scene, bloom: Scene) -> Scene:
+        """(user 2026-12-16 edit-once warning: "make a copy just for this bloom") A copy of a sprig (every shape,
+        the same leaves) that this bloom and its twins show instead, so changing it leaves the other blooms that
+        used it alone. Nested sprigs inside get their own placements, as a copied layout needs. Returns the copy."""
+        main = self.main_part(part)
+        copy = main.model_copy(deep=True, update={"id": self.new_id("part"),
+                                                 "name": self.free_name(f"{main.name} ({bloom.name})", "sprig")})
+        made = [copy]
+        for shape in self.shapes(main)[1:]:
+            made.append(shape.model_copy(deep=True, update={"id": self.new_id(f"{copy.id}-{shape.canvas}"),
+                                                           "name": copy.name, "shape_of": copy.id}))
+        for layout in made:
+            for item in layout.items:
+                source = self.source(item.source)
+                if source is not None and source.kind == PART_KIND:  # its own placement, with its own tweaks
+                    own = source.model_copy(deep=True, update={"id": self.new_id("part-src")})
+                    self.sources.append(own)
+                    item.source = own.id
+        self.scenes.extend(made)
+        by_id = {c.id: c for c in self.sources}
+        for member in self.linked_with(bloom.id):
+            for item in member.items:
+                placement = by_id.get(item.source)
+                if placement is not None and placement.kind == PART_KIND and self.part_of(placement) is main:
+                    placement.settings = {**placement.settings, "scene": copy.id}
+                    placement.name = copy.name
+        return copy
+
+    def place_from(self, item: SceneItem, layout: Scene, other: SceneItem, other_layout: Scene,
+                   size: tuple[int, int] | None) -> None:
+        """(user 2026-12-16 "Start from the other canvas") Give item the place `other` has on its canvas, scaled
+        by the smaller of the two canvas ratios and kept the same share of the way between the edges (a camera in
+        the top-right corner stays in the top-right corner): a draft to adjust. Only when asked; the canvases are
+        set up on their own otherwise."""
+        src, dst = self.canvas(other_layout.canvas), self.canvas(layout.canvas)
+        ratio = min(dst.width / src.width, dst.height / src.height)
+        w, h = other.drawn_size(size) if size and size[0] and size[1] else (0.0, 0.0)
+        if w and h:
+            x = _keep_between_edges(other.x, w, src.width, w * ratio, dst.width)
+            y = _keep_between_edges(other.y, h, src.height, h * ratio, dst.height)
+        else:
+            x, y = other.x * dst.width / src.width, other.y * dst.height / src.height
+        for field in ("rotation", "crop", "align", "bounds", "bounds_align", "flip_x", "flip_y"):
+            setattr(item, field, getattr(other, field))
+        item.x, item.y = round(x, 2), round(y, 2)
+        item.scale = other.scale * ratio
+        item.scale_y = None if other.scale_y is None else other.scale_y * ratio
+        item.bounds_size = (other.bounds_size[0] * ratio, other.bounds_size[1] * ratio)
+
+    def layout_from(self, layout: Scene, other_layout: Scene, sizes: dict) -> int:
+        """Every leaf in layout that's also in other_layout takes its place from there (place_from). How many."""
+        theirs = {}
+        for placed in other_layout.items:
+            theirs.setdefault(placed.source, placed)
+        done = 0
+        for item in layout.items:
+            other = theirs.get(item.source)
+            if other is not None:
+                self.place_from(item, layout, other, other_layout, sizes.get(item.source))
+                done += 1
+        return done
+
     def make_part(self, scene: Scene, indices: list[int], name: str) -> tuple[Scene, SourceConfig]:
         """Move some of a scene's items into a new part and put the part where they were.
 
