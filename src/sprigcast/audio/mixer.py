@@ -120,6 +120,13 @@ def is_voice(source) -> bool:
     return bool(settings.get("duck_voice", kind == "audio_input" or (kind == "browser" and bool(settings.get("phone")))))
 
 
+def is_duck_kept(source) -> bool:
+    """A sound Ducking leaves alone ("duck_keep": True, Settings > Audio > Ducking): it doesn't lead ducking and is
+    never turned down. Missing = goes down under a voice like every other non-voice sound, as before. A voice
+    wins (it is never ducked anyway)."""
+    return bool((getattr(source, "settings", {}) or {}).get("duck_keep")) and not is_voice(source)
+
+
 def is_monitored(source) -> bool:
     """True for "me + stream" and "just me" (monitor: True or "only")."""
     return bool((getattr(source, "settings", {}) or {}).get("monitor", False))
@@ -451,13 +458,13 @@ class Mixer:
             voice = is_voice(source)
             if voice and gain:
                 voice_db = max(voice_db, levels(block, gain)[1])
-            processed.append((source, block, gain, voice))
+            processed.append((source, block, gain, voice or is_duck_kept(source)))
         duck = self._duck_ramp(voice_db)
         wanted = {"stream"}.union(*(tracks for _, tracks in taps))
         blocks: dict[str, list] = {track: [] for track in wanted}
         monitored = []
-        for source, block, gain, voice in processed:
-            if not voice and not (isinstance(duck, float) and duck == 1.0):
+        for source, block, gain, unducked in processed:  # a voice, or a sound Ducking leaves alone
+            if not unducked and not (isinstance(duck, float) and duck == 1.0):
                 block = block * duck
             tracks = source_tracks(source)
             for track in tracks:

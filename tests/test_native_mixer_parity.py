@@ -98,6 +98,33 @@ def test_ducking_and_sound_per_bloom_match_python():
 
 
 @pytest.mark.usefixtures("player_lib")
+def test_a_sound_ducking_leaves_alone_keeps_its_level_and_never_leads():
+    """duck_keep (Settings > Audio > Ducking, 2026-12-16): the sound neither goes down under a voice nor counts as
+    one, in both mixers."""
+    def sounds():
+        return [Fake("mic", 0.3, kind="audio_input", name="Mic"), Fake("music", 0.3, name="Music"),
+                Fake("alerts", 0.2, name="Alerts", duck_keep=True),
+                Fake("cam", 0.3, kind="audio_input", name="Cam mic", duck_voice=False, duck_keep=True)]
+
+    def setup(mixer):
+        mixer.set_ducking(Ducking(enabled=True, amount_db=-12.0, threshold_db=-40.0, attack_ms=50.0,
+                                  release_ms=300.0, hold_ms=100.0))
+
+    def between(mixer, sources, i):
+        if i == 0:
+            sources[0].values = 0.0  # the mic is quiet: a loud kept sound doesn't duck the music
+        if i == 6:
+            sources[0].values = 0.3  # talks: the music goes down, the kept ones don't
+
+    (py, _, py_duck), (nat, _, nat_duck) = both(sounds, ("stream",), 20, setup, between)
+    for a, b in zip(py, nat):
+        same(a, b, tol=2e-5)
+    assert nat_duck == pytest.approx(py_duck, abs=1e-4) and py_duck < 0.5
+    for _, _, quiet_duck in both(sounds, ("stream",), 6, setup, between):
+        assert quiet_duck == pytest.approx(1.0)  # kept sounds alone never lead
+
+
+@pytest.mark.usefixtures("player_lib")
 def test_the_clean_track_leaves_out_hidden_sounds():
     def sounds():
         return [Fake("game", 0.1, name="Game"), Fake("alert", 0.2, name="Alert")]
