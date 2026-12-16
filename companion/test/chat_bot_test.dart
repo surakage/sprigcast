@@ -205,6 +205,13 @@ void main() {
       await settle(tester);
       expect(tester.takeException(), isNull);
       await shot(tester, '${d.name}-mod');
+      // the last mode (Shield) scrolls fully into view above the tab bar, even on an iPhone SE
+      await tester.scrollUntilVisible(find.text('Shield Mode'), 120, scrollable: find.byType(Scrollable).last);
+      await tester.pump();
+      final shield = tester.getRect(find.text('Shield Mode'));
+      final bar = tester.getRect(find.byIcon(Icons.smart_toy_rounded).first);
+      expect(shield.bottom, lessThan(d.size.height));
+      if (bar.top > d.size.height / 2) expect(shield.bottom, lessThan(bar.top));
       await close(tester, model);
     });
   }
