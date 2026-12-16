@@ -52,6 +52,9 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 
+// SprigCastPages.app's own folder on the Mac (main_mac.mm finds it), empty elsewhere.
+extern std::string g_mac_bundle;
+
 namespace {
 
 constexpr int kRate = 48000;
@@ -989,6 +992,13 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
     CefString(&settings.log_file) = cache + "/chromium.log";
 #endif
   }
+#if defined(__APPLE__)
+  if (!g_mac_bundle.empty()) {
+    CefString(&settings.main_bundle_path) = g_mac_bundle;
+    CefString(&settings.framework_dir_path) =
+        g_mac_bundle + "/Contents/Frameworks/Chromium Embedded Framework.framework";
+  }
+#endif
   if (!CefInitialize(args, settings, app, nullptr)) {
     Log(40, "page helper: Chromium didn't start (code " + std::to_string(CefGetExitCode()) + ")");
     return 1;
@@ -1007,6 +1017,7 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
 }  // namespace
 
 // The Mac's main (src/main_mac.mm) sets up Cocoa first, then comes here.
+std::string g_mac_bundle;
 int SprigCastPagesRun(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) { return RunHelper(args, line); }
 
 #if defined(_WIN32)

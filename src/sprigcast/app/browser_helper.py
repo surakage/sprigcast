@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
+QUICK_END_S = 10.0  # a helper that ends sooner than this after its start waits twice as long each time...
+RESTART_MOST_S = 60.0  # ...up to this (Maple, build 15: a Mac helper that ended at once restarted every 2 s)
 HEADER = 64  # bytes before the two picture slots: seq (u64), width, height, slot, texture number (u32 each)
 SLOT_BYTES_AT = 32  # then, here, the size of one slot (u64): where the second one starts
 ON_CARD = 2  # the slot of a picture drawn on the card (a texture the engine copies), not in the slots
@@ -189,6 +191,8 @@ class RemoteHost:
         self._shut = False
         self._timer = None
         self.starts = 0  # helpers started (a test, and the log, can tell a restart)
+        self._started_at = 0.0  # when the running helper started (monotonic)
+        self._quick_ends = 0  # helpers in a row that ended soon after their start
         self.card: tuple[int, int] | None = None  # the native engine's card (use_card): pages are drawn on it
         self._started_card: tuple[int, int] | None = None  # the card the running helper was given
         from PySide6.QtCore import QCoreApplication, QTimer
@@ -224,6 +228,7 @@ class RemoteHost:
                 self.proc = None
                 return False
             self.starts += 1
+            self._started_at = time.monotonic()
             self._started_card = self.card
             from sprigcast.core import pacing
 
@@ -322,7 +327,7 @@ class RemoteHost:
                 from sprigcast.core import helper_health
 
                 helper_health.note_restart("page helper", f"code {proc.returncode}")
-            time.sleep(RESTART_AFTER_S)
+            time.sleep(self._restart_wait(time.monotonic() - self._started_at))
             with self._lock:
                 pages = list(self._wanted.items())
                 if not pages or self._shut or not self._ensure():
@@ -331,6 +336,16 @@ class RemoteHost:
                     self._send(self._open_message(source_id, settings))
                     if self._paused.get(source_id):
                         self._send({"op": "pause", "id": source_id, "paused": True})
+
+    def _restart_wait(self, lived: float) -> float:
+        """How long to wait before starting a helper that ended after `lived` seconds: RESTART_AFTER_S, doubled for
+        each helper in a row that ended within QUICK_END_S of its start, up to RESTART_MOST_S."""
+        self._quick_ends = self._quick_ends + 1 if lived < QUICK_END_S else 0
+        wait = min(RESTART_AFTER_S * 2 ** max(self._quick_ends - 1, 0), RESTART_MOST_S)
+        if self._quick_ends > 1:
+            log.warning("browser helper ended %.1f s after its start (%d times in a row): next start in %.0f s",
+                        lived, self._quick_ends, wait)
+        return wait
 
     def _on_message(self, header: dict, payload: bytes) -> None:
         kind, source_id = header.get("kind"), header.get("id", "")

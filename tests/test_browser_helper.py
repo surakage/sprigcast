@@ -64,3 +64,15 @@ def test_sampling_where_threads_run_is_windows_only():
 
     if sys.platform != "win32":
         assert sample_modules([1, 2]) == []
+
+
+def test_a_helper_that_ends_at_once_waits_longer_each_time():
+    """Maple, build 15: the Mac helper ended 0.2 s after each start and came back every 2 s with no end."""
+    from sprigcast.app import browser_helper
+
+    host = object.__new__(browser_helper.RemoteHost)  # only the restart count
+    host._quick_ends = 0
+    waits = [host._restart_wait(0.2) for _ in range(8)]
+    assert waits[:5] == [2.0, 4.0, 8.0, 16.0, 32.0] and waits[-1] == browser_helper.RESTART_MOST_S
+    assert host._restart_wait(600.0) == browser_helper.RESTART_AFTER_S  # one that ran a while: back to 2 s
+    assert host._restart_wait(0.2) == browser_helper.RESTART_AFTER_S
