@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QTreeWidget,
@@ -429,6 +430,11 @@ class Library(QFrame):
             button.clicked.connect(lambda _=False, k=key: self.set_tab(k))
             tabs.addWidget(button, 1)
             self.tab_buttons[key] = button
+        # (Lichen, Ubuntu build 15: the + still came out 13 px wide) the tabs give way, never the +: the pill takes
+        # what's left beside it, its tabs share that, and the + always keeps its 30 px
+        pill.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        for button in self.tab_buttons.values():
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         row.addWidget(pill, 1)
         self.add = QPushButton()
         self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
@@ -468,10 +474,14 @@ class Library(QFrame):
         tile to a sliver. Then the small list's padding is used, which fits."""
         if self.width() <= 0:
             return True
-        bold = QFont(self.font())
-        bold.setWeight(QFont.Weight.Bold)
-        words = QFontMetrics(bold)
-        tabs = sum(words.horizontalAdvance(b.text()) + 2 * 10 + 2 for b in self.tab_buttons.values())
+        # the tabs' own type: the desktop's button font can be wider than the card's (Cantarell, Lichen build 15)
+        def width(font: QFont, text: str) -> int:
+            bold = QFont(font)
+            bold.setWeight(QFont.Weight.Bold)
+            return QFontMetrics(bold).horizontalAdvance(text)
+
+        tabs = sum(max(width(self.font(), b.text()), width(b.font(), b.text())) + 2 * 10 + 2
+                   for b in self.tab_buttons.values())
         need = 12 + (3 + tabs + 2 + 3 + 2) + 10 + self.add.width() + 12  # edges, the pill and its Add
         return need <= self.width()
 
@@ -479,6 +489,41 @@ class Library(QFrame):
         super().resizeEvent(event)
         if self.small is not None:
             self.set_small(getattr(self, "asked_small", False))
+        self._fit_tab_words()
+
+    def _fit_tab_words(self) -> None:
+        """Even the small padding too tight (a desktop's wider type): Blooms | Sprigs a little smaller, down to 70%,
+        so their words show whole beside the + rather than cut (brand: no clipping)."""
+        if self.width() <= 0 or not self.tab_buttons:
+            return
+        from PySide6.QtWidgets import QApplication
+
+        buttons = list(self.tab_buttons.values())
+        own = QApplication.font(buttons[0])  # the buttons' type before any shrinking (follows a new text size)
+        base = own.pointSizeF()
+        if base <= 0:
+            return
+        margins = self.layout().contentsMargins()
+        pad = 4 if self.small else 10
+        room = (self.width() - margins.left() - margins.right() - self.tabs_row.spacing() - self.add.width()
+                - 3 - 3 - 2 * (len(buttons) - 1) - 2)  # the pill's edges and its tabs' spacing
+        size = base
+        while size > base * 0.7:
+            font = QFont(own)
+            font.setPointSizeF(size)
+            font.setWeight(QFont.Weight.Bold)
+            words = QFontMetrics(font)
+            if sum(words.horizontalAdvance(b.text()) + 2 * pad + 2 + 2 for b in buttons) <= room:
+                break
+            size -= 0.5
+        for button in buttons:
+            if size >= base:  # room: the app's own type again (a later text size change reaches them)
+                if button.testAttribute(Qt.WidgetAttribute.WA_SetFont):
+                    button.setFont(QFont())
+            elif abs(button.font().pointSizeF() - size) > 0.01:
+                font = QFont(own)
+                font.setPointSizeF(size)
+                button.setFont(font)
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""
