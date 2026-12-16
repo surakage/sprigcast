@@ -69,10 +69,10 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 9, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 10, "adds": "Source",
           "works_with": "Your mic",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "Can follow your guest link guest's voice: give your guest a PNGtuber of their own."}
+          "new": "Give your guests PNGtubers of their own: follows your guest link guest, or someone in your Discord call."}
 
 log = logging.getLogger(__name__)
 
