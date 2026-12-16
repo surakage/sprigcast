@@ -2988,13 +2988,14 @@ class SoundMixer:
 
     @staticmethod
     def _settings(gain=1.0, mono=False, balance=0.0, delay_ms=0, tracks=(), monitor=False, voice=False,
-                  bloom_out=False, monitor_db=0.0) -> MixerSourceSettings:
+                  bloom_out=False, monitor_db=0.0, duck_keep=False) -> MixerSourceSettings:
+        # voice: 1 leads ducking and is never ducked, 2 = left alone (duck_keep: neither leads nor is ducked)
         mask = 0
         for name in tracks:
             if name in MIXER_TRACKS:
                 mask |= 1 << MIXER_TRACKS.index(name)
         return MixerSourceSettings(float(gain), int(bool(mono)), float(balance), int(delay_ms), mask,
-                                   int(bool(monitor)), int(bool(voice)), int(bool(bloom_out)), float(monitor_db))
+                                   int(bool(monitor)), 1 if voice else (2 if duck_keep else 0), int(bool(bloom_out)), float(monitor_db))
 
     def add_source(self, **settings) -> int:
         out = ctypes.c_int()

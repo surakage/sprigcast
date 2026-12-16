@@ -673,7 +673,7 @@ struct sc_mixer {
             const float gain = std::max(0.0f, s.settings.gain);
             float peak = FLOOR_DB, rms = FLOOR_DB;
             if (gain > 0.0f) measure(s.block.data(), gain, peak, rms);
-            if (s.settings.voice && gain > 0.0f) voice_db = std::max(voice_db, rms);
+            if (s.settings.voice == 1 && gain > 0.0f) voice_db = std::max(voice_db, rms);
             s.level = peak > FLOOR_DB ? std::pow(10.0f, peak / 20.0f) : 0.0f;  // after volume, before ducking
             (void)id;
         }
@@ -682,7 +682,7 @@ struct sc_mixer {
         std::vector<Block> tracks(SC_MIXER_TRACKS, Block(BLOCK * 2, 0.0f));
         Block monitor(BLOCK * 2, 0.0f);
         for (auto &[id, s] : sources) {
-            if (!s.settings.voice && ducked) {
+            if (!s.settings.voice && ducked) {  // 1 a voice, 2 left alone (duck_keep): neither is turned down
                 for (int i = 0; i < BLOCK; ++i) {
                     const float g = d0 + (d1 - d0) * static_cast<float>(i) / static_cast<float>(BLOCK - 1);
                     s.block[2 * i] *= g;
