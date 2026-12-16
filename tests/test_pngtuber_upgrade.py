@@ -278,3 +278,24 @@ def test_a_garden_finds_and_packs_expression_pictures(tmp_path):
     assert str(pic) in wanted and str(tmp_path / "zz.png") in wanted
     assert gardens.replace_file(col, str(pic), "/new/Pog.png") == 1
     assert src.settings["expression_pictures"]["happy"]["idle_picture"] == "/new/Pog.png"
+
+
+def test_guest_tile_adds_a_pngtuber_for_the_guest_link_guest(tuber):  # noqa: F811
+    """(user 2026-12-16 "add this to the png tuber plugin") the card offers your guest a PNGtuber of their own."""
+    from sprigcast.app.pngtuber_dialog import PngtuberDialog
+
+    calls = []
+
+    def add_guest():
+        calls.append(1)
+        return True, "Added beside yours."
+
+    guest = tuber.GUEST
+    dialog = PngtuberDialog("PNGtuber", {}, listen_choices=[("auto", "Your mic (Auto)"), (guest, "Your guest (Guest Link)")],
+                            add_guest=add_guest)
+    assert dialog.guest_tile is not None and not dialog.guest_tile.isHidden()
+    dialog._add_guest(add_guest)
+    assert calls == [1] and dialog.guest_words.text() == "Added beside yours." and dialog.guest_add.isHidden()
+    dialog.listen.setCurrentIndex(dialog.listen.findData(guest))  # this one is the guest's: no tile
+    assert dialog.guest_tile.isHidden()
+    assert PngtuberDialog("PNGtuber", {}).guest_tile is None

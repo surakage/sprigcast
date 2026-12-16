@@ -481,7 +481,8 @@ class PngtuberDialog(CardDialog):
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None,
                  listen_choices: list[tuple[str, str]] | None = None, level: Callable[[], float | None] | None = None,
                  react: Callable[[str], None] | None = None, primary: str = "Save",
-                 ask_name: Callable[[str, str, str], str | None] | None = None):
+                 ask_name: Callable[[str, str, str], str | None] | None = None,
+                 add_guest: Callable[[], tuple[bool, str]] | None = None):
         from sprigcast.app.by_bloom import title_icon
         from sprigcast.app.leaf_pops import _number
         from sprigcast.app.media_dialog import Choice
@@ -528,13 +529,20 @@ class PngtuberDialog(CardDialog):
         from sprigcast.app import icons
 
         for value, label in listen_choices or [("auto", "Your mic (Auto)")]:
-            self.listen.addItem(icons.icon("mic", theme.ACCENT, 16), tr(label), value)
+            # the guest link's guest has the link mark, so it stands out from your own mics
+            mark = icons.icon("link", "#4aa8e8", 16) if value == pngtuber.GUEST else icons.icon("mic", theme.ACCENT, 16)
+            self.listen.addItem(mark, tr(label), value)
         at = self.listen.findData(self.s.get("listen_to", "auto"))
         self.listen.setCurrentIndex(max(0, at))
         self.listen.setAccessibleName(tt("Listens to"))
         box.addWidget(self.listen)
         self.meter = Meter(level or (lambda: None), on_level=self._live)
         box.addWidget(self.meter)
+        self.guest_tile = self._guest_tile(add_guest) if add_guest is not None else None
+        if self.guest_tile is not None:
+            box.addWidget(self.guest_tile)
+            self.listen.currentIndexChanged.connect(self._show_guest_tile)
+            self._show_guest_tile()
         self.body.addWidget(voice)
 
         # More Faces ---------------------------------------------------------------------------------
@@ -805,6 +813,50 @@ class PngtuberDialog(CardDialog):
         if self.outfit == outfit.get("name"):
             self.outfit = ""
         self._show_outfits()
+
+    # A guest's PNGtuber ---------------------------------------------------------------------------------
+    def _guest_tile(self, add_guest: Callable[[], tuple[bool, str]]) -> QFrame:
+        """(user 2026-12-16 "add this to the png tuber plugin") A tile under the meter: your guest link guest can have
+        a PNGtuber of their own, which moves only when they talk. add_guest() makes it and gives (added, the words to show)
+        (its own card opens when this one closes)."""
+        from sprigcast.app import icons, pop_look
+
+        tile = QFrame()
+        tile.setObjectName("guestTile")
+        tile.setStyleSheet(f"#guestTile {{ background: {theme.RAISED}; border-radius: 12px; }}")
+        line = QHBoxLayout(tile)
+        line.setContentsMargins(12, 10, 10, 10)
+        line.setSpacing(10)
+        mark = QLabel()
+        mark.setPixmap(icons.icon("link", "#4aa8e8", 20).pixmap(20, 20))
+        mark.setStyleSheet("background: transparent;")
+        line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        head = QLabel(tt("A Guest on Your Guest Link?"))
+        head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        self.guest_words = QLabel(tr("Give them a PNGtuber that moves only when they talk."))
+        self.guest_words.setWordWrap(True)
+        self.guest_words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 600;"
+                                       " background: transparent;")
+        words.addWidget(head)
+        words.addWidget(self.guest_words)
+        line.addLayout(words, 1)
+        self.guest_add = pop_look.button("Add", pop_look.GO_PILL)
+        self.guest_add.setToolTip(tr("Add a PNGtuber for your guest, beside yours"))
+        self.guest_add.clicked.connect(lambda: self._add_guest(add_guest))
+        line.addWidget(self.guest_add, 0, Qt.AlignmentFlag.AlignVCenter)
+        return tile
+
+    def _show_guest_tile(self, *_) -> None:
+        """Hidden while this PNGtuber is the guest's own (its Mic is Your guest)."""
+        if self.guest_tile is not None:
+            self.guest_tile.setVisible(self.listen.currentData() != tuber_module().GUEST)
+
+    def _add_guest(self, add_guest: Callable[[], tuple[bool, str]]) -> None:
+        added, said = add_guest()
+        self.guest_words.setText(said)
+        self.guest_add.setVisible(not added)
 
     # Voice and motion -------------------------------------------------------------------------------
 
