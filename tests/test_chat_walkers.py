@@ -227,7 +227,7 @@ def test_off_air_says_when_walkers_come_and_how_to_pair(cw):
     was = extension_link.LINK.status
     try:
         extension_link.LINK.status = "not connected"
-        assert "paste its code" in walkers._off_air_words() and walkers._off_air_words().startswith("Waiting")
+        assert "Tools → Twitch Extension" in walkers._off_air_words() and walkers._off_air_words().startswith("Waiting")
         extension_link.LINK.status = "connected"
         assert "paired" in walkers._off_air_words()
     finally:
@@ -239,13 +239,13 @@ def test_extension_card_status_says_connected_or_what_the_link_says(monkeypatch)
     from sprigcast.store import chat_walkers
 
     assert chat_walkers.ChatWalkersSource.card_status["Twitch Extension"] is chat_walkers.extension_card_status
+    monkeypatch.setattr(extension_link.LINK, "auth", lambda: None)
     monkeypatch.setattr(extension_link.LINK, "status", "connected")
-    assert chat_walkers.extension_card_status() == (True, "")
+    assert chat_walkers.extension_card_status() == (True, "Paired. Change it in Tools → Twitch Extension.")
     monkeypatch.setattr(extension_link.LINK, "status", "connected, but the helper answered 500")
-    assert chat_walkers.extension_card_status() == (True, "Connected, but the helper answered 500")
+    assert chat_walkers.extension_card_status()[0]
     monkeypatch.setattr(extension_link.LINK, "status", "not connected: get a code from the extension's setup page")
-    linked, words = chat_walkers.extension_card_status()
-    assert not linked and words.startswith("Not connected")
+    assert chat_walkers.extension_card_status() == (False, "Not paired. Pair it in Tools → Twitch Extension.")
 
 
 def test_a_vertical_twin_draws_the_leaders_walkers_along_its_bottom(cw):
@@ -284,13 +284,14 @@ def test_a_paired_extension_says_connected_after_a_restart_off_air(monkeypatch):
 
     monkeypatch.setattr(extension_link, "LINK", extension_link.Link())
     monkeypatch.setattr(settings_dialog, "read_secret", lambda name: "123.key" if name == extension_link.SECRET else "")
-    assert chat_walkers.extension_card_status() == (True, "")
+    assert chat_walkers.extension_card_status()[0]
     assert "paired" in chat_walkers._off_air_words()
 
 
-def test_the_settings_window_shows_the_extension_card_with_connect_and_status(monkeypatch):
-    """Dew, build 51: Chat Walkers' window had only the code box (its colours sent it to a Style tab layout that
-    drops cards). Cards win: the Twitch Extension card has Connect, Disconnect and a status line."""
+def test_the_extension_card_points_to_tools_and_has_no_connect(monkeypatch):
+    """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") Chat Walkers'
+    Twitch Extension card keeps Hide Chat Bots and Also Hide, and only says where the extension pairs: no code box,
+    no Connect, Disconnect or Connected chip."""
     from PySide6.QtWidgets import QApplication, QPushButton
 
     QApplication.instance() or QApplication([])
@@ -298,14 +299,24 @@ def test_the_settings_window_shows_the_extension_card_with_connect_and_status(mo
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.store import chat_walkers
 
-    monkeypatch.setattr(extension_link, "LINK", extension_link.Link())
+    link = extension_link.Link()
+    monkeypatch.setattr(extension_link, "LINK", link)
+    monkeypatch.setattr(link, "auth", lambda: None)
     cls = chat_walkers.ChatWalkersSource
-    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert "Twitch Extension" in dialog.card_frames
-    frame = dialog.card_frames["Twitch Extension"][0]
-    words = {b.text() for b in frame.findChildren(QPushButton)}
-    assert {"Connect", "Disconnect"} <= words
-    assert "Twitch Extension" in dialog.status_lines and "text_color" in dialog.fields
+    title = "Twitch Extension"
+    for status, line in (("not connected", "Not paired. Pair it in Tools → Twitch Extension."),
+                         ("connected", "Paired. Change it in Tools → Twitch Extension.")):
+        monkeypatch.setattr(link, "status", status)
+        dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        dialog.build_all_cards()
+        dialog._show_status(title)
+        frame = dialog.card_frames[title][0]
+        assert not [b.text() for b in frame.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
+        assert title not in dialog.link_chips and "extension_code" not in dialog.rows
+        assert {"hide_bots", "hidden_accounts"} <= set(dialog.rows)
+        assert dialog.status_lines[title][1].text() == line
+        dialog.close()
+    assert "text_color" in dialog.fields
 
 
 def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
@@ -361,40 +372,6 @@ def test_preview_simulate_walk_in_changes_the_sample(cw):
     cls = cw.ChatWalkersSource
     plain, walking = cls.sample({}), cls.sample({}, simulation="twitch:chat")
     assert plain != walking
-
-
-def test_a_linked_extension_shows_a_connected_chip_and_no_code_box(monkeypatch):
-    """(user 2026-12-10) "shows connected but still ask for the code": linked, the card shows the green
-    "✓ Connected" chip with Disconnect beside it and no code box; not linked, the code box, the grey line, Connect."""
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.instance() or QApplication([])
-    from sprigcast import extension_link
-    from sprigcast.app.settings_dialog import SettingsDialog
-    from sprigcast.store import chat_walkers
-
-    link = extension_link.Link()
-    monkeypatch.setattr(extension_link, "LINK", link)
-    monkeypatch.setattr(link, "auth", lambda: None)
-    cls = chat_walkers.ChatWalkersSource
-    title = "Twitch Extension"
-
-    def shown(dialog):
-        dialog.build_all_cards()
-        dialog._show_status(title)
-        frame = dialog.card_frames[title][0]
-        buttons = {b.text() for b in dialog.card_button_rows[title] if b.isVisibleTo(frame)}
-        return (dialog.rows["extension_code"].isVisibleTo(frame), dialog.link_chips[title].isVisibleTo(frame),
-                dialog.status_lines[title][1].isVisibleTo(frame), buttons)
-
-    monkeypatch.setattr(link, "status", "not connected: get a code from the extension's setup page")
-    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert shown(dialog) == (True, False, True, {"Connect"})
-    monkeypatch.setattr(link, "status", "connected")
-    assert shown(dialog) == (False, True, False, {"Disconnect"})
-    assert "Connected" in dialog.link_chips[title].text()
-    monkeypatch.setattr(link, "status", "not connected")  # Disconnect: the code box comes back
-    assert shown(dialog)[0] and shown(dialog)[3] == {"Connect"}
 
 
 def test_the_canvas_sample_draws_walkers_true_to_size(cw, monkeypatch):

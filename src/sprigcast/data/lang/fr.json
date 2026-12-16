@@ -4768,5 +4768,9 @@
  "No leaf records on its own yet.": "Aucune feuille ne s'enregistre à part pour l'instant.",
  "Sound: {names}": "Son : {names}",
  "{count} of {most} at once.": "{count} sur {most} à la fois.",
- "no sound": "aucun son"
+ "no sound": "aucun son",
+ "Paired. Change it in Tools → Twitch Extension.": "Associée. Modifiez-la dans Outils → Extension Twitch.",
+ "Not paired. Pair it in Tools → Twitch Extension.": "Non associée. Associez-la dans Outils → Extension Twitch.",
+ "Waiting: walkers come when you go live. Twitch extension: pair it in Tools → Twitch Extension": "En attente : les marcheurs arrivent quand vous passez en direct. Extension Twitch : associez-la dans Outils → Extension Twitch",
+ "The Twitch extension pairs in one place: Tools → Twitch Extension. It works without a Chat Walkers leaf.": "L'extension Twitch s'associe à un seul endroit : Outils → Extension Twitch. Elle fonctionne sans feuille Chat Walkers."
 }
