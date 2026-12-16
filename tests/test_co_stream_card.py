@@ -338,3 +338,29 @@ def test_add_a_pngtuber_without_a_guest_says_why(monkeypatch):
     app.processEvents()
     assert window.opened == [] and "no guest yet" in card.place_note.text()
     assert card.tuber.text() == "Add a PNGtuber"
+
+
+def test_a_new_link_is_made_without_holding_the_window():
+    """(Dew, build 16) making the link held the window 491 ms: with start_guest_link_soon the card says "Making a
+    link…" and fills in when the link is back."""
+    from sprigcast.app import co_stream_card
+
+    asked = []
+
+    class Soon(Window):
+        def start_guest_link_soon(self, done):
+            asked.append(done)
+
+    window = Soon()
+    card = co_stream_card.GuestLinkCard(window)
+    try:
+        assert card.session is None and "Making a link" in card.status.text() and not card.again.isEnabled()
+        card._start()
+        assert len(asked) == 1  # one at a time
+        window._guest_session = Session()
+        asked[0](window._guest_session)
+        assert card.session is window._guest_session and card.link.text() == Session.guest_url
+        assert card.again.isEnabled()
+    finally:
+        card._timer.stop()
+        card.deleteLater()
