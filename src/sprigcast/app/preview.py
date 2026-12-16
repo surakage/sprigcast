@@ -973,6 +973,7 @@ class Preview(QWidget):
 
     def _paint_guides(self, p: QPainter) -> None:
         """While dragging: the lines the item has snapped to, across the whole canvas."""
+        self._paint_even(p)
         guides = getattr(self, "_guides", None) if self._drag is not None else None
         if not guides:
             return
@@ -981,6 +982,23 @@ class Preview(QWidget):
         for axis, at in guides:
             a, b = ((at, 0), (at, bh)) if axis == 0 else ((0, at), (bw, at))
             p.drawLine(self.to_widget(*a), self.to_widget(*b))
+
+    def _paint_even(self, p: QPainter) -> None:
+        """Equal gaps the dragged leaf sits in: a solid line across each gap with end ticks, so even spacing
+        shows at a glance."""
+        marks = getattr(self, "_even", None) if self._drag is not None else None
+        if not marks:
+            return
+        p.save()
+        p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+        for axis, start, end, across in marks:
+            a, b = ((start, across), (end, across)) if axis == 0 else ((across, start), (across, end))
+            wa, wb = self.to_widget(*a), self.to_widget(*b)
+            p.drawLine(wa, wb)
+            for end_point in (wa, wb):
+                tick = QPointF(0, 5) if axis == 0 else QPointF(5, 0)
+                p.drawLine(end_point - tick, end_point + tick)
+        p.restore()
 
     def _paint_selection(self, p: QPainter) -> None:
         self._paint_ghost(p)
@@ -1160,6 +1178,8 @@ class Preview(QWidget):
                       edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
                                             center=prefs["center"], others=others) if snap else []
+            self._even = edit.even_marks(item, size, self._drag_others or []) \
+                if snap and prefs["sources"] else []
         elif mode == "scale":
             keep = self.keep_aspect != bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if self.reflows(item.source):

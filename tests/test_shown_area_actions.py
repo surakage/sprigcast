@@ -143,3 +143,24 @@ def test_dragging_snaps_to_the_safe_zones_clear_middle():
     assert pv._snap_rects() == [safe_zones.clear_area(choice, 1080, 1920)]
     pv.shown_area = (540, 960, 540, 960)
     assert pv._snap_rects()[0] == (540, 960, 540, 960)
+
+
+def test_a_leaf_snaps_to_even_spacing():
+    """Dragged between two leaves it stops halfway; past a row of two it stops one gap further (user 2026-12-16:
+    placement as easy as other apps)."""
+    from sprigcast.core import edit
+    from sprigcast.core.scene import SceneItem
+
+    others = [(0, 100, 200, 100), (600, 100, 200, 100)]  # two 200 x 100 leaves, a 400 px gap between them
+    start = SceneItem(source="x", x=0, y=100)
+    item = start.model_copy()
+    edit.move(item, start, (100, 100), (348, 0), (1920, 1080), 8, others=others)
+    assert item.x == 350  # 150 px either side
+    assert {(m[1], m[2]) for m in edit.even_marks(item, (100, 100), others)} == {(200, 350), (450, 600)}
+    row = [(0, 100, 200, 100), (300, 100, 200, 100)]  # a 100 px gap
+    item = start.model_copy()
+    edit.move(item, start, (100, 100), (604, 0), (1920, 1080), 8, others=row)
+    assert item.x == 600
+    item = start.model_copy()
+    edit.move(item, start, (100, 100), (604, 500), (1920, 1080), 8, others=row)
+    assert item.x == 604  # not level with them: no spacing snap
