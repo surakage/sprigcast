@@ -130,3 +130,26 @@ def test_quick_layout_from_the_window_and_undo(tmp_path, monkeypatch):
         assert [i.source for i in col.scene("b").items] == ["c1", "g1"]
     finally:
         w.close()
+
+
+def test_a_blooms_own_sprig_and_one_rename(tmp_path, monkeypatch):
+    col = _col()
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        main = col.new_bloom("Gaming", [H, V])
+        twin = col.linked_with(main.id)[1]
+        twin.name = "Gaming (Vertical)"
+        own = col.own_sprig_of(main)
+        assert own is not None and own.name == "Gaming" and col.own_sprig_of(twin) is own
+        assert col.own_sprigs()[own.id] == main.id
+        w._add_part_to_blooms("fr", [main.id])  # a shared sprig isn't the bloom's own
+        assert "fr" not in col.own_sprigs()
+        w._name_scene(main, "Games")
+        assert (main.name, twin.name, own.name) == ("Games", "Games (Vertical)", "Games")
+        assert col.own_sprig_of(main) is own  # still its own after the rename
+        w._add_part_to_blooms(own.id, ["c"])  # now BRB shows it too: shared, so no longer its own
+        assert col.own_sprig_of(main) is None
+        w._name_scene(main, "Gaming")
+        assert own.name == "Games"  # a shared sprig keeps its name
+    finally:
+        w.close()
