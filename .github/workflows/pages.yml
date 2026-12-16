@@ -98,7 +98,9 @@ jobs:
           SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}  # test_page_sound_toggles runs on it
         run: |
           uv sync --frozen
-          uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser.py \
+          # Chromium needs a screen on Linux, as in the checks below.
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen pytest -q -p no:cacheprovider tests/test_cef_pages.py tests/test_browser.py \
             tests/test_browser_helper.py tests/test_page_sound_toggles.py tests/test_web_page.py -rs
       - name: Pictures, sound and toggles
         shell: bash
