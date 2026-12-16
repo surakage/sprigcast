@@ -134,3 +134,26 @@ def test_a_plugin_never_painted_goes_before_one_painted_again(monkeypatch):
     got = main_window.MainWindow._idle_samples(window)
     assert painted == ["ticking", "guard"] and got["g"][0] == "sample of guard"
     assert got["t"][0] == "sample of ticking"  # its last sample still shows until it's painted again
+
+
+def test_a_plugin_the_engine_has_not_opened_shows_its_sample(monkeypatch):
+    """Dew, build 16: Break & End Guard's sprig opened from the Sprigs list, with no bloom on view using it, showed an
+    empty box (the engine hadn't opened it, so it had no status and wasn't idle). A plain leaf (a camera) doesn't."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import main_window
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+    import sprigcast.store.break_guard  # noqa: F401 (registers its kind)
+
+    monkeypatch.setattr(main_window, "sample_image", lambda kind, settings: kind)
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=64, height=36)],
+        sources=[SourceConfig(id="g", kind="break_guard", name="Guard"),
+                 SourceConfig(id="c", kind="camera", name="Cam")],
+        scenes=[Scene(id="sg", name="Guard", canvas="h", kind="part",
+                      items=[SceneItem(source="g"), SceneItem(source="c")])])
+    shown = SimpleNamespace(scene=col.scene("sg"), isVisible=lambda: True)
+    window = SimpleNamespace(mode="build", collection=col, previews={}, part_preview=shown,
+                             source_statuses={}, source_idle=frozenset())
+    window._build_drawn_sources = lambda: main_window.MainWindow._build_drawn_sources(window)
+    assert main_window.MainWindow._idle_samples(window) == {"g": ("break_guard", "Guard")}
