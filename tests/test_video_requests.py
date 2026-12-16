@@ -156,6 +156,24 @@ def test_the_player_cant_play_it(vr):
     assert vr.settled[-1] == ("twitch", "r2", False) and vr.current() is None
 
 
+def test_a_player_that_breaks_partway_isnt_called_not_embeddable(vr, monkeypatch):
+    """Lichen, build 15: YouTube error 5 (its HTML5 player broke) 44-49 s in was told to chat as 'can't play
+    outside YouTube'. 5 is the player's fault: said as such, and a video that had played keeps its points spent."""
+    said = []
+    monkeypatch.setattr(vr, "_refuse", lambda why, request, settings: said.append(why))
+    vr.request("aaaaaaaaaaa", "Fern", "twitch", "1", "r1")
+    vr.request("bbbbbbbbbbb", "Moss", "twitch", "2", "r2")
+    run_later(vr)
+    vr.next_video()
+    vr.page_report("playing", "aaaaaaaaaaa", duration=60)
+    vr.page_report("error", "aaaaaaaaaaa", code=5)
+    run_later(vr)
+    assert said == ["stopped"] and vr.settled[-1] == ("twitch", "r1", True)
+    vr.page_report("error", "bbbbbbbbbbb", code=5)  # never played: its points come back
+    run_later(vr)
+    assert said == ["stopped", "player broke"] and vr.settled[-1] == ("twitch", "r2", False)
+
+
 def test_youtube_chat_and_mods_skip(vr, monkeypatch):
     from sprigcast.chat import ChatMessage
     from sprigcast.chat.feed import FEED
