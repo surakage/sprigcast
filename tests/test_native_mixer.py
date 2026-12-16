@@ -332,6 +332,24 @@ def test_a_device_hovering_at_the_line_is_said_once():
     assert said.count("recovered") == 1
 
 
+def test_a_device_steady_at_a_short_rate_is_opened_again_once_only():
+    """A VM's sound card at a steady ~43,200 of 48,000 (Lichen, build 15): opened again 5 times in a 20-minute soak,
+    each a real gap. After one reopen that changed nothing it's left as it is."""
+    import random
+
+    from sprigcast.audio.native_mixer import SlowDevice
+
+    random.seed(5)
+    watch, said, frames, t = SlowDevice(), [], 0, 0.0
+    for step in range(12000):  # 20 min at 89-91%, now and then a second or two at the full rate
+        t += 0.1
+        burst = step % 1500 < 20
+        frames += 4800 if burst else int(4800 * random.uniform(0.89, 0.91))
+        said.append(watch.feed(t, frames, 48000))
+    assert said.count("reopen") == 1 and said.count("steady") == 1, [w for w in said if w]
+    assert "gave up" not in said
+
+
 def test_a_sounds_filters_rest_while_nobody_hears_it_and_ease_back_in(mixer, caplog):
     """Next-level item 19: muted, its filters aren't run (what they'd make is silenced anyway); heard again, they
     run from the next block, eased in over it."""

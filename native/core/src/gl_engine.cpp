@@ -633,6 +633,7 @@ struct sc_engine {
     std::atomic<int64_t> tick_started{0};
     std::atomic<bool> hung{false};
     std::atomic<bool> hung_at_wake{false};  // that long frame came right after the computer woke from sleep
+    std::atomic<bool> hung_quiet{false};  // that long frame wasn't said (on the CPU, one said within the minute)
     std::atomic<bool> on_cpu{false};  // the device draws on a software renderer (llvmpipe): long frames are its pace
     std::atomic<const char *> doing{"between frames"};
     // The frame thread's own: which step of this frame took longest, for the slow-frame line.
@@ -1696,7 +1697,7 @@ void tick(sc_engine &e) {
                       static_cast<double>(end - start) / f, e.slowest_what, static_cast<double>(e.slowest) / f);
         log_line(SC_LOG_WARNING, line);
     }
-    if (e.hung.exchange(false)) {
+    if (e.hung.exchange(false) && !e.hung_quiet.exchange(false)) {
         char line[160];
         std::snprintf(line, sizeof line, "engine: the frame thread is going again (that frame took %.1f s)",
                       static_cast<double>(end - start) / static_cast<double>(qpf()));
@@ -1869,6 +1870,8 @@ void watchdog_main(sc_engine *engine) {
     sc_engine &e = *engine;
     name_this_thread("sc engine watch");
     int64_t slept = slept_ns(), woke = 0;
+    int64_t cpu_said = 0;  // when a long frame on the CPU was last said: at most one a minute (Lichen, build 15: 9)
+    uint64_t cpu_quiet = 0;  // ... and how many weren't since
     while (true) {
         {
             std::unique_lock<std::mutex> lock(e.poke_lock);
@@ -1892,6 +1895,11 @@ void watchdog_main(sc_engine *engine) {
             // SPRIGCAST_ENGINE_CPU_SLOW_IS_STUCK=1 tells it as stuck again.
             const bool on_cpu = !at_wake && !at_start && e.on_cpu.load() && !cpu_slow_is_stuck();
             e.hung_at_wake = at_wake || at_start;  // (an expected wait: told as INFO, here and when it goes again)
+            if (on_cpu && cpu_said && now - cpu_said < 60 * qpf()) {
+                ++cpu_quiet;
+                e.hung_quiet = true;  // (nor its "going again")
+                continue;
+            }
             const uint64_t id = e.doing_id.load(std::memory_order_relaxed);
             std::string line = at_wake ? "engine: one frame has taken more than 2 s right after the computer woke "
                                          "from sleep (waiting on the graphics card to wake) at: "
@@ -1902,6 +1910,12 @@ void watchdog_main(sc_engine *engine) {
                                         : "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
             line += e.doing.load(std::memory_order_acquire);
             if (id) line += " (" + std::to_string(id) + ")";
+            if (on_cpu) {
+                if (cpu_quiet)
+                    line += "; " + std::to_string(cpu_quiet) + " more since the last one said";
+                cpu_said = now;
+                cpu_quiet = 0;
+            }
             log_line(e.hung_at_wake ? SC_LOG_INFO : on_cpu ? SC_LOG_WARNING : SC_LOG_ERROR, line);
         }
     }

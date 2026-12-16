@@ -68,6 +68,13 @@ SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
 PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
+# A device that delivers the same short rate again after being opened again is steady at that rate (a VM's sound
+# card at ~43,000 of 48,000, Lichen build 15: opened again 5 times in 20 min as it hovered round SLOW_SHARE, and
+# each "recovered" started the count over): left as it is, the engine evens a steady rate out. A recovery only
+# starts the count over once it has held RECOVERED_FOR_S.
+STEADY_WITHIN = 0.03
+STEADY_FROM = 0.8  # (only close to its rate: one far under it is still tried SLOW_REOPENS times)
+RECOVERED_FOR_S = 600.0
 
 
 def judged_by_speed(capture_key: tuple | None) -> bool:
@@ -100,6 +107,7 @@ class SlowDevice:
         self.share = 1.0
         self.said_at = float("-inf")  # when "started" was last said
         self.told = False  # this slow spell's start was said (so its end is too)
+        self.reopened_share: float | None = None  # what it delivered when last opened again
 
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
@@ -128,8 +136,10 @@ class SlowDevice:
         if not slow:
             if self.slow_since is not None and self.share >= limit:
                 self.slow_since = None
-                self.reopens = 0
-                self.gave_up = False
+                if now - self.reopened_at >= RECOVERED_FOR_S:
+                    self.reopens = 0
+                    self.reopened_share = None
+                    self.gave_up = False
                 told, self.told = self.told, False
                 return "recovered" if told else None
             return None
@@ -144,6 +154,11 @@ class SlowDevice:
         if self.reopens >= SLOW_REOPENS:
             self.gave_up = True
             return "gave up"
+        if self.reopened_share is not None and self.share >= STEADY_FROM and \
+                abs(self.share - self.reopened_share) <= STEADY_WITHIN:
+            self.gave_up = True
+            return "steady"
+        self.reopened_share = self.share
         self.reopened_at = now
         self.reopens += 1
         self.samples.clear()  # judged afresh once it's open again
@@ -1055,6 +1070,9 @@ class NativeMixer:
             (log.warning if awake.held() else log.info)(
                 "sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
                 watch.paused_s)
+        elif said == "steady":
+            log.info("sound %s: %s delivers a steady %s, opened again or not; left as it is (the engine evens a "
+                     "steady rate out)", sid, device, delivered)
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)
