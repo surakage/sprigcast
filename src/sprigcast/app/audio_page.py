@@ -701,10 +701,24 @@ class AudioPage(QWidget):
         said.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         grid.addWidget(said, 4, 3, 2, 2, Qt.AlignmentFlag.AlignTop)
         # (Root, 2026-12-16) the user's mic sat in the other list, so their own voice never started ducking
-        self.duck_warn = QLabel(tr("No mic in Priority: your own voice won't turn anything down. Press + beside "
-                                   "Priority to add your mic."))
-        self.duck_warn.setWordWrap(True)
-        self.duck_warn.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; font-size: 12px; background: transparent;")
+        # (Root, 2026-12-16) the user's mic sat in the other list, so their own voice never started ducking; user
+        # "make it more reliable and user friendly so that mistake wont happen again": a warning with Fix It, mics
+        # are never offered for Turn Down, and the last mic can't be taken off Priority.
+        self.duck_warn = QWidget()
+        warn_row = QHBoxLayout(self.duck_warn)
+        warn_row.setContentsMargins(0, 0, 0, 0)
+        warn_row.setSpacing(10)
+        self.duck_warn_text = QLabel(tr("Your mic isn't in Priority, so your voice won't turn anything down."))
+        self.duck_warn_text.setWordWrap(True)
+        self.duck_warn_text.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; font-size: 12px;"
+                                          " background: transparent;")
+        warn_row.addWidget(self.duck_warn_text, 1)
+        from sprigcast.app import pop_look
+
+        self.duck_fix = pop_look.button("Fix It", pop_look.GO_PILL)
+        self.duck_fix.setToolTip(tr("Put your mic in Priority"))
+        self.duck_fix.clicked.connect(self.fix_duck_mics)
+        warn_row.addWidget(self.duck_fix, 0, Qt.AlignmentFlag.AlignVCenter)
         self.duck_warn.hide()
         grid.addWidget(self.duck_warn, 3, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
         grid.setHorizontalSpacing(28)
@@ -743,6 +757,16 @@ class AudioPage(QWidget):
 
         return [s for s in self.collection.sources if listed(self.collection, s) and not self.collection.device_off(s)]
 
+    def _duck_mics(self) -> list[str]:
+        """Your mics: recording devices whose type is Voice (a capture card's own sound is Game: not one)."""
+        return [s.id for s in self._duck_sounds() if s.kind == "audio_input" and self._type_of(s) == "Voice"]
+
+    def fix_duck_mics(self) -> None:
+        """Fix It: every mic of yours leads ducking (out of Turn Down)."""
+        for sid in self._duck_mics():
+            self.duck_role[sid] = "voice"
+        self._fill_duck_lists()
+
     def _duck_words(self, source: SourceConfig) -> str:
         """A sound's name and its type, as the Sound list shows them: "Elgato · Game"."""
         kind = self._type_of(source)
@@ -760,6 +784,7 @@ class AudioPage(QWidget):
             while chips.count():
                 item = chips.takeAt(0)
                 if item.widget() is not None:
+                    item.widget().hide()  # gone from sight now, not only when Qt gets round to deleting it
                     item.widget().deleteLater()
             picked = sorted((names[i] for i, r in self.duck_role.items() if r == role and i in names),
                             key=lambda s: s.name.lower())
@@ -771,6 +796,13 @@ class AudioPage(QWidget):
                 colour = GROUP_COLOURS.get(self._type_of(source), theme.MUTED)
                 chip.setText(f'<span style="color:{colour}">●</span>&nbsp; {html.escape(source.name)}'
                              f'&nbsp;&nbsp;<span style="color:{theme.LABEL}">×</span>')
+                locked = role == "voice" and source.id in self._duck_mics() and sum(
+                    1 for i in self._duck_mics() if self.duck_role.get(i) == "voice") == 1
+                if locked:  # your only mic in Priority: no ×, it stays
+                    chip.setText(f'<span style="color:{colour}">●</span>&nbsp; {html.escape(source.name)}')
+                    chip.setToolTip(tr("Your mic leads ducking. Add another mic to Priority to take this one off."))
+                    chips.addWidget(chip)
+                    continue
                 chip.setToolTip(tr("Take {name} off: it keeps its volume", name=source.name))
                 chip.setCursor(Qt.CursorShape.PointingHandCursor)
                 chip.mousePressEvent = (lambda _e, sid=source.id:
@@ -790,7 +822,7 @@ class AudioPage(QWidget):
             chips.addStretch(1)
         warn = getattr(self, "duck_warn", None)
         if warn is not None:
-            mics = {s.id for s in self.collection.sources if s.kind == "audio_input"}
+            mics = self._duck_mics()
             warn.setVisible(bool(mics) and not any(self.duck_role.get(i) == "voice" for i in mics))
 
     def _duck_menu(self, role, button: QPushButton) -> None:
@@ -800,8 +832,9 @@ class AudioPage(QWidget):
         menu = V1Menu("", button)
         sounds = {s.id: s for s in self._duck_sounds()}
         other = {"voice": tt("Turn Down"), "down": tr("Priority")}[role]
-        for sid in sorted((i for i, r in self.duck_role.items() if r != role and i in sounds),
-                          key=lambda i: sounds[i].name.lower()):
+        mics = set(self._duck_mics())
+        for sid in sorted((i for i, r in self.duck_role.items() if r != role and i in sounds
+                           and not (role == "down" and i in mics)), key=lambda i: sounds[i].name.lower()):
             words = self._duck_words(sounds[sid])
             if self.duck_role[sid] in ("voice", "down"):
                 words += "  (" + tr("in {where}", where=other) + ")"
@@ -816,9 +849,16 @@ class AudioPage(QWidget):
 
     def set_duck_role(self, source_id: str, role: str) -> None:
         """"voice" (Priority), "down" (Turn Down) or "keep" (in neither list: keeps its volume)."""
-        if source_id in getattr(self, "duck_role", {}) and role in DUCK_ROLES:
-            self.duck_role[source_id] = role
-            self._fill_duck_lists()
+        if source_id not in getattr(self, "duck_role", {}) or role not in DUCK_ROLES:
+            return
+        mics = self._duck_mics()
+        if (role != "voice" and source_id in mics and self.duck_role[source_id] == "voice"
+                and not any(self.duck_role.get(i) == "voice" for i in mics if i != source_id)):
+            return  # the last mic in Priority stays: without it your voice turns nothing down
+        if role == "down" and source_id in mics:
+            return  # a mic is never turned down under another sound
+        self.duck_role[source_id] = role
+        self._fill_duck_lists()
 
     def _more_ducking(self) -> None:
         if self.on_ducking:
