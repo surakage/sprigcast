@@ -645,6 +645,11 @@ class Page : public CefClient,
   bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t level, const CefString& message, const CefString&,
                         int) override {
     std::string text = message.ToString();
+    if (text == "sprigcast:online-again") {  // ONLINE_JS: the internet was gone a while and came back
+      Healed("the internet came back");
+      if (browser_ && !closing_) browser_->ReloadIgnoreCache();
+      return true;
+    }
     if (text.rfind("sprigcast:", 0) == 0) {  // MEDIA_JS saying a video can't play: SprigCast words it
       Emit("{\"kind\":\"console\",\"id\":" + Quote(id_) + ",\"level\":" +
            (level >= LOGSEVERITY_ERROR ? "40" : "20") + ",\"text\":" + Quote(text.substr(0, 400)) + "}");
@@ -684,6 +689,12 @@ class Page : public CefClient,
     if (closing_) {  // closed (or changed) while it was being made
       Close(remake_);
       return;
+    }
+    ping_ = 0;
+    missed_ = 0;
+    if (!beating_) {  // one heartbeat per page, kept through its remakes
+      beating_ = true;
+      Beat();
     }
     showing_ = false;  // the blank page it starts on is never shown (it paints white, not see-through)
     observer_ = browser->GetHost()->AddDevToolsMessageObserver(this);
@@ -729,6 +740,7 @@ class Page : public CefClient,
 
   void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
     if (!frame->IsMain()) return;
+    if (retries_) Healed("it couldn't load for a while, then did (" + std::to_string(retries_ + 1) + " tries)");
     retries_ = 0;
     PushState();
     if (paused_) Run("window.__sprigcastVisible && window.__sprigcastVisible(false)");
@@ -749,6 +761,7 @@ class Page : public CefClient,
                                  const CefString&) override {
     Log(30, "browser source " + id_ + ": page stopped (" + std::to_string(status) + ", " + std::to_string(code) +
                 "), loading it again");
+    Healed("its page crashed");
     Later(2.0, [](Page* page) {
       if (page->browser_) page->browser_->Reload();
     });
@@ -829,6 +842,11 @@ class Page : public CefClient,
   // CefDevToolsMessageObserver
   void OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int message, bool success, const void* result,
                               size_t size) override {
+    if (message != 0 && message == ping_) {  // Beat's question came back: the page answers
+      ping_ = 0;
+      missed_ = 0;
+      return;
+    }
     if (pending_scripts_.erase(message)) {
       if (!success)
         Log(30, "browser source " + id_ + ": one of its scripts wasn't taken: " +
@@ -852,6 +870,45 @@ class Page : public CefClient,
   }
 
  private:
+  // Pages that fix themselves (user 2026-12-16): every kBeatS a page on air is asked "1" through DevTools, which its
+  // main thread answers; one that leaves kMissedMost questions in a row unanswered is frozen (a script stuck in a
+  // loop, a hung page process) and is made again. Crashes and pages that couldn't load are handled where Chromium
+  // says so; each fix is told to SprigCast ("healed") for the leaf's status and Garden check.
+  static constexpr double kBeatS = 20.0;
+  static constexpr int kMissedMost = 2;
+
+  void Beat() {
+    if (closing_ && !remake_) {  // closed for good: the heartbeat (and its hold on the page) ends
+      beating_ = false;
+      return;
+    }
+    CefRefPtr<Page> self = this;
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page) { page->Beat(); }, self),
+                       static_cast<int64_t>(kBeatS * 1000));
+    if (!browser_ || closing_) return;
+    if (paused_ || !showing_) {  // asleep or not loaded yet: nothing to judge
+      ping_ = 0;
+      missed_ = 0;
+      return;
+    }
+    if (ping_ != 0 && ++missed_ >= kMissedMost) {
+      Healed("it stopped responding");
+      ping_ = 0;
+      missed_ = 0;
+      Close(true);  // made again with the same spec (OnBeforeClose)
+      return;
+    }
+    if (ping_ != 0) return;  // still waiting on the last one
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetString("expression", "1");
+    ping_ = browser_->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+  }
+
+  void Healed(const std::string& why) {
+    Log(30, "browser source " + id_ + ": SprigCast fixed it on its own: " + why);
+    Emit("{\"kind\":\"healed\",\"id\":" + Quote(id_) + ",\"why\":" + Quote(why) + "}");
+  }
+
   void Load() {
     if (!browser_ || closing_) return;
     browser_->GetMainFrame()->LoadURL(spec_.url.empty() ? "about:blank" : spec_.url);
@@ -918,6 +975,9 @@ class Page : public CefClient,
   std::set<int> pending_scripts_;
   std::map<int, int> evals_;  // DevTools message id -> SprigCast's ask number
   int retries_ = 0;
+  int ping_ = 0;    // Beat's DevTools question waiting for its answer (0: none)
+  int missed_ = 0;  // Beat's questions in a row left unanswered
+  bool beating_ = false;
   int errors_ = 0;
   double last_error_ = 0;
   std::set<std::string> told_;

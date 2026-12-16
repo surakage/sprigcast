@@ -88,6 +88,24 @@ def command(path: Path, card: tuple[int, int] | None = None) -> list[str]:
     return args + extra
 
 
+# Pages that fix themselves (user 2026-12-16): a page whose internet went for OFFLINE_S or more is loaded again once
+# it's back (an alert box's connection often doesn't come back by itself). Chromium tells pages through the
+# online/offline events; SprigCastPages reloads on this console line. Nothing runs while the internet is fine.
+OFFLINE_S = 5
+ONLINE_JS = """
+(() => {
+  if (window.__sprigcastOnline) return;
+  window.__sprigcastOnline = true;
+  let gone = navigator.onLine ? 0 : Date.now();
+  addEventListener("offline", () => { gone = Date.now(); });
+  addEventListener("online", () => {
+    if (gone && Date.now() - gone >= %d) console.log("sprigcast:online-again");
+    gone = 0;
+  });
+})();
+""" % (OFFLINE_S * 1000)
+
+
 def _top_only(code: str) -> str:
     """A script for the page itself, not its frames (Chromium runs DevTools' new-document scripts in every frame)."""
     return "if (window.top === window) {\n" + code + "\n}"
@@ -111,6 +129,7 @@ def page_spec(settings: dict[str, Any]) -> dict[str, Any]:
     if css.strip():
         scripts.append(_top_only(browser_host.css_script(css)))
     scripts.append(_top_only(NET_JS))
+    scripts.append(_top_only(ONLINE_JS))
     return {
         "url": browser.page_url(settings),
         "width": max(1, int(settings.get("width", 800))),
