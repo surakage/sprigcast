@@ -235,6 +235,11 @@ def test_points_follow_the_account_signed_in_on_each_place(tmp_path, monkeypatch
     monkeypatch.setattr(chat_bot, "_ledger_path", lambda: path)
     who = {"twitch": "suraruisuh", "kick": "", "youtube": ""}
     monkeypatch.setattr(chat_bot, "_signed_in", lambda platform: who[platform])
+    monkeypatch.setattr(chat_bot, "_legacy_twitch_owner", lambda: "suraruisuh")  # made the rewards
+    who["twitch"] = "otheraccount"  # signed in as someone else when the points move: they still go to suraruisuh
+    assert chat_bot.points_of("twitch:v1") == 0
+    who["twitch"] = "suraruisuh"
+    chat_bot._OWNERS["at"] = -1e9
     assert chat_bot.points_of("twitch:v1") == 50
     assert chat_bot.points_of("kick:k1") == 0  # nobody signed in on Kick: Moss's points wait
     assert (tmp_path / "chat-bot-points.before-accounts.json").exists()
@@ -251,3 +256,14 @@ def test_points_follow_the_account_signed_in_on_each_place(tmp_path, monkeypatch
     assert saved["accounts"]["twitch:otheraccount"]["twitch:v1"]["points"] == 3
     assert saved["accounts"]["twitch:suraruisuh"]["twitch:v1"]["points"] == 50
     assert saved["accounts"]["kick:surakick"]["kick:k1"]["points"] == 7 and "viewers" not in saved
+
+
+def test_old_twitch_points_go_to_whoever_made_the_rewards(tmp_path, monkeypatch):
+    import json
+
+    from sprigcast import community
+
+    (tmp_path / "reward-ids.json").write_text(json.dumps({"SuraRuisuh": {"a": {}, "b": {}}, "other": {"c": {}}}))
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
+    monkeypatch.delattr(community, "legacy_owner", raising=False)
+    assert chat_bot._legacy_twitch_owner() == "suraruisuh"

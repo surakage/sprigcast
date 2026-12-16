@@ -870,6 +870,23 @@ def _show(found: dict[str, str]) -> None:
     _LEDGER["owners"] = dict(found)
 
 
+def _legacy_twitch_owner() -> str:
+    """Whose Twitch points the ones from before accounts are: the account that made your rewards (Root's
+    community.legacy_owner(), else the login with the most entries in reward-ids.json). "" when unknown: then they
+    wait for the first account that signs in on Twitch."""
+    from sprigcast import community
+
+    try:
+        finder = getattr(community, "legacy_owner", None)
+        if finder is not None:
+            return str(finder() or "").strip().lower()
+        held = community.load_json(community.data_file("reward-ids.json"))
+        counts = {str(k).strip().lower(): len(v) for k, v in held.items() if isinstance(v, dict) and v and k}
+        return max(counts, key=counts.get) if counts else ""
+    except Exception:  # noqa: BLE001 (no file: unknown)
+        return ""
+
+
 def _ledger() -> dict[str, Any]:
     from sprigcast import community
 
@@ -887,6 +904,9 @@ def _ledger() -> dict[str, Any]:
                 if path is not None:
                     community.save_json(path.with_name("chat-bot-points.before-accounts.json"), raw)
                 found = owners()
+                first = _legacy_twitch_owner()
+                if first:  # Twitch's go to the account that made your rewards, not whoever is signed in now
+                    found["twitch"] = f"twitch:{first}"
                 for k, v in old.items():
                     if isinstance(v, dict):
                         platform = str(k).split(":", 1)[0]
