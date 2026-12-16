@@ -27,6 +27,7 @@ import '../whats_new.dart';
 import 'menu_sheet.dart';
 import '../golive/live_screens.dart' show goForget;
 import 'form.dart';
+import 'bot_tab.dart';
 import 'theme.dart';
 import 'action_disc.dart';
 
@@ -51,6 +52,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ('Share', Icons.cast_rounded),
     ('Share', Icons.cast_rounded),
     ('Deck', Icons.grid_view_rounded), // shown third, after Chat
+    ('Bot', Icons.smart_toy_rounded), // the Chat Bot (only when the PC offers chatbot.phone), after Deck
   ];
 
   /// What Share sends: the camera or the phone's screen.
@@ -63,6 +65,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     bubble = ChatBubbleFeed(widget.model)..start();
+    widget.model.addListener(_botSeen);
     WidgetsBinding.instance.addObserver(this);
     _startTick();
     _welcome();
@@ -104,6 +107,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : null,
       ),
     );
+  }
+
+  /// The Bot tab comes and goes with the PC's Chat Bot (chatbot.phone), so the tab bar is built again then.
+  bool _hasBot = false;
+
+  void _botSeen() {
+    final has = widget.model.chatBot != null;
+    if (has != _hasBot && mounted) setState(() => _hasBot = has);
   }
 
   /// Android: the share's notification or the "SprigCast Share" Quick Settings tile opens the Screen tab.
@@ -156,6 +167,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
     bubble.dispose();
+    widget.model.removeListener(_botSeen);
     super.dispose();
   }
 
@@ -178,6 +190,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     0 => LiveTab(model: m),
     1 => ChatTab(model: m),
     2 || 3 => _share(m),
+    5 => BotTab(model: m),
     _ => DeckTab(model: m),
   };
 
@@ -347,8 +360,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
     final shown = [
-      for (final i in const [0, 1, 4, 2])
-        if (!wide || i != 1) i,
+      for (final i in const [0, 1, 4, 5, 2])
+        if ((!wide || i != 1) && (i != 5 || widget.model.chatBot != null)) i,
     ];
     final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
     // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its
