@@ -4923,7 +4923,11 @@ class MainWindow(QMainWindow):
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                     preview.samples = samples
                     preview.idle_ids = self.source_idle
-                    preview.sprig_insides = self._sprig_insides(preview.canvas_id, samples)
+                    # (the sprig editor's preview is "part:<id>": its sprigs are drawn in the layout for the canvas
+                    # of the shape being edited; the horizontal one's places showed on a vertical sprig, user 12-16)
+                    edited = getattr(preview, "scene", None)
+                    preview.sprig_insides = self._sprig_insides(
+                        edited.canvas if edited is not None else preview.canvas_id, samples)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -5047,18 +5051,35 @@ class MainWindow(QMainWindow):
     def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
         """Each sprig placement with idle plugins in it (their sprig's layout for this canvas): the bloom's canvas
         draws their samples through the sprig's place. Plugins live in sprigs of their own (scene.own_sprig), so
-        without this most showed nothing in Build (user 2026-12-06)."""
+        without this most showed nothing in Build (user 2026-12-06). A sprig placed inside another sprig counts
+        when idle plugins are in it, at any depth: a Break & End Guard sprig inside Be Right Back's sprig drew
+        blank on the bloom (user 2026-12-16)."""
         if not samples:
             return {}
         out: dict[str, list] = {}
+        done: set[str] = set()
         scenes = {s.id: s for s in self.collection.scenes}
-        for config in self.collection.sources:
+        configs = {c.id: c for c in self.collection.sources}
+
+        def inside(config, path: frozenset) -> bool:
+            if config.id in done:
+                return config.id in out
             part = scenes.get(config.settings.get("scene", "")) if config.kind == PART_KIND else None
-            if part is None:
-                continue
-            inside = [i for i in self.collection.shape_for(part, canvas_id).items if i.source in samples]
-            if inside:
-                out[config.id] = inside
+            if part is None or part.id in path:
+                return False
+            got = []
+            for item in self.collection.shape_for(part, canvas_id).items:
+                inner = configs.get(item.source)
+                if item.source in samples or (inner is not None and inner.kind == PART_KIND
+                                              and inside(inner, path | {part.id})):
+                    got.append(item)
+            done.add(config.id)
+            if got:
+                out[config.id] = got
+            return bool(got)
+
+        for config in self.collection.sources:
+            inside(config, frozenset())
         return out
 
     def _form_grab(self, cls, kind: str):
@@ -7637,7 +7658,10 @@ class MainWindow(QMainWindow):
                 config.settings = {**config.settings, "width": round(region_w), "height": round(region_h)}
         self.collection.sources.append(config)
         scene.items.append(SceneItem(source=config.id))
-        if config.kind not in (*self.AUDIO_KINDS, "text"):
+        # A sprig is placed by _add_part_source (filling the canvas, or hugging its card) before its size is known:
+        # fitted again into START_SHARE once the engine said its size, every sprig came in shrunk to 2/3 of the
+        # canvas (user 2026-12-16 "it always shrinks instead of fitting to the canvas").
+        if config.kind not in (*self.AUDIO_KINDS, "text", PART_KIND):
             self._start_sizes[config.id] = scene.id  # placed once its picture's size is known (_place_new_sources)
         self._changed()
         self._refresh_sources(keep_row=0)

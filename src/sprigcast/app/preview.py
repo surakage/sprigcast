@@ -729,9 +729,12 @@ class Preview(QWidget):
         self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]),
                               QPolygonF(self.canvas_rect()))
 
-    def _paint_sprig_samples(self, p: QPainter, placement) -> None:
+    def _paint_sprig_samples(self, p: QPainter, placement, through=None, clip: QPolygonF | None = None,
+                             depth: int = 0) -> None:
         """The idle plugins inside a sprig placed on this bloom: each one's sample where it shows on the canvas (its
-        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box."""
+        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box. A sprig inside the
+        sprig is followed the same way (through: a point of the layout holding the placement -> the canvas), so a
+        plugin two sprigs deep shows too (user 2026-12-16: Break & End Guard in Be Right Back's sprig drew blank)."""
         size = self.sizes.get(placement.source)
         quad = placement.quad(size) if size and size[0] and size[1] else None
         if not quad:
@@ -739,20 +742,26 @@ class Preview(QWidget):
         (x0, y0, u0, v0), (x1, y1, u1, _), (x2, y2, _, v2), (x3, y3, _, _) = quad
         if u1 == u0 or v2 == v0:
             return
+        place = through or (lambda px, py: (px, py))
 
-        def on_canvas(px: float, py: float) -> QPointF:  # a point of the sprig's picture -> this canvas -> widget
+        def to_canvas(px: float, py: float) -> tuple[float, float]:  # a point of the sprig's picture -> canvas
             a, b = (px / size[0] - u0) / (u1 - u0), (py / size[1] - v0) / (v2 - v0)
-            return self.to_widget(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
+            return place(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
 
-        outer = QPolygonF([self.to_widget(x0, y0), self.to_widget(x1, y1), self.to_widget(x3, y3),
-                           self.to_widget(x2, y2)]).intersected(QPolygonF(self.canvas_rect()))  # and the canvas
+        outer = QPolygonF([self.to_widget(*place(x, y)) for x, y in ((x0, y0), (x1, y1), (x3, y3), (x2, y2))])
+        outer = outer.intersected(clip if clip is not None else QPolygonF(self.canvas_rect()))  # and the canvas
         for inner in self.sprig_insides.get(placement.source, []):
+            if not inner.visible:
+                continue
+            if inner.source in self.sprig_insides and inner.source not in self.samples:
+                if depth < 8:  # (a sprig never holds itself: contains() refuses it; 8 is only a guard)
+                    self._paint_sprig_samples(p, inner, to_canvas, outer, depth + 1)
+                continue
             inner_size = self.sizes.get(inner.source)
-            inner_quad = inner.quad(inner_size) if inner.visible and inner_size and inner_size[0] and \
-                inner_size[1] else None
+            inner_quad = inner.quad(inner_size) if inner_size and inner_size[0] and inner_size[1] else None
             if not inner_quad or inner.source not in self.samples:
                 continue
-            tl, tr_, bl, br = (on_canvas(x, y) for x, y, _u, _v in inner_quad)
+            tl, tr_, bl, br = (self.to_widget(*to_canvas(x, y)) for x, y, _u, _v in inner_quad)
             shape = QPolygonF([tl, tr_, br, bl])
             if not shape.intersected(outer).isEmpty():
                 self._paint_sample_in(p, inner.source, shape, outer)

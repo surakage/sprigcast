@@ -91,3 +91,37 @@ def test_a_bloom_shows_only_the_picked_ones_sample():
     assert not _reddish(preview.grab().toImage(), 1600, 900, preview)
     preview.selected_index = 0
     assert _reddish(preview.grab().toImage(), 1600, 900, preview)
+
+
+def test_a_plugin_two_sprigs_deep_shows_through_both_places():
+    # (user 2026-12-16) Break & End Guard's sprig inside Be Right Back's sprig: the bloom drew it blank
+    preview, _ = _canvas(SceneItem(source="spot", x=-200, y=-100), SceneItem(source="inner_spot", x=100, y=50))
+    preview.sizes = {**preview.sizes, "inner_spot": (1920, 1080)}
+    preview.sprig_insides = {"spot": [SceneItem(source="inner_spot", x=100, y=50)],
+                             "inner_spot": [SceneItem(source="leaf", x=1400, y=800)]}
+    image = preview.grab().toImage()
+    assert _reddish(image, 1320, 770, preview)  # its corner: 1400 + 100 - 200, 800 + 50 - 100
+    assert not _reddish(image, 1280, 740, preview) and not _reddish(image, 1820, 900, preview)
+
+
+def test_the_main_window_finds_plugins_in_sprigs_inside_sprigs():
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import PART_KIND, Canvas, SceneCollection, SourceConfig
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=[SourceConfig(id="guard", kind="break_guard", name="Guard"),
+                 SourceConfig(id="outer", kind=PART_KIND, name="BRB", settings={"scene": "brb_sprig"}),
+                 SourceConfig(id="inner", kind=PART_KIND, name="Guard", settings={"scene": "guard_sprig"})],
+        scenes=[Scene(id="brb_sprig", name="BRB", canvas="vertical", kind="part", items=[SceneItem(source="inner")]),
+                Scene(id="guard_sprig", name="Guard", canvas="horizontal", kind="part",
+                      items=[SceneItem(source="guard", x=711, y=442)]),
+                Scene(id="guard_tall", name="Guard", canvas="vertical", kind="part", shape_of="guard_sprig",
+                      items=[SceneItem(source="guard", x=0, y=748)])])
+    window = SimpleNamespace(collection=col)
+    insides = MainWindow._sprig_insides(window, "vertical", {"guard": (None, "Guard")})
+    assert [i.source for i in insides["outer"]] == ["inner"]
+    assert [(i.source, i.y) for i in insides["inner"]] == [("guard", 748)]  # the vertical layout's place
+    assert MainWindow._sprig_insides(window, "vertical", {}) == {}
