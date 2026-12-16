@@ -291,3 +291,32 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
     assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - (strips.scroller.height() - STRIP_H)
     strips.deleteLater()
+
+
+def test_a_short_window_folds_sound_so_the_canvas_gets_the_height():
+    """(user 2026-12-16 "why is this so small" / "if this happen on any other system this is unusable") in a short
+    window Sound folds to its heading for the canvas, without changing the saved choice; a click opens it and it stays
+    open; a tall window opens it again."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastShortTest")
+    QSettings().clear()
+    from sprigcast.app import sound_strips
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="s0", name="Mic")], {})
+    assert strips.is_open
+    strips.set_short(True)
+    assert not strips.is_open and QSettings().value(sound_strips.FOLD_KEY, True, type=bool)
+    strips.set_short(False)
+    assert strips.is_open
+    strips.set_short(True)
+    strips.toggle.click()  # opened by hand in a short window: it stays open
+    assert strips.is_open
+    strips.set_short(False)
+    strips.set_short(True)
+    assert strips.is_open

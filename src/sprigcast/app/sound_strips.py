@@ -460,7 +460,10 @@ class SoundStrips(QFrame):
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
                                   " font-weight: 700; font-size: 16px; text-align: left; padding: 0 4px; }")
-        self.toggle.clicked.connect(lambda: self.set_open(not self.is_open))
+        self.toggle.clicked.connect(self._toggled)
+        self._short = False  # (user 2026-12-16 "why is this so small") a short window: folded, the canvas first
+        self._short_folded = False  # folded by set_short, not by you
+        self._short_touched = False  # you opened or closed it in a short window: it stays as you left it
         # (V1 mockup 10) One row: Sound, then the search, All | This Bloom, the type and the green Add. A narrow
         # card puts the search and its pills on a line of their own under it.
         self.head = head = QHBoxLayout()
@@ -684,9 +687,29 @@ class SoundStrips(QFrame):
         self.fade.setVisible(more)
         self.fade.raise_()
 
-    def set_open(self, on: bool) -> None:
+    def _toggled(self) -> None:
+        if self._short:  # your pick in a short window counts for now, and isn't kept as the saved one
+            self._short_touched, self._short_folded = True, False
+        self.set_open(not self.is_open, save=not self._short)
+
+    def set_short(self, on: bool) -> None:
+        """(user 2026-12-16 "why is this so small", Lichen's 1085x675 Vertical canvas at 8%) in a short window Sound
+        folds to its heading so the canvas gets the height; a taller window opens it again. Not saved."""
+        if on == self._short:
+            return
+        self._short = on
+        if on and self.is_open and not self._short_touched:
+            self._short_folded = True
+            self.set_open(False, save=False)
+        elif not on and self._short_folded:
+            self._short_folded = False
+            self.set_open(True, save=False)
+        self.toggle.setToolTip(tr("Folded so the canvas has room. Click to open.") if self._short_folded else "")
+
+    def set_open(self, on: bool, save: bool = True) -> None:
         self.is_open = on
-        QSettings().setValue(FOLD_KEY, on)
+        if save:
+            QSettings().setValue(FOLD_KEY, on)
         self.toggle.setText(tr("Sound") + ("" if on else "  ▸"))
         self.scroller.setVisible(on and bool(self.strips))
         self.empty.setVisible(on and not self.strips)
