@@ -532,10 +532,12 @@ class PlaceChips(QWidget):
         return [p for p, chip in self.chips.items() if chip.isChecked()]
 
 
-def _badges(places) -> QWidget:
-    """The places a command or message goes to, as small logo tiles (read only)."""
+def _badges(places, styled: bool = True) -> QWidget:
+    """The places a command or message goes to, as small logo tiles (read only). styled False: the list's one sheet
+    (ROWS_STYLE) gives the clear background, so no sheet per tile."""
     holder = QWidget()
-    holder.setStyleSheet("background: transparent;")
+    if styled:
+        holder.setStyleSheet("background: transparent;")
     row = QHBoxLayout(holder)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(4)
@@ -544,14 +546,26 @@ def _badges(places) -> QWidget:
             mark = QLabel()
             mark.setPixmap(platform_logos.tile(place, 18))
             mark.setToolTip(tr(name))
-            mark.setStyleSheet("background: transparent;")
+            if styled:
+                mark.setStyleSheet("background: transparent;")
             row.addWidget(mark)
     row.addStretch(1)
     return holder
 
 
+def rows_style() -> str:
+    """One sheet on the command list for every row (Dew, build 15: Chat Bot froze 1.0-1.2 s opening, most of it six
+    style sheets per command row, set as each row was made and again as the first one was picked)."""
+    return (f"#commandRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 10px; }}"
+            f"#commandRow[picked=\"true\"] {{ background: {theme.pick_gray()}; border-color: {theme.SECTION_EDGE}; }}"
+            f"#commandRow QWidget, #commandRow QLabel {{ background: transparent; }}"
+            f"#commandRow QLabel#cmdName {{ color: {theme.ACCENT}; font-size: 14px; font-weight: 800; }}"
+            f"#commandRow QLabel#cmdCell {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; }}")
+
+
 class CommandRow(QFrame):
-    """One command in the list: its name, places, who, wait and an on/off. A click picks it."""
+    """One command in the list: its name, places, who, wait and an on/off. A click picks it. Its look comes from
+    the list's rows_style()."""
 
     COLS = (112, 78, 98, 40)
 
@@ -566,20 +580,20 @@ class CommandRow(QFrame):
         row.setContentsMargins(10, 0, 10, 0)
         row.setSpacing(8)
         name = QLabel("!" + command["name"])
-        name.setStyleSheet(f"color: {theme.ACCENT}; font-size: 14px; font-weight: 800; background: transparent;")
+        name.setObjectName("cmdName")
         name.setFixedWidth(self.COLS[0])
         if command["aliases"]:
             name.setToolTip(tr("Also: {names}", names=" ".join("!" + a for a in command["aliases"])))
         row.addWidget(name)
-        places = _badges(command["places"])
+        places = _badges(command["places"], styled=False)
         places.setFixedWidth(self.COLS[1])
         row.addWidget(places)
         who = QLabel(tr(dict(WHO)[command["who"]]))
-        who.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        who.setObjectName("cmdCell")
         who.setFixedWidth(self.COLS[2])
         row.addWidget(who)
         wait = QLabel(f"{command['cooldown_s']} s")
-        wait.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        wait.setObjectName("cmdCell")
         wait.setFixedWidth(self.COLS[3])
         row.addWidget(wait)
         row.addStretch(1)
@@ -590,12 +604,15 @@ class CommandRow(QFrame):
         self.on.setCursor(Qt.CursorShape.PointingHandCursor)
         self.on.toggled.connect(lambda on: window.turn_command(command["name"], on))
         row.addWidget(self.on)
-        self.show_picked(False)
+        self.setProperty("picked", False)
 
     def show_picked(self, picked: bool) -> None:
-        fill = theme.pick_gray() if picked else theme.CHROME
-        self.setStyleSheet(f"#commandRow {{ background: {fill}; border: 1px solid "
-                           f"{theme.EDGE if not picked else theme.SECTION_EDGE}; border-radius: 10px; }}")
+        if bool(self.property("picked")) == picked:
+            return  # (only the rows that change are restyled)
+        self.setProperty("picked", picked)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
@@ -847,7 +864,8 @@ class ChatBotWindow(CardDialog):
         box.addLayout(top)
         box.addLayout(_list_head(("Command", CommandRow.COLS[0]), ("Places", CommandRow.COLS[1]),
                                  ("Who", CommandRow.COLS[2]), ("Wait", CommandRow.COLS[3]), ("On", 0)))
-        inner = QWidget()
+        inner = self.command_list = QWidget()
+        inner.setStyleSheet(rows_style())
         self.command_rows = QVBoxLayout(inner)
         self.command_rows.setContentsMargins(0, 0, 0, 0)
         self.command_rows.setSpacing(6)
@@ -1399,6 +1417,16 @@ class ChatBotWindow(CardDialog):
                 item.widget().deleteLater()
 
     def fill_commands(self, keep: str | None = None) -> None:
+        shown = self.command_list.isVisible()
+        if shown:  # rows made out of sight are laid out and styled once, as the list shows again
+            self.command_list.hide()
+        try:
+            self._fill_commands(keep)
+        finally:
+            if shown:
+                self.command_list.show()
+
+    def _fill_commands(self, keep: str | None) -> None:
         self._clear(self.command_rows)
         self.rows: dict[str, CommandRow] = {}
         self.command_groups: dict[str, GroupHeader] = {}
@@ -1412,8 +1440,9 @@ class ChatBotWindow(CardDialog):
             self.command_groups[group] = header
             for command in commands:
                 row = CommandRow(command, self)
-                row.setVisible(group not in folded)
                 self.command_rows.addWidget(row)
+                if group in folded:  # (shown ones show with the list: a setVisible each cost ~0.7 ms)
+                    row.hide()
                 self.rows[command["name"]] = row
                 members.append(row)
                 names.append(command["name"])

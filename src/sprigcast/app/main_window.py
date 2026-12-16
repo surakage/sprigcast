@@ -3916,8 +3916,12 @@ class MainWindow(QMainWindow):
         """Build shows only the canvas of the current tab; Live shows every canvas side by side."""
         build = self.mode == "build"
         self.canvas_tabs_row.setVisible(False)
-        # The shape tabs only show when both shapes are on (nothing to switch between otherwise).
-        self.canvas_tabs.setVisible(sum(c.enabled for c in self.collection.canvases) > 1)
+        # The shape tabs only show when both shapes are on (nothing to switch between otherwise). Their pill goes
+        # too: left showing, it was an empty sliver of a pill over the canvas (user 2026-12-16 "what is this for").
+        several = sum(c.enabled for c in self.collection.canvases) > 1
+        self.canvas_tabs.setVisible(several)
+        if self.canvas_tabs.parentWidget() is not None and self.canvas_tabs.parentWidget() is not self:
+            self.canvas_tabs.parentWidget().setVisible(several)
         view = self._live_view()
         self.live_side.set_view(view, sum(c.enabled for c in self.collection.canvases) > 1)
         self.live_stage.set_blooms_wide(view == "both")
@@ -6367,12 +6371,10 @@ class MainWindow(QMainWindow):
         """The Sound card's "Plays in <bloom>": the bloom you last picked in Build."""
         if not hasattr(self, "sound_strips"):
             return
-        bloom = next((s for s in self.collection.scenes if s.id == getattr(self, "last_bloom_id", None)), None)
-        canvas = getattr(self, "build_canvas", None)
-        if bloom is not None and canvas and bloom.canvas != canvas:
-            # The bloom's own shape for the canvas on screen: after Vertical -> Horizontal the header still named
-            # "Be right back (vertical)" (Lichen, 0.6 test build 5).
-            bloom = next((s for s in self.collection.linked_with(bloom.id) if s.canvas == canvas), bloom)
+        # The bloom's own shape for the canvas on screen: after Vertical -> Horizontal the header still named
+        # "Be right back (vertical)" (Lichen, 0.6 test build 5). With no linked shape there, the bloom Back goes to
+        # (Dew, build 15: a sprig open, Horizontal -> Vertical still named the horizontal bloom).
+        bloom = self._back_bloom()
         self.sound_strips.set_where(bloom.name if bloom else "")
         self.sound_strips.set_here(self.collection.sounds_in(bloom.id) if bloom else None)
 
@@ -7522,21 +7524,27 @@ class MainWindow(QMainWindow):
         """Back to the bloom you came from (or the one on air)."""
         # The bloom on the canvas the tabs show (Dew, 0.6 test build 4: after switching Horizontal/Vertical with a
         # sprig open, Back went to the other canvas's bloom, or to the first canvas's on-air one)
-        canvas_id = self.build_canvas
-        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
-        back = shows.get(getattr(self, "last_bloom_id", None) or "")
-        if back is not None and back.canvas != canvas_id:
-            back = next((s for s in self.collection.linked_with(back.id) if s.canvas == canvas_id), None)
-        if back is None:
-            back = self.collection.active_scene(canvas_id)
-        if back is None:
-            back = next((s for s in self.collection.scenes_for(canvas_id)), None)
+        back = self._back_bloom()
         self.selected_scene_id = back.id if back is not None else None
         if back is not None:
             self.last_bloom_id = back.id
         self._refresh_scenes()
         self._refresh_sources()
         self._show_part_editor()
+
+    def _back_bloom(self):
+        """The bloom ← Back goes to, on the canvas the tabs show: the one you came from, its linked twin for this
+        canvas, else this canvas's on-air bloom, else its first."""
+        canvas_id = getattr(self, "build_canvas", None)
+        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
+        back = shows.get(getattr(self, "last_bloom_id", None) or "")
+        if back is not None and canvas_id and back.canvas != canvas_id:
+            back = next((s for s in self.collection.linked_with(back.id) if s.canvas == canvas_id), None)
+        if back is None and canvas_id:
+            back = self.collection.active_scene(canvas_id)
+        if back is None and canvas_id:
+            back = next((s for s in self.collection.scenes_for(canvas_id)), None)
+        return back
 
     def _rename_scene(self) -> None:
         scene = self._scene()
