@@ -279,7 +279,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
 
 
 SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
-SHORT_CANVAS = 860  # a window this short folds Build's Sound to its heading: open, the canvas got under ~390 px
+SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
@@ -11206,7 +11206,9 @@ class MainWindow(QMainWindow):
         self._fit_header()
         strips = getattr(self, "sound_strips", None)
         if strips is not None:  # (user 2026-12-16 "why is this so small") a short window: the canvas gets the height
-            strips.set_short(self.height() < SHORT_CANVAS)
+            short = self.height() < SHORT_CANVAS  # and Sound stays open ("so that everything is visible")
+            strips.set_short(short)
+            self.build_stage.set_short(short)
 
     # Streaming -----------------------------------------------------------------
 

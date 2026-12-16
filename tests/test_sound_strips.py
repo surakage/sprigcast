@@ -293,10 +293,9 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     strips.deleteLater()
 
 
-def test_a_short_window_folds_sound_so_the_canvas_gets_the_height():
-    """(user 2026-12-16 "why is this so small" / "if this happen on any other system this is unusable") in a short
-    window Sound folds to its heading for the canvas, without changing the saved choice; a click opens it and it stays
-    open; a tall window opens it again."""
+def test_a_short_window_keeps_sound_open_with_shorter_strips():
+    """(user 2026-12-16 "why is this so small", then "scaled for smaller screen ... so that everything is visible") a
+    short window keeps Sound open: the strips get shorter (new ones too) and a tall window brings them back."""
     from PySide6.QtCore import QCoreApplication, QSettings
     from PySide6.QtWidgets import QApplication
 
@@ -309,14 +308,12 @@ def test_a_short_window_folds_sound_so_the_canvas_gets_the_height():
 
     strips = SoundStrips(lambda *a: None, lambda *a: None)
     strips.show_sound([Sound(id="s0", name="Mic")], {})
-    assert strips.is_open
     strips.set_short(True)
-    assert not strips.is_open and QSettings().value(sound_strips.FOLD_KEY, True, type=bool)
+    assert strips.is_open
+    assert strips.strips["s0"].height() == sound_strips.SHORT_STRIP_H
+    assert strips.scroller.height() < sound_strips.STRIP_H
+    strips.show_sound([Sound(id="s0", name="Mic"), Sound(id="s1", name="Desktop")], {})
+    assert strips.strips["s1"].height() == sound_strips.SHORT_STRIP_H  # made while short
     strips.set_short(False)
-    assert strips.is_open
-    strips.set_short(True)
-    strips.toggle.click()  # opened by hand in a short window: it stays open
-    assert strips.is_open
-    strips.set_short(False)
-    strips.set_short(True)
+    assert {s.height() for s in strips.strips.values()} == {sound_strips.STRIP_H}
     assert strips.is_open
