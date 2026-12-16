@@ -53,13 +53,13 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 7, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 8, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "When YouTube's player breaks partway through a video, chat is told so (not that the video can't "
-                 "play outside YouTube), and a video that had played keeps its points spent."}
+          "new": "A video asked for with !vr in chat or through the Control API that stops partway is now said to "
+                 "have stopped partway, and replies to requests that cost no points don't mention points."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -278,11 +278,20 @@ def _reply(platform: str, text: str, settings: dict[str, Any]) -> None:
         log.debug("video requests: chat reply not sent", exc_info=True)
 
 
-def _refuse(why: str, request: dict, settings: dict[str, Any]) -> None:
+POINTS_BACK = " Your points are back."
+
+
+def _refuse(why: str, request: dict, settings: dict[str, Any], points: bool | None = None) -> None:
+    """points: the request was paid with channel points (they go back). None: it was if it has a redemption ref.
+    A request by !vr in chat or the Control API cost nothing, so its reply says nothing about points (Lichen b16)."""
     if request.get("ref"):
         _reward_for(request["platform"]).settle(request["ref"], False)
+    paid = bool(request.get("ref")) if points is None else points
+    text = REFUSED.get(why, REFUSED["not found"])
+    if not paid:
+        text = text.replace(POINTS_BACK, "")
     count = int(number(settings, "per_viewer", 2, 1, 50))
-    _reply(request["platform"], community.words(REFUSED.get(why, REFUSED["not found"]), name=request["by"],
+    _reply(request["platform"], community.words(text, name=request["by"],
                                                 minutes=int(number(settings, "max_minutes", 10, 1, 600)),
                                                 count=count), settings)
     log.info("video requests: a request refused (%s)", why)
@@ -541,11 +550,12 @@ def _reported(what: str, video: str, code: int, duration: float) -> None:
         if duration and QUEUE.now.get("ref") and duration > most + 2:  # its length wasn't known when asked
             asked = dict(QUEUE.now)
             _settle_now(False)
-            _refuse("too long", {**asked, "ref": ""}, settings)
+            _refuse("too long", {**asked, "ref": ""}, settings, points=bool(asked.get("ref")))
             next_video()
             return
         if duration:
             QUEUE.duration = duration
+        QUEUE.now["played"] = True  # any request, paid or not: an error from here on stopped it partway
         _settle_now(True)
         return
     if what == "ended":
@@ -560,11 +570,11 @@ def _reported(what: str, video: str, code: int, duration: float) -> None:
             # 2/100: no such video; 101/150: its owner won't let it play outside YouTube; 5: YouTube's HTML5
             # player broke (Lichen, build 15: at 44-49 s, in Firefox too), so not the video's fault
             why = "not found" if code in (2, 100) else "not embeddable" if code in (101, 150) else "player broke"
-            if why == "player broke" and asked.get("settled"):
-                why = "stopped"  # it had played: its points stay spent
+            if why == "player broke" and (asked.get("played") or asked.get("settled")):
+                why = "stopped"  # it had played (by points, !vr or the Control API): any points stay spent
             _settle_now(False)
             if asked:
-                _refuse(why, {**asked, "ref": ""}, settings)
+                _refuse(why, {**asked, "ref": ""}, settings, points=bool(asked.get("ref")) and why != "stopped")
             QUEUE.errors = 0
             next_video()
 
