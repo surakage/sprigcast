@@ -495,6 +495,24 @@ def run() -> None:
         crash_report.session_ending(config_dir())  # ended by Windows before closing: not a crash next start
 
     app.commitDataRequest.connect(session_end)
+    from PySide6.QtCore import QObject, Signal
+
+    from sprigcast.core import windows_session
+
+    class _Ending(QObject):  # Windows ending the session, learnt on a helper's thread: closed on the window thread
+        now = Signal()
+
+    ending = _Ending(app)
+
+    def close_with_windows() -> None:
+        session_end(None)
+        app.setProperty("sprigcast_windows_ending", True)
+        app.closeAllWindows()
+        app.quit()
+
+    ending.now.connect(close_with_windows)  # queued from other threads
+    windows_session.on_ending(lambda: crash_report.session_ending(config_dir()))  # at once, from any thread
+    windows_session.on_ending(ending.now.emit)
     from sprigcast.app import safe_mode
 
     def ask_safe(*args, **kwargs):
