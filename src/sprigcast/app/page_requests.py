@@ -1,8 +1,9 @@
 """Writes down what a page's sign-in requests to Google send, for pages that work elsewhere but say
 "auth/requests-from-referer-<empty>-are-blocked" in SprigCast (Sound Alerts, 2026-11-22).
 
-Per request only the host is looked at; for a sign-in host (Firebase Auth / Google token servers) one line (Counter
-and line(); the watcher itself went with Qt WebEngine, and SprigCastPages doesn't pass requests up yet):
+Per request only the host is looked at; for a sign-in host (Firebase Auth / Google token servers) one line.
+SprigCastPages writes it (native/pages main.cpp SignIn, the same rules as Counter and line() here) through the
+helper's log:
 
     page sign-in request: POST identitytoolkit.googleapis.com/v1/accounts:signUp from https://source.soundalerts.com
       (Referer https://source.soundalerts.com, Origin -, initiator https://source.soundalerts.com, kind XHR)
