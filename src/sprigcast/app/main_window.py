@@ -3916,8 +3916,12 @@ class MainWindow(QMainWindow):
         """Build shows only the canvas of the current tab; Live shows every canvas side by side."""
         build = self.mode == "build"
         self.canvas_tabs_row.setVisible(False)
-        # The shape tabs only show when both shapes are on (nothing to switch between otherwise).
-        self.canvas_tabs.setVisible(sum(c.enabled for c in self.collection.canvases) > 1)
+        # The shape tabs only show when both shapes are on (nothing to switch between otherwise). Their pill goes
+        # too: left showing, it was an empty sliver of a pill over the canvas (user 2026-12-16 "what is this for").
+        several = sum(c.enabled for c in self.collection.canvases) > 1
+        self.canvas_tabs.setVisible(several)
+        if self.canvas_tabs.parentWidget() is not None and self.canvas_tabs.parentWidget() is not self:
+            self.canvas_tabs.parentWidget().setVisible(several)
         view = self._live_view()
         self.live_side.set_view(view, sum(c.enabled for c in self.collection.canvases) > 1)
         self.live_stage.set_blooms_wide(view == "both")

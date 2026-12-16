@@ -186,3 +186,25 @@ def test_plays_in_follows_the_canvas_tabs_with_a_sprig_open(qapp, tmp_path, monk
         assert back.name in said  # "Plays in" named the bloom Back lands on
     finally:
         w.close()
+
+
+def test_one_canvas_on_leaves_no_empty_shape_pill(qapp, tmp_path, monkeypatch):
+    """(user 2026-12-16 "what is this for") with Vertical off the shape tabs hid but their pill stayed: an empty
+    sliver over Build's canvas. The pill goes with the tabs and comes back with them."""
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepShapePill")
+    try:
+        w.show()
+        w._set_mode("build")
+        if len(col.canvases) < 2:
+            pytest.skip("one canvas in the starter garden")
+        pill = w.canvas_tabs.parentWidget()
+        col.canvases[1].enabled = False
+        w._sync_canvas_choice()
+        qapp.processEvents()
+        assert not pill.isVisible()
+        col.canvases[1].enabled = True
+        w._sync_canvas_choice()
+        qapp.processEvents()
+        assert pill.isVisible() and w.canvas_tabs.isVisible()
+    finally:
+        w.close()
