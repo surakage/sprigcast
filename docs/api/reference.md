@@ -15,17 +15,17 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **audioSplit**: [`audioSplit.addApp`](#audiosplitaddapp), [`audioSplit.get`](#audiosplitget), [`audioSplit.removeApp`](#audiosplitremoveapp), [`audioSplit.set`](#audiosplitset), [`audioSplit.setChannel`](#audiosplitsetchannel), [`audioSplit.toggle`](#audiosplittoggle)
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
-  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
+  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
-  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.run`](#chatbotrun), [`chatbot.timers`](#chatbottimers)
+  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.timers`](#chatbottimers)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
-  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
+  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.swap`](#itemswap), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
@@ -37,7 +37,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
-  - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
@@ -406,6 +406,21 @@ Make an empty bloom (with its own sprig, where what you add goes).
 {"id": "1", "do": "bloom.new", "name": "Name"}
 ```
 
+#### `bloom.quickLayout`
+
+Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and its game, screen or page put in a common place made for each canvas's shape. Everything else stays; edit.undo puts it back.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `layout` | yes | `camCorner` \| `gameCam` \| `justChatting` | camCorner, gameCam or justChatting |
+| `bloom` | no | string | bloom to lay out (name or id) |
+| `sprig` | no | string | sprig to lay out (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
+
+```json
+{"id": "1", "do": "bloom.quickLayout", "layout": "camCorner"}
+```
+
 #### `bloom.remove`
 
 Remove a bloom (in every shape). Its sources stay while other blooms use them.
@@ -429,6 +444,20 @@ Put a bloom on air.
 
 ```json
 {"id": "1", "do": "bloom.show", "bloom": "Name"}
+```
+
+#### `bloom.startFromCanvas`
+
+Every leaf in one shape of a bloom (or sprig) takes its place from the other canvas, scaled to fit: a draft to adjust (Build's Start From Other Canvas). edit.undo puts it back.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `shape` | yes | `horizontal` \| `vertical` | horizontal or vertical: the shape to change |
+| `bloom` | no | string | bloom (name or id) |
+| `sprig` | no | string | sprig (name or id) |
+
+```json
+{"id": "1", "do": "bloom.startFromCanvas", "shape": "horizontal"}
 ```
 
 #### `blooms.list`
@@ -692,6 +721,31 @@ Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.
 
 ```json
 {"id": "1", "do": "chatbot.run", "command": "Name"}
+```
+
+#### `chatbot.sap`
+
+One Sap field's value as chat would show it, e.g. {sap: "apex", field: "rp.gained"}. Answers the last value read at once (never waits on the site) and reads it again in the background when it's old, so ask again for the newest.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sap` | yes | string | the Sap's name (a Sap's name (chatbot.saps)) |
+| `field` | no | string | a field, e.g. rp or rp.high |
+
+```json
+{"id": "1", "do": "chatbot.sap", "sap": "Name"}
+```
+
+#### `chatbot.saps`
+
+The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, cacheS, hasKey and preset. Keys and links are never sent.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `saps` | array | {name, site, style, cacheS, hasKey, preset}; never keys or links |
+
+```json
+{"id": "1", "do": "chatbot.saps"}
 ```
 
 #### `chatbot.timers`
@@ -1188,6 +1242,22 @@ Whether something inside a bloom or sprig is shown. *(looks only)*
 
 ```json
 {"id": "1", "do": "item.status", "item": "Name"}
+```
+
+#### `item.swap`
+
+Show another source in a leaf's place, keeping its place, size, turn and its own effects (Build's Swap With). Both sources stay in the garden.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | name or id |
+| `source` | yes | string | the source to show (name or id) |
+| `bloom` | no | string | bloom it's in (name or id) |
+| `sprig` | no | string | sprig it's in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
+
+```json
+{"id": "1", "do": "item.swap", "item": "Name", "source": "Name"}
 ```
 
 #### `item.toggle`
@@ -2071,6 +2141,32 @@ Every source (cameras, text, browser pages, images, sounds...). *(looks only)*
 ```
 
 ### sprig
+
+#### `sprig.addToBlooms`
+
+Put a sprig in several blooms at once (Build's Add to Blooms), each on every canvas it has. A bloom that already shows it, or is inside it, is skipped.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id |
+| `blooms` | yes | array | the blooms' names or ids |
+
+```json
+{"id": "1", "do": "sprig.addToBlooms", "sprig": "Name", "blooms": []}
+```
+
+#### `sprig.copyForBloom`
+
+Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's name and id.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id |
+| `bloom` | yes | string | the bloom that gets the copy (name or id) |
+
+```json
+{"id": "1", "do": "sprig.copyForBloom", "sprig": "Name", "bloom": "Name"}
+```
 
 #### `sprig.remove`
 
