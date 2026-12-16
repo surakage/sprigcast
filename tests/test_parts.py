@@ -488,7 +488,9 @@ def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
         monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Alerts box", "horizontal", True)))
         w._add_part()
         part = w._scene()
-        assert part.kind == "part" and [s.id for s in col.part_uses(part.id)] == [show.id]
+        # (user 2026-12-16 "single sprigs can be added") it goes in the bloom's vertical twin too
+        twins = [s.id for s in col.linked_with(show.id)]
+        assert part.kind == "part" and [s.id for s in col.part_uses(part.id)] == twins and len(twins) == 2
         assert w.center.currentIndex() == 1 and w.part_preview.hint is not None
         # select two sources in a show and turn them into a part: same picture, one placement
         w.selected_scene_id = show.id

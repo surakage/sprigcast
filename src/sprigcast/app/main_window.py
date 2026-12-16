@@ -7088,7 +7088,28 @@ class MainWindow(QMainWindow):
         canvas = self.collection.canvas(self.collection.shape_for(part, scene.canvas).canvas)
         self._fit_item(size=(canvas.width, canvas.height))  # a horizontal-only part fits a vertical show too
         self._hug_placed(config, part, scene)
+        if scene.kind == "show":
+            self._place_in_twins(part, scene)
         self._refresh_scenes()
+
+    def _place_in_twins(self, part: Scene, bloom: Scene) -> None:
+        """(user 2026-12-16 "single sprigs can be added", "add it to both") a sprig placed in a bloom goes in the
+        bloom's twins on the other canvases too, unless one already shows it: its layout for that canvas filling
+        it, or else its layout fitted inside, shape kept. What's in the sprig is set up per canvas by hand."""
+        by_id = {c.id: c for c in self.collection.sources}
+        for twin in self.collection.linked_with(bloom.id)[1:]:
+            if any(self.collection.part_of(by_id[i.source]) is self.collection.main_part(part)
+                   for i in twin.items if i.source in by_id) or self.collection.contains(part, twin.id):
+                continue
+            config = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
+                                  settings={"scene": part.id})
+            self.collection.sources.append(config)
+            item = SceneItem(source=config.id)
+            twin.items.append(item)
+            canvas = self.collection.canvas(self.collection.shape_for(part, twin.canvas).canvas)
+            self.collection.fit_start(item, twin, (canvas.width, canvas.height), 1.0)
+            self._hug_placed(config, part, twin)
+        self._changed()
 
     def _hug_placed(self, config: SourceConfig, part, scene) -> None:
         """A plugin card's sprig placed by hand starts cropped to its card, as one made by + Add (own_sprig): its
@@ -7672,7 +7693,6 @@ class MainWindow(QMainWindow):
         if scene is None:
             msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
-        bloom = scene if scene.kind == "show" else None
         if scene.kind == "show" and config.kind != PART_KIND:  # blooms hold sprigs only: it goes into the bloom's sprig, opened to edit
             scene = self._open_bloom_sprig(scene)
         if config.kind in self.CANVAS_SIZED_KINDS:  # (user 2026-12-08) a web page overlay lays out for this canvas
@@ -7684,18 +7704,10 @@ class MainWindow(QMainWindow):
             config.name = self._free_name(config.name, "leaf")
         self.collection.sources.append(config)
         scene.items.append(SceneItem(source=config.id))
-        # (user 2026-12-16 "add it to both and name it for both") a new leaf goes on every canvas: the same leaf
-        # (one name, one set of settings) in the sprig's other shapes, each placed by its own canvas's rules. A
-        # sprig placed in a bloom is put on the canvas it was picked for (its menu lists blooms by canvas).
-        twins = [] if config.kind == PART_KIND else self._twin_layouts(scene, bloom)
-        for twin in twins:
-            # a layout just made for a twin bloom was copied from this one, the new leaf with it
-            item = next((i for i in twin.items if i.source == config.id), None)
-            if item is None:
-                item = SceneItem(source=config.id)
-                twin.items.append(item)
-            if config.kind in ("text", "chat"):
-                self.collection.starting_place(item, config.kind, twin)
+        # (user 2026-12-16 "single sprigs can be added but leaves added to those sprigs should not be added to
+        # both unless i set them up") a leaf stays on the canvas it was added on; a sprig placed in a bloom goes in
+        # its twin too (_add_part_source)
+        twins: list[Scene] = []
         # A sprig is placed by _add_part_source (filling the canvas, or hugging its card) before its size is known:
         # fitted again into START_SHARE once the engine said its size, every sprig came in shrunk to 2/3 of the
         # canvas (user 2026-12-16 "it always shrinks instead of fitting to the canvas").
@@ -7799,40 +7811,6 @@ class MainWindow(QMainWindow):
             return _store_plugin(source_class(config.kind))
         except Exception:  # noqa: BLE001 (an unknown kind: an ordinary leaf)
             return False
-
-    def _twin_layouts(self, scene: Scene, bloom: Scene | None) -> list[Scene]:
-        """Where else a leaf added to a bloom goes (user 2026-12-16 "add it to both"): its sprig's layouts for the
-        other canvases and the sprig each twin bloom puts leaves in. A leaf added to a nested sprig of its own stays
-        on that canvas: each canvas's sprigs are set up on their own. A twin
-        bloom that has none yet shows this sprig too, with a layout for its canvas (as the Control API's item.add
-        gives an empty bloom and its twins one sprig)."""
-        if scene.kind != "part":
-            return []
-        main = self.collection.main_part(scene)
-        if bloom is None:  # editing the sprig a bloom puts its leaves in counts as adding to that bloom
-            last_id = getattr(self, "last_bloom_id", None)
-            last = next((s for s in self.collection.scenes if s.id == last_id), None)
-            if last is not None and last.kind == "show" and self.collection.leaf_sprig(last) is main:
-                bloom = last
-        if bloom is None:
-            return []  # (user 2026-12-16 "setting up the nested scenes should be separate") a sprig of its own
-        out = [s for s in self.collection.shapes(main) if s.id != scene.id]
-        if bloom is not None:
-            for twin in self.collection.linked_with(bloom.id)[1:]:
-                sprig = self.collection.leaf_sprig(twin)
-                if sprig is None:
-                    shape = self.collection.add_shape(main, twin.canvas,
-                                                      self.collection.new_id(f"{main.id}-{twin.canvas}"),
-                                                      self.source_sizes)
-                    placement = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=main.name,
-                                             settings={"scene": main.id})
-                    self.collection.sources.append(placement)
-                    twin.items.insert(0, SceneItem(source=placement.id))  # under its plugin sprigs, as here
-                else:
-                    shape = self.collection.shape_for(sprig, twin.canvas)
-                if shape.canvas == twin.canvas and shape.id != scene.id and all(shape.id != o.id for o in out):
-                    out.append(shape)
-        return out
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""

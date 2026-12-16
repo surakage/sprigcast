@@ -1,5 +1,5 @@
-"""(user 2026-12-16 "add it to both and name it for both") a new leaf goes on both canvases, as one leaf with one
-name; and no two blooms, sprigs or leaves share a name."""
+"""(user 2026-12-16) a sprig added to a bloom goes in its twin on the other canvas too, leaves stay on the canvas
+they're added on; and no two blooms, sprigs or leaves share a name."""
 from sprigcast.core.scene import Canvas, PART_KIND, Scene, SceneCollection, SourceConfig
 
 H, V = "horizontal", "vertical"
@@ -28,26 +28,28 @@ def _pair():
                            active_scenes={H: "b", V: "bv"})
 
 
-def test_a_new_leaf_goes_on_both_canvases(tmp_path, monkeypatch):
+def test_a_sprig_goes_in_both_blooms_but_leaves_stay_where_added(tmp_path, monkeypatch):
+    """(user 2026-12-16 "single sprigs can be added but leaves added to those sprigs should not be added to both
+    unless i set them up")"""
     col = _pair()
+    col.scenes += [Scene(id="fr", name="Frame", canvas=H, kind="part"),
+                   Scene(id="ss", name="Soon", canvas=H, kind="part"),
+                   Scene(id="ss-v", name="Soon", canvas=V, kind="part", shape_of="ss")]
     w = _window(tmp_path, monkeypatch, col)
     try:
         w._pick_bloom("b")
         w._add_from_class("text", "Text")
-        w._add_item(SourceConfig(id="pic", kind="color", name="Pic", settings={"width": 1280, "height": 720}))
-        w._place_new_sources({"pic": (1280, 720)})
         sprig = col.leaf_sprig(col.scene("b"))
-        tall = col.shape_for(col.leaf_sprig(col.scene("bv")), V)
-        assert tall.canvas == V and col.main_part(tall) is col.main_part(sprig)
-        wide = col.shape_for(sprig, H)
-        for layout in (wide, tall):
-            kinds = [col.source(i.source).kind for i in layout.items]
-            assert kinds == ["text", "color"]
-        assert len([c for c in col.sources if c.kind == "text"]) == 1  # one leaf, one name on both
-        text_w, text_t = wide.items[0], tall.items[0]
-        assert (text_w.x, text_w.y) == (96, 54) and (text_t.x, text_t.y) == (54, 230.4)
-        pic_t = tall.items[1]
-        assert round(1280 * pic_t.scale) == 1080  # placed by the tall canvas's rules: as wide as it
+        assert [col.source(i.source).kind for i in sprig.items] == ["text"]
+        assert col.leaf_sprig(col.scene("bv")) is None  # the vertical bloom is set up on its own
+        w._add_part_source("fr", "b")  # a horizontal-only sprig: fitted inside the tall canvas, shape kept
+        w._add_part_source("ss", "b")  # one with a tall layout: fills it
+        placed = {col.part_of(col.source(i.source)).id: i for i in col.scene("bv").items}
+        assert set(placed) == {"fr", "ss"}
+        assert round(1920 * placed["fr"].scale) == 1080 and round(placed["fr"].y) == 656
+        assert (placed["ss"].x, placed["ss"].y, placed["ss"].scale) == (0, 0, 1.0)
+        w._add_part_source("ss", "b")  # already in the twin: not placed twice there
+        assert sum(1 for i in col.scene("bv").items if col.part_of(col.source(i.source)).id == "ss") == 1
     finally:
         w.close()
 
