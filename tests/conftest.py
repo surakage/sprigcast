@@ -183,6 +183,8 @@ def _chat_bot_fresh(monkeypatch):
     from sprigcast import chat_extras
 
     monkeypatch.setattr(chat_extras, "_path", lambda: None)
+    # A window left by an earlier test streams nowhere: timed messages would go nowhere (tests that care set it)
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)
     chat_extras.reset()
 
 
