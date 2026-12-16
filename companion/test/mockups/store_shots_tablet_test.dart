@@ -38,16 +38,25 @@ FakeSprigCast storePc() => FakeSprigCast()
     ],
   }
   ..answers['viewers.counts'] = {
-    'places': [
-      {'place': 'twitch', 'viewers': 31},
-      {'place': 'youtube', 'viewers': 12},
-      {'place': 'kick', 'viewers': 4},
-    ],
+    'platforms': {
+      'twitch': {'live': true, 'viewers': 31},
+      'youtube': {'live': true, 'viewers': 12},
+      'kick': {'live': true, 'viewers': 4},
+    },
   }
   ..answers['record.status'] = {'on': false}
   ..answers['blooms.list'] = {
     'blooms': [
-      for (final (i, n) in ['Starting Soon', 'Gaming With Friends', 'Just Chatting', 'Be Right Back'].indexed)
+      for (final (i, n) in [
+        'Starting Soon',
+        'Gaming With Friends',
+        'Just Chatting',
+        'Be Right Back',
+        'Cozy Corner',
+        'Q And A',
+        'Victory Lap',
+        'Ending Soon',
+      ].indexed)
         {
           'id': 'b$i',
           'name': n,
@@ -61,11 +70,15 @@ FakeSprigCast storePc() => FakeSprigCast()
       {'id': 's1', 'name': 'Mic', 'muted': false},
       {'id': 's2', 'name': 'Game', 'muted': false},
       {'id': 's3', 'name': 'Music', 'muted': true},
+      {'id': 's4', 'name': 'Alerts', 'muted': false},
+      {'id': 's5', 'name': 'Discord', 'muted': false},
     ],
   }
   ..answers['hotkey.list'] = {
     'hotkeys': [
       {'id': 'break.start', 'about': 'Start Break'},
+      {'id': 'replay.save', 'about': 'Save Replay'},
+      {'id': 'camera.zoom', 'about': 'Zoom Camera'},
     ],
   }
   ..answers['chat.recent'] = {
@@ -111,12 +124,16 @@ void main() {
   final shots = Platform.environment['SHOTS'];
   setUpAll(loadFonts);
 
+  // Play's tablet slots take 16:9 or 9:16 only; its Foldable slot wants unfolded 1:1 and 4:3 and the cover upright 10:16.
   const devices = [
-    (name: 'tab10-sideways', size: Size(1280, 800), tabs: false),
-    (name: 'tab10-upright', size: Size(800, 1280), tabs: true),
-    (name: 'tab7-sideways', size: Size(960, 600), tabs: false),
-    (name: 'tab7-upright', size: Size(600, 960), tabs: true),
-    (name: 'fold-open', size: Size(768, 840), tabs: true),
+    (name: 'tab10-sideways', size: Size(1280, 720), tabs: false),
+    (name: 'tab10-upright', size: Size(720, 1280), tabs: true),
+    (name: 'tab7-sideways', size: Size(1088, 612), tabs: false),
+    (name: 'tab7-upright', size: Size(612, 1088), tabs: true),
+    (name: 'fold-square', size: Size(840, 840), tabs: true),
+    (name: 'fold-wide', size: Size(1120, 840), tabs: false),
+    (name: 'fold-tall', size: Size(840, 1120), tabs: true),
+    (name: 'fold-cover', size: Size(480, 768), tabs: true),
   ];
   for (final d in devices) {
     testWidgets('store pictures ${d.name}', (tester) async {
@@ -133,7 +150,11 @@ void main() {
           {'kind': 'sound', 'id': 's1', 'label': 'Mic'},
           {'kind': 'sound', 'id': 's2', 'label': 'Game'},
           {'kind': 'sound', 'id': 's3', 'label': 'Music'},
+          {'kind': 'sound', 'id': 's4', 'label': 'Alerts'},
+          {'kind': 'sound', 'id': 's5', 'label': 'Discord'},
           {'kind': 'hotkey', 'id': 'break.start', 'label': 'Start Break'},
+          {'kind': 'hotkey', 'id': 'replay.save', 'label': 'Save Replay'},
+          {'kind': 'hotkey', 'id': 'camera.zoom', 'label': 'Zoom Camera'},
         ]),
       });
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -189,6 +210,8 @@ void main() {
         });
       }
 
+      await settle();
+      await tester.runAsync(model.refreshViewers); // the app asks again within a minute; the picture shouldn't wait
       await settle();
       await shot('home');
       if (d.tabs) {
