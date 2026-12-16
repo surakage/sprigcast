@@ -187,6 +187,8 @@ class OwnReward:
         del also
         title, cost = title or self.title, cost or self.cost
         picked = (self.id or self._made_before()) if picked is None else str(picked or "")
+        if picked in GONE:
+            picked = ""  # deleted on Twitch: not picked again until the streamer picks another
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
             self.live_cost = _picked_cost("twitch", picked)
@@ -220,7 +222,35 @@ class OwnReward:
             if cost is not None:  # (Fan Crown's price after a claim) the cost ensure() compares against
                 self._cost_given = self.live_cost = cost
             args = (self.id, None if title is None else title[:45], cost, paused)
-            twitch_call(twitch_auth.change_reward, *(args if enabled is None else (*args, enabled)))
+            twitch_call(self.change_reward, *(args if enabled is None else (*args, enabled)))
+
+    def change_reward(self, reward_id: str, *args) -> None:
+        """change_reward on a helper thread. A reward Twitch no longer has (deleted there) is said once, by name,
+        and not tried again until another is picked (Dew, build 16: 23 tries at rewards Twitch said don't exist)."""
+        from sprigcast.output import twitch_auth
+
+        try:
+            twitch_auth.change_reward(reward_id, *args)
+        except twitch_auth.NotFound:
+            gone_reward(reward_id, self.title)
+            if self.id == reward_id:
+                self.id = ""
+
+
+GONE: set[str] = set()  # Twitch reward ids Twitch said it doesn't have (deleted on Twitch): not asked about again
+
+
+def gone_reward(reward_id: str, title: str = "") -> None:
+    """A picked reward Twitch no longer has: said once (by its name) and left alone from now on."""
+    if reward_id in GONE:
+        return
+    GONE.add(reward_id)
+    from sprigcast import rewards
+
+    listed = next((r for r in rewards.LAST.get("twitch", []) if r.id == reward_id), None)
+    title = str(getattr(listed, "title", "") or title)  # its name on Twitch when last read, else the plugin's
+    log.warning('community: the Twitch reward "%s" is gone on Twitch (deleted there?), so SprigCast stops changing '
+                "it. Pick or make another in Tools > Rewards and the plugin's settings.", title[:45] or "a reward")
 
 
 
