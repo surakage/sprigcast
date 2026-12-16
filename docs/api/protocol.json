@@ -550,6 +550,17 @@
       }
     },
     {
+      "name": "chat.modes.changed",
+      "group": "chat",
+      "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
+      "fields": [
+        "places"
+      ],
+      "fieldTypes": {
+        "places": "array"
+      }
+    },
+    {
       "name": "chat.pinned",
       "group": "chat",
       "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned.",
@@ -628,6 +639,19 @@
       "fieldTypes": {
         "platform": "string",
         "id": "string"
+      }
+    },
+    {
+      "name": "chatbot.changed",
+      "group": "chat",
+      "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again).",
+      "fields": [
+        "timersPaused",
+        "automod"
+      ],
+      "fieldTypes": {
+        "timersPaused": "boolean",
+        "automod": "boolean"
       }
     },
     {
@@ -1526,6 +1550,8 @@
     "sound.type",
     "clips.length",
     "automod.bans",
+    "chatbot.phone",
+    "chat.modes",
     "audio.split",
     "leaf.record",
     "details.edit",
@@ -2423,6 +2449,22 @@
       ]
     },
     {
+      "name": "chat.clear",
+      "group": "chat",
+      "about": "Clear the whole chat where an app may (Twitch).",
+      "fields": [
+        {
+          "name": "place",
+          "required": false,
+          "about": "twitch (default)",
+          "type": "string",
+          "accepts": "id, name or service"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "chat.delete",
       "group": "chat",
       "about": "Delete a chat line, where the place lets SprigCast (Twitch, YouTube).",
@@ -2455,6 +2497,67 @@
           "about": "delete: sent on (in a batch, where the answer can't wait)"
         }
       ]
+    },
+    {
+      "name": "chat.modes.get",
+      "group": "chat",
+      "about": "Chat modes where an app may set them (Twitch): slow (seconds, 0 off), followersOnly (minutes, -1 off), subsOnly, emoteOnly, shield. A place or key that's missing can't be set.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "places",
+          "type": "object",
+          "about": "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places an app may set"
+        }
+      ]
+    },
+    {
+      "name": "chat.modes.set",
+      "group": "chat",
+      "about": "Change chat modes (others stay). Answers the modes as chat.modes.get.",
+      "fields": [
+        {
+          "name": "place",
+          "required": false,
+          "about": "twitch (default: every place that can)",
+          "type": "string",
+          "accepts": "id, name or service"
+        },
+        {
+          "name": "slow",
+          "required": false,
+          "about": "seconds, 0 off",
+          "type": "integer"
+        },
+        {
+          "name": "followersOnly",
+          "required": false,
+          "about": "minutes, -1 off",
+          "type": "integer"
+        },
+        {
+          "name": "subsOnly",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        },
+        {
+          "name": "emoteOnly",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        },
+        {
+          "name": "shield",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "chat.pin",
@@ -2640,6 +2743,72 @@
           "about": "its id (empty if none)"
         }
       ]
+    },
+    {
+      "name": "chatbot.list",
+      "group": "chatbot",
+      "about": "The Chat Bot's commands (name with \"!\", about, level everyone/subs/mods, alsoDoes, on, group, asks user/words), its timed messages (id, name, everyMin, on), timersPaused and Auto Mod's on.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "commands",
+          "type": "array",
+          "about": "{name, about?, level, alsoDoes?, on, group?, asks?}"
+        },
+        {
+          "name": "timers",
+          "type": "array",
+          "about": "{id, name, everyMin, on}"
+        },
+        {
+          "name": "timersPaused",
+          "type": "boolean",
+          "about": "timed messages paused"
+        },
+        {
+          "name": "automod",
+          "type": "object",
+          "about": "{on}"
+        }
+      ]
+    },
+    {
+      "name": "chatbot.run",
+      "group": "chatbot",
+      "about": "Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.",
+      "fields": [
+        {
+          "name": "command",
+          "required": true,
+          "about": "the command, with or without !",
+          "type": "string"
+        },
+        {
+          "name": "args",
+          "required": false,
+          "about": "the words after it (a name, a question)",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chatbot.timers",
+      "group": "chatbot",
+      "about": "Pause or resume every timed message.",
+      "fields": [
+        {
+          "name": "paused",
+          "required": true,
+          "about": "true to pause, false to resume",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "clip.save",
