@@ -69,10 +69,10 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 8, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 9, "adds": "Source",
           "works_with": "Your mic",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "Opens much faster with many expressions: no more stall the first time its bloom comes on air."}
+          "new": "Can follow your guest link guest's voice: give your guest a PNGtuber of their own."}
 
 log = logging.getLogger(__name__)
 
@@ -654,6 +654,19 @@ def hop_height(t: float, height: float) -> int:
 
 SOUND = "sound:"
 DEVICE = "device:"
+GUEST = "guest"  # (user 2026-12-16) whoever is in on the guest link now: kept from one link to the next
+
+
+def guest_voices(collection) -> list:
+    """(user 2026-12-16 guest PNGtubers) Guest link guests: each one's voice is its web page's own sound strip, so a
+    PNGtuber can follow one guest and light up only when they talk."""
+    return [s for s in getattr(collection, "sources", []) or [] if s.kind == "browser"
+            and (s.settings or {}).get("guest") and (s.settings or {}).get("audio_to_mixer", True)]
+
+
+def _followable(collection) -> list:
+    sounds = [s for s in getattr(collection, "sources", []) or [] if s.kind in ("audio_input", "audio_output", "app_audio")]
+    return sounds + guest_voices(collection)
 
 
 def _listen_choices(collection=None) -> list[tuple[str, str]]:
@@ -662,6 +675,7 @@ def _listen_choices(collection=None) -> list[tuple[str, str]]:
         sounds = [s for s in collection.sources if s.kind in ("audio_input", "audio_output", "app_audio")]
         for s in sorted(sounds, key=lambda s: s.name.lower()):
             out.append((SOUND + s.id, s.name))
+        out.append((GUEST, "Your guest (Guest Link)"))
     out.append((DEVICE + "default", "Default mic (from Windows)"))
     try:
         from sprigcast.sources.audio import device_label, list_audio_devices
@@ -677,11 +691,13 @@ def check_listen(col, value) -> str:
     """An app's Mic setting as one this understands: auto, a SprigCast sound (sound:<id>, or its id or name alone),
     or a Windows mic (device:<name>). Anything else is refused: before, it was kept and quietly heard as Auto."""
     text = str(value or "").strip()
-    sounds = [s for s in getattr(col, "sources", []) or [] if s.kind in ("audio_input", "audio_output", "app_audio")]
+    sounds = _followable(col)
     if text.lower() in ("", "auto", "mic", "auto (your mic)"):
         return "auto"
     if text.startswith(DEVICE) and len(text) > len(DEVICE):
         return text
+    if text.lower() in (GUEST, "your guest", "your guest (guest link)"):
+        return GUEST
     bare = text[len(SOUND):] if text.startswith(SOUND) else text
     for s in sounds:
         if bare == s.id or bare.lower() == s.id.lower() or bare.lower() == s.name.lower():
@@ -697,6 +713,9 @@ def sound_for(setting: str, collection) -> str | None:
     if setting.startswith(DEVICE):
         return None
     sources = list(getattr(collection, "sources", []) or [])
+    if setting == GUEST:  # the guest link's guest, while one is in (a new link makes a new page: still followed)
+        guests = guest_voices(collection)
+        return guests[0].id if guests else None
     if setting.startswith(SOUND):
         wanted = setting[len(SOUND):]
         return wanted if any(s.id == wanted for s in sources) else None
