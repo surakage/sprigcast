@@ -41,7 +41,7 @@ class HealthRecord:
     seconds: int = 0
     places: list[PlaceHealth] = field(default_factory=list)
     peak_mb: int = 0
-    hitches: int = 0  # seconds with more than one late frame
+    hitches: int = 0  # seconds with a tenth or more of their frames late (HITCH_SHARE): a stutter viewers can see
     late_frames: int = 0
 
     @property
@@ -72,7 +72,7 @@ class HealthRecord:
             worst = max(lossy, key=lambda p: p.dropped_pct)
             return "bad", tr("Rough: {name} dropped {pct}% of its frames.", name=worst.name,
                              pct=format(worst.dropped_pct, ".1f"))
-        if self.dropped or self.hitches > max(3, self.seconds // 600) or any(p.steps_down for p in self.places):
+        if self.dropped or self.hitches > max(3, self.seconds // HITCH_EVERY_S) or any(p.steps_down for p in self.places):
             return "warning", "Mostly smooth, with a few bumps."
         return "good", "Smooth all the way."
 
@@ -80,6 +80,13 @@ class HealthRecord:
     def from_dict(cls, data: dict) -> HealthRecord:
         places = [PlaceHealth(**p) for p in data.get("places", [])]
         return cls(**{**data, "places": places})
+
+
+# A hitch is a second with this share of its frames late or more: two late frames in 60 is nothing a viewer sees, and
+# "Last stream: 499 PC hitches" with 0 frames dropped in 28 minutes told a streamer nothing to act on (Maple, build
+# 14 Mac, 2026-12-15). More than one hitch a minute on average makes a stream "a few bumps".
+HITCH_SHARE = 0.1
+HITCH_EVERY_S = 60
 
 
 class SessionHealth:
@@ -142,7 +149,8 @@ class SessionHealth:
         late = max(0, late_total - self._late_before)
         self._late_before = late_total
         self.record.late_frames += late
-        if late > 1:
+        fps = float(getattr(stats, "fps", 0) or 0)
+        if late > 1 and late >= HITCH_SHARE * max(fps, 30.0):
             self.record.hitches += 1
 
     def finish(self, settings) -> HealthRecord:

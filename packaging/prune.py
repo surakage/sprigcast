@@ -20,10 +20,11 @@ from pathlib import Path
 import pefile
 
 # The PySide6 modules SprigCast imports (grep "PySide6.Qt" in src).
-QT_MODULES = {"QtCore", "QtGui", "QtWidgets", "QtNetwork", "QtSvg",
-              "QtWebEngineCore", "QtWebEngineWidgets", "QtWebChannel", "QtWebSockets",
-              # Browser pages drawn on the native engine's card (app/browser_quick.py): a Qt Quick page.
-              "QtQml", "QtQuick", "QtWebEngineQuick"}
+QT_MODULES = {"QtCore", "QtGui", "QtWidgets", "QtNetwork", "QtSvg", "QtWebSockets"}
+# Qt WebEngine and what only its pages used (the card pages were a Qt Quick page, app/browser_quick.py). They go
+# wherever web pages run on CEF instead (native/pages, SprigCastPages in sprigcast/engine/pages: user 2026-12-15,
+# "remove QT so that we do not grow in size"); a build without SprigCastPages (the Mac, for now) keeps them.
+WEB_MODULES = {"QtWebEngineCore", "QtWebEngineWidgets", "QtWebChannel", "QtQml", "QtQuick", "QtWebEngineQuick"}
 # The QML modules browser_quick.py's page imports (QtQuick, QtWebEngine, QtWebChannel) and QtQml under them.
 # QtQuick's sub-folders (Controls, Dialogs, ...) go: the page uses none of them.
 QML_KEEP = {"QtQml": True, "QtQuick": False, "QtWebEngine": True, "QtWebChannel": True}  # True: with sub-folders
@@ -71,7 +72,16 @@ def imports(dll: Path) -> set[str]:
     return names
 
 
-def prune_pyside(pyside: Path) -> None:
+def pages_on_cef(site: Path) -> bool:
+    """SprigCastPages is in the build: web pages run on CEF, and Qt WebEngine goes."""
+    pages = site / "sprigcast" / "engine" / "pages"
+    return (pages / "SprigCastPages.exe").is_file() or (pages / "SprigCastPages").is_file()
+
+
+def prune_pyside(pyside: Path, web: bool = True) -> None:
+    """web: Qt WebEngine (and Qt Quick) stay, for a build whose web pages still run on it."""
+    modules = QT_MODULES | WEB_MODULES if web else QT_MODULES
+    qml_keep = QML_KEEP if web else {}
     dlls = {f.name.lower(): f for f in pyside.glob("*.dll")}
 
     for f in pyside.rglob("*.pyi"):  # type hints, for editors only
@@ -89,15 +99,15 @@ def prune_pyside(pyside: Path) -> None:
     # QML modules: only the page's.
     qml = pyside / "qml"
     for folder in qml.iterdir() if qml.is_dir() else []:
-        if folder.name not in QML_KEEP:
+        if folder.name not in qml_keep:
             remove(folder)
-        elif not QML_KEEP[folder.name]:
+        elif not qml_keep[folder.name]:
             for inner in folder.iterdir():
                 if inner.is_dir():
                     remove(inner)
 
     # Every DLL reachable from what's kept.
-    roots = [pyside / f"{m}.pyd" for m in QT_MODULES] + [pyside / "QtWebEngineProcess.exe"]
+    roots = [pyside / f"{m}.pyd" for m in modules] + ([pyside / "QtWebEngineProcess.exe"] if web else [])
     roots += [f for f in qml.rglob("*.dll")] if qml.is_dir() else []
     roots += [f for f in plugins.rglob("*.dll")] if plugins.is_dir() else []
     roots += [f for f in pyside.glob("*.dll") if not f.name.lower().startswith(("qt6",) + FFMPEG)]
@@ -115,7 +125,7 @@ def prune_pyside(pyside: Path) -> None:
     # import it, as QtWebEngineWidgets does QtPrintSupport).
     for f in pyside.glob("Qt*.pyd"):
         module = f.stem.split(".")[0]
-        if module not in QT_MODULES and f"qt6{module[2:].lower()}.dll" not in needed:
+        if module not in modules and f"qt6{module[2:].lower()}.dll" not in needed:
             remove(f)
     # Qt Multimedia's own FFmpeg (SprigCast uses PyAV's), unless something kept still needs it.
     for f in pyside.glob("*.dll"):
@@ -124,7 +134,7 @@ def prune_pyside(pyside: Path) -> None:
 
     # Developer tools and files (Designer, QML tools, headers, type systems, translations of tools).
     for f in pyside.glob("*.exe"):
-        if f.name != "QtWebEngineProcess.exe":
+        if f.name != "QtWebEngineProcess.exe" or not web:
             remove(f)
     for name in ("metatypes", "typesystems", "include", "glue", "doc", "examples", "scripts"):
         remove(pyside / name)
@@ -140,6 +150,9 @@ def prune_pyside(pyside: Path) -> None:
         remove(f)
     # Chromium's developer tools (the inspector). SprigCast never opens them or turns on remote debugging.
     remove(pyside / "resources" / "qtwebengine_devtools_resources.pak")
+    if not web:  # Qt WebEngine's Chromium resources and page texts: CEF brings its own
+        remove(pyside / "resources")
+        remove(translations / "qtwebengine_locales")
 
 
 def main() -> None:
@@ -148,7 +161,9 @@ def main() -> None:
     before = size(home)
 
     if (site / "PySide6").is_dir():
-        prune_pyside(site / "PySide6")
+        if not pages_on_cef(site):
+            print("SprigCastPages (CEF) isn't in the build: web pages won't open", file=sys.stderr)
+        prune_pyside(site / "PySide6", web=False)  # web pages run on CEF: no Qt WebEngine
     for f in (site / "shiboken6").glob("*.pyi"):
         remove(f)
     for f in (site / "cv2").glob("opencv_videoio_ffmpeg*.dll"):

@@ -17,7 +17,7 @@ import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 import 'update_check.dart';
-import 'whats_new.dart' show buildLabel;
+import 'whats_new.dart' show buildLabel, readAppVersion;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,6 +71,10 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     // out of sight: let go of chat pictures (emotes, badges, previews) that nothing on screen holds; they load
     // again from the phone's own cache on return
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) lighterAway();
+    // iPhone/iPad back in front: a Screen stream that ran on while the app was away gets its live page (and End)
+    if (state == AppLifecycleState.resumed && defaultTargetPlatform == TargetPlatform.iOS) {
+      resumeScreenLive(appNavigator.currentState);
+    }
   }
 
   @override
@@ -87,10 +91,14 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
       builder: (context, child) => FormWatcher(child: fitTextToScreen(context, child)),
       debugShowCheckedModeBanner: false,
       theme: Canopy.theme(),
+      navigatorKey: appNavigator,
       home: Root(store: store),
     );
   }
 }
+
+/// The app's navigator, so start-up work (an iPhone Screen stream still running) can open a page.
+final appNavigator = GlobalKey<NavigatorState>();
 
 /// Where the phone keeps its pairing: the PC's address and the phone's own key (Keystore / Keychain).
 abstract class PairingStore {
@@ -160,6 +168,11 @@ class _RootState extends State<Root> {
       if (mounted) checkForUpdate(context);
     });
     PaneSplit.load(); // where the line between a page and Chat was dragged to
+    // iPhone/iPad: iOS may have closed the app while the screen kept streaming; show that stream again
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      readAppVersion();
+      WidgetsBinding.instance.addPostFrameCallback((_) => resumeScreenLive(appNavigator.currentState));
+    }
     widget.store.load().then((saved) {
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);

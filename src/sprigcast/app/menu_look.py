@@ -143,6 +143,7 @@ class V1Menu(QMenu):
     def _ready(self) -> None:
         """Before it opens: Qt's own shortcut words give way to the key caps, and the menu is wide enough for
         each row's words, its caps and its ›."""
+        theme.own_font(self)
         bold = QFont(self.font())
         bold.setWeight(QFont.Weight.Bold)
         metrics = QFontMetrics(bold)

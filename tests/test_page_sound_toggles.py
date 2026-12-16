@@ -1,7 +1,7 @@
 """A web page's Silent and Sound in SprigCast switches, turned while the page is open (Poplar, 2026-12-15).
 
-A page opened Silent has no sound listener. Turning Silent off left it playing on the desktop with nothing in the
-mixer until something else loaded the page again."""
+Turning Silent off brings the sound back to the mixer, and turning it on quiets it without loading the page again.
+Runs against SprigCastPages (CEF): SPRIGCAST_PAGES_HELPER names it (the "Web pages (CEF)" workflow does)."""
 
 from __future__ import annotations
 
@@ -20,13 +20,12 @@ TONE = ("<script>const ctx = new AudioContext(); const o = ctx.createOscillator(
 
 def _app():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
-    pytest.importorskip("PySide6.QtWebEngineWidgets")
-    pytest.importorskip("soxr")
-    from PySide6.QtCore import QCoreApplication, Qt
+    from sprigcast.app import cef_pages
+
+    if cef_pages.helper_path() is None:
+        pytest.skip("needs SprigCastPages (native/pages): SPRIGCAST_PAGES_HELPER names a built copy")
     from PySide6.QtWidgets import QApplication
 
-    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     return QApplication.instance() or QApplication([])
 
 
@@ -78,21 +77,3 @@ def test_turning_silent_on_stops_the_sound_without_loading_the_page_again(page):
     assert _loudest(app, source, 1.5, stop_above=None) == 0.0, "Silent: the page still sends its sound"
     source.update({**settings, "mute": False})  # and back: the listener was kept, so it is heard again at once
     assert _loudest(app, source, 5) > 0.5
-
-
-def test_a_reload_only_when_the_sound_listener_is_missing():
-    from sprigcast.app.browser_host import needs_reload
-
-    class Page:
-        sound = None
-
-    on = {"url": "https://a.example", "audio_to_mixer": True, "mute": False}
-    page = Page()
-    assert needs_reload(page, {**on, "mute": True}, on)  # Silent off, no listener yet: load again
-    page.sound = object()
-    assert not needs_reload(page, on, {**on, "mute": True})  # Silent on: kept as it is
-    assert not needs_reload(page, {**on, "mute": True}, on)  # listener still there: no reload
-    assert needs_reload(page, on, {**on, "audio_to_mixer": False})
-    page.sound = None
-    assert not needs_reload(page, {**on, "audio_to_mixer": False, "mute": True},
-                            {**on, "audio_to_mixer": False, "mute": False})  # speakers only: nothing to add

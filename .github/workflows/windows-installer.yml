@@ -132,19 +132,13 @@ jobs:
           & $py -m sprigcast.tools.check
           & $py -c "from sprigcast import sprigcore; assert sprigcore.available(), sprigcore.dll_path(); print('native engine OK', sprigcore.adapters())"
           if ($LASTEXITCODE -ne 0) { throw "The installed copy can't load the native engine" }
-          # After pruning (prune.py): every Qt module SprigCast imports loads, and a web page still opens
-          # in Qt WebEngine (its helper, resources and US English text are all there).
-          & $py -c "from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork, QtSvg, QtWebChannel, QtWebSockets, QtWebEngineCore, QtWebEngineWidgets; print('Qt modules OK')"
+          # After pruning (prune.py): every Qt module SprigCast imports loads, SprigCastPages (CEF, the web pages) is
+          # there and Qt WebEngine is gone (qt_check.py).
+          & $py -c "from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork, QtSvg, QtWebSockets; print('Qt modules OK')"
           if ($LASTEXITCODE -ne 0) { throw "A Qt module SprigCast uses is missing after pruning" }
           $env:QT_QPA_PLATFORM = "offscreen"
-          & $py -c "import sys; from PySide6 import QtCore, QtWidgets, QtWebEngineCore; app = QtWidgets.QApplication(sys.argv); page = QtWebEngineCore.QWebEnginePage(); ok = []; page.loadFinished.connect(lambda r: (ok.append(r), app.quit())); QtCore.QTimer.singleShot(60000, app.quit); page.setHtml('<p>SprigCast</p>'); app.exec(); print('web page loads:', ok); sys.exit(0 if ok == [True] else 1)"
-          if ($LASTEXITCODE -ne 0) { throw "Qt WebEngine can't open a page after pruning" }
-          # Web page sources play MP4 (H.264/AAC) clips with the page engine laid over PySide6's
-          # (packaging/webengine_codecs.py), once one is pinned.
-          if (Test-Path packaging\webengine_codecs.json) {
-            & $py packaging\webengine_probe.py --expect-h264
-            if ($LASTEXITCODE -ne 0) { throw "Web pages can't play H.264/AAC in the installed copy" }
-          }
+          & $py packaging\qt_check.py
+          if ($LASTEXITCODE -ne 0) { throw "Web pages can't open in the installed copy" }
           Remove-Item Env:QT_QPA_PLATFORM
           # Browser sources run in a helper started from SprigCast.exe (#451): it must start, open a page and
           # stay up (no restarts). Chromium doesn't paint offscreen on Windows, so frames aren't checked here.

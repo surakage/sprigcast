@@ -32,6 +32,13 @@ const MAX_MESSAGE = 16 * 1024; // an offer with every candidate is ~5 KB
 const ROOM = /^[A-Za-z0-9_-]{16}$/;
 const RELAYED = new Set(["offer", "answer", "ice"]);
 const STATES = new Set(["waiting", "connecting", "connected", "failed", "left"]);
+// What the two pages may tell the room about a call, for SprigCast's log (user 2026-12-15 "update logs to track these
+// much better"): which way it went (candidate types and protocol, never an address) or why it didn't, and the guest's
+// kind of device and browser. Anything else is dropped, and each is kept short.
+const DETAIL = /[^A-Za-z0-9 ,.:;/+-]/g;
+function plain(text, most) {
+  return String(text || "").replace(DETAIL, "").trim().slice(0, most);
+}
 const IDLE_WHY = "this guest link turned off because nobody joined: ask the streamer for a new one";
 const REFUSED_WHY = "the streamer didn't let you in this time";
 
@@ -269,6 +276,7 @@ export class Room {
     const hosts = this.hosts();
     if (!guests.length || !hosts.length) return;
     const name = (await this.ctx.storage.get("guest")) || "";
+    await this.ctx.storage.put("detail", ""); // a new call: how the last one went no longer applies
     for (const socket of [...guests, ...hosts]) send(socket, { type: "ready", stun: STUN, name });
   }
 
@@ -294,7 +302,7 @@ export class Room {
     }
     if (me.role === "guest" && data.type === "name") {
       const name = String(data.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
-      await this.ctx.storage.put("guest", name);
+      await this.ctx.storage.put({ guest: name, device: plain(data.device, 40) });
       for (const host of this.hosts()) send(host, { type: "name", name });
       const pass = await this.ctx.storage.get("pass");
       if (!me.ok && pass && sameKey(String(data.pass || ""), pass)) { // the guest let in before, back again
@@ -313,6 +321,10 @@ export class Room {
     }
     if (me.role === "host" && data.type === "state" && STATES.has(data.state)) {
       await this.ctx.storage.put("state", data.state);
+      return;
+    }
+    if (me.role === "host" && data.type === "detail") {
+      await this.ctx.storage.put("detail", plain(data.detail, 120));
       return;
     }
     if (!RELAYED.has(data.type) || (me.role === "guest" && !me.ok)) return; // a knocking guest can't call yet
@@ -347,11 +359,14 @@ export class Room {
   }
 
   async state() {
-    const [made, state, guest, camera, mic, screen, ask, idleAt] = await Promise.all(
-      ["made", "state", "guest", "camera", "mic", "screen", "ask", "idle_at"].map((k) => this.ctx.storage.get(k)));
+    const [made, state, guest, camera, mic, screen, ask, idleAt, detail, device] = await Promise.all(
+      ["made", "state", "guest", "camera", "mic", "screen", "ask", "idle_at", "detail", "device"].map(
+        (k) => this.ctx.storage.get(k)));
     const asking = this.guests(false).length > 0;
     return json({ state: asking ? "asking" : state || "waiting", guest: guest || "",
                   here: this.sockets("guest").length > 0, asking, ask: !!ask,
+                  // host: SprigCast's guest leaf has its page on the link (a call can't start without it)
+                  host: this.hosts().length > 0, detail: detail || "", device: device || "",
                   camera: !!camera, mic: !!mic, screen: !!screen,
                   ends_in_s: Math.max(0, Math.round(((made || 0) + ROOM_LIFE_MS - Date.now()) / 1000)),
                   ...(ask ? { idle_ends_in_s: idleAt ? Math.max(0, Math.round((idleAt - Date.now()) / 1000)) : 0 }
@@ -427,7 +442,12 @@ function call(ws, role, onState, onTrack) {
   const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN_URL }] });
   let timer = setTimeout(() => onState("failed"), CONNECT_S * 1000);
   const said = (s) => { if (s === "connected") { clearTimeout(timer); } onState(s); };
-  pc.onicecandidate = (e) => { if (e.candidate) ws.send(JSON.stringify({ type: "ice", candidate: e.candidate })); };
+  const mine = {}, theirs = {};
+  pc.onicecandidate = (e) => {
+    if (!e.candidate) return;
+    count(mine, e.candidate);
+    ws.send(JSON.stringify({ type: "ice", candidate: e.candidate }));
+  };
   pc.oniceconnectionstatechange = () => {
     const s = pc.iceConnectionState;
     if (s === "connected" || s === "completed") said("connected");
@@ -435,7 +455,34 @@ function call(ws, role, onState, onTrack) {
     else if (s === "disconnected") said("connecting");
   };
   if (onTrack) pc.ontrack = (e) => onTrack(e.streams[0]);
-  return { pc, stop() { clearTimeout(timer); try { pc.close(); } catch (e) {} } };
+  return { pc, mine, theirs, stop() { clearTimeout(timer); try { pc.close(); } catch (e) {} } };
+}
+// Ways to reach each side, by kind only (host = same network, srflx = through the router, relay), never addresses.
+function count(into, candidate) {
+  const kind = candidate.type || ((/ typ ([a-z]+)/.exec(candidate.candidate || "") || [])[1]) || "other";
+  into[kind] = (into[kind] || 0) + 1;
+}
+function counts(of) {
+  const kinds = Object.keys(of);
+  return kinds.length ? kinds.sort().map((k) => k + " " + of[k]).join(" ") : "none";
+}
+// How a call went, in a few plain words for SprigCast's log: the way it connected, or what each side could offer.
+async function howItWent(peer, state) {
+  const offered = "pc " + counts(peer.mine) + "; guest " + counts(peer.theirs);
+  if (state !== "connected") return state + ": " + offered;
+  try {
+    const stats = await peer.pc.getStats();
+    let pair = null;
+    stats.forEach((r) => {
+      if (r.type === "transport" && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId) || pair;
+    });
+    if (!pair) stats.forEach((r) => { if (!pair && r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r; });
+    if (!pair) return "connected: " + offered;
+    const local = stats.get(pair.localCandidateId) || {}, remote = stats.get(pair.remoteCandidateId) || {};
+    const rtt = typeof pair.currentRoundTripTime === "number" ? ", " + Math.round(pair.currentRoundTripTime * 1000) + " ms" : "";
+    return "connected: " + (local.candidateType || "?") + "/" + (remote.candidateType || "?") + " "
+      + (local.protocol || "?") + rtt + "; " + offered;
+  } catch (e) { return "connected: " + offered; }
 }
 async function handle(peer, ws, data) {
   const pc = peer.pc;
@@ -446,6 +493,7 @@ async function handle(peer, ws, data) {
   } else if (data.type === "answer") {
     await pc.setRemoteDescription(data.sdp);
   } else if (data.type === "ice" && data.candidate) {
+    count(peer.theirs, data.candidate);
     try { await pc.addIceCandidate(data.candidate); } catch (e) {}
   }
 }
@@ -503,6 +551,16 @@ function shares() {
   const live = (s, kind) => !!s && s.getTracks().some((t) => t.kind === kind && t.readyState === "live");
   return { type: "shares", camera: live(media, "video"), mic: live(media, "audio"), screen: live(screen, "video") };
 }
+// The kind of device and browser only (for SprigCast's log: some browsers call differently), never the full name.
+function device() {
+  const ua = navigator.userAgent;
+  const kind = /iPhone|iPad|iPod/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android"
+    : /Mobile/.test(ua) ? "phone" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows"
+    : /Linux|CrOS/.test(ua) ? "Linux" : "computer";
+  const browser = /Edg[^a-z]/.test(ua) ? "Edge" : /OPR[^a-z]/.test(ua) ? "Opera" : /Firefox|FxiOS/.test(ua) ? "Firefox"
+    : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "another browser";
+  return kind + ", " + browser;
+}
 function tellShares() { if (ws && ws.readyState === 1) ws.send(JSON.stringify(shares())); }
 function say(text, bad) { $("status").textContent = text; document.body.classList.toggle("bad", !!bad); $("tips").hidden = !bad; }
 function onState(s) {
@@ -547,7 +605,10 @@ $("go").onclick = async () => {
   done = false;
   ws = new WebSocket(socketUrl(room, "guest"));
   const ping = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 30000);
-  ws.onopen = () => { ws.send(JSON.stringify({ type: "name", name: $("name").value, pass: pass() })); tellShares(); };
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: "name", name: $("name").value, pass: pass(), device: device() }));
+    tellShares();
+  };
   ws.onmessage = async (m) => {
     if (m.data === "pong") return;
     const data = JSON.parse(m.data);
@@ -635,7 +696,17 @@ function open() {
     if (data.type === "ready") {
       if (peer) peer.stop();
       tell(ws, "connecting");
-      peer = call(ws, "host", (s) => { tell(ws, s); if (s === "failed") { hideAll(); } }, shown);
+      const mine = call(ws, "host", (s) => {
+        tell(ws, s);
+        if (s === "failed") hideAll();
+        if (s === "connected" || s === "failed") {
+          // once the way has settled (connected) or at once (failed): what SprigCast's log says about this call
+          setTimeout(async () => {
+            if (peer === mine) try { ws.send(JSON.stringify({ type: "detail", detail: await howItWent(mine, s) })); } catch (e) {}
+          }, s === "connected" ? 2000 : 0);
+        }
+      }, shown);
+      peer = mine;
       return;
     }
     if (peer) await handle(peer, ws, data);

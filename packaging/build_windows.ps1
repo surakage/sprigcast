@@ -56,23 +56,6 @@ Pop-Location
 uv pip install --python $python --break-system-packages -r (Join-Path $build "requirements.txt")
 uv pip install --python $python --break-system-packages --no-deps $root
 
-# 2-. Qt WebEngine with H.264/AAC laid over PySide6's (web page sources play MP4 clips; webengine_codecs.py). Its
-#     zip is pinned with the Qt version it was built for: a different PySide6 needs a new build first.
-$pin = Join-Path $PSScriptRoot "webengine_codecs.json"
-if (Test-Path $pin) {
-    $codecs = Get-Content $pin -Raw | ConvertFrom-Json
-    $pyside = (& $python -c "import PySide6, os; print(PySide6.__version__ + '|' + os.path.dirname(PySide6.__file__))").Trim().Split("|")
-    if ($pyside[0] -ne $codecs.qt) {
-        throw "PySide6 is $($pyside[0]) but the page engine with H.264/AAC is built for $($codecs.qt): run the 'Page engine with H.264/AAC' workflow for $($pyside[0]) and pin it in webengine_codecs.json"
-    }
-    $zip = Join-Path $build "qtwebengine-codecs.zip"
-    Invoke-WebRequest $codecs.url -OutFile $zip
-    & $python (Join-Path $PSScriptRoot "webengine_codecs.py") overlay $zip $pyside[1] $codecs.sha256
-    Remove-Item $zip
-} else {
-    Write-Warning "No page engine with H.264/AAC pinned (webengine_codecs.json): web pages can't play MP4 video"
-}
-
 # 2a. The command-line tools (pyproject [project.scripts]). uv's .exe launchers hold this build folder's path to
 #     python.exe, so on a user's PC they fail with "uv trampoline failed to canonicalize script path" (PC test,
 #     2026-11-17). Small .cmd files run the Python next to them instead, wherever SprigCast is installed.
@@ -127,6 +110,21 @@ if (Test-Path $captionsDir) { Remove-Item -Recurse -Force $captionsDir }
 New-Item -ItemType Directory -Force $captionsDir | Out-Null
 Get-ChildItem (Join-Path $build "captions\out") -File | Where-Object { $_.Extension -in ".exe", ".dll", ".txt" -and $_.Name -notlike "*parakeet*" } |
     Copy-Item -Destination $captionsDir
+
+# 2b2'. Web pages (native/pages, SprigCastPages): CEF on the pinned stable Chromium (native/pages/cef.json), in
+#       engine\pages, where app/cef_pages.py looks. Qt WebEngine is then left out of the download (prune.py).
+#       Only US English page texts are kept (other languages fall back to it), as with Qt WebEngine before.
+$cef = (& $python (Join-Path $root "native\pages\cef_pin.py") url windows64).Split(" ")
+if ($LASTEXITCODE -ne 0 -or $cef.Count -ne 2) { throw "CEF's build index didn't answer" }
+cmake -S (Join-Path $root "native\pages") -B (Join-Path $build "pages") -A x64 "-DCEF_URL=$($cef[0])" "-DCEF_SHA1=$($cef[1])"
+cmake --build (Join-Path $build "pages") --config Release
+if ($LASTEXITCODE -ne 0) { throw "The web page helper didn't build" }
+$pagesDir = Join-Path $engineDir "pages"
+if (Test-Path $pagesDir) { Remove-Item -Recurse -Force $pagesDir }
+Copy-Item -Recurse (Join-Path $build "pages\out") $pagesDir
+Get-ChildItem (Join-Path $pagesDir "locales") -File | Where-Object { $_.Name -ne "en-US.pak" } | Remove-Item -Force
+Get-ChildItem $pagesDir -File | Where-Object { $_.Extension -in ".lib", ".pdb", ".exp", ".ilk" } | Remove-Item -Force
+"{0:N0} MB" -f ((Get-ChildItem -Recurse -File $pagesDir | Measure-Object Length -Sum).Sum / 1MB) | ForEach-Object { "Web page helper (CEF): $_" }
 
 # 2b3. Android Screen's phone sound helper (android/sound, SprigCast's own Java), compiled with the Android SDK the
 #      build machine has (GitHub's Windows runners come with one) into the small jar SprigCast copies to a phone.

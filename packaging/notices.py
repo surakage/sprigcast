@@ -34,12 +34,14 @@ EXTRA = [
      "https://ffmpeg.org/download.html and https://github.com/PyAV-Org/pyav-ffmpeg. SprigCast's native engine "
      "loads these same libraries at run time and doesn't ship a copy of its own."),
     ("Qt 6 (inside PySide6)", "LGPL 3.0",
-     "The window, widgets and Qt WebEngine. Source: https://download.qt.io/official_releases/qt/ . Qt's own "
+     "The window and widgets. Source: https://download.qt.io/official_releases/qt/ . Qt's own "
      "license files are in the PySide6 folder."),
-    ("Chromium (inside Qt WebEngine)", "BSD-style and others",
-     "Web page sources and web panels. The full list of Chromium's parts and licenses is at "
-     "https://source.chromium.org/chromium/chromium/src/+/main:LICENSE and in Qt WebEngine's attributions "
-     "(https://doc.qt.io/qt-6/qtwebengine-licensing.html)."),
+    ("CEF, the Chromium Embedded Framework (inside SprigCastPages)", "BSD 3-clause",
+     "Web page leaves and web panels are drawn by SprigCastPages, built with CEF's own "
+     "unmodified binary release (Copyright (c) 2008-2026 Marshall A. Greenblatt). CEF's license is LICENSE.txt "
+     "in the pages folder of SprigCast's engine folder; Chromium's own parts and licenses are listed at "
+     "https://source.chromium.org/chromium/chromium/src/+/main:LICENSE . Source: "
+     "https://github.com/chromiumembedded/cef ."),
     ("adb (Android platform-tools)", "Apache 2.0 / Android SDK terms",
      "Not shipped with SprigCast: downloaded from Google on request, for Android Screen, into SprigCast's app "
      "data with Google's NOTICE.txt beside it. It runs as a separate program. Terms: "
@@ -60,10 +62,6 @@ EXTRA = [
      "(Copyright (c) 2023-2026 The ggml authors). Its license is WHISPER-CPP-LICENSE.txt, in the captions folder of "
      "SprigCast's engine folder. Source: https://github.com/ggml-org/whisper.cpp . The speech model it downloads, "
      "Whisper tiny (OpenAI, MIT), comes from https://huggingface.co/ggerganov/whisper.cpp ."),
-    ("Qt WebEngine with H.264/AAC", "LGPL 3.0",
-     "An unmodified Qt WebEngine source release built with proprietary_codecs on, so web pages can play MP4 "
-     "clips (packaging/webengine_codecs.py says how). H.264 and AAC may be covered by patents in some "
-     "countries."),
 ]
 
 

@@ -276,3 +276,30 @@ def test_page_renderers_that_play_no_sound_dont_join_the_list(monkeypatch):
         processes.Running(pid, own, "/x/QtWebEngineProcess", 0) for pid in args]
     monkeypatch.setattr(processes, "snapshot", lambda: running)
     assert mac_desktop_sound.left_out() == sorted([own, 701, 703])  # the audio service, and one that can't be read
+    assert 703 not in mac_desktop_sound._silent  # read again next look, not kept as "plays sound"
+
+
+def test_a_page_part_read_on_the_next_look_doesnt_restart_the_tap(monkeypatch):
+    """Maple build 14: a renderer whose command line wasn't readable yet counted as playing sound for good."""
+    from sprigcast.core import processes
+
+    own = os.getpid()
+    args = {704: None}
+    monkeypatch.setattr(mac_desktop_sound, "program_args", lambda pid: args[pid])
+    mac_desktop_sound._silent.clear()
+    running = [processes.Running(own, 1, "python", 0), processes.Running(704, own, "/x/QtWebEngineProcess", 0)]
+    monkeypatch.setattr(processes, "snapshot", lambda: running)
+    assert 704 in mac_desktop_sound.left_out()
+    args[704] = ["--type=renderer"]  # readable a moment later
+    assert 704 not in mac_desktop_sound.left_out()
+
+
+def test_chromiums_sound_program_is_kept_for_the_session_on_a_mac():
+    """Maple build 14: it started with each bloom of pages and ended a minute after, restarting the tap each time.
+    SprigCastPages keeps it a day on macOS."""
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "native" / "pages" / "src" / "main.cpp").read_text(encoding="utf-8")
+    mac = src[src.index("#if defined(__APPLE__)\n    // Chromium's audio service"):]
+    mac = mac[: mac.index("#endif")]
+    assert '"audio-service-quit-timeout-ms", "86400000"' in mac

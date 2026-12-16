@@ -1639,6 +1639,27 @@ def keep_own_look(app: QApplication | None = None) -> None:
     _own_tooltips(app)
 
 
+
+_told_menu_font = False
+
+
+def own_font(widget) -> None:
+    """A menu about to open in SprigCast's font when the system handed it its own (Lichen, Ubuntu 24.04 GNOME,
+    build 14: Build's Leaves + Add menu came up in Ubuntu's font while the main menu was right; the Add menu is
+    made once at start and kept, so it holds whatever font menus had then)."""
+    global _told_menu_font
+    app = QApplication.instance()
+    if app is None or _applied != "slothbloom" or os.environ.get("SPRIGCAST_SYSTEM_FONT"):
+        return
+    want, has = app.font(), widget.font()
+    if (has.families() or [has.family()])[0] == (want.families() or [want.family()])[0]:
+        return
+    if not _told_menu_font:
+        _told_menu_font = True
+        log.info("font: a menu came up in %s; SprigCast's %s again", has.family(), want.family())
+    widget.setFont(want)
+
+
 # Nature shapes ---------------------------------------------------------------------------------
 # SprigCast's controls grow instead of click: a tick box is a leaf (an outline when off, a filled
 # leaf when on), a radio choice is a seed that sprouts, and sliders and switches carry a leaf. The
