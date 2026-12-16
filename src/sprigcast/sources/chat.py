@@ -94,6 +94,8 @@ TILE_ORDER = ("card", "lines", "critter", "tags", "pixel", "post", "ticker", "ou
 FADE_SHARE = 0.16  # how much of the box's top the oldest lines fade out over
 TICKER_SLIDE_S = 0.45  # Ticker: how long a new message takes to slide in (then it stands still)
 TICKER_FPS = 60
+TICKER_HOLD_S = 1.2  # Ticker: a message longer than the bar rests on its first words this long ...
+TICKER_READ_PX_S = 120  # ... then glides at this reading pace (px a second at 1080p) to rest on its last word
 LEAF = (79, 216, 143, 255)
 GOLD = (244, 204, 99, 255)
 _LOGOS: dict[tuple[str, int], Any] = {}
@@ -793,7 +795,8 @@ class ChatBox:
     def moving(self) -> bool:
         """Does the picture drawn last move (moving emotes, or a ticker with more than fits)?"""
         if self.scene and self.scene[0] == "ticker":  # only while a new message slides in (and its last step)
-            return bool(self.scene[6]) and time.monotonic() - self.scene[6] < TICKER_SLIDE_S + 2.0 / TICKER_FPS
+            _v0, _v1, slide, hold, glide = self.scene[7]
+            return bool(self.scene[6]) and time.monotonic() - self.scene[6] < slide + hold + glide + 2.0 / TICKER_FPS
         return bool(self.scene and self.scene[2])
 
     @property
@@ -806,31 +809,6 @@ class ChatBox:
             ramp = self.__dict__["_ramp"] = (np.linspace(0.0, 1.0, zone, dtype=np.float32) ** 1.5)[None, :, None]
         return ramp
 
-    def _fit_runs(self, runs: list, most: float) -> list:
-        """The runs cut to `most` wide on a whole word, with "…" after, when they're longer (the ticker's newest)."""
-        if sum(r[3] for r in runs) + sum(self._gap(r) for r in runs[:-1]) <= most:
-            return runs
-        dots = self.font.getlength("…")
-        kept: list = []
-        used = 0.0
-        for run in runs:
-            step = (self._gap(kept[-1]) if kept else 0.0) + run[3]
-            if used + step + self.space + dots > most:
-                if run[0] == "text" and not any(r[0] in ("text", "emote") for r in kept):  # one long word: cut it
-                    word = run[1]
-                    room = most - used - (self._gap(kept[-1]) if kept else 0.0) - dots
-                    while word and self.font.getlength(word) > room:
-                        word = word[:-1]
-                    if word:
-                        kept.append(("text", word + "…", run[2], self.font.getlength(word + "…")))
-                        return kept
-                break
-            kept.append(run)
-            used += step
-        colour = next((r[2] for r in reversed(kept) if r[0] == "text"), self.colour)
-        kept.append(("text", "…", colour, dots))
-        return kept
-
     def _fade(self, pixels: np.ndarray) -> None:
         zone = max(1, round(self.height * FADE_SHARE))
         ramp = np.linspace(0.0, 1.0, zone, dtype=np.float32)[:, None]
@@ -840,10 +818,18 @@ class ChatBox:
         """The picture drawn last, as it is at `now`: its moving emotes moved on, or the ticker run along. A copy and
         a few small pastes."""
         if self.scene[0] == "ticker":
-            _kind, bar, band, (x0, y0), win, shift, started = self.scene
+            _kind, bar, band, (x0, y0), win, shift, started, (v0, v1, slide, hold, glide) = self.scene
             out = bar.copy()
-            done = min(1.0, max(0.0, (now - started) / TICKER_SLIDE_S)) if started else 1.0
-            at = shift - round(shift * (1.0 - done) ** 3)  # eased out: quick, then settling
+            t = now - started if started else 1e9
+            if t < slide:  # sliding in, eased out: quick, then settling
+                at = v1 - round((v1 - v0) * (1.0 - t / slide) ** 3)
+            elif t < slide + hold:  # a long one rests on its first words
+                at = v1
+            elif t < slide + hold + glide:  # then glides through, eased in and out, to its last word
+                p = (t - slide - hold) / glide
+                at = v1 + round((shift - v1) * p * p * (3 - 2 * p))
+            else:
+                at = shift
             out[y0:y0 + band.shape[0], x0:x0 + win] = band[:, at:at + win]
             zone, fill = self._ticker_fade
             if zone > 1:  # older messages fade into the bar's colour as they reach the CHAT tab
@@ -1007,7 +993,8 @@ class ChatBox:
 
         u, w, h = self.u, self.width, self.height
         if not any(not line.message.notice or line.message.text for line in lines):  # (Dew, 0.6 test build 2) no
-            self.scene = ("ticker", np.zeros((h, w, 4), np.uint8), np.zeros((1, 1, 4), np.uint8), (0, 0), 0, 1, False)
+            self.scene = ("ticker", np.zeros((h, w, 4), np.uint8), np.zeros((1, 1, 4), np.uint8), (0, 0), 0, 1, False,
+                          (0, 0, 0.0, 0.0, 0.0))
             self._ticker_fade = (0, None)
             return self.scene[1].copy()  # messages: no empty CHAT bar on stream
         # the rounded bar alone: the look's box color behind it showed square corners (Dew, 0.6 test build 2)
@@ -1040,7 +1027,9 @@ class ChatBox:
         # see the most recent message") it stands still and moves only when a message comes in. (user 2026-12-16
         # "newest message is cut off need to find the best way for chat to show horizontally") read left to right like
         # any line: the newest sits whole at the right end, older ones before it, fading out under the CHAT tab; a new
-        # one slides in from the right, pushing the rest left. One too long for the whole bar ends on a word with "…".
+        # one slides in from the right, pushing the rest left. (user: "find a way ... without cutting the message")
+        # one longer than the bar slides in showing its first words, rests, glides once at reading pace so every word
+        # passes, and rests on its last word.
         pad, apart = round(20 * u), round(28 * u + self.space)
         groups: list[tuple[int, list, int]] = []  # newest first: (id of the message, its runs, its width)
         room = 0
@@ -1051,12 +1040,10 @@ class ChatBox:
                 runs = self._head(message) + runs
             if not runs:
                 continue
-            if not groups:
-                runs = self._fit_runs(runs, win - 2 * pad)
             width = math.ceil(sum(r[3] for r in runs) + sum(self._gap(r) for r in runs[:-1]))
             groups.append((id(message), runs, width))
             room += width + apart
-            if room > 2 * win:  # enough to fill the bar even as the newest slides in
+            if room > 2 * win + groups[0][2]:  # enough to fill the bar even as the newest slides in
                 break
         before = self._ticker_newest
         self._ticker_newest = groups[0][0] if groups else None
@@ -1065,7 +1052,14 @@ class ChatBox:
         for key, _runs, width in groups:
             ends[key] = back
             back += width + apart
-        shift = min(win, ends.get(before, 0)) if before is not None else 0  # how far the one there before moves
+        extra = max(0, groups[0][2] - (win - 2 * pad)) if groups else 0  # how much longer the newest is than the bar
+        moved = min(win + extra, ends.get(before, 0)) if before is not None else 0  # how far the one before moves
+        shift = max(moved, extra)
+        # where the bar looks along the strip: as it was (v0), the newest's first words (v1), its last word (shift)
+        v0 = shift - moved
+        v1 = max(v0, shift - extra)
+        slide = TICKER_SLIDE_S if v1 > v0 else 0.0
+        hold, glide = (TICKER_HOLD_S, extra / (TICKER_READ_PX_S * u)) if extra and v1 < shift else (0.0, 0.0)
         fill = self.bubble if self.bubble[3] else (18, 26, 22, 240)
         strip = Image.new("RGBA", (win + shift, band_h), fill)
         draw = ImageDraw.Draw(strip, "RGBA")
@@ -1077,7 +1071,8 @@ class ChatBox:
             self._runs_at(strip, draw, runs, x, (band_h - self.line_h) / 2, [], ticker=True)
         band = np.asarray(strip, dtype=np.uint8)
         pixels = np.asarray(bar, dtype=np.uint8).copy()
-        self.scene = ("ticker", pixels, band, (x0, y0), win, shift, time.monotonic() if shift else 0.0)
+        self.scene = ("ticker", pixels, band, (x0, y0), win, shift, time.monotonic() if shift > v0 else 0.0,
+                      (v0, v1, slide, hold, glide))
         self._ticker_fade = (min(round(48 * u), win // 4), np.asarray(fill[:3], np.float32))
         return self.frame(time.monotonic() if now is None else now)
 

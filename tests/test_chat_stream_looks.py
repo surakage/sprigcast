@@ -115,20 +115,28 @@ def test_critter_speech_critters_sit_beside_their_bubbles_middle():
     assert box._critter_foot(0, 200) == 100 + side / 2  # a tall one: its middle
 
 
-def test_ticker_shows_the_newest_whole_at_the_right_end():
-    """(user 2026-12-16) "newest message is cut off need to find the best way for chat to show horizontally": read left
-    to right, the newest sits whole at the right end; one too long for the bar ends on a whole word with "…"."""
+def test_ticker_shows_the_newest_whole_at_the_right_end(monkeypatch):
+    """(user 2026-12-16) "newest message is cut off ... find a way ... without cutting the message": read left to
+    right, the newest sits whole at the right end; one longer than the bar shows its first words, rests, glides once
+    at reading pace and rests on its last word, never cut."""
+    clock = [100.0]
+    monkeypatch.setattr(chat.time, "monotonic", lambda: clock[0])
     box = chat.ChatBox({"chat_look": "ticker", "width": 600, "height": 56})
     lines = _lines(3)
-    box.draw(lines, 0.0)
-    _kind, _bar, band, _at, win, _shift, _started = box.scene
+    box.draw(lines, 100.0)
+    band, win = box.scene[2], box.scene[4]
     inked = np.nonzero((np.abs(band[..., :3].astype(int) - band[0, 0, :3].astype(int)).sum(axis=2) > 60).any(axis=0))[0]
     assert win - 40 < inked.max() < win  # the newest message's last word near the right end, inside the bar
     long = Line(ChatMessage(platform="twitch", user="milkdog151", text="I did say I'd show him how to do it too but "
                             "he's streaming right now so maybe later tonight after the raid is over", color="#ff8c42"),
                 time.monotonic())
-    box.draw([*lines, long], 0.0)
-    fitted = box._fit_runs(box._head(long.message) + box._body(long.message, box.colour), 300)
-    assert fitted[-1][1] == "…" and sum(r[3] for r in fitted) + sum(box._gap(r) for r in fitted[:-1]) <= 300
-    assert all(r[1] in long.message.text.split() for r in fitted if r[0] == "text" and r[1] != "…")  # whole words
-    assert box.scene[5] <= box.scene[4]  # the slide never asks for more than one bar's width
+    box.draw([*lines, long], 100.0)
+    v0, v1, slide, hold, glide = box.scene[7]
+    shift = box.scene[5]
+    assert v0 < v1 < shift and hold > 0 and glide > 0  # slides in, rests, reads through
+    assert box.scene[2].shape[1] == win + shift  # the whole message is in the strip: nothing cut
+    resting = box.frame(100.0 + slide + hold / 2)
+    assert box.moving
+    clock[0] = 100.0 + slide + hold + glide + 1.0
+    assert not box.moving and not np.array_equal(box.frame(clock[0]), resting)  # it moved on to the last word
+    assert np.array_equal(box.frame(clock[0]), box.frame(clock[0] + 60.0))  # and stands still there
