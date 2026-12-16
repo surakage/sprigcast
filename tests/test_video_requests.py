@@ -160,7 +160,7 @@ def test_a_player_that_breaks_partway_isnt_called_not_embeddable(vr, monkeypatch
     """Lichen, build 15: YouTube error 5 (its HTML5 player broke) 44-49 s in was told to chat as 'can't play
     outside YouTube'. 5 is the player's fault: said as such, and a video that had played keeps its points spent."""
     said = []
-    monkeypatch.setattr(vr, "_refuse", lambda why, request, settings: said.append(why))
+    monkeypatch.setattr(vr, "_refuse", lambda why, request, settings, points=None: said.append(why))
     vr.request("aaaaaaaaaaa", "Fern", "twitch", "1", "r1")
     vr.request("bbbbbbbbbbb", "Moss", "twitch", "2", "r2")
     run_later(vr)
@@ -172,6 +172,22 @@ def test_a_player_that_breaks_partway_isnt_called_not_embeddable(vr, monkeypatch
     vr.page_report("error", "bbbbbbbbbbb", code=5)  # never played: its points come back
     run_later(vr)
     assert said == ["stopped", "player broke"] and vr.settled[-1] == ("twitch", "r2", False)
+
+
+def test_a_free_request_that_stops_partway_says_so_without_points(vr):
+    """Lichen, build 16: a video asked for with !vr in chat (no channel points) that stopped partway was told
+    'couldn't play that video here. Your points are back.'"""
+    vr.request("aaaaaaaaaaa", "Fern", "youtube", "1")
+    vr.request("bbbbbbbbbbb", "Moss", "youtube", "2")
+    run_later(vr)
+    vr.next_video()
+    vr.page_report("playing", "aaaaaaaaaaa", duration=60)
+    vr.page_report("error", "aaaaaaaaaaa", code=5)
+    run_later(vr)
+    assert "stopped your video partway" in vr.said[-1][1] and "points" not in vr.said[-1][1]
+    vr.page_report("error", "bbbbbbbbbbb", code=5)  # never played, and it cost nothing
+    run_later(vr)
+    assert "couldn't play that video" in vr.said[-1][1] and "points" not in vr.said[-1][1]
 
 
 def test_youtube_chat_and_mods_skip(vr, monkeypatch):
