@@ -43,9 +43,9 @@ def test_add_menu_is_a_to_z_with_the_new_entries(tmp_path, monkeypatch):
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-06) no Plugins here: plugins are added like sprigs, from + beside Sprigs
         assert labels[0] == "Sprig" and "Plugins" not in labels
-        # (user 2026-12-11) Guest Link (its place is Tools now, user 2026-12-14) and Co-Stream Bloom at the foot
-        assert labels[-2:] == ["Guest Link (Now in Tools)…", "Co-Stream Bloom…"]
-        labels = labels[:-2]
+        # (user 2026-12-11) Co-Stream Bloom at the foot; Guest Link only in Tools (user 2026-12-16)
+        assert labels[-1] == "Co-Stream Bloom…" and not any("Guest Link" in t for t in labels)
+        labels = labels[:-1]
         middle = labels[1:]
         assert middle == sorted(middle, key=str.lower)
         # User, 2026-11-20: professional names, and each entry adds one leaf (double-click picks what it shows)
@@ -100,7 +100,7 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-11) Co-Stream; Guest Link's place is Tools now (user 2026-12-14)
-        assert labels == ["Frame", "New Sprig…", "Plugin", "Guest Link (Now in Tools)…", "Co-Stream Bloom…"]
+        assert labels == ["Frame", "New Sprig…", "Plugin", "Co-Stream Bloom…"]
         from sprigcast.core.scene import SourceConfig
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))

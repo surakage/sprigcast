@@ -1600,15 +1600,11 @@ class MainWindow(QMainWindow):
                      bloom=repr(bloom.name)))
 
     def _add_co_stream_entries(self, menu: QMenu) -> None:
-        """+ Add's Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens), and where Guest Link went:
-        it has its own place in Tools now (user 2026-12-14 "move it out of the sprigs area"), so this row only
-        opens that same card and says where it lives."""
+        """+ Add's Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens). Guest Link is only in Tools
+        (user 2026-12-14 "move it out of the sprigs area"; 2026-12-16 "do we need guest link here": no pointer row)."""
         from sprigcast.app import co_stream_card
 
         menu.addSeparator()
-        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link (Now in Tools)…"))
-        link.setToolTip(tr("Guest Link lives in Tools now: make a link, show its QR code and let your guest in"))
-        link.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.open_guest_link(self)))
         both = menu.addAction(icons.tile_icon("people", None, 24), tt("Co-Stream Bloom…"))
         both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
         both.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.ask_co_stream(self)))
