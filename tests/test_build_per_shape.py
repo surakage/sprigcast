@@ -165,6 +165,7 @@ def test_new_sources_start_at_720p_but_text(tmp_path, monkeypatch):
                                  settings={"file": str(tmp_path / "alert.html"), "width": 640, "height": 260}))
         w._add_item(SourceConfig(id="words", kind="text", name="Words"))
         w._add_item(SourceConfig(id="mic", kind="audio_input", name="Mic"))
+        w._add_item(SourceConfig(id="talk", kind="chat", name="Chat"))  # placed by _add_chat: never refitted
         assert set(w._start_sizes) == {"window", "screen", "page", "small", "cam", "alert"}
         w._place_new_sources({"window": (2560, 1440), "screen": (2560, 1440), "page": (1280, 1024),
                               "small": (640, 360), "cam": (3840, 2160), "alert": (640, 260)})
@@ -370,3 +371,28 @@ def test_new_leaves_start_in_the_canvas_shape_and_pages_fill_it(tmp_path, monkey
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_the_control_api_starts_leaves_by_the_same_rule():
+    """Maple, build 15: through the API a 1920x1080 page hung 840 px off a vertical canvas (user 2026-12-16: pages
+    fill the canvas, pictures come in at their own size, nothing past the canvas)."""
+    import sprigcast.sources  # noqa: F401 (registers the built-in kinds)
+    from sprigcast.core.scene import SceneItem
+
+    col = SceneCollection(canvases=[Canvas(id=V, width=1080, height=1920)],
+                          sources=[SourceConfig(id="page", kind="browser", name="Page",
+                                                settings={"width": 1920, "height": 1080}),
+                                   SourceConfig(id="paint", kind="color", name="Paint",
+                                                settings={"width": 1920, "height": 1080}),
+                                   SourceConfig(id="dot", kind="color", name="Dot",
+                                                settings={"width": 100, "height": 100})],
+                          scenes=[Scene(id="v", name="Tall", canvas=V)])
+    layout = col.scene("v")
+    for source_id in ("page", "paint", "dot"):
+        item = SceneItem(source=source_id)
+        col.starting_place(item, col.source(source_id).kind, layout)
+        layout.items.append(item)
+    page, paint, dot = layout.items
+    assert (round(1920 * page.scale), page.x, round(page.y)) == (1080, 0, 656)  # as wide as the tall canvas
+    assert round(1920 * paint.scale) == 1080  # bigger than the canvas: fitted inside it
+    assert (dot.x, dot.y, dot.scale) == (0, 0, 1.0)  # small: OBS's place, as big as it is

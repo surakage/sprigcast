@@ -162,6 +162,7 @@ from sprigcast.core.scene import (
     FOLDER_COLOURS,
     Output,
     PART_KIND,
+    start_how,
     PORTRAIT_TOP,
     Scene,
     SceneCollection,
@@ -7666,7 +7667,7 @@ class MainWindow(QMainWindow):
         # A sprig is placed by _add_part_source (filling the canvas, or hugging its card) before its size is known:
         # fitted again into START_SHARE once the engine said its size, every sprig came in shrunk to 2/3 of the
         # canvas (user 2026-12-16 "it always shrinks instead of fitting to the canvas").
-        if config.kind not in (*self.AUDIO_KINDS, "text", PART_KIND):
+        if config.kind not in (*self.AUDIO_KINDS, "text", "chat", PART_KIND):  # (chat: placed by _add_chat)
             self._start_sizes[config.id] = scene.id  # placed once its picture's size is known (_place_new_sources)
         self._changed()
         self._refresh_sources(keep_row=0)
@@ -7721,22 +7722,19 @@ class MainWindow(QMainWindow):
             if not w or not h:
                 continue
             config = self.collection.source(source_id)
-            how = self._start_place(config, w, h, width, height)
-            if how == "own":  # (user 2026-12-16) its own size on the canvas, shrunk only to fit inside it
-                fit = min(1.0, width / w, height / h)
+            cls = source_class(config.kind) if config is not None else None
+            if getattr(cls, "own_sprig", None) and getattr(cls, "own_sprig_corner", None):
+                # a plugin card placed as a leaf: readable in a free corner, as the Control API places it (Maple,
+                # build 15: Goal Tracker's 560x190 card came in 1267x430 over the middle)
+                self.collection.starting_place(item, config.kind, scene)
             else:
-                across = (w > h) != (width > height)  # a wide picture on a tall canvas: as wide as it, never past it
-                share = 1.0 if how == "fill" or across else self.START_SHARE
-                fit = min(width * share / w, height * share / h)
-            item.scale, item.scale_y, item.rotation = fit / k, None, 0.0
-            item.x = round((left + (width - w * fit) / 2 - vx) / k, 2)
-            item.y = round((top + (height - h * fit) / 2 - vy) / k, 2)
+                how = self._start_place(config, w, h, width, height)
+                self.collection.fit_start(item, scene, (w, h), None if how == "own" else
+                                          1.0 if how == "fill" else self.START_SHARE)
             self._changed()
             if self._item() is item:
                 self._refresh_properties()
 
-    FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
-    OWN_SIZE_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
 
     def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
         """How a new leaf starts (user 2026-12-16 "web pages or leafs that should fill the canvas automatically
@@ -7744,13 +7742,9 @@ class MainWindow(QMainWindow):
         "fill" the canvas (web pages, screens, games, slide shows, plugins drawn for the canvas), "own" (its own
         size, shrunk only to fit the canvas: pictures, videos, cameras, capture cards and pages from a file), or
         "share" (START_SHARE of it: windows and the rest)."""
-        kind = config.kind if config is not None else ""
-        if kind == "browser" and str(config.settings.get("file", "") or "").strip():
-            return "own"  # a page from a file (an alert): the size it's built for, shrunk only to fit
-        if kind in self.FILL_KINDS:
-            return "fill"
-        if kind in self.OWN_SIZE_KINDS:
-            return "own"
+        how = start_how(config.kind, config.settings) if config is not None else None
+        if how is not None:
+            return how
         if self._overlay_kind(config) and abs(w / h - width / height) < 0.02:
             return "fill"
         return "share"

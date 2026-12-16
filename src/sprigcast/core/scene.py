@@ -697,6 +697,36 @@ _BY_ID: dict[int, tuple] = {}
 
 
 
+START_FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
+START_OWN_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
+
+
+def start_how(kind: str, settings: dict) -> str | None:
+    """How a new leaf of this kind starts (user 2026-12-16): "fill" the canvas, "own" (its own size, shrunk only
+    to fit), or None (the caller's own rule). A web page from a file (an alert) is built for its own size."""
+    if kind == "browser" and str(settings.get("file", "") or "").strip():
+        return "own"
+    if kind in START_FILL_KINDS:
+        return "fill"
+    if kind in START_OWN_KINDS:
+        return "own"
+    return None
+
+
+def _settings_size(kind: str, settings: dict) -> tuple[int, int] | None:
+    """A new leaf's picture size known before it draws: a page's or colour's width and height, a picture's file."""
+    if kind == "image":
+        from sprigcast.sources.image import image_size, resolve
+
+        path = str(settings.get("path", "") or "").strip()
+        return image_size(resolve(path)) if path else None
+    try:
+        w, h = int(settings.get("width") or 0), int(settings.get("height") or 0)
+    except (TypeError, ValueError):
+        return None
+    return (w, h) if kind in ("browser", "color") and w > 0 and h > 0 else None
+
+
 def _keeps_card_put(cls) -> bool:
     """A plugin card whose places keep it put as its width changes (keep_cards_put): clock cards (card_box) and
     every card in a sprig of its own set in a corner. A Hydration card set bottom right is wider than its
@@ -1946,6 +1976,34 @@ class SceneCollection(BaseModel):
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
             k = self.shown_view(layout)[0]
             item.scale, item.scale_y = min(canvas.width, canvas.height) / 1080 / max(k, 0.01), None
+        else:  # (user 2026-12-16) pages fill the canvas, pictures come in at their own size, as from the + menu
+            config = next((s for s in self.sources if s.id == item.source), None)
+            settings = config.settings if config is not None else {}
+            size = _settings_size(kind, settings)
+            how = start_how(kind, settings)
+            if size and how:
+                self.fit_start(item, layout, size, None if how == "own" else 1.0)
+            elif size:  # anything else keeps OBS's place unless it's bigger than the canvas: then it fits
+                _k, _vx, _vy, _left, _top, width, height = self.view_region(layout)
+                if size[0] > width + 0.5 or size[1] > height + 0.5:
+                    self.fit_start(item, layout, size, None)
+
+    def fit_start(self, item: SceneItem, layout: Scene, size: tuple[float, float], share: float | None) -> None:
+        """Size and centre a new item in what its layout covers of the canvas: share of it (1.0 fills it, shape
+        kept; a wide picture on a tall canvas is as wide as it, never past it), or with share None its own size,
+        shrunk only to fit."""
+        k, vx, vy, left, top, width, height = self.view_region(layout)
+        w, h = size
+        if not w or not h:
+            return
+        if share is None:
+            fit = min(1.0, width / w, height / h)
+        else:
+            share = 1.0 if (w > h) != (width > height) else share
+            fit = min(width * share / w, height * share / h)
+        item.scale, item.scale_y, item.rotation = fit / k, None, 0.0
+        item.x = round((left + (width - w * fit) / 2 - vx) / k, 2)
+        item.y = round((top + (height - h * fit) / 2 - vy) / k, 2)
 
     def plugin_boxes(self, layout: Scene) -> list[tuple[float, float, float, float]]:
         """Where the plugin cards placed straight in this layout (not in a sprig of their own) sit, as (left,
