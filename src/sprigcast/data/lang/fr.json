@@ -4875,5 +4875,21 @@
  "Start From {canvas}": "Partir de {canvas}",
  "{n} leaves placed as on {canvas}. Move them freely from here.": "{n} feuilles placées comme sur {canvas}. Déplacez-les librement à partir d'ici.",
  "Thirds grid on: leaves snap to lines a third of the way in. Click to turn it off.": "Grille des tiers activée : les feuilles s'alignent sur des lignes au tiers. Cliquez pour la retirer.",
- "Thirds grid: lines a third of the way in, good spots for faces and text": "Grille des tiers : des lignes au tiers, de bons endroits pour les visages et le texte"
+ "Thirds grid: lines a third of the way in, good spots for faces and text": "Grille des tiers : des lignes au tiers, de bons endroits pour les visages et le texte",
+ "Plugin": "Extension",
+ "Adds Its Own Sprig": "Ajoute son propre sprig",
+ "Makes the plugin's own sprig and puts it in this bloom in one step": "Crée le sprig de l'extension et le place dans ce bloom en une étape",
+ "{name} is in {bloom}, and in Sprigs, in Plugins.": "{name} est dans {bloom}, et dans Sprigs, dans Extensions.",
+ "Add to Blooms…": "Ajouter aux blooms…",
+ "{name} is in 1 more bloom.": "{name} est dans 1 bloom de plus.",
+ "{name} is in {n} more blooms.": "{name} est dans {n} blooms de plus.",
+ "Add “{name}” to Blooms": "Ajouter « {name} » aux blooms",
+ "Already in it": "Déjà dedans",
+ "already in it": "déjà dedans",
+ "No blooms yet. Make one with + beside Blooms.": "Pas encore de blooms. Créez-en un avec + à côté de Blooms.",
+ "Added where it fits each canvas. One sprig: change it once, every bloom shows it.": "Ajouté là où il tient sur chaque canevas. Un sprig : changez-le une fois, chaque bloom le montre.",
+ "Add to 1 Bloom": "Ajouter à 1 bloom",
+ "Add to {n} Blooms": "Ajouter à {n} blooms",
+ "Layouts": "Dispositions",
+ "Lay out the camera and the game or screen in one click": "Placez la caméra et le jeu ou l'écran en un clic"
 }
