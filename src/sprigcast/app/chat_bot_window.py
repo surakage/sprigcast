@@ -56,6 +56,11 @@ TAG_CSS = (f"color: {theme.LABEL}; background: {theme.CHROME}; border: 1px solid
 WHO = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
 WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole Line"))
 SEND_AS = (("bot", "Bot"), ("main", "You"))
+# Also Does that act on something of yours (chat_bot.TARGET_KINDS): picked from your garden by name
+TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"))
+TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}"}
+TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video leaf first.",
+               "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet."}
 LIST_W, EDIT_W = 470, 470
 WIDTH = LIST_W + EDIT_W + 16 + 2 * 24 + 8
 # (U1 size check, 1024x768: the window met the screen's edge and its body showed 960 px of 1000) on a narrow
@@ -790,6 +795,19 @@ class ChatBotWindow(CardDialog):
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(note)
+        # (user 2026-12-16, mockup 5) "did you mean !discord?", and a hello for viewers back stream after stream
+        self.typo_help = _switch_row(box, "Typo Help", "When a viewer types a command that's nearly right, like "
+                                     "!discrod, the bot asks if they meant !discord")
+        self.typo_help.toggled.connect(self._settings_changed)
+        self.streak_on = _switch_row(box, "Welcome Back Regulars", "On a regular's first line, after 3 or more "
+                                     "streams in a row, the bot says this")
+        self.streak_on.toggled.connect(self._settings_changed)
+        self.streak_on.toggled.connect(lambda on: self.streak_text.setVisible(on))
+        self.streak_text = _line(_bot().STREAK_TEXT)
+        self.streak_text.setMaxLength(_bot().REPLY_MAX)
+        self.streak_text.setToolTip(tr("{user} is their name, {streak} how many streams in a row"))
+        self.streak_text.textEdited.connect(self._settings_changed)
+        box.addWidget(self.streak_text)
         box.addStretch(1)
         row.addWidget(frame, 2)
         return page
@@ -857,6 +875,137 @@ class ChatBotWindow(CardDialog):
         self.code_card.hide()
         return self.code_card
 
+    def _stats_card(self) -> QFrame:
+        """Command Stats (user 2026-12-16, mockup 6): this stream's (else the last one's) most used commands, the
+        timed messages sent, and the ones nobody used, with Turn Off Unused."""
+        self.stats_card = QFrame()
+        self.stats_card.setObjectName("statsCard")
+        self.stats_card.setStyleSheet(f"#statsCard {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                                      " border-radius: 14px; }")
+        box = QVBoxLayout(self.stats_card)
+        box.setContentsMargins(12, 8, 12, 10)
+        box.setSpacing(4)
+        top = QHBoxLayout()
+        self.stats_head = QLabel()
+        self.stats_head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 11px; font-weight: 900;"
+                                      " letter-spacing: 1px; background: transparent;")
+        top.addWidget(self.stats_head)
+        top.addStretch(1)
+        # a plain pill: turning off is no Cancel (slate) and no Remove (red); each command's switch turns it back on
+        self.turn_off_unused = QPushButton(tt("Turn Off Unused"))
+        self.turn_off_unused.setStyleSheet(theme.button_style(16, "6px 20px") + SMALL_PILL)
+        self.turn_off_unused.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.turn_off_unused.setAutoDefault(False)
+        self.turn_off_unused.setToolTip(tr("Turn off the commands nobody used. Their switch turns them back on."))
+        self.turn_off_unused.clicked.connect(self._turn_off_unused)
+        top.addWidget(self.turn_off_unused)
+        box.addLayout(top)
+        self.stats_lines = QLabel()
+        self.stats_lines.setWordWrap(True)
+        self.stats_lines.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+        box.addWidget(self.stats_lines)
+        self.unused: list[str] = []
+        self.stats_card.hide()
+        return self.stats_card
+
+    def fill_stats(self) -> None:
+        try:
+            got = _bot().stats()
+        except Exception:  # noqa: BLE001 (no stats is no card)
+            log.info("chat bot: no command stats", exc_info=True)
+            got = {}
+        shown, head = (got, "This Stream") if got.get("commands") else (got.get("last") or {}, "Last Stream")
+        uses = shown.get("commands") or {}
+        if not uses:
+            self.stats_card.hide()
+            return
+        self.stats_head.setText(tr(head).upper())
+        names = _bot().PLACE_NAMES
+        lines = []
+        for name, use in sorted(uses.items(), key=lambda kv: -int(kv[1].get("used") or 0))[:3]:
+            used = int(use.get("used") or 0)
+            count = tr("1 use") if used == 1 else tr("{n} uses", n=f"{used:,}")
+            place = names.get(use.get("top") or "", "")
+            lines.append(f"!{name}  {count}" + (" · " + tr("mostly {place}", place=place) if place else ""))
+        sent = sum(int(n or 0) for n in (shown.get("timers") or {}).values())
+        if sent:
+            lines.append(tr("Timed messages went out {n} times", n=sent) if sent != 1 else
+                         tr("Timed messages went out once"))
+        on = {c["name"] for c in self.data["commands"] if c.get("enabled", True)}
+        self.unused = [n for n in shown.get("never") or [] if n in on]
+        if self.unused:
+            more = len(self.unused) - 6
+            lines.append(tr("Never used: {names}", names=", ".join("!" + n for n in self.unused[:6]))
+                         + (" " + tr("and {n} more", n=more) if more > 0 else ""))
+        self.stats_lines.setText("\n".join(lines))
+        self.turn_off_unused.setVisible(bool(self.unused))
+        self.stats_card.show()
+
+    def _turn_off_unused(self) -> None:
+        names = set(self.unused)
+        if not names:
+            return
+        commands = [{**c, "enabled": False} if c["name"] in names else c for c in self.data["commands"]]
+        if self._keep({**self.data, "commands": commands}):
+            self.fill_commands(self.picked)
+            self.fill_stats()
+            self._say(tr("Turned off {n} unused commands.", n=len(names)) if len(names) != 1 else
+                      tr("Turned off 1 unused command."))
+
+    def _test_card(self) -> QFrame:
+        """Test Chat (user 2026-12-16, mockup 3): a line as a viewer would type it, on one place, as one level; the
+        bot's answer and what else it would do. Nothing is sent, and it reads your saved commands."""
+        card = QFrame()
+        card.setObjectName("testCard")
+        card.setStyleSheet(f"#testCard {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 14px; }")
+        box = QVBoxLayout(card)
+        box.setContentsMargins(12, 8, 12, 10)
+        box.setSpacing(6)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        head = QLabel(tr("Test Chat").upper())
+        head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 11px; font-weight: 900; letter-spacing: 1px;"
+                           " background: transparent;")
+        top.addWidget(head)
+        quiet = QLabel(tr("nothing is sent"))
+        quiet.setStyleSheet(QUIET)
+        top.addWidget(quiet)
+        top.addStretch(1)
+        self.test_places = PlaceChips(size=20)
+        for place, chip in self.test_places.chips.items():  # one place at a time
+            chip.setToolTip(tr("Test as if typed on {place}", place=chip.toolTip()))
+            chip.clicked.connect(lambda _on=False, p=place: self.test_places.set_places([p]))
+        top.addWidget(self.test_places)
+        self.test_who = combo(9)
+        for value, words in WHO:
+            self.test_who.addItem(tr(words), value)
+        self.test_who.setToolTip(tr("Test as a viewer of this level"))
+        top.addWidget(self.test_who)
+        box.addLayout(top)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        self.test_line = _line("!discord")
+        self.test_line.setAccessibleName(tr("Test chat line"))
+        self.test_line.returnPressed.connect(self.test_chat)
+        line.addWidget(self.test_line, 1)
+        self.test_button = _pill("Test", theme.TEST_COLORS, "What the bot would answer to this line, from your saved "
+                                 "commands (Apply first to try a change). Nothing goes to chat.", small=True)
+        self.test_button.clicked.connect(self.test_chat)
+        line.addWidget(self.test_button)
+        box.addLayout(line)
+        self.test_reply = QLabel()
+        self.test_reply.setWordWrap(True)
+        self.test_reply.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.test_reply.hide()
+        box.addWidget(self.test_reply)
+        self.test_does = QLabel()
+        self.test_does.setWordWrap(True)
+        self.test_does.setStyleSheet(QUIET)
+        self.test_does.hide()
+        box.addWidget(self.test_does)
+        return card
+
     def _commands_page(self) -> QWidget:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
@@ -888,6 +1037,7 @@ class ChatBotWindow(CardDialog):
         self.command_rows.setContentsMargins(0, 0, 0, 0)
         self.command_rows.setSpacing(6)
         box.addWidget(_scroller(inner), 1)
+        box.addWidget(self._stats_card())
         self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord, or Ready-Made "
                                      "for ones like !8ball and !lurk."))
         self.no_commands.setWordWrap(True)
@@ -939,14 +1089,14 @@ class ChatBotWindow(CardDialog):
         box.addLayout(fills)
         three = QHBoxLayout()
         three.setSpacing(10)
-        self.who = combo(9)
+        self.who = combo(7)
         for value, words in WHO:
             self.who.addItem(tr(words), value)
-        self.where = combo(9)
+        self.where = combo(7)
         for value, words in WHERE:
             self.where.addItem(tr(words), value)
         self.where.setToolTip(tr("Where the command counts: the first word, any word, or the whole line"))
-        self.send_as = combo(4)
+        self.send_as = combo(3)
         for value, words in SEND_AS:
             self.send_as.addItem(tr(words), value)
         self.send_as.setToolTip(tr("Who answers: the bot account, or your own"))
@@ -965,12 +1115,34 @@ class ChatBotWindow(CardDialog):
         box.addLayout(four)
         # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
         # timeout or ban on every place
-        self.action = combo(10)
+        self.action = combo(8)
         for value in _bot().ACTIONS:
             self.action.addItem(tr(_bot().ACTION_NAMES[value]), value)
+        # (user 2026-12-16, Chat Bot upgrades mockup 3b) a sound, a card or a bloom: "…" asks which one
+        self.action.insertSeparator(self.action.count())
+        for value, words in TARGET_PICKS:
+            self.action.addItem(tr(words), value)
         self.action.setToolTip(tr("Something it does besides the reply. Timeout and ban act on the name after the "
                                   "command, on every place that name chatted."))
+        self.action.activated.connect(self._action_picked)
         four.addLayout(_column("Also Does", self.action, fill=True), 1)
+        self.also: list[dict] = []  # the command's Also Does: the first is edited here, the rest are kept
+        self.also_target = ""
+        five = QHBoxLayout()
+        five.setSpacing(12)
+        self.works_in = combo(7)
+        self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
+        five.addLayout(_column("Works In", self.works_in, fill=True), 3)
+        self.action_wait = _number(0, 0, 3600)
+        self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
+        five.addLayout(_column("Its Action Waits", self.action_wait, unit="sec"))
+        self.action_for = combo(7)
+        for value, words in WHO:
+            self.action_for.addItem(tr(words), value)
+        self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
+        five.addLayout(_column("Action For", self.action_for, fill=True), 3)
+        box.addLayout(five)
+        box.addWidget(self._test_card())
         self.cost_row = QWidget()
         self.cost_row.setStyleSheet("background: transparent;")
         cost = QHBoxLayout(self.cost_row)
@@ -1049,6 +1221,13 @@ class ChatBotWindow(CardDialog):
         box.addLayout(_column("After at Least", self.min_lines, unit="chat lines"))
         self.shuffle = _switch_row(box, "Random Order", "Never repeats until every message has been sent")
         self.shuffle.toggled.connect(self._settings_changed)
+        # (user 2026-12-16, mockup 4) smarter timers: not right after a command said the same, not on a break
+        self.skip_used = _switch_row(box, "Skip If Just Said", "Skips a message when a command said the same in the "
+                                     "last 5 minutes")
+        self.skip_used.toggled.connect(self._settings_changed)
+        self.pause_breaks = _switch_row(box, "Pause on Break Blooms", "None go out while a Break, BRB or Ending "
+                                        "bloom is on air")
+        self.pause_breaks.toggled.connect(self._settings_changed)
         note = QLabel(tr("Only while you're live, and only to chats that are live."))
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
@@ -1333,12 +1512,20 @@ class ChatBotWindow(CardDialog):
             self.bot_on.setChecked(self.data["enabled"])
             self._show_account()
             self.fill_commands(self.picked)
+            self.fill_stats()
             self.fill_timed()
             timed = self.data["timed"]
             self.timed_on.setChecked(timed["enabled"])
             self.every.setValue(timed["every_min"])
             self.min_lines.setValue(timed["min_lines"])
             self.shuffle.setChecked(timed["shuffle"])
+            self.skip_used.setChecked(bool(timed.get("skip_if_used_s", 300)))
+            self.pause_breaks.setChecked(timed.get("pause_on_breaks", True))
+            self.typo_help.setChecked(self.data.get("typo_help", True))
+            streak = self.data.get("streak") or {}
+            self.streak_on.setChecked(streak.get("enabled", True))
+            self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
+            self.streak_text.setVisible(self.streak_on.isChecked())
             points = self.data["points"]
             self.points_on.setChecked(points["enabled"])
             self.points_name.setText(points["name"])
@@ -1662,7 +1849,9 @@ class ChatBotWindow(CardDialog):
             self.group.addItems(sorted({c.get("group") or "" for c in self.data["commands"] if c.get("group")}
                                        | {"Fun", "Chat Basics", "Mod Tools"}, key=str.lower))
             self.group.setEditText(command.get("group") or "")
-            self.action.setCurrentIndex(max(0, self.action.findData(command.get("action") or "")))
+            self.also = [dict(a) for a in command.get("also") or []]
+            self._show_also(self.also[0] if self.also else {"kind": command.get("action") or ""})
+            self._fill_works_in(command.get("blooms") or [])
             self.who.setCurrentIndex(max(0, self.who.findData(command["who"])))
             self.where.setCurrentIndex(max(0, self.where.findData(command["location"])))
             self.send_as.setCurrentIndex(max(0, self.send_as.findData(command["send_as"])))
@@ -1686,7 +1875,133 @@ class ChatBotWindow(CardDialog):
                 "send_as": self.send_as.currentData(), "cooldown_s": self.wait_all.value(),
                 "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
                 "enabled": old.get("enabled", True), "count": old.get("count", 0),
-                "group": self.group.currentText().strip(), "action": self.action.currentData() or ""}
+                "group": self.group.currentText().strip(), "blooms": list(self.works_in.currentData() or []),
+                **self._also_draft()}
+
+    # Also Does, Works In and Test Chat (user 2026-12-16, Chat Bot upgrades) ------------------------------------
+
+    def _also_draft(self) -> dict:
+        """"also": the first one as the editor shows it, then the rest as they were; "action" the first an older
+        build knows (chat_bot reads "also" first)."""
+        kind = self.action.currentData() or ""
+        first = [{"kind": kind, "target": self.also_target if kind in TARGET_SAYS else "",
+                  "cooldown_s": self.action_wait.value(), "who": self.action_for.currentData()}] if kind else []
+        also = first + [dict(a) for a in self.also[1:]]
+        return {"also": also, "action": next((a["kind"] for a in also if a["kind"] in _bot().ACTIONS), "")}
+
+    def _show_also(self, first: dict) -> None:
+        self._kind = first.get("kind") or ""
+        self.also_target = first.get("target") or ""
+        self.action.setCurrentIndex(max(0, self.action.findData(self._kind)))
+        self.action_wait.setValue(int(first.get("cooldown_s") or 0))
+        default = "moderators" if self._kind in ("bloom", "timeout", "ban") else "everyone"
+        self.action_for.setCurrentIndex(max(0, self.action_for.findData(first.get("who") or default)))
+        self._name_targets()
+
+    def _name_targets(self) -> None:
+        """The picked sound, card or bloom is named in its own choice; the others say "…" (asks which)."""
+        for kind, words in TARGET_PICKS:
+            index = self.action.findData(kind)
+            picked = kind == self._kind and self.also_target
+            self.action.setItemText(index, tr(TARGET_SAYS[kind], name=self.also_target) if picked else tr(words))
+        acts = bool(self._kind)
+        self.action_wait.setEnabled(acts)
+        self.action_for.setEnabled(acts)
+
+    def _action_picked(self, index: int) -> None:
+        kind = self.action.itemData(index) or ""
+        if kind in TARGET_SAYS:
+            name = self.ask_target(kind)
+            if not name:  # nothing picked: as it was
+                self.action.setCurrentIndex(max(0, self.action.findData(self._kind)))
+                return
+            self.also_target = name
+        else:
+            self.also_target = ""
+        if kind != self._kind:  # bloom switches and mod actions start Moderators only (chat_bot's default too)
+            default = "moderators" if kind in ("bloom", "timeout", "ban") else "everyone"
+            self.action_for.setCurrentIndex(max(0, self.action_for.findData(default)))
+        self._kind = kind
+        self._name_targets()
+
+    def target_names(self, kind: str) -> list[str]:
+        """Your garden's sound files (sound), other leaves (card) or blooms, one shape each (bloom), by name A-Z."""
+        garden = getattr(self.parent(), "collection", None)
+        if garden is None:
+            return []
+        if kind == "bloom":
+            shows = [s for s in garden.scenes if s.kind == "show"]
+            ids = {s.id for s in shows}
+            names = [s.name for s in shows if s.linked_to not in ids]  # a twin on the other canvas goes with it
+        else:
+            sounds = ("audio_input", "audio_output", "app_audio")
+            names = [c.name for c in garden.sources
+                     if c.kind not in sounds and (c.kind == "media") == (kind == "sound")]
+        return sorted(set(names), key=str.lower)
+
+    def ask_target(self, kind: str) -> str:
+        """Which sound, card or bloom: a menu under Also Does. "" when there's none or nothing was picked."""
+        names = self.target_names(kind)
+        if not names:
+            self._problem(tr(TARGET_NONE[kind]))
+            return ""
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu(self)
+        for name in names:
+            act = menu.addAction(name)
+            act.setData(name)
+            if name == self.also_target:
+                act.setCheckable(True)
+                act.setChecked(True)
+        chosen = menu.exec(self.action.mapToGlobal(self.action.rect().bottomLeft()))
+        return str(chosen.data()) if chosen is not None else ""
+
+    def _fill_works_in(self, blooms: list[str]) -> None:
+        self.works_in.clear()
+        self.works_in.addItem(tr("Every Bloom"), [])
+        for name in self.target_names("bloom"):
+            self.works_in.addItem(name, [name])
+        if blooms:
+            wanted = [b.lower() for b in blooms]
+            at = next((i for i in range(self.works_in.count())
+                       if [b.lower() for b in self.works_in.itemData(i) or []] == wanted), -1)
+            if at < 0:  # more than one, or a bloom not in this garden: kept as it is
+                self.works_in.addItem(", ".join(blooms), list(blooms))
+                at = self.works_in.count() - 1
+            self.works_in.setCurrentIndex(at)
+
+    def test_chat(self) -> None:
+        """chat_bot.try_line on a worker (a Sap reads the web); the answer under the line."""
+        text = self.test_line.text().strip()
+        if not text:  # empty: the command in the editor
+            name = self.name.text().strip().lstrip("!")
+            if not name:
+                return
+            text = "!" + name
+            self.test_line.setText(text)
+        place = (self.test_places.places() or ["twitch"])[0]
+        who = self.test_who.currentData()
+        bot = _bot()
+        self.test_button.setEnabled(False)
+
+        def back(result, error) -> None:
+            self.test_button.setEnabled(True)
+            if error is not None:
+                result = {"reply": "", "does": [], "why": tr("Couldn't test it: {why}", why=str(error))}
+            reply = result.get("reply") or ""
+            if reply:
+                self.test_reply.setText("🤖  " + reply)
+                self.test_reply.setStyleSheet(NAME_CSS)
+            else:
+                self.test_reply.setText(tr(result.get("why") or "No answer."))
+                self.test_reply.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+            self.test_reply.show()
+            does = result.get("does") or []
+            self.test_does.setText(tr("Also does: {what}", what=" · ".join(does)))
+            self.test_does.setVisible(bool(does))
+
+        self.run(lambda: bot.try_line(text, place, who), back)
 
     def _reply_changed(self) -> None:
         if not hasattr(self, "places"):
@@ -1788,6 +2103,8 @@ class ChatBotWindow(CardDialog):
         self._keep_later.stop()
         timed = {**self.data["timed"], "enabled": self.timed_on.isChecked(), "every_min": self.every.value(),
                  "min_lines": self.min_lines.value(), "shuffle": self.shuffle.isChecked(),
+                 "skip_if_used_s": (self.data["timed"].get("skip_if_used_s") or 300) if self.skip_used.isChecked()
+                 else 0, "pause_on_breaks": self.pause_breaks.isChecked(),
                  "items": [i for i in self.data["timed"]["items"] if i["text"].strip()]}
         points = {**self.data["points"], "enabled": self.points_on.isChecked(),
                   "name": self.points_name.text().strip() or self.data["points"]["name"],
@@ -1797,7 +2114,10 @@ class ChatBotWindow(CardDialog):
                   "places": [p for p, s in self.point_places.items() if s.isChecked()],
                   **{k: e.text().strip().lstrip("!") or self.data["points"][k] for k, e in self.words.items()}}
         unsaved = [i for i in self.data["timed"]["items"] if not i["text"].strip()]
-        if self._keep({**self.data, "timed": timed, "points": points}):
+        streak = {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
+                  "text": self.streak_text.text().strip() or _bot().STREAK_TEXT}
+        if self._keep({**self.data, "timed": timed, "points": points, "typo_help": self.typo_help.isChecked(),
+                       "streak": streak}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
             self._say(tr("Saved."))
