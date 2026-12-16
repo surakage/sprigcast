@@ -1567,18 +1567,44 @@ class MainWindow(QMainWindow):
         if menu.actions():
             menu.addSeparator()
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        self._add_bloom_plugin_menu(menu)
         self._add_co_stream_entries(menu)
 
+    def _add_bloom_plugin_menu(self, menu: QMenu) -> None:
+        """(user 2026-12-16 "build up their blooms with less hassle"; mockup 289/3) + Add in a bloom → Plugin: the
+        plugin is made as its own sprig in the Plugins folder and put in this bloom (and its twins) in one step."""
+        from sprigcast.app.menu_look import NOTE, V1Menu
+
+        scene = self._scene()
+        if scene is None or scene.kind != "show":
+            return
+        plugins = V1Menu(tt("Plugin"), menu)
+        plugins.menuAction().setProperty(NOTE, tr("Adds Its Own Sprig"))
+        plugins.menuAction().setToolTip(tr("Makes the plugin's own sprig and puts it in this bloom in one step"))
+        menu.addSeparator()
+        menu.addMenu(plugins)
+        bloom_id = scene.id
+        plugins.aboutToShow.connect(lambda m=plugins: self._fill_plugin_entries(
+            m, lambda k, n: self._add_plugin_to_bloom(k, n, bloom_id)))
+
+    def _add_plugin_to_bloom(self, kind: str, label: str, bloom_id: str) -> None:
+        """A plugin's own sprig, made as + beside Sprigs makes it, then placed in the bloom (and its twins)."""
+        before = {p.id for p in self.collection.parts()}
+        self._add_from_class(kind, label, sprig=True)
+        made = [p for p in self.collection.parts() if p.id not in before]
+        bloom = next((s for s in self.collection.scenes if s.id == bloom_id and s.kind == "show"), None)
+        if not made or bloom is None:
+            return  # cancelled, or the bloom went meanwhile
+        self._add_part_source(made[0].id, bloom_id)
+        self._say(tr("{name} is in {bloom}, and in Sprigs, in Plugins.", name=repr(made[0].name),
+                     bloom=repr(bloom.name)))
+
     def _add_co_stream_entries(self, menu: QMenu) -> None:
-        """+ Add's Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens), and where Guest Link went:
-        it has its own place in Tools now (user 2026-12-14 "move it out of the sprigs area"), so this row only
-        opens that same card and says where it lives."""
+        """+ Add's Co-Stream Bloom (user 2026-12-11: two people, two cameras, two screens). Guest Link is only in Tools
+        (user 2026-12-14 "move it out of the sprigs area"; 2026-12-16 "do we need guest link here": no pointer row)."""
         from sprigcast.app import co_stream_card
 
         menu.addSeparator()
-        link = menu.addAction(icons.tile_icon("share", None, 24), tt("Guest Link (Now in Tools)…"))
-        link.setToolTip(tr("Guest Link lives in Tools now: make a link, show its QR code and let your guest in"))
-        link.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.open_guest_link(self)))
         both = menu.addAction(icons.tile_icon("people", None, 24), tt("Co-Stream Bloom…"))
         both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
         both.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.ask_co_stream(self)))
@@ -2284,6 +2310,9 @@ class MainWindow(QMainWindow):
             else:
                 part = self.collection.main_part(scene)
                 self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
+                # (user 2026-12-16; mockup 289/3b) several blooms at once, ticked in one list
+                menu.addAction(tt("Add to Blooms…")).triggered.connect(
+                    lambda _=False, pid=part.id: QTimer.singleShot(0, self, lambda: self._pick_blooms_for(pid)))
                 menu.addSeparator()
                 states = menu.addAction(tt("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
                 states.setToolTip(tr("Looks for this {PART} that you switch between in Live, like “Alert showing”", PART=PART))
@@ -3747,6 +3776,12 @@ class MainWindow(QMainWindow):
         over.addWidget(self.sprig_back)
         over.addWidget(shapes)
         over.addStretch(1)
+        from sprigcast.app.quick_layout_row import QuickLayoutRow
+
+        self.quick_layouts = QuickLayoutRow()  # (mockup 289/4) one click lays out the camera and the game
+        self.quick_layouts.picked.connect(self._quick_layout)
+        self.quick_layouts.hide()
+        over.addWidget(self.quick_layouts)
         self.build_stage.tools_bar.lead = shapes
         self._build_only = []
         spacer = QWidget()
@@ -4950,7 +4985,10 @@ class MainWindow(QMainWindow):
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
+                sized = set(event.sizes) != set(self.source_sizes)
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
+                if sized and self.mode != "live":  # a camera's first picture: Layouts can lay it out now
+                    self._refresh_quick_layouts(self._scene())
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
                 self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
                     sid for sid, st in event.statuses.items() if st == "waiting for chat")
@@ -5819,9 +5857,26 @@ class MainWindow(QMainWindow):
         self.inside_empty.setVisible(empty)
         self._filter_leaves()
         self._refresh_edit_once(scene)
+        self._refresh_quick_layouts(scene)
         self._updating = False
         self._refresh_sprig_icons()
         self._refresh_properties()
+
+    def _refresh_quick_layouts(self, scene: Scene | None) -> None:
+        """The Layouts pills over the canvas: only while what's open has a camera or a game, screen or page to lay
+        out (a bloom holds sprigs, so it shows them inside a sprig)."""
+        row = getattr(self, "quick_layouts", None)
+        if row is None:
+            return
+        from sprigcast.core import quick_layouts
+
+        want = False
+        if scene is not None and scene.items:
+            kinds = {c.id: c.kind for c in self.collection.sources}
+            want = quick_layouts.roles(scene.items, kinds, self.source_sizes) != (None, None)
+        if want != row.isVisible():
+            row.setVisible(want)
+            QTimer.singleShot(0, self, self._fit_tools)  # the row over the canvas has more or less to fit
 
     def _refresh_edit_once(self, scene: Scene | None) -> None:
         """The edit-once line over the canvas: shown while editing a sprig other blooms show too."""
@@ -7337,6 +7392,23 @@ class MainWindow(QMainWindow):
             self._hug_placed(config, part, twin)
         self._changed()
 
+    def _pick_blooms_for(self, part_id: str) -> None:
+        """Add to Blooms…: tick the blooms, one Add puts the sprig in each (and their twins)."""
+        from sprigcast.app import blooms_pick
+
+        part = self.collection.scene(part_id)
+        if part is None:
+            return
+        part = self.collection.main_part(part)
+        dialog = blooms_pick.BloomsPickDialog(part.name, blooms_pick.families(self.collection, part), self)
+        if not modal(dialog) or not dialog.picked():
+            return
+        picked = dialog.picked()
+        self._add_part_to_blooms(part.id, picked)
+        self.statusBar().showMessage(tr("{name} is in 1 more bloom.", name=repr(part.name)) if len(picked) == 1
+                                     else tr("{name} is in {n} more blooms.", name=repr(part.name), n=len(picked)),
+                                     5000)
+
     def _add_part_to_blooms(self, part_id: str, bloom_ids: list[str]) -> None:
         """(user 2026-12-16) One sprig into several blooms at once (ticked in a list, one Add); each goes in its twins
         too, never twice in one bloom."""
@@ -8544,6 +8616,10 @@ class MainWindow(QMainWindow):
             menu.actions()
         except RuntimeError:  # the + menu was rebuilt: the new Plugins menu fills itself when it opens
             return
+        self._fill_plugin_entries(menu, lambda k, n: self._add_from_class(k, n, sprig=True))
+
+    def _plugin_entries(self) -> tuple[list, dict]:
+        """(label, kind) for each plugin + can add, A to Z, and which ones need a sign-in first."""
         entries = sorted(
             (tt(tr(getattr(source_class(kind), "label", None) or "")), kind)  # (user 2026-12-05) Title Case names
             for kind in known_kinds()
@@ -8555,17 +8631,22 @@ class MainWindow(QMainWindow):
         )
         # (user 2026-12-06) a plugin for a platform you're not signed in to is grayed out and asks for the sign-in;
         # checked each time the menu opens (QSettings only), never on a timer
-        needs = {kind: kind_needs_sign_in(kind) for _label, kind in entries}
-        if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == (entries, needs):
+        return entries, {kind: kind_needs_sign_in(kind) for _label, kind in entries}
+
+    def _fill_plugin_entries(self, menu: QMenu, pick) -> None:
+        """A menu of plugins; pick(kind, label) runs once the menu has closed. Filled again only when the list
+        changed (store plugins can arrive while SprigCast runs)."""
+        entries, needs = self._plugin_entries()
+        if menu.actions() and getattr(menu, "_entries", None) == (entries, needs):
             return  # rebuilding a menu as it opens swaps the entries under the pointer: the first click was lost
-        self.more_menu._entries = (entries, needs)
-        self.more_menu.clear()
+        menu._entries = (entries, needs)
+        menu.clear()
         from sprigcast.app.menu_look import DIM, NOTE, PILL
         from sprigcast.plugin_store import kind_works_with as plugin_works_with
 
-        self.more_menu.setToolTipsVisible(True)
+        menu.setToolTipsVisible(True)
         for label, kind in entries:
-            action = self.more_menu.addAction(label.replace("&", "&&"))  # "Break & End Guard": & is no shortcut
+            action = menu.addAction(label.replace("&", "&&"))  # "Break & End Guard": & is no shortcut
             if needs[kind]:
                 action.setEnabled(False)  # grayed out; a click still goes to Settings → Stream to sign in
                 action.setProperty(DIM, True)
@@ -8579,14 +8660,13 @@ class MainWindow(QMainWindow):
                 action.setToolTip(tr(works) if works.strip().lower().startswith("works ")
                                   else tr("Works with: {what}", what=tr(works)))
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-            action.triggered.connect(
-                lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n, sprig=True)))
+            action.triggered.connect(lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: pick(k, n)))
         if not entries:
-            empty = self.more_menu.addAction(tt("No plugin sources installed"))
+            empty = menu.addAction(tt("No plugin sources installed"))
             empty.setEnabled(False)
-        self.more_menu.addSeparator()
-        self.more_menu.addAction(tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
-        folder = self.more_menu.addAction(tt("Open plugins folder…"))
+        menu.addSeparator()
+        menu.addAction(tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        folder = menu.addAction(tt("Open plugins folder…"))
         folder.setEnabled(self.plugins_dir is not None)
         folder.triggered.connect(self._open_plugins_folder)
 
@@ -10765,6 +10845,9 @@ class MainWindow(QMainWindow):
         short = step >= 1
         tabs_short = step == 1 or step >= 4
         self.build_stage.tools_bar.wrap(step >= 2)
+        layouts = getattr(self, "quick_layouts", None)
+        if layouts is not None:  # the layout pills fold into one Layouts pill first (_fit_tools)
+            layouts.set_short(step >= 2)
         self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
         for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
@@ -10797,10 +10880,18 @@ class MainWindow(QMainWindow):
             return
         self._fitting_tools = True
         try:
+            layouts = getattr(self, "quick_layouts", None)
+            if layouts is not None:
+                layouts.set_short(False)  # every pill again if there's room now
             for step in range(6):
                 self._tools_step(step)
                 if bar.needs() <= bar.width():
                     break
+                if step == 1 and layouts is not None and layouts.isVisible():
+                    # the Layouts pills stay one click each while the tabs' sizes can go; then they fold into one
+                    layouts.set_short(True)
+                    if bar.needs() <= bar.width():
+                        break
         finally:
             self._fitting_tools = False
 

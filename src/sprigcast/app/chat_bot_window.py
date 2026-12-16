@@ -580,8 +580,8 @@ class CommandRow(QFrame):
 
     COLS = (112, 78, 98, 40)
 
-    def __init__(self, command: dict, window: "ChatBotWindow"):
-        super().__init__()
+    def __init__(self, command: dict, window: "ChatBotWindow", parent: QWidget | None = None):
+        super().__init__(parent)  # (in its list from the start: never a window of its own for a moment)
         self.command = command
         self.window_ = window
         self.setObjectName("commandRow")
@@ -1635,16 +1635,17 @@ class ChatBotWindow(CardDialog):
         self._clear(self.command_rows)
         self.rows: dict[str, CommandRow] = {}
         self.command_groups: dict[str, GroupHeader] = {}
+        self.command_members: dict[str, list] = {}
         folded = _folded("commands")
         names = []
         for group, commands in _bot().grouped(self.data["commands"]):
-            members = []
+            members = self.command_members[group] = []
             header = GroupHeader(tr(group) if group else tr(_bot().NO_GROUP), len(commands), group in folded,
                                  lambda shut, g=group, m=members: self._fold("commands", g, shut, m))
             self.command_rows.addWidget(header)
             self.command_groups[group] = header
             for command in commands:
-                row = CommandRow(command, self)
+                row = CommandRow(command, self, self.command_list)
                 self.command_rows.addWidget(row)
                 if group in folded:  # (shown ones show with the list: a setVisible each cost ~0.7 ms)
                     row.hide()
@@ -1688,8 +1689,9 @@ class ChatBotWindow(CardDialog):
             for item in items:
                 row = self._timed_row(item)
                 self.timed_by_id[item["id"]] = row
-                row.setVisible(group not in folded)
-                self.timed_rows.addWidget(row)
+                self.timed_rows.addWidget(row)  # placed first, then hidden if its group is folded (never a window)
+                if group in folded:
+                    row.hide()
                 members.append(row)
         self.timed_rows.addStretch(1)
         self.no_timed.setVisible(not self.data["timed"]["items"])
@@ -2029,9 +2031,35 @@ class ChatBotWindow(CardDialog):
     def _apply_command(self) -> None:
         command = self.draft()
         commands = [c for c in self.data["commands"] if c["name"] != self.picked] + [command]
+        was = next((c for c in self.data["commands"] if c["name"] == self.picked), None)
         if self._keep({**self.data, "commands": commands}, self.problem):
-            self.fill_commands(command["name"].lower())
-            self._say(tr("Saved !{name}.", name=command["name"].lower()))
+            name = command["name"].lower()
+            if not self._redo_row(was, name):
+                self.fill_commands(name)
+            self._say(tr("Saved !{name}.", name=name))
+
+    def _redo_row(self, was: dict | None, name: str) -> bool:
+        """(Dew, build 15: Apply froze 0.8 s rebuilding every row) the saved command's own row made again where it
+        is, when its name and group stayed the same; False: the list needs filling again (a new name moves it)."""
+        saved = next((c for c in self.data["commands"] if c["name"] == name), None)
+        old = getattr(self, "rows", {}).get(name)
+        if saved is None or old is None or was is None or was["name"] != name \
+                or (was.get("group") or "") != (saved.get("group") or ""):
+            return False
+        members = self.command_members.get(saved.get("group") or "")
+        index = self.command_rows.indexOf(old)
+        if members is None or old not in members or index < 0:
+            return False
+        row = CommandRow(saved, self, self.command_list)
+        row.setVisible(old.isVisibleTo(self.command_list))
+        self.command_rows.insertWidget(index, row)
+        members[members.index(old)] = row
+        self.rows[name] = row
+        self.command_rows.removeWidget(old)
+        old.hide()
+        old.deleteLater()
+        self.pick(name)
+        return True
 
     def _delete_command(self) -> None:
         name = self.picked
