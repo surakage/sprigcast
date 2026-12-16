@@ -55,6 +55,17 @@ def test_the_program_starts_with_its_cache_and_the_card(helper_named, monkeypatc
     assert line[-1] == "--disable-gpu"
 
 
+@pytest.mark.parametrize("platform,asks_keyring", [("linux", False), ("win32", True), ("darwin", True)])
+def test_linux_pages_keep_their_cookie_key_without_the_desktop_keyring(helper_named, monkeypatch, platform,
+                                                                        asks_keyring):
+    # GNOME asked "Choose password for new keyring" at the first page on an auto-login Ubuntu (build 15) and
+    # pages stayed blank until it was answered
+    monkeypatch.delenv("SPRIGCAST_PAGES_FLAGS", raising=False)
+    monkeypatch.setattr(cef_pages.sys, "platform", platform)
+    line = cef_pages.command(helper_named)
+    assert ("--password-store=basic" not in line) == asks_keyring
+
+
 def test_open_sends_the_page_spec_to_the_cef_program(helper_named):
     host = RemoteHost()
     assert host.cef == helper_named

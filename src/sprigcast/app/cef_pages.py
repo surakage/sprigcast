@@ -78,6 +78,12 @@ def command(path: Path, card: tuple[int, int] | None = None) -> list[str]:
     if card is not None:
         low, high = card
         args.append(f"--use-adapter-luid={int(high)},{int(low) & 0xFFFFFFFF}")
+    if sys.platform.startswith("linux"):
+        # Chromium keeps its cookie key in the desktop keyring; on a desktop that logs in by itself (no keyring
+        # unlocked) GNOME then asks "Choose password for new keyring" at the first page, and pages stay blank
+        # until it's answered. SprigCast's own keys live elsewhere (core/password_store.py), so pages keep theirs
+        # in the cache folder instead and nothing is asked.
+        args.append("--password-store=basic")
     extra = os.environ.get("SPRIGCAST_PAGES_FLAGS", "").split()
     return args + extra
 
