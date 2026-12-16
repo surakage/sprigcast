@@ -17,6 +17,7 @@ volume, left/right, mono, delay, listeners, filters, group, pin and ducking.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections.abc import Callable
@@ -881,6 +882,9 @@ class SoundCard(QWidget):
         if sound_id not in self.sounds or self.pop is not None:
             return
         self.tuning = sound_id
+        sound = self.sounds[sound_id]
+        # (Dew, build 16) a freeze opening a sound's settings couldn't say which sound: name it in the log
+        logging.getLogger(__name__).info("sound settings: opening %s (%s, %s)", sound_id, sound.name, sound.group)
         self.pop = SoundPop(self.sounds[sound_id], self._tune_changed, lambda sid: self.on_filters(sid),
                             self.on_rename, self.window(), self.on_apps,
                             devices=self.devices, on_device=self.on_device)
