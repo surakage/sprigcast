@@ -133,6 +133,24 @@ def on_break() -> bool:
     return any(word in name.lower() for _, name in blooms_on_air() for word in BREAK_WORDS)
 
 
+def live_places() -> set[str] | None:
+    """The chat places you're streaming to right now (twitch, youtube, kick), from the places being sent to; None
+    when it can't be told (no window yet), so callers keep their old way. The window's thread only."""
+    try:
+        from sprigcast import community
+
+        api = community.window_api()
+        host = getattr(api, "host", None) if api is not None else None
+        col = getattr(api, "col", None) if api is not None else None
+        running = getattr(host, "stream_places", None)
+        if col is None or running is None:
+            return None
+        sending = running() or {}
+        return {str(o.service) for o in col.outputs if o.type == "stream" and o.id in sending}
+    except Exception:  # noqa: BLE001 (a window still starting: unknown)
+        return None
+
+
 def recording() -> str:
     from sprigcast.plugin_hooks import output_since
 

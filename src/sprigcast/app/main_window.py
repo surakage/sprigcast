@@ -5428,8 +5428,12 @@ class MainWindow(QMainWindow):
             self._garden_left = True
             self._settle_blooms = None
         ids = {s.id for s in self.collection.scenes}
-        if self.selected_scene_id not in ids:
+        if another_garden or self.selected_scene_id not in ids:
             self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
+        if another_garden or self.last_bloom_id not in ids:  # (Dew, build 16) after a garden switch Sound still
+            # said "Plays in <a bloom of the old garden>": the bloom picked now, as Leaves shows it
+            picked = next((sc for sc in self.collection.scenes if sc.id == self.selected_scene_id), None)
+            self.last_bloom_id = picked.id if picked is not None and picked.kind == "show" else None
         if self.selected_sound_id not in {c.id for c in self.collection.sources}:
             self._close_build_sound(refresh=False)
         self._exit_in_place()
@@ -8204,8 +8208,14 @@ class MainWindow(QMainWindow):
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
         if msgbox.question(self, tr("Remove {PART}", PART=PART), tr(question)) != QMessageBox.StandardButton.Yes:
             return
-        self.collection.remove_sprig(part)
-        self.selected_scene_id = self.collection.active_scenes.get(self.collection.canvases[0].id)
+        back = self._back_bloom()  # (Dew, build 16) the open sprig removed: back to the bloom you came from, so
+        self.collection.remove_sprig(part)  # Leaves and Sound's "Plays in" name the same bloom
+        back = back if back is not None and any(sc.id == back.id for sc in self.collection.scenes) else None
+        self.selected_scene_id = back.id if back is not None else \
+            self.collection.active_scenes.get(self.collection.canvases[0].id)
+        if back is not None:
+            self.last_bloom_id = back.id
+        self._show_sound_where()
         self._changed()
         self._refresh_all()
         self._show_part_editor()

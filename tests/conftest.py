@@ -189,10 +189,15 @@ def _chat_bot_fresh(monkeypatch):
     chat_bot._BROADCASTERS.clear()
     chat_bot.RUN.reset()
     chat_bot._LEDGER.clear()
+    chat_bot._STORE.clear()
+    chat_bot._OWNERS.update(at=-1e9, now=None)
+    monkeypatch.setattr(chat_bot, "_signed_in", lambda platform: "me")  # points need an account on that place
     monkeypatch.setattr(chat_bot, "_ledger_path", lambda: None)
     from sprigcast import chat_extras
 
     monkeypatch.setattr(chat_extras, "_path", lambda: None)
+    # A window left by an earlier test streams nowhere: timed messages would go nowhere (tests that care set it)
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)
     chat_extras.reset()
 
 

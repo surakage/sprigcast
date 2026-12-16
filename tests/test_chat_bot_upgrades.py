@@ -202,3 +202,68 @@ def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
     assert sent[-1] == "me hugs Moss"
     assert chat_bot.phone_run("nope")["sent"] is False
     assert chat_bot.set_timers_paused(True) is True and chat_bot.phone_list()["timersPaused"] is True
+
+
+def test_timed_messages_go_only_where_you_are_live(sent, on_air, live, monkeypatch, caplog):
+    """(Dew 2026-12-16, build 16) Kick refused a timed message while the stream went to Twitch and YouTube."""
+    places = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True: places.append(tuple(p)))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch", "youtube"})
+    data = setup(timed=[{"id": "t1", "text": "hi", "places": ["twitch", "youtube", "kick"]}])
+    data["timed"].update(min_lines=0, every_min=1)
+    chat_bot.save(data, taken={})
+    chat_bot.timed(now=0.0)
+    with caplog.at_level("INFO"):
+        chat_bot.timed(now=61.0)
+    assert places == [("twitch",), ("youtube",)]
+    assert "not sent on kick (not live there)" in caplog.text
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)  # can't tell: as before
+    places.clear()
+    chat_bot.timed(now=200.0)
+    assert places == [("twitch",), ("youtube",), ("kick",)]
+
+
+def test_points_follow_the_account_signed_in_on_each_place(tmp_path, monkeypatch):
+    """(user 2026-12-16) Points belong to the account: signed out = they wait, another account has its own,
+    signing back in brings them back. Points from before accounts go to whoever is signed in now (a copy kept)."""
+    import json
+
+    path = tmp_path / "chat-bot-points.json"
+    path.write_text(json.dumps({"month": "", "viewers": {
+        "twitch:v1": {"name": "Fern", "points": 50, "earned": 50, "month": 50},
+        "kick:k1": {"name": "Moss", "points": 7, "earned": 7, "month": 7}}}), encoding="utf-8")
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: path)
+    who = {"twitch": "suraruisuh", "kick": "", "youtube": ""}
+    monkeypatch.setattr(chat_bot, "_signed_in", lambda platform: who[platform])
+    monkeypatch.setattr(chat_bot, "_legacy_twitch_owner", lambda: "suraruisuh")  # made the rewards
+    who["twitch"] = "otheraccount"  # signed in as someone else when the points move: they still go to suraruisuh
+    assert chat_bot.points_of("twitch:v1") == 0
+    who["twitch"] = "suraruisuh"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 50
+    assert chat_bot.points_of("kick:k1") == 0  # nobody signed in on Kick: Moss's points wait
+    assert (tmp_path / "chat-bot-points.before-accounts.json").exists()
+    assert chat_bot.add_points("kick:k1", 5) == 0  # and none are earned there meanwhile
+    who["twitch"] = "otheraccount"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 0
+    chat_bot.add_points("twitch:v1", 3, "Fern")
+    who["twitch"], who["kick"] = "suraruisuh", "surakick"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 50 and chat_bot.points_of("kick:k1") == 7
+    chat_bot.save_points()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["accounts"]["twitch:otheraccount"]["twitch:v1"]["points"] == 3
+    assert saved["accounts"]["twitch:suraruisuh"]["twitch:v1"]["points"] == 50
+    assert saved["accounts"]["kick:surakick"]["kick:k1"]["points"] == 7 and "viewers" not in saved
+
+
+def test_old_twitch_points_go_to_whoever_made_the_rewards(tmp_path, monkeypatch):
+    import json
+
+    from sprigcast import community
+
+    (tmp_path / "reward-ids.json").write_text(json.dumps({"SuraRuisuh": {"a": {}, "b": {}}, "other": {"c": {}}}))
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
+    monkeypatch.delattr(community, "legacy_owner", raising=False)
+    assert chat_bot._legacy_twitch_owner() == "suraruisuh"
