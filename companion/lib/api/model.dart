@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -280,6 +281,7 @@ class CompanionModel extends ChangeNotifier {
       ].map((f) => f.catchError((_) {})),
     );
     await _refreshPins().catchError((_) {});
+    await loadChatBot().catchError((_) {});
     _watchBattery(link == Link.connected);
     _sendPaused(all: true);
   }
@@ -467,6 +469,51 @@ class CompanionModel extends ChangeNotifier {
 
   Sound? sound(String id) => sounds.where((s) => s.id == id).firstOrNull;
 
+  /// The PC's Chat Bot as the phone's Chat Bot card shows it (chatbot.list; null: this PC has no "chatbot.phone").
+  ChatBot? chatBot;
+
+  Future<void> loadChatBot() async {
+    if (!features.contains('chatbot.phone')) {
+      chatBot = null;
+      return;
+    }
+    botLayout = await BotLayout.load();
+    chatBot = ChatBot.from(await client.ask('chatbot.list'));
+    notifyListeners();
+  }
+
+  /// How the phone lays out the Bot tab (order, hidden, colours, up to 5 shown on the Chat page); kept on the phone.
+  BotLayout botLayout = BotLayout();
+
+  void saveBotLayout(BotLayout layout) {
+    botLayout = layout;
+    layout.save();
+    notifyListeners();
+  }
+
+  /// Send one Chat Bot command as the bot would (its Also Does runs too). Answers what to tell the streamer.
+  Future<String> runBot(BotCommand c, {String? args}) async {
+    try {
+      final r = await client.ask('chatbot.run', {'command': c.name, if (args != null && args.isNotEmpty) 'args': args});
+      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : 'Sent ${c.name}';
+    } on ApiError catch (e) {
+      return e.message;
+    }
+  }
+
+  /// The chat's modes by place (chat.modes.get; empty: this PC can't say).
+  Map<String, Map<String, dynamic>> chatModes = {};
+
+  Future<void> loadChatModes() async {
+    if (!features.contains('chat.modes')) return;
+    final r = await client.ask('chat.modes.get');
+    chatModes = {
+      for (final e in ((r['places'] as Map?) ?? const {}).entries)
+        if (e.value is Map) '${e.key}': (e.value as Map).cast<String, dynamic>(),
+    };
+    notifyListeners();
+  }
+
   Future<void> _loadChat() async {
     final c = await client.ask('chat.recent');
     chat
@@ -604,6 +651,21 @@ class CompanionModel extends ChangeNotifier {
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
         return;
+      case 'chat.modes.changed':
+        loadChatModes().catchError((_) {});
+        return;
+      case 'chatbot.changed':
+        // timers paused or Auto Mod flipped, on the PC or from another phone; anything else: read the list again
+        final bot = chatBot;
+        if (bot == null) return;
+        final paused = e.data['timersPaused'], automod = e.data['automod'];
+        if (paused is bool) bot.timersPaused = paused;
+        if (automod is Map && automod['on'] is bool) bot.automodOn = automod['on'] == true;
+        if (automod is bool) bot.automodOn = automod;
+        if (paused == null && automod == null) {
+          loadChatBot().catchError((_) {});
+          return;
+        }
       case 'phone.tally':
         // a phone leaf went on or off air (Root PR 1636: checked once a second, sent on change only)
         final code = '${e.data['code'] ?? ''}';
@@ -669,4 +731,117 @@ class CompanionModel extends ChangeNotifier {
     client.close();
     super.dispose();
   }
+}
+
+/// One Chat Bot command as chatbot.list names it ("!discord"), who may use it, and what else it does.
+class BotCommand {
+  const BotCommand(
+    this.name, {
+    this.about = '',
+    this.level = 'everyone',
+    this.alsoDoes = const [],
+    this.on = true,
+    this.group = '',
+    this.asks = '',
+  });
+  final String name, about, level, group;
+
+  /// "user" or "words" when the reply needs them ({target}, {args}, {1}..{9}): the phone asks before sending.
+  final String asks;
+  final List<String> alsoDoes;
+  final bool on;
+}
+
+/// chatbot.list: the commands, how many timers there are, whether they are paused, and Auto Mod on or off.
+class ChatBot {
+  ChatBot({required this.commands, required this.timers, required this.timersPaused, required this.automodOn});
+  final List<BotCommand> commands;
+  final int timers;
+  bool timersPaused, automodOn;
+
+  factory ChatBot.from(Map<String, dynamic> r) => ChatBot(
+    commands: [
+      for (final c in ((r['commands'] as List?) ?? const []).whereType<Map>())
+        BotCommand(
+          '${c['name']}',
+          about: '${c['about'] ?? ''}',
+          level: '${c['level'] ?? 'everyone'}',
+          alsoDoes: ((c['alsoDoes'] as List?) ?? const []).map((a) => '$a').toList(),
+          on: c['on'] != false,
+          group: '${c['group'] ?? ''}',
+          asks: '${c['asks'] ?? ''}',
+        ),
+    ],
+    timers: ((r['timers'] as List?) ?? const []).whereType<Map>().where((t) => t['on'] != false).length,
+    timersPaused: r['timersPaused'] == true,
+    automodOn: (r['automod'] as Map?)?['on'] == true,
+  );
+}
+
+/// The phone's own layout of the Bot tab: key order (by command name; new commands go at the end), hidden keys,
+/// a colour per key, and up to [mostQuick] commands shown above the chat box.
+class BotLayout {
+  BotLayout({List<String>? order, Set<String>? hidden, List<String>? quick, Map<String, int>? colors})
+    : order = order ?? [],
+      hidden = hidden ?? {},
+      quick = quick ?? [],
+      colors = colors ?? {};
+  final List<String> order;
+  final Set<String> hidden;
+  final List<String> quick;
+  final Map<String, int> colors;
+
+  static const mostQuick = 5;
+  static const _key = 'bot.layout';
+  static const _s = FlutterSecureStorage();
+
+  /// The commands in the phone's order: known ones as placed, then any new ones in the PC's order.
+  List<BotCommand> sorted(List<BotCommand> commands) {
+    final at = {for (final (i, n) in order.indexed) n: i};
+    final known = [
+      for (final c in commands)
+        if (at.containsKey(c.name)) c,
+    ]..sort((a, b) => at[a.name]!.compareTo(at[b.name]!));
+    return [
+      ...known,
+      for (final c in commands)
+        if (!at.containsKey(c.name)) c,
+    ];
+  }
+
+  /// The starred commands that still exist and are on, in the order picked.
+  List<BotCommand> quickOf(List<BotCommand> commands) => [
+    for (final n in quick) ?commands.where((c) => c.on && c.name == n).firstOrNull,
+  ];
+
+  BotLayout copy() => BotLayout(order: [...order], hidden: {...hidden}, quick: [...quick], colors: {...colors});
+
+  static Future<BotLayout> load() async {
+    try {
+      final raw = await _s.read(key: _key);
+      if (raw == null) return BotLayout();
+      final j = jsonDecode(raw) as Map;
+      List<String> list(Object? v) => ((v as List?) ?? const []).map((e) => '$e').toList();
+      return BotLayout(
+        order: list(j['order']),
+        hidden: list(j['hidden']).toSet(),
+        quick: list(j['quick']).take(mostQuick).toList(),
+        colors: {for (final e in ((j['colors'] as Map?) ?? const {}).entries) '${e.key}': (e.value as num).toInt()},
+      );
+    } catch (_) {
+      return BotLayout();
+    }
+  }
+
+  Future<void> save() => _s
+      .write(
+        key: _key,
+        value: jsonEncode({
+          'order': order,
+          'hidden': [...hidden],
+          'quick': quick,
+          'colors': colors,
+        }),
+      )
+      .catchError((_) {});
 }
