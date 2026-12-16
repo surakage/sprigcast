@@ -108,3 +108,25 @@ def test_swap_leaf_keeps_its_place_and_shown_width(tmp_path, monkeypatch):
         assert col.source("c1") is not None  # the old leaf stays in the garden
     finally:
         w.close()
+
+
+def test_quick_layout_from_the_window_and_undo(tmp_path, monkeypatch):
+    col = _col()
+    col.sources += [SourceConfig(id="c1", kind="camera", name="Face Cam"),
+                    SourceConfig(id="g1", kind="game_capture", name="Game")]
+    col.scene("b").items += [SceneItem(source="c1"), SceneItem(source="g1")]
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        w.source_sizes["c1"], w.source_sizes["g1"] = (1280, 720), (1920, 1080)
+        w.selected_scene_id = "b"
+        menu = w._source_menu(False)
+        quick = next(a.menu() for a in menu.actions() if a.menu() and a.text().replace("&", "") == "Quick Layout")
+        assert [a.text().replace("&", "") for a in quick.actions()] == ["Cam in the Corner", "Game and Cam",
+                                                                        "Just Chatting"]
+        w._quick_layout("cam_corner")
+        items = col.scene("b").items
+        assert [i.source for i in items] == ["g1", "c1"] and items[0].scale == 1.0
+        w.undo()
+        assert [i.source for i in col.scene("b").items] == ["c1", "g1"]
+    finally:
+        w.close()

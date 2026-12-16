@@ -2135,6 +2135,7 @@ class MainWindow(QMainWindow):
         if not on_item:
             self._fill_add_source_menu()
             menu.addMenu(tt(self.add_source_menu)).setText(tr("Add"))
+            self._add_quick_layouts(menu)
             if self._other_layouts(self._scene()):  # (user 2026-12-16) a draft of this canvas from the other one
                 menu.addAction(tt("Start Layout From Other Canvas")).triggered.connect(
                     lambda _=False: self._layout_from_other())
@@ -2195,6 +2196,7 @@ class MainWindow(QMainWindow):
                     align.addSeparator()
                 align.addAction(tt(acts[key]))
             transform.addAction(tt(acts["copy_place"]))
+            self._add_quick_layouts(transform)
             from_other = transform.addAction(tt("Start From Other Canvas"))
             from_other.setEnabled(self._counterpart(self._scene(), item) is not None)
             from_other.triggered.connect(lambda _=False: self._start_from_other())
@@ -9018,6 +9020,36 @@ class MainWindow(QMainWindow):
         self.collection.place_from(item, scene, other, layout, self.source_sizes.get(item.source))
         self._changed()
         self._refresh_properties()
+
+    def _add_quick_layouts(self, menu) -> None:
+        """(user 2026-12-16 "get live faster") Quick Layout: the camera and the game or screen put in a common place
+        in one click, made for this canvas's shape."""
+        from sprigcast.core import quick_layouts
+
+        sub = menu.addMenu(tt("Quick Layout"))
+        for key, label, tip in quick_layouts.LAYOUTS:
+            act = sub.addAction(tt(label))
+            act.setToolTip(tr(tip))
+            act.triggered.connect(lambda _=False, k=key: self._quick_layout(k))
+        sub.setToolTipsVisible(True)
+        sub.setEnabled(self._scene() is not None and bool(self._scene().items))
+
+    def _quick_layout(self, key: str) -> None:
+        from sprigcast.core import quick_layouts
+
+        scene = self._scene()
+        if scene is None:
+            return
+        kinds = {c.id: c.kind for c in self.collection.sources}
+        moved = quick_layouts.arrange(scene, key, self._shown_area(scene), kinds, self.source_sizes)
+        if not moved:
+            self.statusBar().showMessage(tr("Add a camera or a game, screen or page first, then pick a layout."), 5000)
+            return
+        log.info("quick layout %s (%d leaves)", key, moved)
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
+        self._refresh_properties()
+        self.statusBar().showMessage(tr("Laid out. Undo puts it back."), 4000)
 
     def _layout_from_other(self) -> None:
         """Every leaf here that's also on the other canvas takes its place from there (one Undo puts it back)."""
