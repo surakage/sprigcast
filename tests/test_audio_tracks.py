@@ -773,3 +773,23 @@ def test_ducking_turn_down_lists_only_real_sounds_and_can_leave_one_alone():
     page.set_duck_role("desktop", "down")
     page.apply_to(col)
     assert col.source("desktop").settings["duck_keep"] is False and duck_role(col.source("desktop")) == "down"
+
+
+def test_ducking_warns_when_no_mic_leads():
+    """(Root 2026-12-16) a mic out of Priority means your voice never turns anything down: the card says so."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    page = AudioPage(col, {}, first="Sounds")
+    page.finish()
+    assert page.duck_warn.isHidden()
+    for sid in ("mic", "mic-2"):
+        page.set_duck_role(sid, "down")
+    assert not page.duck_warn.isHidden()
+    col.source("mic").settings["music_mode"] = True  # Music Mode never leads (the mixer's rule)
+    from sprigcast.app.audio_page import duck_role
+
+    assert duck_role(col.source("mic")) == "down"

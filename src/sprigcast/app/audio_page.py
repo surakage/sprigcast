@@ -72,10 +72,10 @@ DUCK_ROLES = ("voice", "down", "keep")
 def duck_role(source: SourceConfig) -> str:
     """How a sound takes part in ducking: "voice" (Priority: counts as you talking), "keep" (left alone: duck_keep,
     user 2026-12-16) or "down" (goes quieter while a voice talks; every other sound, as before)."""
-    from sprigcast.app.ducking_dialog import is_voice
+    from sprigcast.audio.mixer import is_voice  # the mixer's own rule: a sound in Music Mode never leads
 
     settings = source.settings or {}
-    if is_voice(settings, source.kind):
+    if is_voice(source):
         return "voice"
     return "keep" if settings.get("duck_keep") else "down"
 
@@ -699,7 +699,14 @@ class AudioPage(QWidget):
         said.setObjectName("duckNote")
         said.setWordWrap(True)
         said.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        grid.addWidget(said, 3, 3, 2, 2, Qt.AlignmentFlag.AlignTop)
+        grid.addWidget(said, 4, 3, 2, 2, Qt.AlignmentFlag.AlignTop)
+        # (Root, 2026-12-16) the user's mic sat in the other list, so their own voice never started ducking
+        self.duck_warn = QLabel(tr("No mic in Priority: your own voice won't turn anything down. Press + beside "
+                                   "Priority to add your mic."))
+        self.duck_warn.setWordWrap(True)
+        self.duck_warn.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; font-size: 12px; background: transparent;")
+        self.duck_warn.hide()
+        grid.addWidget(self.duck_warn, 3, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
         grid.setHorizontalSpacing(28)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(4, 1)
@@ -781,6 +788,10 @@ class AudioPage(QWidget):
             add.clicked.connect(lambda _c=False, r=role, b=add: self._duck_menu(r, b))
             chips.addWidget(add)
             chips.addStretch(1)
+        warn = getattr(self, "duck_warn", None)
+        if warn is not None:
+            mics = {s.id for s in self.collection.sources if s.kind == "audio_input"}
+            warn.setVisible(bool(mics) and not any(self.duck_role.get(i) == "voice" for i in mics))
 
     def _duck_menu(self, role, button: QPushButton) -> None:
         """Your sounds not in this list yet, each with its type; one in the other list says so (picking moves it)."""
