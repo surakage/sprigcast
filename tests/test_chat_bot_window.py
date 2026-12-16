@@ -6,6 +6,12 @@ import pytest
 chat_bot = pytest.importorskip("sprigcast.chat_bot")
 
 
+def _page(key: str) -> int:
+    from sprigcast.app.chat_bot_window import PAGES
+
+    return next(i for i, (k, _w) in enumerate(PAGES) if k == key)
+
+
 @pytest.fixture
 def window(monkeypatch):
     from PySide6.QtCore import QCoreApplication, QSettings
@@ -89,7 +95,7 @@ def test_timed_messages_and_points_are_kept_as_you_change_them(window):
 
 def test_leaderboard_and_change_points(window):
     chat_bot.add_points("twitch:1", 50, "Moplet")
-    window.show_page(4)
+    window.show_page(_page("leaders"))
     assert window.leader_rows.count() == 2  # Moplet, then the stretch
     window.viewer.setEditText("Moplet")
     window.change.setValue(20)
@@ -175,8 +181,8 @@ def ignore_list(tmp_path, monkeypatch):
 
 def test_ignore_list_tab_adds_and_removes_names(window, ignore_list):
     """(mockup "Ignore List") your bot first with no Remove, names you add after, for one place or All."""
-    window.show_page(5)
-    assert window.pages.currentIndex() == 5
+    window.show_page(_page("ignore"))
+    assert window.pages.currentIndex() == _page("ignore")
     assert window.ignore_rows.count() == 2  # your bot + the stretch
     window.ignore_name.setText("@PebbleTon_Alt")
     window._add_ignored()
@@ -195,7 +201,7 @@ def test_ignore_list_tab_adds_and_removes_names(window, ignore_list):
 
 
 def test_ignore_list_switches_keep_at_once(window, ignore_list):
-    window.show_page(5)
+    window.show_page(_page("ignore"))
     assert window.known_bots.isChecked() and not window.own_account.isChecked()
     window.known_bots.setChecked(False)
     window.own_account.setChecked(True)
@@ -210,7 +216,7 @@ def test_chat_bot_opens_on_the_ignore_list(ignore_list):
     from sprigcast.app.chat_bot_window import ChatBotWindow
 
     w = ChatBotWindow(None, run=lambda job, back: back(None, None), page="ignore")
-    assert w.pages.currentIndex() == 5 and w.tabs.group.checkedId() == 5
+    assert w.pages.currentIndex() == _page("ignore") and w.tabs.group.checkedId() == _page("ignore")
     w._keep_later.stop()
     w.deleteLater()
 
@@ -288,3 +294,22 @@ def test_the_ready_made_pop_up_marks_what_you_have():
     pop.ticks["love"].setChecked(True)
     assert pop.chosen() == ["hug", "love"] and pop.add_button.text() == "Add 2"
     pop.deleteLater()
+
+
+def test_apply_remakes_only_the_saved_row(window):
+    """(Dew, build 15: Apply froze 0.8 s rebuilding every row) the same name and group: only its row is made again."""
+    window.pick("")
+    window.name.setText("discord")
+    window.shared = "Join us"
+    window._apply_command()
+    others = {n: r for n, r in window.rows.items() if n != "lurk"}
+    window.pick("lurk")
+    old = window.rows["lurk"]
+    window.cooldown.setValue(42) if hasattr(window, "cooldown") else None
+    window._apply_command()
+    assert window.rows["lurk"] is not old and window.picked == "lurk"
+    assert all(window.rows[n] is r for n, r in others.items())  # the other rows were kept
+    assert window.command_rows.indexOf(window.rows["lurk"]) >= 0 and window.command_rows.indexOf(old) < 0
+    window.name.setText("lurker")  # a new name moves it: the list is filled again
+    window._apply_command()
+    assert "lurker" in window.rows and "lurk" not in window.rows

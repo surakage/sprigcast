@@ -181,7 +181,10 @@ class StoreRow(QFrame):
 
     def __init__(self, page: PluginStorePage, plugin: plugin_store.StorePlugin, version=None, read: bool = True):
         """version: the installed version already read (read=False), so the card asks the disk nothing."""
-        super().__init__()
+        # Made inside the page: with no parent, Windows opened each card as a window of its own for a moment when it
+        # was shown before the grid took it (Dew, build 15: 46 flashes and 2.2 s to fill the store)
+        super().__init__(page)
+        self.hide()  # until the grid lays it out
         self.page, self.plugin = page, plugin
         self.category = category(plugin)
         self.setObjectName("storeRow")
@@ -576,7 +579,7 @@ class PluginStorePage(QWidget):
     WIDE = 900  # 4 columns from this width, 3 below it
 
     def _banner(self, plugin, eyebrow: str) -> QFrame:
-        banner = QFrame()
+        banner = QFrame(self)  # (with a parent from the start: never a window of its own, see StoreRow)
         banner.setObjectName("storeBanner")
         row = QHBoxLayout(banner)
         row.setContentsMargins(20, 18, 24, 18)
@@ -618,12 +621,21 @@ class PluginStorePage(QWidget):
         """Lay the cards that match the search and category in the grid, in the store's order."""
         words = self.search.text().strip()
         shown = [self.rows[i] for i in self._ids if i in self.rows and self.rows[i].matches(words, self.shelf)]
-        while self.grid.count():
-            self.grid.takeAt(0)
-        for row in self.rows.values():
-            row.setVisible(row in shown)
-        for n, row in enumerate(shown):
+        laid = getattr(self, "_laid", None)
+        if laid is not None and laid == (self.columns, shown[:len(laid[1])]):
+            start = len(laid[1])  # the same cards with more after them (cards still coming): only the new ones
+        else:
+            start = 0  # every card laid out again; each re-laid card cost a grid move, n²/2 over the fill
+            while self.grid.count():
+                self.grid.takeAt(0)
+        # Into the grid first, then shown: a card is in its place inside the page before it's drawn
+        for n, row in enumerate(shown[start:], start):
             self.grid.addWidget(row, n // self.columns, n % self.columns)
+        keep = set(map(id, shown))
+        for row in self.rows.values():
+            if (id(row) in keep) != row.isVisibleTo(self):
+                row.setVisible(id(row) in keep)
+        self._laid = (self.columns, list(shown))
         for c in range(4):
             self.grid.setColumnStretch(c, 1 if c < self.columns else 0)
             self.grid.setColumnMinimumWidth(c, 0)

@@ -64,12 +64,19 @@ class ZoomControl(QFrame):
         self.lock.setObjectName("zoomDisc")
         self.lock.setCheckable(True)
         self.lock.setIconSize(QSize(15, 15))
+        # (user 2026-12-16, faster setup) Thirds Grid: lines a third of the way in while a leaf is picked, and
+        # leaves snap to them; the same switch as Snapping > To thirds in the canvas's right-click menu
+        self.thirds = QPushButton()
+        self.thirds.setObjectName("zoomDisc")
+        self.thirds.setCheckable(True)
+        self.thirds.setIconSize(QSize(15, 15))
+        self.thirds.toggled.connect(self._thirds)
         self.out.setToolTip(tr("Zoom out (Ctrl+-)"))
         self.inn.setToolTip(tr("Zoom in (Ctrl+=)"))
         self.label.setToolTip(tr("Scaling: fit, lock, real size"))
         self.fit.setToolTip(tr("Fit the canvas (Ctrl+0)"))
         for button, name in ((self.out, "Zoom out"), (self.label, "Scaling"), (self.inn, "Zoom in"),
-                             (self.fit, "Fit"), (self.lock, "Lock zoom")):
+                             (self.fit, "Fit"), (self.lock, "Lock zoom"), (self.thirds, "Thirds grid")):
             button.setAccessibleName(name)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(button)
@@ -105,6 +112,15 @@ class ZoomControl(QFrame):
         QSettings().setValue("build/zoom_locked", bool(on))  # remembered for next time
         self.refresh()
 
+    def _thirds(self, on: bool) -> None:
+        from PySide6.QtCore import QSettings
+
+        QSettings().setValue("editing/snap_thirds", bool(on))
+        for preview in self.previews():
+            preview.thirds_shown = bool(on)
+            preview.update()
+        self.refresh()
+
     def _menu(self) -> None:
         preview = self.preview()
         if preview is not None:
@@ -127,6 +143,18 @@ class ZoomControl(QFrame):
             blocked = self.lock.blockSignals(True)
             self.lock.setChecked(locked)
             self.lock.blockSignals(blocked)
+        from PySide6.QtCore import QSettings
+
+        thirds = QSettings().value("editing/snap_thirds", False, type=bool)  # (the right-click menu sets it too)
+        if self.thirds.isChecked() != thirds:
+            blocked = self.thirds.blockSignals(True)
+            self.thirds.setChecked(thirds)
+            self.thirds.blockSignals(blocked)
+        for each in self.previews():
+            each.thirds_shown = thirds
+        self.thirds.setIcon(icons.icon("thirds", theme.ACCENT if thirds else theme.PEARL_INK, 15))
+        self.thirds.setToolTip(tr("Thirds grid on: leaves snap to lines a third of the way in. Click to turn it off.")
+                               if thirds else tr("Thirds grid: lines a third of the way in, good spots for faces and text"))
         # locked: an amber lock (held, as Pause's amber bars); open: the dark open lock
         self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.PEARL_INK, 15))
         self.lock.setToolTip((tr("Zoom locked: click to zoom and move the canvas again") if locked else tr("Lock the zoom: the canvas fits and stays put")))

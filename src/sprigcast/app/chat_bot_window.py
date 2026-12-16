@@ -41,7 +41,8 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("points", "Points"),
+PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
+         ("points", "Points"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("automod", "Auto Mod"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
@@ -202,6 +203,11 @@ class RepliesDialog(CardDialog):
             edit.setFocus()
 
         tools.addWidget(fill_button(put))
+        from sprigcast.app import sap_page
+
+        owner = self.parent()
+        tools.addWidget(sap_page.insert_button(lambda: list(getattr(owner, "data", {}).get("saps") or []), put,
+                                               add=getattr(getattr(owner, "sap_page", None), "add_sap", None)))
         copy = _pill("Copy to Others", theme.CANCEL_COLORS, "Put these words in every other place's box",
                      small=True)
         copy.clicked.connect(lambda _c=False, p=place: self.copy_from(p))
@@ -569,8 +575,8 @@ class CommandRow(QFrame):
 
     COLS = (112, 78, 98, 40)
 
-    def __init__(self, command: dict, window: "ChatBotWindow"):
-        super().__init__()
+    def __init__(self, command: dict, window: "ChatBotWindow", parent: QWidget | None = None):
+        super().__init__(parent)  # (in its list from the start: never a window of its own for a moment)
         self.command = command
         self.window_ = window
         self.setObjectName("commandRow")
@@ -662,9 +668,11 @@ class ChatBotWindow(CardDialog):
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
+        # (2026-12-16: eight tabs with Sap) a narrow screen's tabs sit closer, so the window still fits 1024 wide
+        tab_pad = "5px 10px" if self.list_w == SNUG_W else "5px 16px"
         self.tabs.setStyleSheet(
             f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 16px;"
+            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: {tab_pad};"
             f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
             f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}" + theme.pick_checked("#segmented QPushButton"))
         self.tabs.layout().setContentsMargins(4, 4, 4, 4)
@@ -679,6 +687,10 @@ class ChatBotWindow(CardDialog):
         self.pages.addWidget(self._account_page())
         self.pages.addWidget(self._commands_page())
         self.pages.addWidget(self._timed_page())
+        from sprigcast.app.sap_page import SapPage
+
+        self.sap_page = SapPage(self)  # (user 2026-12-16: Sap lives only here, its own tab)
+        self.pages.addWidget(self.sap_page)
         self.pages.addWidget(self._points_page())
         self.pages.addWidget(self._leaders_page())
         self.pages.addWidget(self._ignore_page())
@@ -697,6 +709,12 @@ class ChatBotWindow(CardDialog):
         if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
             self._cross.hide()
         self.button_row.insertWidget(0, self.note, 1)
+        # (user 2026-12-16, Chat Bot upgrades) what sets it apart, said once at the bottom: no account, no cloud
+        self.own_pc = QLabel("🔒  " + tr("Runs on your PC. No account, no cloud."))
+        self.own_pc.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+        self.own_pc.setToolTip(tr("Your commands, Saps and keys stay on this computer. Nothing goes through a "
+                                  "SlothBloom server."))
+        self.button_row.insertWidget(0, self.own_pc)
 
         self._poll = QTimer(self)
         self._poll.setSingleShot(True)
@@ -1430,16 +1448,17 @@ class ChatBotWindow(CardDialog):
         self._clear(self.command_rows)
         self.rows: dict[str, CommandRow] = {}
         self.command_groups: dict[str, GroupHeader] = {}
+        self.command_members: dict[str, list] = {}
         folded = _folded("commands")
         names = []
         for group, commands in _bot().grouped(self.data["commands"]):
-            members = []
+            members = self.command_members[group] = []
             header = GroupHeader(tr(group) if group else tr(_bot().NO_GROUP), len(commands), group in folded,
                                  lambda shut, g=group, m=members: self._fold("commands", g, shut, m))
             self.command_rows.addWidget(header)
             self.command_groups[group] = header
             for command in commands:
-                row = CommandRow(command, self)
+                row = CommandRow(command, self, self.command_list)
                 self.command_rows.addWidget(row)
                 if group in folded:  # (shown ones show with the list: a setVisible each cost ~0.7 ms)
                     row.hide()
@@ -1483,8 +1502,9 @@ class ChatBotWindow(CardDialog):
             for item in items:
                 row = self._timed_row(item)
                 self.timed_by_id[item["id"]] = row
-                row.setVisible(group not in folded)
-                self.timed_rows.addWidget(row)
+                self.timed_rows.addWidget(row)  # placed first, then hidden if its group is folded (never a window)
+                if group in folded:
+                    row.hide()
                 members.append(row)
         self.timed_rows.addStretch(1)
         self.no_timed.setVisible(not self.data["timed"]["items"])
@@ -1696,9 +1716,35 @@ class ChatBotWindow(CardDialog):
     def _apply_command(self) -> None:
         command = self.draft()
         commands = [c for c in self.data["commands"] if c["name"] != self.picked] + [command]
+        was = next((c for c in self.data["commands"] if c["name"] == self.picked), None)
         if self._keep({**self.data, "commands": commands}, self.problem):
-            self.fill_commands(command["name"].lower())
-            self._say(tr("Saved !{name}.", name=command["name"].lower()))
+            name = command["name"].lower()
+            if not self._redo_row(was, name):
+                self.fill_commands(name)
+            self._say(tr("Saved !{name}.", name=name))
+
+    def _redo_row(self, was: dict | None, name: str) -> bool:
+        """(Dew, build 15: Apply froze 0.8 s rebuilding every row) the saved command's own row made again where it
+        is, when its name and group stayed the same; False: the list needs filling again (a new name moves it)."""
+        saved = next((c for c in self.data["commands"] if c["name"] == name), None)
+        old = getattr(self, "rows", {}).get(name)
+        if saved is None or old is None or was is None or was["name"] != name \
+                or (was.get("group") or "") != (saved.get("group") or ""):
+            return False
+        members = self.command_members.get(saved.get("group") or "")
+        index = self.command_rows.indexOf(old)
+        if members is None or old not in members or index < 0:
+            return False
+        row = CommandRow(saved, self, self.command_list)
+        row.setVisible(old.isVisibleTo(self.command_list))
+        self.command_rows.insertWidget(index, row)
+        members[members.index(old)] = row
+        self.rows[name] = row
+        self.command_rows.removeWidget(old)
+        old.hide()
+        old.deleteLater()
+        self.pick(name)
+        return True
 
     def _delete_command(self) -> None:
         name = self.picked
@@ -1952,6 +1998,7 @@ class ChatBotWindow(CardDialog):
         self.sign_note.setVisible(bool(words))
 
     def _say(self, words: str, warn: bool = False) -> None:
+        self.own_pc.setVisible(not words)  # a note takes its place while it shows
         self.note.setText(words)
         self.note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN if warn else theme.TEXT};")
         self.note.setVisible(bool(words))

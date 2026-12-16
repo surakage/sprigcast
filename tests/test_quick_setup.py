@@ -153,3 +153,84 @@ def test_a_blooms_own_sprig_and_one_rename(tmp_path, monkeypatch):
         assert own.name == "Games"  # a shared sprig keeps its name
     finally:
         w.close()
+
+
+def test_add_to_blooms_lists_each_bloom_once_with_the_ones_holding_it_greyed(tmp_path, monkeypatch):
+    """(mockup 289/3b) one tick per bloom (twins left out), already-in ones ticked and greyed, one Add."""
+    from sprigcast.app import blooms_pick
+
+    col = _col()
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        w._add_part_to_blooms("fr", ["b"])
+        rows = blooms_pick.families(col, col.scene("fr"))
+        assert rows == [("b", "Main", True), ("c", "BRB", False)]
+        dialog = blooms_pick.BloomsPickDialog("Frame", rows, w)
+        assert not dialog.ok.isEnabled() and dialog.picked() == []
+        dialog.boxes[0][1].setChecked(True)
+        assert dialog.picked() == ["c"] and dialog.ok.text() == "Add to 1 Bloom" and dialog.ok.isEnabled()
+        monkeypatch.setattr("sprigcast.app.main_window.modal", lambda d: (d.boxes[0][1].setChecked(True), True)[1])
+        w._pick_blooms_for("fr")
+        assert {s.id for s in col.part_uses("fr")} == {"b", "bv", "c"}
+    finally:
+        w.close()
+
+
+def test_bloom_add_menu_has_plugin_in_one_step(tmp_path, monkeypatch):
+    """(mockup 289/3) + Add in a bloom → Plugin: its own sprig, put in this bloom and its twin at once."""
+    from sprigcast.app import main_window
+    from sprigcast import plugin_store
+    from sprigcast.app.menu_look import NOTE
+
+    plugin_store.install(tmp_path / "plugins", next(p for p in plugin_store.catalog() if p.id == "slide_show"))
+    col = _col()
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        w.selected_scene_id = "b"
+        w._fill_add_source_menu()
+        plugin = next(a for a in w.add_source_menu.actions() if a.menu() and a.text().replace("&", "") == "Plugin")
+        assert plugin.property(NOTE) == "Adds Its Own Sprig"
+        plugin.menu().aboutToShow.emit()
+        assert any(a.text() == "Slide Show" for a in plugin.menu().actions())
+
+        class Accept:
+            def __init__(self, _title, values, *_a, **_k):
+                self._values = dict(values)
+
+            def values(self):
+                return self._values
+
+        monkeypatch.setattr(main_window, "SettingsDialog", Accept)
+        monkeypatch.setattr(main_window, "modal", lambda _d: True)
+        w._add_plugin_to_bloom("slideshow", "Slide Show", "b")
+        made = next(p for p in col.parts() if p.id != "fr")
+        assert {s.id for s in col.part_uses(made.id)} >= {"b"}
+        assert w._scene().id == "b"
+    finally:
+        w.close()
+        plugin_store.remove(tmp_path / "plugins", "slide_show")
+
+
+def test_quick_layout_pills_show_only_with_something_to_lay_out(tmp_path, monkeypatch):
+    col = _col()
+    col.sources += [SourceConfig(id="c1", kind="camera", name="Face Cam")]
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        w.selected_scene_id = "fr"
+        w._refresh_quick_layouts(col.scene("fr"))
+        assert w.quick_layouts.isHidden()
+        col.scene("fr").items.append(SceneItem(source="c1"))
+        w.source_sizes["c1"] = (1280, 720)
+        w._refresh_quick_layouts(col.scene("fr"))
+        assert not w.quick_layouts.isHidden()
+        assert [p.text() for p in w.quick_layouts.pills] == ["Cam in the Corner", "Game and Cam", "Just Chatting"]
+        picked = []
+        monkeypatch.setattr(w, "_quick_layout", picked.append)
+        w.quick_layouts.picked.disconnect()
+        w.quick_layouts.picked.connect(w._quick_layout)
+        w.quick_layouts.pills[2].click()
+        assert picked == ["just_chatting"]
+        w.quick_layouts.set_short(True)
+        assert w.quick_layouts.folded.isVisibleTo(w.quick_layouts) and w.quick_layouts.pills[0].isHidden()
+    finally:
+        w.close()

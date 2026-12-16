@@ -952,6 +952,35 @@ CANCEL_COLORS = (
     "QPushButton:disabled { background: rgba(133, 151, 173, 0.35); color: rgba(16, 27, 39, 0.6);"
     " border: 1px solid rgba(93, 111, 134, 0.5); }")
 
+# Sap (user 2026-12-16, Chat Bot live data): teal, "pull live data in", a job of its own (Insert Sap, Look).
+SAP_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#7fe6dc", "#2fb8ab", 0.5), 0.45) + ";"
+    " color: #062b28; border: 1px solid #1f8a80; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#95eee5", "#3ec4b7", 0.5), 0.5) + ";"
+    " border-color: #1f8a80; }"
+    "QPushButton:enabled:pressed { background: #2aa99d; }"
+    "QPushButton:disabled { background: rgba(47, 184, 171, 0.35); color: rgba(6, 43, 40, 0.6);"
+    " border: 1px solid rgba(31, 138, 128, 0.5); }")
+# Info (the colour sheet's Information blue, as Details and Help): "read more about it", here a button that opens a
+# web page to read (a Sap's Get a Free Key). Deeper than Apply's sky blue.
+INFO_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#8fb6ee", "#3d7fd6", 0.5), 0.45) + ";"
+    " color: #081a33; border: 1px solid #2c5fa3; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#a1c2f2", "#4d8cde", 0.5), 0.5) + ";"
+    " border-color: #2c5fa3; }"
+    "QPushButton:enabled:pressed { background: #3570c0; }"
+    "QPushButton:disabled { background: rgba(61, 127, 214, 0.35); color: rgba(8, 26, 51, 0.6);"
+    " border: 1px solid rgba(44, 95, 163, 0.5); }")
+# Test (user 2026-12-16): violet, "try it, nothing is sent" (a Sap's Test, Test Chat).
+TEST_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#cdb6ff", "#9a7be8", 0.5), 0.45) + ";"
+    " color: #1d0f3d; border: 1px solid #6b4fc0; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#d9c6ff", "#a88af0", 0.5), 0.5) + ";"
+    " border-color: #6b4fc0; }"
+    "QPushButton:enabled:pressed { background: #8a6bdc; }"
+    "QPushButton:disabled { background: rgba(154, 123, 232, 0.35); color: rgba(29, 15, 61, 0.6);"
+    " border: 1px solid rgba(107, 79, 192, 0.5); }")
+
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its
