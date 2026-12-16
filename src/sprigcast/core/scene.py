@@ -696,6 +696,43 @@ class TransitionRule(BaseModel):
 _BY_ID: dict[int, tuple] = {}
 
 
+
+START_FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
+START_OWN_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
+
+
+def start_how(kind: str, settings: dict) -> str | None:
+    """How a new leaf of this kind starts (user 2026-12-16): "fill" the canvas, "own" (its own size, shrunk only
+    to fit), or None (the caller's own rule). A web page from a file (an alert) is built for its own size."""
+    if kind == "browser" and str(settings.get("file", "") or "").strip():
+        return "own"
+    if kind in START_FILL_KINDS:
+        return "fill"
+    if kind in START_OWN_KINDS:
+        return "own"
+    return None
+
+
+def _settings_size(kind: str, settings: dict) -> tuple[int, int] | None:
+    """A new leaf's picture size known before it draws: a page's or colour's width and height, a picture's file."""
+    if kind == "image":
+        from sprigcast.sources.image import image_size, resolve
+
+        path = str(settings.get("path", "") or "").strip()
+        return image_size(resolve(path)) if path else None
+    try:
+        w, h = int(settings.get("width") or 0), int(settings.get("height") or 0)
+    except (TypeError, ValueError):
+        return None
+    return (w, h) if kind in ("browser", "color") and w > 0 and h > 0 else None
+
+
+def _keeps_card_put(cls) -> bool:
+    """A plugin card whose places keep it put as its width changes (keep_cards_put): clock cards (card_box) and
+    every card in a sprig of its own set in a corner. A Hydration card set bottom right is wider than its
+    own_sprig shape (its words), so it ran past the canvas's right edge (sweep 2026-12-16)."""
+    return bool(getattr(cls, "card_box", None) or (getattr(cls, "own_sprig_corner", None) and getattr(cls, "own_sprig", None)))
+
 class SceneCollection(BaseModel):
     version: int = FORMAT_VERSION
     canvases: list[Canvas]
@@ -1451,6 +1488,68 @@ class SceneCollection(BaseModel):
         self._refit_placements(part, canvas_id, (src.width, src.height), (dst.width, dst.height))
         return shape
 
+    def copy_sprig_for(self, part: Scene, bloom: Scene) -> Scene:
+        """(user 2026-12-16 edit-once warning: "make a copy just for this bloom") A copy of a sprig (every shape,
+        the same leaves) that this bloom and its twins show instead, so changing it leaves the other blooms that
+        used it alone. Nested sprigs inside get their own placements, as a copied layout needs. Returns the copy."""
+        main = self.main_part(part)
+        copy = main.model_copy(deep=True, update={"id": self.new_id("part"),
+                                                 "name": self.free_name(f"{main.name} ({bloom.name})", "sprig")})
+        made = [copy]
+        for shape in self.shapes(main)[1:]:
+            made.append(shape.model_copy(deep=True, update={"id": self.new_id(f"{copy.id}-{shape.canvas}"),
+                                                           "name": copy.name, "shape_of": copy.id}))
+        for layout in made:
+            for item in layout.items:
+                source = self.source(item.source)
+                if source is not None and source.kind == PART_KIND:  # its own placement, with its own tweaks
+                    own = source.model_copy(deep=True, update={"id": self.new_id("part-src")})
+                    self.sources.append(own)
+                    item.source = own.id
+        self.scenes.extend(made)
+        by_id = {c.id: c for c in self.sources}
+        for member in self.linked_with(bloom.id):
+            for item in member.items:
+                placement = by_id.get(item.source)
+                if placement is not None and placement.kind == PART_KIND and self.part_of(placement) is main:
+                    placement.settings = {**placement.settings, "scene": copy.id}
+                    placement.name = copy.name
+        return copy
+
+    def place_from(self, item: SceneItem, layout: Scene, other: SceneItem, other_layout: Scene,
+                   size: tuple[int, int] | None) -> None:
+        """(user 2026-12-16 "Start from the other canvas") Give item the place `other` has on its canvas, scaled
+        by the smaller of the two canvas ratios and kept the same share of the way between the edges (a camera in
+        the top-right corner stays in the top-right corner): a draft to adjust. Only when asked; the canvases are
+        set up on their own otherwise."""
+        src, dst = self.canvas(other_layout.canvas), self.canvas(layout.canvas)
+        ratio = min(dst.width / src.width, dst.height / src.height)
+        w, h = other.drawn_size(size) if size and size[0] and size[1] else (0.0, 0.0)
+        if w and h:
+            x = _keep_between_edges(other.x, w, src.width, w * ratio, dst.width)
+            y = _keep_between_edges(other.y, h, src.height, h * ratio, dst.height)
+        else:
+            x, y = other.x * dst.width / src.width, other.y * dst.height / src.height
+        for field in ("rotation", "crop", "align", "bounds", "bounds_align", "flip_x", "flip_y"):
+            setattr(item, field, getattr(other, field))
+        item.x, item.y = round(x, 2), round(y, 2)
+        item.scale = other.scale * ratio
+        item.scale_y = None if other.scale_y is None else other.scale_y * ratio
+        item.bounds_size = (other.bounds_size[0] * ratio, other.bounds_size[1] * ratio)
+
+    def layout_from(self, layout: Scene, other_layout: Scene, sizes: dict) -> int:
+        """Every leaf in layout that's also in other_layout takes its place from there (place_from). How many."""
+        theirs = {}
+        for placed in other_layout.items:
+            theirs.setdefault(placed.source, placed)
+        done = 0
+        for item in layout.items:
+            other = theirs.get(item.source)
+            if other is not None:
+                self.place_from(item, layout, other, other_layout, sizes.get(item.source))
+                done += 1
+        return done
+
     def make_part(self, scene: Scene, indices: list[int], name: str) -> tuple[Scene, SourceConfig]:
         """Move some of a scene's items into a new part and put the part where they were.
 
@@ -1477,6 +1576,29 @@ class SceneCollection(BaseModel):
         parts = [p for p in (self.part_of(sources[i.source]) for i in reversed(show.items) if i.source in sources)
                  if p is not None]
         return next((p for p in parts if p.name == show.name), parts[0] if parts else None)
+
+    def leaf_sprig(self, show: Scene) -> Scene | None:
+        """The sprig a leaf added to a bloom goes in: the one named after it, else its top one that isn't a plugin's
+        own sprig. None: the bloom needs a sprig of its own. A bloom holding only plugin sprigs put a new camera
+        or picture inside a plugin's sprig, which every other bloom showing that plugin then showed too (sweep
+        2026-12-16)."""
+        sources = {c.id: c for c in self.sources}
+        parts = [p for p in (self.part_of(sources[i.source]) for i in reversed(show.items) if i.source in sources)
+                 if p is not None]
+        named = next((p for p in parts if p.name == show.name), None)
+        if named is not None:
+            return named
+        plugins = next((f.id for f in self.part_folders() if f.name.strip().lower() == "plugins"), None)
+        return next((p for p in parts if not self._plugin_sprig(p, plugins, sources)), None)
+
+    def _plugin_sprig(self, part: Scene, plugins_folder: str | None, sources: dict) -> bool:
+        """A plugin's own sprig: filed in Plugins, or holding only plugins that live in sprigs of their own."""
+        from sprigcast.core.source import source_class
+
+        if plugins_folder is not None and part.folder == plugins_folder:
+            return True
+        kinds = [sources[i.source].kind for i in part.items if i.source in sources]
+        return bool(kinds) and all(getattr(source_class(k), "own_sprig", None) for k in kinds)
 
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
@@ -1703,7 +1825,8 @@ class SceneCollection(BaseModel):
         from sprigcast.core.source import source_class
 
         config = next((s for s in self.sources if s.id == source_id), None)
-        if config is not None and getattr(source_class(config.kind), "card_box", None) and CARD_W not in config.settings:
+        cls = source_class(config.kind) if config is not None else None
+        if config is not None and _keeps_card_put(cls) and CARD_W not in config.settings:
             config.settings = {**config.settings, CARD_W: float(size[0])}
 
     def keep_cards_put(self, sizes: dict[str, tuple[int, int]]) -> tuple[bool, list[SourceConfig]]:
@@ -1718,12 +1841,15 @@ class SceneCollection(BaseModel):
         moved, touched = False, []
         canvases = {c.id: c for c in self.canvases}
         for config in self.sources:
-            box = getattr(source_class(config.kind), "card_box", None)
+            cls = source_class(config.kind)
+            box = getattr(cls, "card_box", None)
             size = sizes.get(config.id)
-            if not box or not size or size[0] <= 0:
+            if not _keeps_card_put(cls) or not size or size[0] <= 0:
                 continue
             new_w = float(size[0])
             laid = config.settings.get(CARD_W)
+            if box is None and laid is None:  # a card placed before its places followed its width: noted only
+                box = (new_w, None)  # (one set on the right by hand would have moved by its growth since)
             try:
                 laid_w, side = (float(laid), None) if laid is not None else (float(box[0]), box[1])
             except (TypeError, ValueError):
@@ -1812,17 +1938,21 @@ class SceneCollection(BaseModel):
         return boxes
 
     def shown_view(self, layout: Scene) -> tuple[float, float, float]:
+        return self._shown(layout)[:3]
+
+    def _shown(self, layout: Scene) -> tuple[float, float, float, tuple[float, float, float, float] | None]:
         """How a sprig's layout shows on its canvas: (k, x, y), its point (u, v) lands at (x + k u, y + k v).
         Taken from the bloom on air (else the bloom showing it biggest), through every sprig it sits in; a
         bloom, or a sprig no bloom shows, is (1, 0, 0). Used so a plugin added to a sprig shown at a third of
-        the size starts big enough to read where it shows (PC test 2026-11-17: "miniscule")."""
+        the size starts big enough to read where it shows (PC test 2026-11-17: "miniscule"). With the canvas box
+        (left, top, right, bottom) its place shows it in, or None."""
         if layout.kind != "part":
-            return 1.0, 0.0, 0.0
+            return 1.0, 0.0, 0.0, None
         configs = {s.id: s for s in self.sources}
         canvases = {c.id: (c.width, c.height) for c in self.canvases}
-        found: list[tuple[float, float, float]] = []
+        found: list[tuple] = []
 
-        def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...]) -> None:
+        def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...], clip=None) -> None:
             for placed in scene.items:
                 config = configs.get(placed.source)
                 part = self.part_of(config) if config is not None else None
@@ -1837,10 +1967,21 @@ class SceneCollection(BaseModel):
                 _, sy = placed.picture_scale(size)
                 view = (k * abs(sx), x + k * (placed.x + left - sx * placed.crop[0]),
                         y + k * (placed.y + top - sy * placed.crop[1]))
-                if shape.id == layout.id:
-                    found.append(view)
+                # what of it shows: its box (crop and all) on the canvas, inside the boxes it sits in (placement
+                # pass 2026-12-16: a sprig cropped to a corner counted as showing all of its canvas)
+                corners = placed.box(size)
+                if corners:
+                    xs, ys = [x + k * p[0] for p in corners], [y + k * p[1] for p in corners]
+                    here = (min(xs), min(ys), max(xs), max(ys))
+                    if clip is not None:
+                        here = (max(here[0], clip[0]), max(here[1], clip[1]), min(here[2], clip[2]),
+                                min(here[3], clip[3]))
                 else:
-                    walk(shape, *view, (*path, part.id))
+                    here = clip
+                if shape.id == layout.id:
+                    found.append((*view, here))
+                else:
+                    walk(shape, *view, (*path, part.id), here)
 
         on_air = self.active_scenes.get(layout.canvas)
         blooms = [b for b in self.scenes if b.kind == "show" and b.canvas == layout.canvas]
@@ -1849,15 +1990,17 @@ class SceneCollection(BaseModel):
             walk(bloom, 1.0, 0.0, 0.0, (bloom.id,))
             if found and bloom.id == on_air:
                 return found[0]
-        return max(found, key=lambda v: v[0]) if found else (1.0, 0.0, 0.0)
+        return max(found, key=lambda v: v[0]) if found else (1.0, 0.0, 0.0, None)
 
     def view_region(self, layout: Scene) -> tuple[float, float, float, float, float, float, float]:
         """Where a layout shows on its canvas: (k, x, y) from shown_view, and the part of the canvas it covers
         (left, top, width, height), in canvas pixels."""
         canvas = self.canvas(layout.canvas)
-        k, x, y = self.shown_view(layout)
+        k, x, y, clip = self._shown(layout)
         left, top = max(0.0, x), max(0.0, y)
         right, bottom = min(float(canvas.width), x + k * canvas.width), min(float(canvas.height), y + k * canvas.height)
+        if clip is not None:  # only what its place (and crop) shows
+            left, top, right, bottom = max(left, clip[0]), max(top, clip[1]), min(right, clip[2]), min(bottom, clip[3])
         if right - left < 1 or bottom - top < 1:  # shown off the canvas: as if it filled it
             return 1.0, 0.0, 0.0, 0.0, 0.0, float(canvas.width), float(canvas.height)
         return k, x, y, left, top, right - left, bottom - top
@@ -1893,7 +2036,7 @@ class SceneCollection(BaseModel):
         """Give an item that's about to go into this layout the place and size the + menu gives it, for things
         added another way (the Control API's item.add, OBS's CreateInput and CreateSceneItem): a plugin's card
         starts readable in a free corner (see _free_spot), a band along the bottom, an overlay like Snap fills
-        the canvas, and text is the same share of the canvas at 720p, 1080p or 4K. Anything else keeps its
+        the canvas, and text is the same share of the canvas at 720p, 1080p or 4K, a little in from the corner. Anything else keeps its
         place (0, 0, as big as the source), as in OBS."""
         from sprigcast.core.source import source_class  # plugin kinds register at run time
 
@@ -1910,8 +2053,42 @@ class SceneCollection(BaseModel):
                                        getattr(cls, "own_sprig_band", None), layout, item.source, taken)
             item.x, item.y, item.scale, item.scale_y = spot.x, spot.y, spot.scale, None
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
-            k = self.shown_view(layout)[0]
-            item.scale, item.scale_y = min(canvas.width, canvas.height) / 1080 / max(k, 0.01), None
+            k, vx, vy, left, top, width, height = self.view_region(layout)
+            k = max(k, 0.01)
+            item.scale, item.scale_y = min(canvas.width, canvas.height) / 1080 / k, None
+            # a little in from the corner, as from the + menu (Maple, build 15: item.add text sat at 0, 0), and
+            # below TikTok's tabs on a tall canvas
+            down = max(height * 0.05, canvas.height * PORTRAIT_TOP - top) if canvas.height > canvas.width \
+                else height * 0.05
+            item.x, item.y = round((left + width * 0.05 - vx) / k, 2), round((top + down - vy) / k, 2)
+        else:  # (user 2026-12-16) pages fill the canvas, pictures come in at their own size, as from the + menu
+            config = next((s for s in self.sources if s.id == item.source), None)
+            settings = config.settings if config is not None else {}
+            size = _settings_size(kind, settings)
+            how = start_how(kind, settings)
+            if size and how:
+                self.fit_start(item, layout, size, None if how == "own" else 1.0)
+            elif size:  # anything else keeps OBS's place unless it's bigger than the canvas: then it fits
+                _k, _vx, _vy, _left, _top, width, height = self.view_region(layout)
+                if size[0] > width + 0.5 or size[1] > height + 0.5:
+                    self.fit_start(item, layout, size, None)
+
+    def fit_start(self, item: SceneItem, layout: Scene, size: tuple[float, float], share: float | None) -> None:
+        """Size and centre a new item in what its layout covers of the canvas: share of it (1.0 fills it, shape
+        kept; a wide picture on a tall canvas is as wide as it, never past it), or with share None its own size,
+        shrunk only to fit."""
+        k, vx, vy, left, top, width, height = self.view_region(layout)
+        w, h = size
+        if not w or not h:
+            return
+        if share is None:
+            fit = min(1.0, width / w, height / h)
+        else:
+            share = 1.0 if (w > h) != (width > height) else share
+            fit = min(width * share / w, height * share / h)
+        item.scale, item.scale_y, item.rotation = fit / k, None, 0.0
+        item.x = round((left + (width - w * fit) / 2 - vx) / k, 2)
+        item.y = round((top + (height - h * fit) / 2 - vy) / k, 2)
 
     def plugin_boxes(self, layout: Scene) -> list[tuple[float, float, float, float]]:
         """Where the plugin cards placed straight in this layout (not in a sprig of their own) sit, as (left,
@@ -2134,6 +2311,28 @@ class SceneCollection(BaseModel):
         return self.scene(scene_id) if scene_id else None
 
     # Changes -------------------------------------------------------------
+
+    def free_name(self, name: str, what: str, me: object | None = None) -> str:
+        """(user 2026-12-16 "multiple sprigs can have the same name along with blooms and other things") `name`,
+        or "name 2", "name 3"... when another bloom, sprig or leaf (what: "bloom", "sprig" or "leaf") already has
+        it, in any case. `me` is the one being named (left out, with a bloom's twins on other canvases and a sprig's
+        other shapes, which share its name). A bloom and the sprig named after it may share a name (leaf_sprig)."""
+        name = name.strip()
+        if what == "bloom":
+            mine = {s.id for s in self.linked_with(me.id)} if isinstance(me, Scene) and me in self.scenes else set()
+            taken = [s.name for s in self.scenes if s.kind == "show" and s.id not in mine]
+        elif what == "sprig":
+            main = self.main_part(me) if isinstance(me, Scene) else None
+            taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main]
+        else:
+            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me]
+        used = {t.casefold() for t in taken}
+        if name.casefold() not in used:
+            return name
+        n = 2
+        while f"{name} {n}".casefold() in used:
+            n += 1
+        return f"{name} {n}"
 
     def linked_with(self, scene_id: str) -> list[Scene]:
         """The scene and the scenes on other canvases that switch together with it."""

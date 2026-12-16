@@ -187,6 +187,8 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `sound.type` | `sound.type` {`sound`, `type`}; `sounds.list` carries each sound's `type` and `soundTypes` (Browser is Web Pages) |
 | `clips.length` | `clips.set` takes `seconds` (5-600) and `tracks`; `clips.status` says `tracks` and `trackNames` |
 | `automod.bans` | `automod.bans`, `automod.unban` {`ban`}, `automod.addDefaults` {`list`} |
+| `chatbot.phone` | `chatbot.list`, `chatbot.run` {`command`, `args`}, `chatbot.timers` {`paused`}; event `chatbot.changed` {`timersPaused`, `automod`} (group `chat`; neither key: read `chatbot.list` again) |
+| `chat.modes` | `chat.modes.get`, `chat.modes.set` {`place`, `slow`, `followersOnly`, `subsOnly`, `emoteOnly`, `shield`}, `chat.clear` {`place`}; event `chat.modes.changed` (group `chat`) |
 | `audio.split` | `audioSplit.get`, `audioSplit.set` {`on`}, `audioSplit.toggle`, `audioSplit.setChannel` {`channel`, `on`, `mode`, `streamDb`, `headphoneDb`}, `audioSplit.addApp` {`channel`, `app`}, `audioSplit.removeApp` {`app`} |
 | `leaf.record` | `leafRecord.list`, `leafRecord.set` {`leaf`, `on`}, `leafRecord.sendSound` {`sound`, `leaf`, `on`} |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |

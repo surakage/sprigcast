@@ -70,6 +70,10 @@ def split_pids(source, running=None) -> list[int]:
     return sorted(found)
 
 
+# SprigCast's own programs that never play sound: left out of the list by name, so one starting doesn't restart the
+# tap. Live Captions' helper reads the mic's words from SprigCast and writes text back (Maple, build 15: two
+# restarts per visit to a garden with Live Captions).
+SILENT_HELPERS = frozenset({"SprigCastCaptions"})
 _silent: dict[int, bool] = {}  # pid -> a page renderer (or other Chromium part) that never plays sound
 
 
@@ -103,6 +107,8 @@ def plays_no_sound(pid: int, name: str) -> bool:
     restarted the desktop sound tap 12 times in 37 min, mostly on entering a garden full of plugins (Maple,
     build 13). Anything whose command line can't be read is left out, as before."""
     base = Path(name).name
+    if base in SILENT_HELPERS:
+        return True
     if base != "QtWebEngineProcess" and not base.startswith("SprigCastPages Helper"):  # Qt WebEngine's, CEF's
         return False
     if pid not in _silent:

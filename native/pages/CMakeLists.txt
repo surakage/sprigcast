@@ -15,7 +15,10 @@ endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(USE_SANDBOX OFF CACHE BOOL "" FORCE)  # pages run like OBS's: no Chromium sandbox processes to ship
+# Chromium's sandbox (user 2026-12-16 "turn it on"): Windows runs CEF's bootstrap.exe as SprigCastPages.exe, which
+# starts the sandbox and loads SprigCastPages.dll; the Mac's helper apps start theirs; Linux uses chrome-sandbox or
+# user namespaces where the system allows (main.cpp LinuxSandboxMissing). -DUSE_SANDBOX=OFF builds without.
+set(USE_SANDBOX ON CACHE BOOL "Chromium's sandbox for web pages")
 set(CMAKE_CONFIGURATION_TYPES Release CACHE STRING "" FORCE)
 
 if(NOT CEF_ROOT)
@@ -42,10 +45,17 @@ file(COPY "${CEF_ROOT}/LICENSE.txt" DESTINATION "${CEF_TARGET_OUT_DIR}")  # CEF'
 
 if(OS_WINDOWS)
     ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
-    add_executable(${CEF_TARGET} WIN32 ${SOURCES})
-    SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
-    set_target_properties(${CEF_TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CEF_TARGET_OUT_DIR})
-    ADD_WINDOWS_MANIFEST("${CMAKE_CURRENT_SOURCE_DIR}/win" "${CEF_TARGET}" "exe")
+    if(USE_SANDBOX)
+        add_library(${CEF_TARGET} SHARED ${SOURCES})
+        SET_LIBRARY_TARGET_PROPERTIES(${CEF_TARGET})
+        set_target_properties(${CEF_TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CEF_TARGET_OUT_DIR})
+        COPY_SINGLE_FILE(${CEF_TARGET} ${CEF_BINARY_DIR}/bootstrap.exe ${CEF_TARGET_OUT_DIR}/${CEF_TARGET}.exe)
+    else()
+        add_executable(${CEF_TARGET} WIN32 ${SOURCES})
+        SET_EXECUTABLE_TARGET_PROPERTIES(${CEF_TARGET})
+        set_target_properties(${CEF_TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CEF_TARGET_OUT_DIR})
+        ADD_WINDOWS_MANIFEST("${CMAKE_CURRENT_SOURCE_DIR}/win" "${CEF_TARGET}" "exe")
+    endif()
     add_dependencies(${CEF_TARGET} libcef_dll_wrapper)
     target_link_libraries(${CEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS})
     COPY_FILES("${CEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")

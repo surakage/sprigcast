@@ -1,0 +1,110 @@
+"""(user 2026-12-16 "get live faster ... build up their blooms with less hassle") fewer repeated steps: New Bloom
+on every canvas at once, one sprig into many blooms, the edit-once line and its copy just for this bloom."""
+from sprigcast.core.scene import Canvas, PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
+
+H, V = "horizontal", "vertical"
+
+
+def _window(tmp_path, monkeypatch, col):
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("QuickSetupTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    return MainWindow(col, tmp_path / "s.json")
+
+
+def _col():
+    return SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080), Canvas(id=V, width=1080, height=1920)],
+                           scenes=[Scene(id="b", name="Main", canvas=H),
+                                   Scene(id="bv", name="Main (Vertical)", canvas=V, linked_to="b"),
+                                   Scene(id="c", name="BRB", canvas=H),
+                                   Scene(id="fr", name="Frame", canvas=H, kind="part")],
+                           active_scenes={H: "b", V: "bv"})
+
+
+def test_new_bloom_is_made_on_every_canvas_linked(tmp_path, monkeypatch):
+    from sprigcast.app import card as popups
+
+    col = _col()
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: ("Starting Soon", True))
+        w.build_canvas = V
+        w._add_scene()
+        made = [s for s in col.scenes if s.kind == "show" and s.name.startswith("Starting Soon")]
+        assert sorted((s.canvas, s.name) for s in made) == [(H, "Starting Soon"), (V, "Starting Soon (Vertical)")]
+        main = next(s for s in made if s.canvas == H)
+        assert next(s for s in made if s.canvas == V).linked_to == main.id
+        assert w._scene().canvas == V  # you're on the vertical tab: that one's picked
+        w._add_scene()  # the same name again: both get "2"
+        again = sorted(s.name for s in col.scenes if s.kind == "show" and s.name.startswith("Starting Soon 2"))
+        assert again == ["Starting Soon 2", "Starting Soon 2 (Vertical)"]
+    finally:
+        w.close()
+
+
+def test_one_sprig_into_many_blooms_and_the_edit_once_line(tmp_path, monkeypatch):
+    col = _col()
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        w._add_part_to_blooms("fr", ["b", "c", "b"])
+        users = {s.id for s in col.part_uses("fr")}
+        assert users == {"b", "bv", "c"}  # its twin too, and never twice
+        assert sum(1 for i in col.scene("b").items if col.part_of(col.source(i.source)).id == "fr") == 1
+        w.last_bloom_id = "b"
+        assert [s.id for s in w.sprig_shared_with(col.scene("fr"))] == ["c"]  # the twin isn't "another bloom"
+        w.selected_scene_id = "fr"
+        w.copy_sprig_just_here()
+        copy = w._scene()
+        assert copy.id != "fr" and copy.name == "Frame (Main)"
+        assert {s.id for s in col.part_uses(copy.id)} == {"b", "bv"}
+        assert {s.id for s in col.part_uses("fr")} == {"c"}
+        assert w.sprig_shared_with(copy) == []
+    finally:
+        w.close()
+
+
+def test_leaf_groups_search_and_swap_choices():
+    from sprigcast.app import leaf_groups
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080)], scenes=[Scene(id="b", name="Main", canvas=H)])
+    col.sources += [SourceConfig(id="c1", kind="camera", name="Face Cam"),
+                    SourceConfig(id="c2", kind="camera", name="Desk Cam"),
+                    SourceConfig(id="p1", kind="android_screen", name="Phone"),
+                    SourceConfig(id="g1", kind="game_capture", name="Game"),
+                    SourceConfig(id="m1", kind="audio_input", name="Mic")]
+    face = col.source("c1")
+    assert leaf_groups.matches(face, "face") and leaf_groups.matches(face, "CAM face")
+    assert leaf_groups.matches(face, "", "cameras") and not leaf_groups.matches(face, "", "screens")
+    assert leaf_groups.matches(face, "cameras") and not leaf_groups.matches(face, "game")
+    assert leaf_groups.group_of("someones_plugin") == "plugins"
+    assert [c.id for c in leaf_groups.swap_choices(col, "c1")] == ["c2", "p1"]  # A to Z: Desk Cam, Phone
+    assert leaf_groups.swap_choices(col, "m1") == []  # sounds aren't swapped
+    assert leaf_groups.swap_choices(col, "nope") == []
+
+
+def test_swap_leaf_keeps_its_place_and_shown_width(tmp_path, monkeypatch):
+    col = _col()
+    col.sources += [SourceConfig(id="c1", kind="camera", name="Face Cam"),
+                    SourceConfig(id="c2", kind="camera", name="Desk Cam")]
+    col.scene("b").items.append(SceneItem(source="c1", x=100, y=50, scale=0.5, crop=(0, 0, 320, 0)))
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        w.source_sizes["c1"], w.source_sizes["c2"] = (1920, 1080), (1280, 720)
+        w.selected_scene_id = "b"
+        monkeypatch.setattr(w, "_item", lambda: col.scene("b").items[-1])
+        w._swap_leaf("c2")
+        item = col.scene("b").items[-1]
+        assert item.source == "c2" and (item.x, item.y) == (100, 50)
+        assert item.crop == (0, 0, 0, 0)
+        assert abs(1280 * item.scale - (1920 - 320) * 0.5) < 1e-6  # the same width on screen
+        assert col.source("c1") is not None  # the old leaf stays in the garden
+    finally:
+        w.close()

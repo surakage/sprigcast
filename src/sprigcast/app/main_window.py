@@ -162,6 +162,7 @@ from sprigcast.core.scene import (
     FOLDER_COLOURS,
     Output,
     PART_KIND,
+    start_how,
     PORTRAIT_TOP,
     Scene,
     SceneCollection,
@@ -674,7 +675,7 @@ class MainWindow(QMainWindow):
         self.in_place: tuple[str, str, str, str] | None = None
         self._updating = False  # True while we fill widgets, so their signals do not echo back
         self.source_sizes: dict[str, tuple[int, int]] = {}
-        self._start_sizes: dict[str, str] = {}  # new source id -> its layout's id, until it's sized (_place_new_sources)
+        self._start_sizes: dict[str, list[str]] = {}  # new source id -> its layouts' ids, until sized (_place_new_sources)
         self.source_statuses: dict[str, str] = {}
         self.recording: SharedRecording | None = None
         self._hand_popup_memory_back()
@@ -713,6 +714,7 @@ class MainWindow(QMainWindow):
             preview.reflowed.connect(self._on_reflowed)
             preview.opened.connect(self._on_preview_opened)
             preview.menu_requested.connect(self._on_preview_menu)
+            preview.quick_action.connect(self._on_quick_action)
             preview.swap_requested.connect(self._swap_shape)
             preview.sprig_dropped.connect(self._sprig_dropped)
             self.previews[canvas.id] = preview
@@ -732,6 +734,7 @@ class MainWindow(QMainWindow):
         self.part_preview.reflowed.connect(self._on_reflowed)
         self.part_preview.sprig_dropped.connect(self._sprig_dropped)
         self.part_preview.menu_requested.connect(self._on_preview_menu)
+        self.part_preview.quick_action.connect(self._on_quick_action)
         # The sprig's canvas gets the whole card: no header, no note (user, 2026-11-20: "the canvas is crowded").
         # The library opens and closes sprigs; Esc goes back to the bloom you came from.
         self.part_preview.show_title = False
@@ -1711,6 +1714,7 @@ class MainWindow(QMainWindow):
         tick("To canvas edges", "editing/snap_edges", now["edges"])
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
+        tick("To thirds", "editing/snap_thirds", now["thirds"], "Lines a third of the way in: good spots for faces and text")
         snap.addSeparator()
         reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:
@@ -1903,9 +1907,7 @@ class MainWindow(QMainWindow):
 
         def keep(name: str) -> None:
             if name.strip() and name.strip() != scene.name:
-                scene.name = name.strip()
-                self._changed()
-                self._refresh_all()
+                self._name_scene(scene, name)
 
         if self._rename_row(ROLE_ID, scene_id, scene.name, keep):  # (user 2026-12-03) on its own row
             return
@@ -2111,6 +2113,9 @@ class MainWindow(QMainWindow):
         if not on_item:
             self._fill_add_source_menu()
             menu.addMenu(tt(self.add_source_menu)).setText(tr("Add"))
+            if self._other_layouts(self._scene()):  # (user 2026-12-16) a draft of this canvas from the other one
+                menu.addAction(tt("Start Layout From Other Canvas")).triggered.connect(
+                    lambda _=False: self._layout_from_other())
             if self._leaf_clipboard:
                 menu.addSeparator()
                 self._add_copy_paste(menu, False)
@@ -2123,6 +2128,15 @@ class MainWindow(QMainWindow):
                 self._fill_capture_sound_menu(menu.addMenu(tt("Sound")), item.source)
             if item is not None and self.collection.source(item.source).kind == "camera":
                 self._fill_swap_camera_menu(menu.addMenu(tt("Swap camera")), item.source)
+            if item is not None:  # (user 2026-12-16) any leaf for another of its kind, keeping its place
+                from sprigcast.app.leaf_groups import swap_choices
+
+                choices = swap_choices(self.collection, item.source)
+                if choices:
+                    swap = menu.addMenu(tt("Swap With"))
+                    for other in choices[:25]:
+                        swap.addAction(literal(other.name)).triggered.connect(
+                            lambda _=False, sid=other.id: self._swap_leaf(sid))
             if item is not None and self.collection.source(item.source).kind == "browser" and self.browser_host:
                 menu.addAction(tt("Refresh page")).triggered.connect(
                     lambda _=False, sid=item.source: self.browser_host.reload(sid))
@@ -2153,6 +2167,17 @@ class MainWindow(QMainWindow):
             transform = menu.addMenu(tt("Transform"))
             for key in ("fit", "fill", "stretch", "center"):
                 transform.addAction(tt(acts[key]))
+            align = transform.addMenu(tt("Align"))
+            for n, key in enumerate(("align_left", "align_h", "align_right", "align_top", "align_v", "align_bottom")):
+                if n == 3:
+                    align.addSeparator()
+                align.addAction(tt(acts[key]))
+            transform.addAction(tt(acts["copy_place"]))
+            from_other = transform.addAction(tt("Start From Other Canvas"))
+            from_other.setEnabled(self._counterpart(self._scene(), item) is not None)
+            from_other.triggered.connect(lambda _=False: self._start_from_other())
+            acts["paste_place"].setEnabled(bool(getattr(self, "_place_clipboard", None)))
+            transform.addAction(tt(acts["paste_place"]))
             transform.addSeparator()
             for key in ("reset", "uncrop"):
                 transform.addAction(tt(acts[key]))
@@ -2414,7 +2439,7 @@ class MainWindow(QMainWindow):
         so apps that use it through the Control API by id keep working."""
         config = self.collection.source(source_id)
         if config is not None and name.strip() and name.strip() != config.name:
-            config.name = name.strip()
+            config.name = self._free_name(name, "leaf", config)
             self._changed()
             self._refresh_scenes()
             self._refresh_audio()
@@ -2672,8 +2697,8 @@ class MainWindow(QMainWindow):
         config = self.collection.source(item.source)
 
         def keep(name: str) -> None:
-            if name.strip():
-                config.name = name.strip()
+            if name.strip() and name.strip() != config.name:
+                config.name = self._free_name(name, "leaf", config)
                 self._changed()
                 self._refresh_sources(keep_row=self.source_list.currentRow())
 
@@ -3916,8 +3941,12 @@ class MainWindow(QMainWindow):
         """Build shows only the canvas of the current tab; Live shows every canvas side by side."""
         build = self.mode == "build"
         self.canvas_tabs_row.setVisible(False)
-        # The shape tabs only show when both shapes are on (nothing to switch between otherwise).
-        self.canvas_tabs.setVisible(sum(c.enabled for c in self.collection.canvases) > 1)
+        # The shape tabs only show when both shapes are on (nothing to switch between otherwise). Their pill goes
+        # too: left showing, it was an empty sliver of a pill over the canvas (user 2026-12-16 "what is this for").
+        several = sum(c.enabled for c in self.collection.canvases) > 1
+        self.canvas_tabs.setVisible(several)
+        if self.canvas_tabs.parentWidget() is not None and self.canvas_tabs.parentWidget() is not self:
+            self.canvas_tabs.parentWidget().setVisible(several)
         view = self._live_view()
         self.live_side.set_view(view, sum(c.enabled for c in self.collection.canvases) > 1)
         self.live_stage.set_blooms_wide(view == "both")
@@ -4226,7 +4255,8 @@ class MainWindow(QMainWindow):
         # Keys for things that are buttons on screen, so they need no menu.
         # (Ctrl+1 and Ctrl+2 are on the Live and Build tabs' own actions.)
         for keys, slot in ((["Ctrl+K", "Ctrl+Shift+P"], lambda: self._open_palette()),
-                           (["Ctrl+,"], lambda: self._open_settings())):
+                           (["Ctrl+,"], lambda: self._open_settings()),
+                           (["Ctrl+B"], lambda: self._quick_switch())):
             action = QAction(self)
             action.setShortcuts([QKeySequence(k) for k in keys])
             action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -4923,7 +4953,12 @@ class MainWindow(QMainWindow):
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                     preview.samples = samples
                     preview.idle_ids = self.source_idle
-                    preview.sprig_insides = self._sprig_insides(preview.canvas_id, samples)
+                    # (the sprig editor's preview is "part:<id>": its sprigs are drawn in the layout for the canvas
+                    # of the shape being edited; the horizontal one's places showed on a vertical sprig, user 12-16)
+                    edited = getattr(preview, "scene", None)
+                    preview.sprig_insides = self._sprig_insides(
+                        edited.canvas if edited is not None else preview.canvas_id, samples)
+                    preview.shown_area = self._snap_area(edited)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -5005,20 +5040,25 @@ class MainWindow(QMainWindow):
             kept.clear()
             return out
         began = time.perf_counter()
+        due: list[tuple] = []  # (never painted?, source, key): the ones without a sample first
         for source in self.collection.sources:
             if source.id not in idle:
                 continue
             key = (source.kind, repr(sorted(source.settings.items(), key=lambda kv: kv[0])))
             got = kept.get(source.id)
+            if got is not None:
+                out[source.id] = (got[1], source.name)  # (its last one until it's painted again)
             if got is None or got[0] != key:
-                if 1000 * (time.perf_counter() - began) >= SAMPLE_BUDGET_MS:
-                    # A garden switch had every plugin's sample painted in one go on the window's thread (Dew,
-                    # build 14: held 345 ms in Break & End Guard's): the rest wait for the next poll.
-                    if got is not None:
-                        out[source.id] = (got[1], source.name)
-                    continue
-                got = (key, sample_image(source.kind, source.settings))
-                kept[source.id] = got
+                due.append((got is not None, source, key))
+        # A garden switch had every plugin's sample painted in one go on the window's thread (Dew, build 14: held
+        # 345 ms in Break & End Guard's): the rest wait for the next poll. Ones never painted go first: a plugin
+        # whose settings change each second was repainted first every poll and used the budget up, and Break & End
+        # Guard's sprig showed an empty sample box until the canvas was switched (Dew, build 15).
+        due.sort(key=lambda entry: entry[0])
+        for _stale, source, key in due:
+            if 1000 * (time.perf_counter() - began) >= SAMPLE_BUDGET_MS:
+                break
+            got = kept[source.id] = (key, sample_image(source.kind, source.settings))
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
@@ -5047,18 +5087,35 @@ class MainWindow(QMainWindow):
     def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
         """Each sprig placement with idle plugins in it (their sprig's layout for this canvas): the bloom's canvas
         draws their samples through the sprig's place. Plugins live in sprigs of their own (scene.own_sprig), so
-        without this most showed nothing in Build (user 2026-12-06)."""
+        without this most showed nothing in Build (user 2026-12-06). A sprig placed inside another sprig counts
+        when idle plugins are in it, at any depth: a Break & End Guard sprig inside Be Right Back's sprig drew
+        blank on the bloom (user 2026-12-16)."""
         if not samples:
             return {}
         out: dict[str, list] = {}
+        done: set[str] = set()
         scenes = {s.id: s for s in self.collection.scenes}
-        for config in self.collection.sources:
+        configs = {c.id: c for c in self.collection.sources}
+
+        def inside(config, path: frozenset) -> bool:
+            if config.id in done:
+                return config.id in out
             part = scenes.get(config.settings.get("scene", "")) if config.kind == PART_KIND else None
-            if part is None:
-                continue
-            inside = [i for i in self.collection.shape_for(part, canvas_id).items if i.source in samples]
-            if inside:
-                out[config.id] = inside
+            if part is None or part.id in path:
+                return False
+            got = []
+            for item in self.collection.shape_for(part, canvas_id).items:
+                inner = configs.get(item.source)
+                if item.source in samples or (inner is not None and inner.kind == PART_KIND
+                                              and inside(inner, path | {part.id})):
+                    got.append(item)
+            done.add(config.id)
+            if got:
+                out[config.id] = got
+            return bool(got)
+
+        for config in self.collection.sources:
+            inside(config, frozenset())
         return out
 
     def _form_grab(self, cls, kind: str):
@@ -5368,6 +5425,15 @@ class MainWindow(QMainWindow):
         except StopIteration:
             return None
 
+    def _canvas_size_now(self) -> tuple[int, int] | None:
+        """The size of the canvas being built on: the selected bloom's, else the Build canvas's."""
+        try:
+            scene = self._scene()
+            canvas = self.collection.canvas(scene.canvas if scene is not None else self.build_canvas)
+            return int(canvas.width), int(canvas.height)
+        except Exception:  # noqa: BLE001  only a size for a pick list
+            return None
+
     def _item_index(self) -> int | None:
         """Index into scene.items of the selected row. The list shows the top-most item first."""
         scene, row = self._scene(), self.source_list.currentRow()
@@ -5599,6 +5665,25 @@ class MainWindow(QMainWindow):
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
             self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
+
+    def _quick_switch(self) -> None:
+        """(user 2026-12-16) Ctrl+B in Build: from a sprig back to the bloom you came from, and from that bloom to
+        the sprig you were last editing."""
+        if self.mode != "build":
+            return
+        scene = self._scene()
+        ids = {s.id: s for s in self.collection.scenes}
+        if scene is not None and scene.kind == "part":
+            bloom = ids.get(getattr(self, "last_bloom_id", None) or "")
+            if bloom is not None:
+                self._pick_bloom(bloom.id)
+            return
+        sprig = ids.get(getattr(self, "_last_sprig_id", None) or "")
+        if sprig is not None:
+            self.selected_scene_id = sprig.id
+            self._refresh_scenes()
+            self._refresh_sources()
+            self._show_part_editor()
 
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""
@@ -6367,12 +6452,10 @@ class MainWindow(QMainWindow):
         """The Sound card's "Plays in <bloom>": the bloom you last picked in Build."""
         if not hasattr(self, "sound_strips"):
             return
-        bloom = next((s for s in self.collection.scenes if s.id == getattr(self, "last_bloom_id", None)), None)
-        canvas = getattr(self, "build_canvas", None)
-        if bloom is not None and canvas and bloom.canvas != canvas:
-            # The bloom's own shape for the canvas on screen: after Vertical -> Horizontal the header still named
-            # "Be right back (vertical)" (Lichen, 0.6 test build 5).
-            bloom = next((s for s in self.collection.linked_with(bloom.id) if s.canvas == canvas), bloom)
+        # The bloom's own shape for the canvas on screen: after Vertical -> Horizontal the header still named
+        # "Be right back (vertical)" (Lichen, 0.6 test build 5). With no linked shape there, the bloom Back goes to
+        # (Dew, build 15: a sprig open, Horizontal -> Vertical still named the horizontal bloom).
+        bloom = self._back_bloom()
         self.sound_strips.set_where(bloom.name if bloom else "")
         self.sound_strips.set_here(self.collection.sounds_in(bloom.id) if bloom else None)
 
@@ -6948,8 +7031,14 @@ class MainWindow(QMainWindow):
     def _add_scene(self) -> None:
         canvas_id = self.build_canvas  # the Build tab you're on
         title = f"New {canvas_id} {SHOW}"
+        enabled = [c.id for c in self.collection.canvases if c.enabled]
+        if len(enabled) > 1 and canvas_id in enabled:
+            title = f"New {SHOW}"
         name, ok = popups.ask_text(self, tt(title), tt("Name"), primary="Add")
         if not ok or not name.strip():
+            return
+        if len(enabled) > 1 and canvas_id in enabled:
+            self._add_bloom_everywhere(name, canvas_id, enabled)
             return
         linked = None
         shows = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != canvas_id]
@@ -6964,11 +7053,39 @@ class MainWindow(QMainWindow):
         folder = self.selected_folder_id
         if folder is not None and all(f.id != folder for f in self.collection.folders_for(canvas_id)):
             folder = None
-        scene = Scene(id=self.collection.new_id("scene"), name=self._tall_name(name, canvas_id), canvas=canvas_id,
+        twin = next((s for s in self.collection.scenes if s.id == linked), None) if linked else None
+        scene = Scene(id=self.collection.new_id("scene"),
+                      name=self._free_name(self._tall_name(name, canvas_id), "bloom", twin), canvas=canvas_id,
                       linked_to=linked, folder=folder)
         self.collection.scenes.append(scene)
         self.collection.active_scenes.setdefault(canvas_id, scene.id)
         self.selected_scene_id = scene.id
+        self._changed()
+        self._refresh_all()
+
+    def _add_bloom_everywhere(self, name: str, canvas_id: str, canvases: list[str]) -> None:
+        """(user 2026-12-16 "get live faster") New Bloom makes it on every canvas that's on, already linked, so a
+        scene is made once, not once per canvas. What's in it is still set up on each canvas on its own. The
+        bloom on the main canvas comes first; the others are linked to it ("Starting Soon (Vertical)")."""
+        picked = self.selected_folder_id
+        here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        main: Scene | None = None
+        made: dict[str, Scene] = {}
+        for canvas in canvases:
+            folder = None
+            if here is not None:  # the folder of that name on each canvas, if it has one
+                folder = next((f.id for f in self.collection.folders_for(canvas) if f.name == here.name), None)
+            label = self._tall_name(main.name if main is not None else name, canvas)
+            bloom = Scene(id=self.collection.new_id("scene"), name=label, canvas=canvas,
+                          linked_to=main.id if main is not None else None, folder=folder)
+            self.collection.scenes.append(bloom)
+            # a name no other bloom has; its own twins may share it
+            bloom.name = self._free_name(label, "bloom", bloom)
+            main = main or bloom
+            self.collection.active_scenes.setdefault(canvas, bloom.id)
+            made[canvas] = bloom
+        self.selected_scene_id = made[canvas_id].id
+        self.last_bloom_id = made[canvas_id].id
         self._changed()
         self._refresh_all()
 
@@ -6996,8 +7113,8 @@ class MainWindow(QMainWindow):
         folder = self.selected_folder_id
         if folder is not None and all(f.id != folder for f in self.collection.part_folders()):
             folder = None
-        part = Scene(id=self.collection.new_id("part"), name=self._tall_name(name, canvas_id), canvas=canvas_id,
-                     kind="part", folder=folder)
+        part = Scene(id=self.collection.new_id("part"), name=self._free_name(self._tall_name(name, canvas_id), "sprig"),
+                     canvas=canvas_id, kind="part", folder=folder)
         self.collection.scenes.append(part)
         if add_to_show and show is not None:
             self._add_part_source(part.id, show.id)
@@ -7052,7 +7169,73 @@ class MainWindow(QMainWindow):
         canvas = self.collection.canvas(self.collection.shape_for(part, scene.canvas).canvas)
         self._fit_item(size=(canvas.width, canvas.height))  # a horizontal-only part fits a vertical show too
         self._hug_placed(config, part, scene)
+        if scene.kind == "show":
+            self._place_in_twins(part, scene)
         self._refresh_scenes()
+
+    def _place_in_twins(self, part: Scene, bloom: Scene) -> None:
+        """(user 2026-12-16 "single sprigs can be added", "add it to both") a sprig placed in a bloom goes in the
+        bloom's twins on the other canvases too, unless one already shows it: its layout for that canvas filling
+        it, or else its layout fitted inside, shape kept. What's in the sprig is set up per canvas by hand."""
+        by_id = {c.id: c for c in self.collection.sources}
+        for twin in self.collection.linked_with(bloom.id)[1:]:
+            if any(self.collection.part_of(by_id[i.source]) is self.collection.main_part(part)
+                   for i in twin.items if i.source in by_id) or self.collection.contains(part, twin.id):
+                continue
+            config = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
+                                  settings={"scene": part.id})
+            self.collection.sources.append(config)
+            item = SceneItem(source=config.id)
+            twin.items.append(item)
+            canvas = self.collection.canvas(self.collection.shape_for(part, twin.canvas).canvas)
+            self.collection.fit_start(item, twin, (canvas.width, canvas.height), 1.0)
+            self._hug_placed(config, part, twin)
+        self._changed()
+
+    def _add_part_to_blooms(self, part_id: str, bloom_ids: list[str]) -> None:
+        """(user 2026-12-16) One sprig into several blooms at once (ticked in a list, one Add); each goes in its twins
+        too, never twice in one bloom."""
+        by_id = {c.id: c for c in self.collection.sources}
+        part = self.collection.scene(part_id)
+        for bloom_id in bloom_ids:
+            bloom = next((s for s in self.collection.scenes if s.id == bloom_id and s.kind == "show"), None)
+            if bloom is None or self.collection.contains(part, bloom.id) or any(
+                    self.collection.part_of(by_id[i.source]) is self.collection.main_part(part)
+                    for i in bloom.items if i.source in by_id):
+                continue
+            self._add_part_source(part_id, bloom_id)
+            by_id = {c.id: c for c in self.collection.sources}
+
+    def sprig_shared_with(self, part: Scene | None) -> list[Scene]:
+        """For the edit-once line (user 2026-12-16): the other blooms that show this sprig (twins of the bloom being
+        built left out), so changing it changes them too. Empty: it's only here."""
+        if part is None or part.kind != "part":
+            return []
+        last_id = getattr(self, "last_bloom_id", None)
+        family = {s.id for s in self.collection.linked_with(last_id)} if last_id and any(
+            s.id == last_id for s in self.collection.scenes) else set()
+        seen, out = set(), []
+        for bloom in self.collection.part_uses(self.collection.main_part(part).id):
+            root = bloom.linked_to or bloom.id
+            if bloom.kind == "show" and bloom.id not in family and root not in seen:
+                seen.add(root)
+                out.append(bloom)
+        return out
+
+    def copy_sprig_just_here(self) -> None:
+        """The edit-once line's button: the sprig being edited becomes a copy only the bloom being built shows."""
+        scene = self._scene()
+        last_id = getattr(self, "last_bloom_id", None)
+        bloom = next((s for s in self.collection.scenes if s.id == last_id and s.kind == "show"), None)
+        if scene is None or scene.kind != "part" or bloom is None:
+            return
+        copy = self.collection.copy_sprig_for(scene, bloom)
+        self.selected_scene_id = self.collection.shape_for(copy, scene.canvas).id
+        self._changed()
+        self._refresh_all()
+        self._show_part_editor()
+        self.statusBar().showMessage(tr("{name} is now only in {bloom}.", name=repr(copy.name),
+                                        bloom=repr(bloom.name)), 5000)
 
     def _hug_placed(self, config: SourceConfig, part, scene) -> None:
         """A plugin card's sprig placed by hand starts cropped to its card, as one made by + Add (own_sprig): its
@@ -7123,6 +7306,27 @@ class MainWindow(QMainWindow):
                 lambda _=False, c=cam, sid=source_id: self._swap_camera(sid, c))
         if not others:
             menu.addAction(tt("No other camera")).setEnabled(False)
+
+    def _swap_leaf(self, other_id: str) -> None:
+        """Swap With: the picked placement shows another leaf instead, keeping its place, size, turn, crop and its
+        own effects. Both leaves stay in the garden."""
+        scene, item = self._scene(), self._item()
+        other = next((c for c in self.collection.sources if c.id == other_id), None)
+        if scene is None or item is None or other is None or item.locked:
+            return
+        before = next((c for c in self.collection.sources if c.id == item.source), None)
+        size = self.source_sizes.get(other_id)
+        old = self.source_sizes.get(item.source)
+        if size and old and size[0] and size[1] and old[0] and old[1] and not item.bounded:
+            # the same box on screen: its width kept, its own shape (crop is in the old picture's pixels: dropped)
+            shown_w = (old[0] - item.crop[0] - item.crop[2]) * item.scale
+            item.crop = (0, 0, 0, 0)
+            item.scale, item.scale_y = shown_w / size[0], None
+        item.source = other_id
+        log.info("leaf swapped in place (%s -> %s)", before.kind if before else "?", other.kind)
+        self._changed()
+        self._refresh_sources(keep_row=self.source_list.currentRow())
+        self.statusBar().showMessage(tr("Now showing {name} here.", name=repr(other.name)), 4000)
 
     def _use_real_camera(self) -> None:
         """Swap the virtual camera for the physical one behind it (same size and frame rate where it can)."""
@@ -7375,6 +7579,7 @@ class MainWindow(QMainWindow):
             self.part_preview.canvas_id = "part:"
             self.center.setCurrentIndex(0)
             return
+        self._last_sprig_id = scene.id  # Ctrl+B comes back to it (_quick_switch)
         canvas = self.collection.canvas(scene.canvas)
         if self.part_preview.canvas_id != f"part:{scene.id}":
             self.part_preview._image = None
@@ -7522,21 +7727,27 @@ class MainWindow(QMainWindow):
         """Back to the bloom you came from (or the one on air)."""
         # The bloom on the canvas the tabs show (Dew, 0.6 test build 4: after switching Horizontal/Vertical with a
         # sprig open, Back went to the other canvas's bloom, or to the first canvas's on-air one)
-        canvas_id = self.build_canvas
-        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
-        back = shows.get(getattr(self, "last_bloom_id", None) or "")
-        if back is not None and back.canvas != canvas_id:
-            back = next((s for s in self.collection.linked_with(back.id) if s.canvas == canvas_id), None)
-        if back is None:
-            back = self.collection.active_scene(canvas_id)
-        if back is None:
-            back = next((s for s in self.collection.scenes_for(canvas_id)), None)
+        back = self._back_bloom()
         self.selected_scene_id = back.id if back is not None else None
         if back is not None:
             self.last_bloom_id = back.id
         self._refresh_scenes()
         self._refresh_sources()
         self._show_part_editor()
+
+    def _back_bloom(self):
+        """The bloom ← Back goes to, on the canvas the tabs show: the one you came from, its linked twin for this
+        canvas, else this canvas's on-air bloom, else its first."""
+        canvas_id = getattr(self, "build_canvas", None)
+        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
+        back = shows.get(getattr(self, "last_bloom_id", None) or "")
+        if back is not None and canvas_id and back.canvas != canvas_id:
+            back = next((s for s in self.collection.linked_with(back.id) if s.canvas == canvas_id), None)
+        if back is None and canvas_id:
+            back = self.collection.active_scene(canvas_id)
+        if back is None and canvas_id:
+            back = next((s for s in self.collection.scenes_for(canvas_id)), None)
+        return back
 
     def _rename_scene(self) -> None:
         scene = self._scene()
@@ -7554,9 +7765,17 @@ class MainWindow(QMainWindow):
         if ok:
             keep(name)
 
+    def _free_name(self, name: str, what: str, me=None) -> str:
+        """A name no other bloom, sprig or leaf has (see SceneCollection.free_name), saying so when it changed."""
+        free = self.collection.free_name(name, what, me)
+        if free != name.strip():
+            self.statusBar().showMessage(tr("{name} is taken, so this one is {free}.", name=repr(name.strip()),
+                                            free=repr(free)), 6000)
+        return free
+
     def _name_scene(self, scene, name: str) -> None:
         if name.strip() and name.strip() != scene.name:
-            scene.name = name.strip()
+            scene.name = self._free_name(name, "sprig" if scene.kind == "part" else "bloom", scene)
             if scene.kind == "part":
                 main = self.collection.main_part(scene)
                 for shape in self.collection.shapes(main):
@@ -7635,10 +7854,20 @@ class MainWindow(QMainWindow):
             plain = {"width": 800, "height": 600}  # the page's own start size: never picked by the user
             if all(config.settings.get(key, value) == value for key, value in plain.items()):
                 config.settings = {**config.settings, "width": round(region_w), "height": round(region_h)}
+        if config.kind != PART_KIND:
+            config.name = self._free_name(config.name, "leaf")
         self.collection.sources.append(config)
         scene.items.append(SceneItem(source=config.id))
-        if config.kind not in (*self.AUDIO_KINDS, "text"):
-            self._start_sizes[config.id] = scene.id  # placed once its picture's size is known (_place_new_sources)
+        # (user 2026-12-16 "single sprigs can be added but leaves added to those sprigs should not be added to
+        # both unless i set them up") a leaf stays on the canvas it was added on; a sprig placed in a bloom goes in
+        # its twin too (_add_part_source)
+        twins: list[Scene] = []
+        # A sprig is placed by _add_part_source (filling the canvas, or hugging its card) before its size is known:
+        # fitted again into START_SHARE once the engine said its size, every sprig came in shrunk to 2/3 of the
+        # canvas (user 2026-12-16 "it always shrinks instead of fitting to the canvas").
+        if config.kind not in (*self.AUDIO_KINDS, "text", "chat", PART_KIND):  # (chat: placed by _add_chat)
+            # placed once its picture's size is known (_place_new_sources)
+            self._start_sizes[config.id] = [scene.id] + [t.id for t in twins]
         self._changed()
         self._refresh_sources(keep_row=0)
 
@@ -7678,31 +7907,50 @@ class MainWindow(QMainWindow):
         """New sources whose size just became known: fitted into START_SHARE of the canvas in its own shape (or of
         the part of the canvas a small sprig covers), or filling it when drawn in its shape, centred. Text keeps
         its own size."""
-        for source_id, scene_id in list(self._start_sizes.items()):
+        for source_id, scene_ids in list(self._start_sizes.items()):
             size = self._start_size_of(source_id, sizes.get(source_id))
             if not size or not size[0] or not size[1]:
                 continue
             del self._start_sizes[source_id]
-            scene = next((s for s in self.collection.scenes if s.id == scene_id), None)
-            item = next((i for i in scene.items if i.source == source_id), None) if scene is not None else None
-            if item is None:
-                continue
-            k, vx, vy, left, top, width, height = self.collection.view_region(scene)
-            w, h = item.cropped_size(size)
-            if not w or not h:
-                continue
-            config = self.collection.source(source_id)
-            fills = self._overlay_kind(config) and abs(w / h - width / height) < 0.02
-            across = (w > h) != (width > height)  # a wide picture on a tall canvas: as wide as it, never past it
-            share = 1.0 if fills or across else self.START_SHARE
-            box_w, box_h = width * share, height * share
-            fit = min(box_w / w, box_h / h)
-            item.scale, item.scale_y, item.rotation = fit / k, None, 0.0
-            item.x = round((left + (width - w * fit) / 2 - vx) / k, 2)
-            item.y = round((top + (height - h * fit) / 2 - vy) / k, 2)
-            self._changed()
-            if self._item() is item:
-                self._refresh_properties()
+            for scene_id in scene_ids:
+                self._place_new_source(source_id, scene_id, size)
+
+    def _place_new_source(self, source_id: str, scene_id: str, size) -> None:
+        """One layout's placement of a new source, now its size is known (see _place_new_sources)."""
+        scene = next((s for s in self.collection.scenes if s.id == scene_id), None)
+        item = next((i for i in scene.items if i.source == source_id), None) if scene is not None else None
+        if item is None:
+            return
+        k, vx, vy, left, top, width, height = self.collection.view_region(scene)
+        w, h = item.cropped_size(size)
+        if not w or not h:
+            return
+        config = self.collection.source(source_id)
+        cls = source_class(config.kind) if config is not None else None
+        if getattr(cls, "own_sprig", None) and getattr(cls, "own_sprig_corner", None):
+            # a plugin card placed as a leaf: readable in a free corner, as the Control API places it (Maple,
+            # build 15: Goal Tracker's 560x190 card came in 1267x430 over the middle)
+            self.collection.starting_place(item, config.kind, scene)
+        else:
+            how = self._start_place(config, w, h, width, height)
+            self.collection.fit_start(item, scene, (w, h), None if how == "own" else
+                                      1.0 if how == "fill" else self.START_SHARE)
+        self._changed()
+        if self._item() is item:
+            self._refresh_properties()
+
+    def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
+        """How a new leaf starts (user 2026-12-16 "web pages or leafs that should fill the canvas automatically
+        ... images and videos should be placed by the size it is originally", "same with video capture"):
+        "fill" the canvas (web pages, screens, games, slide shows, plugins drawn for the canvas), "own" (its own
+        size, shrunk only to fit the canvas: pictures, videos, cameras, capture cards and pages from a file), or
+        "share" (START_SHARE of it: windows and the rest)."""
+        how = start_how(config.kind, config.settings) if config is not None else None
+        if how is not None:
+            return how
+        if self._overlay_kind(config) and abs(w / h - width / height) < 0.02:
+            return "fill"
+        return "share"
 
     def _overlay_kind(self, config) -> bool:
         """A web page or a plugin: an overlay drawn for the canvas it's on, which starts filling it."""
@@ -7720,14 +7968,16 @@ class MainWindow(QMainWindow):
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""
-        part = self.collection.bloom_sprig(show)
+        part = self.collection.leaf_sprig(show)
         if part is None:
-            part = Scene(id=self.collection.new_id("part"), name=show.name, canvas=show.canvas, kind="part")
+            part = Scene(id=self.collection.new_id("part"), name=self.collection.free_name(show.name, "sprig"),
+                         canvas=show.canvas, kind="part")
             self.collection.scenes.append(part)
-            placement = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=show.name,
+            placement = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
                                      settings={"scene": part.id})
             self.collection.sources.append(placement)
-            show.items.append(SceneItem(source=placement.id))
+            # under the plugin sprigs already there (last is on top), so a new camera doesn't cover their cards
+            show.items.insert(0, SceneItem(source=placement.id))
         shape = self.collection.shape_for(part, show.canvas)
         self.last_bloom_id = show.id
         self.selected_scene_id = shape.id
@@ -7938,10 +8188,20 @@ class MainWindow(QMainWindow):
         else:
             settings.update(width=round(canvas.width * 0.25), height=round(canvas.height * 0.6),
                             size=round(canvas.height / 40))
-        self._add_item(SourceConfig(id=self.collection.new_id("chat"), kind="chat", name="Chat", settings=settings))
-        item = scene.items[-1]
-        item.x = round(canvas.width * (0.1 if canvas.height > canvas.width else 0.72))
-        item.y = round(canvas.height * (0.55 if canvas.height > canvas.width else 0.3))
+        config = SourceConfig(id=self.collection.new_id("chat"), kind="chat", name="Chat", settings=settings)
+        self._add_item(config)
+        scene = self._scene() or scene  # a bloom sends it into its sprig: the chat is there, not on the bloom
+        item = next((i for i in scene.items if i.source == config.id), None)
+        if item is None:
+            return
+        for layout in [scene] + [s for s in self.collection.shapes(scene) if s.id != scene.id]:
+            placed = next((i for i in layout.items if i.source == config.id), None)
+            if placed is None:
+                continue
+            canvas = self.collection.canvas(layout.canvas)  # each canvas's own corner for it
+            tall = canvas.height > canvas.width
+            placed.x = round(canvas.width * (0.1 if tall else 0.72))
+            placed.y = round(canvas.height * (0.55 if tall else 0.3))
         self._changed()
         self._refresh_properties()
         if not self.chat_panel.reading():
@@ -7999,14 +8259,18 @@ class MainWindow(QMainWindow):
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
         fills = getattr(cls, "fills_canvas", False)  # like a slide show: starts the size of the canvas, at 0, 0
-        if fills and {"width", "height"} <= set(defaults):
-            canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
+        canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
+        # (user 2026-12-16) a new web page starts at the canvas's size, not 800 x 600; its Resolution stays theirs
+        if (fills or kind == "browser") and {"width", "height"} <= set(defaults):
             defaults.update(width=canvas.width, height=canvas.height)
+        elif kind == "browser" and not sprig:  # (user 2026-12-16) a new page is laid out for the canvas it fills
+            _k, _vx, _vy, _left, _top, region_w, region_h = self.collection.view_region(self._scene())
+            defaults.update(width=round(region_w), height=round(region_h))
         form_grab = self._form_grab(cls, kind)  # its live Preview card
         if kind == "browser":
             from sprigcast.app.web_page_dialog import WebPageDialog
 
-            dialog = WebPageDialog("New Web Page", defaults, self, primary="Add")
+            dialog = WebPageDialog("New Web Page", defaults, self, primary="Add", canvas=(canvas.width, canvas.height))
         elif kind == "text":
             from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
@@ -8024,7 +8288,18 @@ class MainWindow(QMainWindow):
             if form_grab is not None:
                 form_grab.stop()
         settings = dialog.values()
+        if kind == "browser" and str(settings.get("file", "") or "").strip() and \
+                (settings.get("width"), settings.get("height")) == (defaults.get("width"), defaults.get("height")):
+            from sprigcast.core.page_size import declared_size
+
+            # (user 2026-12-16) a page from a file (an alert) comes in at the size it's built for, shape kept,
+            # unless a size was typed; one that states no size is laid out for the canvas
+            built = declared_size(str(settings["file"]).strip())
+            if built:
+                settings = {**settings, "width": built[0], "height": built[1]}
         name = name if kind in ("text", "browser") else plugin_leaf_name(kind, name)
+        if kind == "browser" and getattr(dialog, "suggested_name", ""):  # a smart link's name (app/page_kinds.py)
+            name = dialog.suggested_name
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name, kind),
                               settings=settings)
         if sprig and self._new_plugin_sprig(cls, config):
@@ -8406,8 +8681,26 @@ class MainWindow(QMainWindow):
         self._pair_capture_card_sound(config)
         # Where it goes: 1280 x 720 in the middle once its picture arrives, like every source (_place_new_sources).
 
+    def _shown_area(self, scene: Scene) -> tuple[float, float, float, float]:
+        """What of this layout shows on its canvas, in the layout's own units: (x, y, width, height). The whole
+        canvas for a bloom or a sprig shown full; only its visible part for a sprig shown cropped in its bloom, so
+        Fit, Fill, Stretch and Center work on what you see (placement pass 2026-12-16)."""
+        k, vx, vy, left, top, width, height = self.collection.view_region(scene)
+        k = k or 1.0
+        return (left - vx) / k, (top - vy) / k, width / k, height / k
+
+    def _snap_area(self, scene: Scene | None) -> tuple[float, float, float, float] | None:
+        """A sprig shown cropped in its bloom: the part that shows, for leaves dragged in it to snap to."""
+        if scene is None or scene.kind != "part":
+            return None
+        area = self._shown_area(scene)
+        canvas = self.collection.canvas(scene.canvas)
+        whole = abs(area[0]) < 0.5 and abs(area[1]) < 0.5 and abs(area[2] - canvas.width) < 0.5 and \
+            abs(area[3] - canvas.height) < 0.5
+        return None if whole else area
+
     def _fit_item(self, checked: bool = False, size: tuple[int, int] | None = None) -> None:
-        """Scale the selected item to fit its canvas and centre it."""
+        """Scale the selected item to fit what shows of its canvas and centre it (a turned one by its turned box)."""
         scene, item = self._scene(), self._item()
         if scene is None or item is None:
             return
@@ -8415,23 +8708,60 @@ class MainWindow(QMainWindow):
         if not size or not size[0] or not size[1]:
             self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
-        canvas = self.collection.canvas(scene.canvas)
+        ox, oy, cw, ch = self._shown_area(scene)
         w, h = item.cropped_size(size)
         if not w or not h:
             return
         if item.bounded:  # the box fills the canvas; the picture fits in it its own way
-            item.bounds_size, item.rotation = (float(canvas.width), float(canvas.height)), 0.0
-            item.x = item.y = 0.0
+            item.bounds_size, item.rotation = (float(cw), float(ch)), 0.0
+            item.x, item.y = ox, oy
             self._changed()
             self._refresh_properties()
             return
-        item.scale = min(canvas.width / w, canvas.height / h)
+        turned = round(item.rotation / 90) % 2 == 1 and abs(item.rotation - 90 * round(item.rotation / 90)) < 0.01
+        if not turned:
+            item.rotation = 0.0
+        tw, th = (h, w) if turned else (w, h)  # (a phone turned a quarter: its turned box fits)
+        item.scale = min(cw / tw, ch / th)
         item.scale_y = None
-        item.rotation = 0.0
-        item.x = (canvas.width - w * item.scale) / 2
-        item.y = (canvas.height - h * item.scale) / 2
+        self._center_on(item, size, ox, oy, cw, ch)
         self._changed()
         self._refresh_properties()
+
+    def _on_quick_action(self, canvas_id: str, action: str) -> None:
+        """The leaf quick bar over the picked leaf (app/quick_bar.py): Fit, Fill, Center, Align, Lock."""
+        item = self._item()
+        if item is None:
+            return
+        if action == "lock":
+            scene, index = self._scene(), self._item_index()
+            if scene is None or index is None:
+                return
+            self._toggle_lock_row(len(scene.items) - 1 - index)  # as the lock at the end of its Leaves row
+            self._refresh_properties()
+            for preview in (*self.previews.values(), self.part_preview):
+                preview.update()
+            return
+        if item.locked:
+            return
+        if action == "fit":
+            self._fit_item()
+        elif action == "fill":
+            self._fill_item()
+        elif action == "center":
+            self._center_item()
+        elif action.startswith("align:"):
+            self._align_item(action[6:])
+
+    def _center_on(self, item: SceneItem, size, ox: float, oy: float, cw: float, ch: float) -> None:
+        """Move the item so its box (turned as it is) sits in the middle of the area."""
+        points = item.box(size)
+        if not points:
+            return
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        item.x += ox + (cw - (max(xs) - min(xs))) / 2 - min(xs)
+        item.y += oy + (ch - (max(ys) - min(ys))) / 2 - min(ys)
+        item.x, item.y = round(item.x, 2), round(item.y, 2)
 
     def _reset_crop(self) -> None:
         item = self._item()
@@ -8450,15 +8780,16 @@ class MainWindow(QMainWindow):
         if not size or not size[0] or not size[1]:
             self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
-        canvas = self.collection.canvas(scene.canvas)
-        change(item, (canvas.width, canvas.height), size)
+        ox, oy, cw, ch = self._shown_area(scene)
+        change(item, (cw, ch), size, (ox, oy))
         self._changed()
         self._refresh_properties()
 
     def _stretch_item(self) -> None:
-        def change(item, canvas, size):
+        def change(item, canvas, size, at):
             cw, ch = item.cropped_size(size)
-            item.rotation, item.x, item.y, item.bounds = 0.0, 0.0, 0.0, "off"
+            item.rotation, item.bounds = 0.0, "off"
+            item.x, item.y = at
             item.scale = canvas[0] / cw
             item.scale_y = None if abs(canvas[1] / ch - item.scale) < 1e-6 else canvas[1] / ch
         self._edit_item(change)
@@ -8466,19 +8797,118 @@ class MainWindow(QMainWindow):
     def _fill_item(self) -> None:
         """Cover the whole canvas, keeping the shape: what sticks out is cropped evenly off both sides
         (a 4:3 or 5:3 camera on a 16:9 canvas: no empty strips, nothing squashed)."""
-        def change(item, canvas, size):
-            item.rotation, item.x, item.y, item.scale_y, item.bounds = 0.0, 0.0, 0.0, None, "off"
-            item.crop, item.scale = cover(size, canvas)
+        def change(item, canvas, size, at):
+            item.rotation, item.scale_y, item.bounds = 0.0, None, "off"
+            item.x, item.y = at
+            item.crop, item.scale = cover(size, (round(canvas[0]), round(canvas[1])))
         self._edit_item(change)
 
     def _center_item(self) -> None:
-        def change(item, canvas, size):
-            w, h = item.drawn_size(size)
-            item.x, item.y = round((canvas[0] - w) / 2), round((canvas[1] - h) / 2)
+        def change(item, canvas, size, at):
+            self._center_on(item, size, at[0], at[1], canvas[0], canvas[1])
         self._edit_item(change)
 
+    def _align_item(self, side: str) -> None:
+        """Move the selected leaf flush to a side of what shows (left, right, top, bottom), or to its middle across
+        (h_middle) or down (v_middle), keeping its size (user 2026-12-16: placement easy to use)."""
+        def change(item, canvas, size, at):
+            points = item.box(size)
+            if not points:
+                return
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            ox, oy = at
+            cw, ch = canvas
+            if side == "left":
+                item.x += ox - min(xs)
+            elif side == "right":
+                item.x += ox + cw - max(xs)
+            elif side == "h_middle":
+                item.x += ox + (cw - (max(xs) - min(xs))) / 2 - min(xs)
+            elif side == "top":
+                item.y += oy - min(ys)
+            elif side == "bottom":
+                item.y += oy + ch - max(ys)
+            elif side == "v_middle":
+                item.y += oy + (ch - (max(ys) - min(ys))) / 2 - min(ys)
+            item.x, item.y = round(item.x, 2), round(item.y, 2)
+        self._edit_item(change)
+
+    PLACE_FIELDS = ("x", "y", "scale", "scale_y", "rotation", "crop", "align", "bounds", "bounds_size",
+                    "bounds_align", "flip_x", "flip_y")
+
+    def _other_layouts(self, scene: Scene | None) -> list[Scene]:
+        """The layouts on the other canvases that go with this one: the sprig's other shapes and, for a bloom's
+        own sprig, the sprig each twin bloom uses (or the twin bloom itself, for a bloom)."""
+        if scene is None:
+            return []
+        if scene.kind == "show":
+            return self.collection.linked_with(scene.id)[1:]
+        main = self.collection.main_part(scene)
+        out = [s for s in self.collection.shapes(main) if s.canvas != scene.canvas]
+        last_id = getattr(self, "last_bloom_id", None)
+        last = next((s for s in self.collection.scenes if s.id == last_id), None)
+        if last is not None and last.kind == "show" and self.collection.leaf_sprig(last) is main:
+            for twin in self.collection.linked_with(last.id)[1:]:
+                sprig = self.collection.leaf_sprig(twin)
+                shape = self.collection.shape_for(sprig, twin.canvas) if sprig is not None else None
+                if shape is not None and shape.canvas == twin.canvas and all(shape.id != o.id for o in out):
+                    out.append(shape)
+        return out
+
+    def _counterpart(self, scene: Scene | None, item: SceneItem | None):
+        """The same leaf on another canvas: (its item, its layout), or None."""
+        if item is None:
+            return None
+        for other in self._other_layouts(scene):
+            found = next((i for i in other.items if i.source == item.source), None)
+            if found is not None:
+                return found, other
+        return None
+
+    def _start_from_other(self) -> None:
+        """(user 2026-12-16) The picked leaf takes its place from the other canvas, scaled to fit: a draft."""
+        scene, item = self._scene(), self._item()
+        found = self._counterpart(scene, item)
+        if found is None or item.locked:
+            return
+        other, layout = found
+        self.collection.place_from(item, scene, other, layout, self.source_sizes.get(item.source))
+        self._changed()
+        self._refresh_properties()
+
+    def _layout_from_other(self) -> None:
+        """Every leaf here that's also on the other canvas takes its place from there (one Undo puts it back)."""
+        scene = self._scene()
+        others = self._other_layouts(scene)
+        if scene is None or not others:
+            return
+        done = self.collection.layout_from(scene, others[0], self.source_sizes)
+        self.statusBar().showMessage(tr("{n} leaves placed as on the other canvas. Adjust them from here.", n=done)
+                                     if done else tr("Nothing here is on the other canvas yet."), 5000)
+        if done:
+            self._changed()
+            self._refresh_properties()
+
+    def _copy_place(self) -> None:
+        """Copy the selected leaf's place, size, turn and crop, to paste onto another leaf (OBS's Copy Transform)."""
+        item = self._item()
+        if item is None:
+            return
+        self._place_clipboard = {f: getattr(item, f) for f in self.PLACE_FIELDS if hasattr(item, f)}
+        self.statusBar().showMessage(tr("Copied its place and size."), 3000)
+
+    def _paste_place(self) -> None:
+        place = getattr(self, "_place_clipboard", None)
+        item = self._item()
+        if not place or item is None or item.locked:
+            return
+        for field, value in place.items():
+            setattr(item, field, value)
+        self._changed()
+        self._refresh_properties()
+
     def _reset_item_size(self) -> None:
-        def change(item, canvas, size):
+        def change(item, canvas, size, at):
             item.scale, item.scale_y, item.rotation, item.crop, item.bounds = 1.0, None, 0.0, (0, 0, 0, 0), "off"
         self._edit_item(change)
 
@@ -8601,6 +9031,14 @@ class MainWindow(QMainWindow):
             ("fill", "Fill canvas (crop edges)", "Ctrl+Alt+F", self._fill_item),
             ("stretch", "Stretch to canvas", "Ctrl+Shift+F", self._stretch_item),
             ("center", "Center on canvas", "Ctrl+E", self._center_item),
+            ("align_left", "Left edge", "Ctrl+Alt+Left", lambda: self._align_item("left")),
+            ("align_h", "Middle across", "", lambda: self._align_item("h_middle")),
+            ("align_right", "Right edge", "Ctrl+Alt+Right", lambda: self._align_item("right")),
+            ("align_top", "Top edge", "Ctrl+Alt+Up", lambda: self._align_item("top")),
+            ("align_v", "Middle down", "", lambda: self._align_item("v_middle")),
+            ("align_bottom", "Bottom edge", "Ctrl+Alt+Down", lambda: self._align_item("bottom")),
+            ("copy_place", "Copy place and size", "Ctrl+Alt+Shift+C", self._copy_place),
+            ("paste_place", "Paste place and size", "Ctrl+Alt+Shift+V", self._paste_place),
             ("reset", "Reset transform", "Ctrl+R", self._reset_item_size),
             ("uncrop", "Remove crop", "Ctrl+Shift+R", self._reset_crop),
             ("front", "Bring to front", "Ctrl+Shift+Up", lambda: self._to_edge(True)),
@@ -8959,7 +9397,14 @@ class MainWindow(QMainWindow):
         item = self._item()
         if self._updating or item is None or not self.prop_name.text().strip():
             return
-        self.collection.source(item.source).name = self.prop_name.text().strip()
+        config = self.collection.source(item.source)
+        if self.prop_name.text().strip() == config.name:
+            return
+        # a sprig's placement keeps the name it's given; a leaf gets one no other leaf has
+        config.name = self.prop_name.text().strip() if config.kind == PART_KIND else \
+            self._free_name(self.prop_name.text(), "leaf", config)
+        if config.name != self.prop_name.text().strip():
+            self.prop_name.setText(config.name)
         self._changed()
         self._refresh_sources(keep_row=self.source_list.currentRow())
 
@@ -9013,7 +9458,10 @@ class MainWindow(QMainWindow):
             scene = self._scene()
             if (config.kind == "image" and not str(before.get("path", "") or "").strip() and scene is not None
                     and any(i.source == config.id for i in scene.items)):
-                self._start_sizes[config.id] = scene.id  # its first picture: placed by that picture's size
+                # its first picture: placed by that picture's size, on every canvas it went on
+                self._start_sizes[config.id] = [s.id for s in self.collection.shapes(scene)
+                                                if any(i.source == config.id for i in s.items)] \
+                    if scene.kind == "part" else [scene.id]
         elif config.kind == "display_capture":
             changes = self._display_dialog(config.settings)
             if changes is None:
@@ -9108,7 +9556,8 @@ class MainWindow(QMainWindow):
                 # (user 2026-12-09) Browser is Web Pages now: a leaf still on the old default name says Web Page
                 dialog = WebPageDialog("Web Page" if config.name == "Browser" else config.name, config.settings, self,
                                        on_reload=(lambda: host.reload(config.id)) if host else None,
-                                       on_interact=(lambda card: self._interact(config.id, card)) if host else None)
+                                       on_interact=(lambda card: self._interact(config.id, card)) if host else None,
+                                       canvas=self._canvas_size_now())
             elif config.kind == "media":
                 from sprigcast.app.media_dialog import MediaDialog
 

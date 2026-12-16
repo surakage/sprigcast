@@ -54,6 +54,18 @@ PATHS = {
     'trash': '<path T_ d="M6 7.5h12l-1 12a1.5 1.5 0 0 1-1.5 1.4h-7A1.5 1.5 0 0 1 7 19.5z"/><path d="M4.5 7.5h15M9.5 7.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.5M10.5 11v6M13.5 11v6"/>',
     'pin': '<path T_ d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',
     'grip': '<g S_><circle cx="9" cy="6.5" r="1.6"/><circle cx="15" cy="6.5" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="17.5" r="1.6"/><circle cx="15" cy="17.5" r="1.6"/></g>',
+    # The leaf quick bar over a picked leaf in Build (user 2026-12-16 "quick bar with words")
+    'place-fit': '<rect T_ x="3" y="5" width="18" height="14" rx="2"/><rect x="7.5" y="8.5" width="9" height="7" rx="1"/>',
+    'place-fill': '<rect T_ x="3" y="5" width="18" height="14" rx="2"/><path d="M9 9.5L6 7.5M15 9.5l3-2M9 14.5l-3 2M15 14.5l3 2"/>',
+    'place-center': '<rect T_ x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v6M9 12h6"/>',
+    'place-align': '<path d="M4.5 4v16"/><rect T_ x="7.5" y="6" width="12" height="4.6" rx="1.3"/><rect T_ x="7.5" y="13.4" width="8" height="4.6" rx="1.3"/>',
+    'place-crop': '<path d="M7 3v14h14M3 7h14v14"/>',
+    'align-left': '<path d="M4.5 4v16"/><rect T_ x="7.5" y="6" width="12" height="4.6" rx="1.3"/><rect T_ x="7.5" y="13.4" width="8" height="4.6" rx="1.3"/>',
+    'align-hmid': '<path d="M12 3v18"/><rect T_ x="5" y="6" width="14" height="4.6" rx="1.3"/><rect T_ x="7.5" y="13.4" width="9" height="4.6" rx="1.3"/>',
+    'align-right': '<path d="M19.5 4v16"/><rect T_ x="4.5" y="6" width="12" height="4.6" rx="1.3"/><rect T_ x="8.5" y="13.4" width="8" height="4.6" rx="1.3"/>',
+    'align-top': '<path d="M4 4.5h16"/><rect T_ x="6" y="7.5" width="4.6" height="12" rx="1.3"/><rect T_ x="13.4" y="7.5" width="4.6" height="8" rx="1.3"/>',
+    'align-vmid': '<path d="M3 12h18"/><rect T_ x="6" y="5" width="4.6" height="14" rx="1.3"/><rect T_ x="13.4" y="7.5" width="4.6" height="9" rx="1.3"/>',
+    'align-bottom': '<path d="M4 19.5h16"/><rect T_ x="6" y="4.5" width="4.6" height="12" rx="1.3"/><rect T_ x="13.4" y="8.5" width="4.6" height="8" rx="1.3"/>',
     # Chat's right-click menu and user card (mockups/v1.html, screen "Right-click, user card")
     'reply': '<path d="M10 7L5 12l5 5M5 12h9a5 5 0 0 1 5 5v1"/>',
     'hide': '<path T_ d="M3.5 12s3.5-6 8.5-6 8.5 6 8.5 6-3.5 6-8.5 6-8.5-6-8.5-6z"/><path d="M4 4l16 16"/>',

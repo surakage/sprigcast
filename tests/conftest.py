@@ -177,6 +177,10 @@ def _chat_bot_fresh(monkeypatch):
     chat_bot.RUN.reset()
     chat_bot._LEDGER.clear()
     monkeypatch.setattr(chat_bot, "_ledger_path", lambda: None)
+    from sprigcast import chat_extras
+
+    monkeypatch.setattr(chat_extras, "_path", lambda: None)
+    chat_extras.reset()
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,8 @@
 """A widget that shows one canvas and lets you edit the active scene's items with the mouse.
 
 - Click an item to select it; drag to move or resize it (both snap; options in the right-click menu → Snapping).
-- Drag a corner handle to scale; hold Alt while dragging a handle to crop instead.
+- Drag a corner handle to scale; hold Alt while dragging a handle to crop instead (or turn on Crop in the quick bar).
+- The picked leaf gets a quick bar (app/quick_bar.py): Fit, Fill, Center, Align, Lock and Crop.
 - Arrow keys nudge the selected item by 1 px, or 10 px with Shift.
 - Double-click a part to edit it in place: the show stays on screen, dimmed around the part, and the
   mouse edits the part's own items. Double-click outside it or press Esc to finish.
@@ -9,11 +10,12 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from sprigcast.app import safe_zones, theme
@@ -23,7 +25,8 @@ from sprigcast.core import edit
 from sprigcast.core.scene import Scene, SceneItem
 from sprigcast.core.lang import tr, tt
 
-HANDLE_PX = 8  # handle size on screen
+HANDLE_PX = 12  # handle size on screen (user 2026-12-16: bigger, easier to grab)
+HIT_PX = 10  # how near a handle a press grabs it, screen pixels
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # Build canvas zoom, 1 = fits
 SNAP_PX = 10  # default snap distance on screen
 
@@ -39,8 +42,10 @@ def snap_settings() -> dict:
         "edges": q.value("editing/snap_edges", True, type=bool),
         "sources": q.value("editing/snap_sources", True, type=bool),
         "center": q.value("editing/snap_center", True, type=bool),
+        "thirds": q.value("editing/snap_thirds", False, type=bool),
     }
 ACCENT = QColor(theme.ACCENT)
+NUDGE_PILL_S = 1.2  # the X/Y pill stays this long after an arrow-key nudge
 
 
 _NATIVE_GESTURE = QEvent.Type.NativeGesture
@@ -167,6 +172,8 @@ class Preview(QWidget):
     # A sprig dragged in from the library: canvas id, part id.
     sprig_dropped = Signal(str, str)
     zoom_changed = Signal()  # the zoom or the widget's size changed (Build's top-bar % follows it)
+    # canvas id, what: the leaf quick bar was clicked: "fit", "fill", "center", "lock" or "align:<side>"
+    quick_action = Signal(str, str)
 
     def __init__(self, canvas_id: str, title: str, aspect: tuple[int, int], parent: QWidget | None = None):
         super().__init__(parent)
@@ -186,6 +193,8 @@ class Preview(QWidget):
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
         self.sprig_insides: dict[str, list] = {}
+        # (x, y, w, h) of this sprig that shows on its canvas when its bloom crops it: dragged leaves snap to its edges
+        self.shown_area: tuple[float, float, float, float] | None = None
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
@@ -222,6 +231,9 @@ class Preview(QWidget):
         self._image: QImage | None = None
         self._image_data: bytes | None = None  # what _image draws from, kept alive while it does
         self._drag: tuple[str, int | None, QPointF, SceneItem] | None = None  # mode, corner, start, item copy
+        self.show_quick_bar = True  # Build: the leaf quick bar over the picked leaf (app/quick_bar.py)
+        self._quick_hover: str | None = None
+        self._crop_index: int | None = None  # the leaf the quick bar's Crop is on for: its handles crop
         # (U1 size check, 2026-12-09: 160 tall kept Build 46 px too tall for a 1024x768 screen once the app's own
         # font and spacing were on; its title line and the canvas still show whole at 120)
         self.setMinimumSize(160, 120)
@@ -330,7 +342,7 @@ class Preview(QWidget):
         at the canvas edge (Dew's sweep 29: cut along the bottom)."""
         if self.live_look:
             return 6.0
-        return HANDLE_PX / 2 + 1 if self.editable else 0.0
+        return HANDLE_PX / 2 + 2 if self.editable else 0.0
 
     def pixel_scale(self) -> float:
         """Screen pixels per canvas pixel right now: 1.0 is the canvas at its real size (OBS's 100%)."""
@@ -483,6 +495,7 @@ class Preview(QWidget):
         self._paint_overflow(p, rect, band)
         self._paint_safe_zones(p)
         self._paint_selection(p)
+        self._paint_quick_bar(p)
         self._paint_zoom_bar(p)
         p.end()
 
@@ -729,9 +742,12 @@ class Preview(QWidget):
         self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]),
                               QPolygonF(self.canvas_rect()))
 
-    def _paint_sprig_samples(self, p: QPainter, placement) -> None:
+    def _paint_sprig_samples(self, p: QPainter, placement, through=None, clip: QPolygonF | None = None,
+                             depth: int = 0) -> None:
         """The idle plugins inside a sprig placed on this bloom: each one's sample where it shows on the canvas (its
-        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box."""
+        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box. A sprig inside the
+        sprig is followed the same way (through: a point of the layout holding the placement -> the canvas), so a
+        plugin two sprigs deep shows too (user 2026-12-16: Break & End Guard in Be Right Back's sprig drew blank)."""
         size = self.sizes.get(placement.source)
         quad = placement.quad(size) if size and size[0] and size[1] else None
         if not quad:
@@ -739,20 +755,26 @@ class Preview(QWidget):
         (x0, y0, u0, v0), (x1, y1, u1, _), (x2, y2, _, v2), (x3, y3, _, _) = quad
         if u1 == u0 or v2 == v0:
             return
+        place = through or (lambda px, py: (px, py))
 
-        def on_canvas(px: float, py: float) -> QPointF:  # a point of the sprig's picture -> this canvas -> widget
+        def to_canvas(px: float, py: float) -> tuple[float, float]:  # a point of the sprig's picture -> canvas
             a, b = (px / size[0] - u0) / (u1 - u0), (py / size[1] - v0) / (v2 - v0)
-            return self.to_widget(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
+            return place(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
 
-        outer = QPolygonF([self.to_widget(x0, y0), self.to_widget(x1, y1), self.to_widget(x3, y3),
-                           self.to_widget(x2, y2)]).intersected(QPolygonF(self.canvas_rect()))  # and the canvas
+        outer = QPolygonF([self.to_widget(*place(x, y)) for x, y in ((x0, y0), (x1, y1), (x3, y3), (x2, y2))])
+        outer = outer.intersected(clip if clip is not None else QPolygonF(self.canvas_rect()))  # and the canvas
         for inner in self.sprig_insides.get(placement.source, []):
+            if not inner.visible:
+                continue
+            if inner.source in self.sprig_insides and inner.source not in self.samples:
+                if depth < 8:  # (a sprig never holds itself: contains() refuses it; 8 is only a guard)
+                    self._paint_sprig_samples(p, inner, to_canvas, outer, depth + 1)
+                continue
             inner_size = self.sizes.get(inner.source)
-            inner_quad = inner.quad(inner_size) if inner.visible and inner_size and inner_size[0] and \
-                inner_size[1] else None
+            inner_quad = inner.quad(inner_size) if inner_size and inner_size[0] and inner_size[1] else None
             if not inner_quad or inner.source not in self.samples:
                 continue
-            tl, tr_, bl, br = (on_canvas(x, y) for x, y, _u, _v in inner_quad)
+            tl, tr_, bl, br = (self.to_widget(*to_canvas(x, y)) for x, y, _u, _v in inner_quad)
             shape = QPolygonF([tl, tr_, br, bl])
             if not shape.intersected(outer).isEmpty():
                 self._paint_sample_in(p, inner.source, shape, outer)
@@ -803,6 +825,16 @@ class Preview(QWidget):
             if chips is not None:
                 chips.append(QRectF(box))
         p.restore()
+
+    def _snap_rects(self) -> list:
+        """Boxes a dragged leaf's edges also snap to, besides the canvas: what shows of a cropped sprig, and the
+        clear middle of the safe zones while they're drawn (user 2026-12-16: placement easy to use; vertical)."""
+        rects = [self.shown_area] if self.shown_area else []
+        if self.safe_zones != "Off" and self.inner is None and self.editable and not self.live_look:
+            clear = safe_zones.clear_area(self.safe_zones, *self.aspect)
+            if clear is not None:
+                rects.append(clear)
+        return rects
 
     def _paint_safe_zones(self, p: QPainter) -> None:
         """Where the vertical apps put their buttons and captions: tinted boxes, and the clear middle outlined."""
@@ -952,6 +984,8 @@ class Preview(QWidget):
 
     def _paint_guides(self, p: QPainter) -> None:
         """While dragging: the lines the item has snapped to, across the whole canvas."""
+        self._paint_even(p)
+        self._paint_thirds(p)
         guides = getattr(self, "_guides", None) if self._drag is not None else None
         if not guides:
             return
@@ -960,6 +994,36 @@ class Preview(QWidget):
         for axis, at in guides:
             a, b = ((at, 0), (at, bh)) if axis == 0 else ((0, at), (bw, at))
             p.drawLine(self.to_widget(*a), self.to_widget(*b))
+
+    def _paint_even(self, p: QPainter) -> None:
+        """Equal gaps the dragged leaf sits in: a solid line across each gap with end ticks, so even spacing
+        shows at a glance."""
+        marks = getattr(self, "_even", None) if self._drag is not None else None
+        if not marks:
+            return
+        p.save()
+        p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+        for axis, start, end, across in marks:
+            a, b = ((start, across), (end, across)) if axis == 0 else ((across, start), (across, end))
+            wa, wb = self.to_widget(*a), self.to_widget(*b)
+            p.drawLine(wa, wb)
+            for end_point in (wa, wb):
+                tick = QPointF(0, 5) if axis == 0 else QPointF(5, 0)
+                p.drawLine(end_point - tick, end_point + tick)
+        p.restore()
+
+    def _paint_thirds(self, p: QPainter) -> None:
+        """While dragging with thirds snapping on: the thirds lines, faint (where faces and text sit well)."""
+        prefs = getattr(self, "_drag_prefs", None)
+        if self._drag is None or not prefs or not prefs.get("thirds"):
+            return
+        bw, bh = self._bounds()
+        p.save()
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1, Qt.PenStyle.DotLine))
+        for share in (1 / 3, 2 / 3):
+            p.drawLine(self.to_widget(bw * share, 0), self.to_widget(bw * share, bh))
+            p.drawLine(self.to_widget(0, bh * share), self.to_widget(bw, bh * share))
+        p.restore()
 
     def _paint_selection(self, p: QPainter) -> None:
         self._paint_ghost(p)
@@ -973,26 +1037,156 @@ class Preview(QWidget):
             return
         top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y in box)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(ACCENT, 1.5))
+        outline = QPolygonF([top_left, top_right, bottom_right, bottom_left])
+        halo = QColor(0, 0, 0, 150)  # a dark edge under the green, so the box shows on any picture
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPolygon(QPolygonF([top_left, top_right, bottom_right, bottom_left]))
-        p.setBrush(ACCENT)
-        half = HANDLE_PX / 2
-        for corner in (top_left, top_right, bottom_left, bottom_right):
-            p.drawRect(QRectF(corner.x() - half, corner.y() - half, HANDLE_PX, HANDLE_PX))
-        # Side handles: drag to stretch (aspect unlocked) or, holding Alt, to crop that side.
-        p.setBrush(QColor(theme.PANEL))
-        p.setPen(QPen(ACCENT, 1.5))
-        for a_, b_ in ((top_left, bottom_left), (top_right, bottom_right), (top_left, top_right), (bottom_left, bottom_right)):
-            mid = (a_ + b_) / 2
-            p.drawEllipse(mid, half * 0.9, half * 0.9)
+        p.setPen(QPen(halo, 4))
+        p.drawPolygon(outline)
+        p.setPen(QPen(ACCENT, 2))
+        p.drawPolygon(outline)
+        if not item.locked:  # a locked leaf has nothing to grab: the outline only
+            turn = math.degrees(math.atan2(top_right.y() - top_left.y(), top_right.x() - top_left.x()))
+            cropping = self.cropping()
+            fill = ACCENT if cropping else QColor(theme.TEXT_BRIGHT)  # Crop on: the handles turn green
+            edge = QColor(theme.BG) if cropping else ACCENT
+
+            def handle(at: QPointF, w: float, h: float) -> None:
+                p.save()
+                p.translate(at)
+                p.rotate(turn)
+                rect = QRectF(-w / 2, -h / 2, w, h)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(halo, 4))
+                p.drawRoundedRect(rect, 3, 3)
+                p.setBrush(fill)
+                p.setPen(QPen(edge, 2))
+                p.drawRoundedRect(rect, 3, 3)
+                p.restore()
+
+            for corner in (top_left, top_right, bottom_left, bottom_right):
+                handle(corner, HANDLE_PX, HANDLE_PX)
+            # Side handles: drag to stretch (aspect unlocked) or, with Crop (or Alt), to crop that side.
+            long, short = HANDLE_PX * 1.5, HANDLE_PX * 0.6
+            for a_, b_, across in ((top_left, bottom_left, False), (top_right, bottom_right, False),
+                                   (top_left, top_right, True), (bottom_left, bottom_right, True)):
+                handle((a_ + b_) / 2, long if across else short, short if across else long)
         # The pin point: where it turns around, and what Place's X and Y measure.
         pin = self.to_widget(*item.pin(size))
         p.setPen(QPen(ACCENT, 1.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(pin, half * 1.2, half * 1.2)
+        p.drawEllipse(pin, 6, 6)
         p.setBrush(ACCENT)
-        p.drawEllipse(pin, 1.6, 1.6)
+        p.drawEllipse(pin, 2, 2)
+        if (self._drag is not None and self._drag[0] in ("move", "scale", "crop")) or self._nudging():
+            self._paint_readout(p, item, size, (top_left, top_right, bottom_left, bottom_right))
+
+    def _nudging(self) -> bool:
+        import time as _time
+
+        return self._drag is None and _time.monotonic() - getattr(self, "_nudged_at", -1e9) < NUDGE_PILL_S
+
+    # The leaf quick bar (app/quick_bar.py) ---------------------------------------------------
+
+    def cropping(self) -> bool:
+        """The quick bar's Crop is on for the picked leaf: its handles crop instead of resize."""
+        return self._crop_index is not None and self._crop_index == self.selected_index
+
+    def _quick_bar(self) -> tuple[QRectF, bool] | None:
+        """Where the quick bar is now and whether its words show, or None while it's hidden."""
+        if (not self.show_quick_bar or not self.editable or self.twin or self.live_look or self.scene is None
+                or self._drag is not None or self._panning is not None):
+            return None
+        selected = self._selected_item()
+        if selected is None:
+            return None
+        box = selected[0].box(selected[1])
+        if not box:
+            return None
+        from sprigcast.app import quick_bar
+
+        width, height, words = quick_bar.bar_size(self.width())
+        if not width or self.height() < height + 8:
+            return None
+        corners = [self.to_widget(x, y) for x, y in box]
+        return quick_bar.place(corners, width, height, QRectF(self.rect())), words
+
+    def _quick_at(self, pos: QPointF) -> str | None:
+        """The quick bar's cell under pos ("bar" for the pill's edge between cells), or None."""
+        bar = self._quick_bar()
+        if bar is None or not bar[0].contains(pos):
+            return None
+        from sprigcast.app import quick_bar
+
+        return next((k for k, r in quick_bar.cells(*bar).items() if r.contains(pos)), "bar")
+
+    def _paint_quick_bar(self, p: QPainter) -> None:
+        bar = self._quick_bar()
+        if bar is None:
+            return
+        from sprigcast.app import quick_bar
+
+        item = self._selected_item()[0]
+        quick_bar.paint(p, bar[0], bar[1], self._quick_hover, item.locked, self.cropping(), self.font())
+
+    def _quick_click(self, key: str) -> None:
+        selected = self._selected_item()
+        if selected is None or key == "bar":
+            return
+        locked = selected[0].locked
+        if key == "lock":
+            self._crop_index = None
+            self.quick_action.emit(self.canvas_id, "lock")
+        elif locked:
+            return
+        elif key == "crop":
+            self._crop_index = None if self.cropping() else self.selected_index
+        elif key == "align":
+            from sprigcast.app import quick_bar
+
+            bar = self._quick_bar()
+            pop = quick_bar.AlignPop(self)
+            pop.picked.connect(lambda side: self.quick_action.emit(self.canvas_id, "align:" + side))
+            cell = quick_bar.cells(*bar)["align"]
+            pop.adjustSize()
+            below = self.mapToGlobal(QPoint(round(cell.center().x() - pop.width() / 2), round(bar[0].bottom() + 6)))
+            screen = self.screen().availableGeometry() if self.screen() else None
+            if screen is not None and below.y() + pop.height() > screen.bottom():  # no room under: above it
+                below.setY(self.mapToGlobal(QPoint(0, round(bar[0].top() - 6 - pop.height()))).y())
+            pop.move(below)
+            pop.show()
+        else:
+            self.quick_action.emit(self.canvas_id, key)
+        self.update()
+
+    def _paint_readout(self, p: QPainter, item, size, corners) -> None:
+        """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is
+        (moving) or how big it shows (resizing, cropping), in the canvas pixels Place shows."""
+        if self._drag is None or self._drag[0] == "move":
+            text = f"X {round(item.x)}  ·  Y {round(item.y)}"
+        else:
+            w, h = item.drawn_size(size)
+            text = f"{round(w)} × {round(h)}"
+        font = QFont(p.font())
+        font.setPointSizeF(max(8.0, font.pointSizeF() * 0.9))
+        p.save()
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        pad_w, pad_h = 10.0, 4.0
+        width, height = metrics.horizontalAdvance(text) + 2 * pad_w, metrics.height() + 2 * pad_h
+        xs, ys = [c.x() for c in corners], [c.y() for c in corners]
+        left = (min(xs) + max(xs) - width) / 2
+        top = max(ys) + 8
+        if top + height > self.height() - 4:  # no room under it: above it, else inside the bottom edge
+            top = min(ys) - 8 - height if min(ys) - 8 - height > 4 else self.height() - 4 - height
+        left = max(4.0, min(left, self.width() - 4 - width))
+        pill = QRectF(left, top, width, height)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.setBrush(QColor(theme.PANEL))
+        p.drawRoundedRect(pill, height / 2, height / 2)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     # Mouse and keyboard --------------------------------------------------------------------
 
@@ -1032,6 +1226,10 @@ class Preview(QWidget):
             elif not self.zoom_locked:  # locked: the lock in the top bar (or the scaling menu) lets go
                 self.zoom_at(1.25 if bar == "in" else 1 / 1.25)
             return
+        quick = self._quick_at(event.position()) if event.button() == Qt.MouseButton.LeftButton else None
+        if quick is not None:
+            self._quick_click(quick)
+            return
         middle = event.button() == Qt.MouseButton.MiddleButton
         can_pan = self.editable and not self.zoom_locked and (self.zoom != 1.0 or not self.pan.isNull())
         if (middle or (self._space_down and event.button() == Qt.MouseButton.LeftButton)) and can_pan:
@@ -1053,18 +1251,23 @@ class Preview(QWidget):
         if event.button() != Qt.MouseButton.LeftButton or self.scene is None or not self.editable:
             return
         point = self.to_canvas(event.position())
-        radius = HANDLE_PX / self._scale()
+        radius = HIT_PX / self._scale()
         selected = self._selected_item()
-        if selected is not None:
+        if selected is not None and not selected[0].locked:
             item, size = selected
             corner = edit.handle_at(item, size, point, radius)
             if corner is not None:
                 alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-                self._drag = ("crop" if alt else "scale", corner, event.position(), item.model_copy())
+                self._drag = ("crop" if alt != self.cropping() else "scale", corner, event.position(), item.model_copy())
                 self._drag_prefs = snap_settings()  # resizing snaps too, read once per drag
                 self._drag_others = None
                 return
         index = edit.hit_test(self.scene.items, self.sizes, point)
+        was = self.selected_index
+        if was is not None and was != index and was in edit.hits(self.scene.items, self.sizes, point):
+            index = was  # the picked leaf, though under another here: it stays picked (a drag moves it)
+        # clicked on the picked leaf again: once let go without moving, the leaf under it is picked (_pick_under)
+        self._cycle_at = point if index is not None and index == was else None
         self.selected_index = index
         self.selected.emit(self.canvas_id, -1 if index is None else index)
         if index is not None:
@@ -1079,6 +1282,23 @@ class Preview(QWidget):
             self.update()
             return
         if self._drag is None:
+            quick = self._quick_at(event.position())
+            if quick != self._quick_hover:
+                self._quick_hover = quick
+                self.update()
+            if quick is not None:
+                selected = self._selected_item()
+                if quick == "bar" or selected is None:
+                    self.unsetCursor()
+                    self.setToolTip("")
+                    return
+                from sprigcast.app import quick_bar
+
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
+                tip = quick_bar.tooltip(quick, selected[0].locked, self.cropping())
+                if self.toolTip() != tip:
+                    self.setToolTip(tip)
+                return
             bar = self._zoom_bar_at(event.position())
             if bar != getattr(self, "_zoom_hover", None):
                 self._zoom_hover = bar
@@ -1102,11 +1322,14 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / scale
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)  # the others stay put while this one moves
-            others = self._drag_others if prefs["sources"] else []
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
+            thirds = prefs.get("thirds", False)
             edit.move(item, start_item, size, delta, self._bounds(), snap,
-                      edges=prefs["edges"], center=prefs["center"], others=others)
+                      edges=prefs["edges"], center=prefs["center"], others=others, thirds=thirds)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
-                                            center=prefs["center"], others=others) if snap else []
+                                            center=prefs["center"], others=others, thirds=thirds) if snap else []
+            self._even = edit.even_marks(item, size, self._drag_others or []) \
+                if snap and prefs["sources"] else []
         elif mode == "scale":
             keep = self.keep_aspect != bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if self.reflows(item.source):
@@ -1116,7 +1339,7 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / self._scale()
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)
-            others = self._drag_others if prefs["sources"] else []
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
             edit.snap_resize(item, start_item, size, corner, point, self._bounds(), snap, keep_aspect=keep,
                              edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
@@ -1142,6 +1365,28 @@ class Preview(QWidget):
                 self.update()
             if moved:
                 self.edited.emit(self.canvas_id, True)
+            elif mode == "move" and getattr(self, "_cycle_at", None) is not None:
+                from PySide6.QtCore import QTimer
+                from PySide6.QtWidgets import QApplication
+
+                # after a double-click's wait, so a double-click still opens the sprig it's on
+                at = self._cycle_at
+                QTimer.singleShot(QApplication.doubleClickInterval(), self, lambda: self._pick_under(at))
+            self.update()  # the quick bar comes back where the leaf was let go
+        self._cycle_at = None if self._drag is None else getattr(self, "_cycle_at", None)
+
+    def _pick_under(self, point) -> None:
+        """(user 2026-12-16) The picked leaf clicked again: the leaf under it there is picked, round to the top
+        again after the bottom one, so a big page can't hide a small leaf (design apps do this; OBS doesn't)."""
+        if getattr(self, "_cycle_cancelled", False) or self.scene is None or self._drag is not None:
+            self._cycle_cancelled = False
+            return
+        index = edit.next_under(self.scene.items, self.sizes, point, self.selected_index)
+        if index is None or index == self.selected_index:
+            return
+        self.selected_index = index
+        self.selected.emit(self.canvas_id, index)
+        self.update()
 
     def _reflow_selected(self) -> None:
         """A leaf that lays itself out (Chat) let go after a handle drag: the size it was dragged to becomes its own
@@ -1160,8 +1405,20 @@ class Preview(QWidget):
         self.reflowed.emit(self.canvas_id, item.source, w, h)
         self.update()
 
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._quick_hover is not None:
+            self._quick_hover = None
+            self.update()
+        super().leaveEvent(event)
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        self._cycle_cancelled = True  # a double-click opens; it doesn't pick the leaf underneath
         if event.button() != Qt.MouseButton.LeftButton or self.scene is None or not self.editable:
+            return
+        quick = self._quick_at(event.position())
+        if quick is not None:  # a quick second click on the bar is another click, not "open"
+            if quick not in ("align", "bar"):
+                self._quick_click(quick)
             return
         index = edit.hit_test(self.scene.items, self.sizes, self.to_canvas(event.position()))
         if self.inner is not None and index is not None:
@@ -1247,6 +1504,10 @@ class Preview(QWidget):
         if event.key() == Qt.Key.Key_Escape and self.inner is not None:
             self.opened.emit(self.canvas_id, -1)
             return
+        if event.key() == Qt.Key.Key_Escape and self.cropping():
+            self._crop_index = None  # Esc ends the quick bar's Crop first
+            self.update()
+            return
         if event.key() == Qt.Key.Key_Escape:
             self.back_requested.emit()
         selected = self._selected_item() if self.editable else None
@@ -1263,6 +1524,11 @@ class Preview(QWidget):
         factor = 10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
         edit.nudge(selected[0], dx * factor, dy * factor)
         self.edited.emit(self.canvas_id, True)
+        import time as _time
+        from PySide6.QtCore import QTimer
+
+        self._nudged_at = _time.monotonic()  # the X/Y pill shows a moment after each nudge
+        QTimer.singleShot(int(NUDGE_PILL_S * 1000) + 50, self, self.update)
         self.update()
 
     def _update_cursor(self, pos: QPointF) -> None:
@@ -1275,7 +1541,8 @@ class Preview(QWidget):
         point = self.to_canvas(pos)
         selected = self._selected_item()
         if selected is not None:
-            corner = edit.handle_at(selected[0], selected[1], point, HANDLE_PX / self._scale())
+            corner = None if selected[0].locked else edit.handle_at(selected[0], selected[1], point,
+                                                                     HIT_PX / self._scale())
             if corner is not None:
                 shapes = {0: Qt.CursorShape.SizeFDiagCursor, 3: Qt.CursorShape.SizeFDiagCursor,
                           1: Qt.CursorShape.SizeBDiagCursor, 2: Qt.CursorShape.SizeBDiagCursor,

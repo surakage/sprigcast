@@ -797,6 +797,14 @@ def test_a_long_first_frame_is_told_as_start_up_and_a_later_one_as_stuck(caplog)
             assert later[0].levelno == logging.WARNING and "no graphics card" in said, said
         else:
             assert later[0].levelno == logging.ERROR and "stuck" in said, said
+        if "on the CPU" in said:  # another within the minute on the CPU: not said again (Lichen, build 15: 9 a minute)
+            caplog.clear()
+            eng.debug_fault(4)
+            time.sleep(3.6)
+            sprigcore.drain_log()
+            again = [r.getMessage() for r in caplog.records
+                     if "more than 2 s" in r.getMessage() or "going again" in r.getMessage()]
+            assert again == [], again
 
 
 SLOW = """

@@ -38,6 +38,12 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "battery": {"type": "object"},
     "maxSide": {"type": "integer"},
     "label": {"type": "string"},
+    "args": {"type": "string"},
+    "slow": {"type": "integer"},
+    "followersOnly": {"type": "integer"},
+    "subsOnly": {"type": "boolean"},
+    "emoteOnly": {"type": "boolean"},
+    "shield": {"type": "boolean"},
     "onShow": {"type": "object"},
     "onHide": {"type": "object"},
     "kind": {"type": "string"},
@@ -133,6 +139,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     **{name: "object" for name in ("levels",)},
     "first": "boolean",
     "until": ["number", "null"],
+    "timersPaused": "boolean",
+    "automod": "boolean",
 }
 
 
@@ -281,6 +289,11 @@ EVENTS: dict[str, dict[str, Any]] = {
                     "fields": ["places"]},
     "chat.pinned": {"group": "chat", "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, "
                     "in seconds since 1970, or null until unpinned.", "fields": ["platform", "id", "until"]},
+    "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
+                        "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
+                        "again).", "fields": ["timersPaused", "automod"]},
+    "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
+                           "fields": ["places"]},
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
                       "fields": ["platform", "id"]},
     # Store plugins' own events (group "plugin").
@@ -451,6 +464,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"),
                     ("ducking", "boolean", "Ducking is on"),
                     ("soundTypes", "array", "your Sound types in order: {name, color}")],
+    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, group?, asks?}"),
+                     ("timers", "array", "{id, name, everyMin, on}"), ("timersPaused", "boolean", "timed messages paused"),
+                     ("automod", "object", "{on}")],
+    "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
+                                            "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
     "audioSplit.get": [("on", "boolean", "Audio Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "

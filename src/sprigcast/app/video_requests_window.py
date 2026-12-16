@@ -62,7 +62,8 @@ SMALL_PILL = ("QPushButton { border-radius: 14px; padding: 4px 14px; font-size: 
 MINE_REFUSED = {"no link": "that isn't a YouTube video link", "in list": "it's already in the list",
                 "played": "it already played this stream", "full": "the list is full", "too long": "it's too long",
                 "not embeddable": "it can't play outside YouTube", "live": "live streams can't be requested",
-                "not found": "YouTube couldn't find it"}
+                "not found": "YouTube couldn't find it", "player broke": "YouTube's player couldn't play it",
+                "stopped": "YouTube's player stopped it partway"}
 ROUND = {"play": ("#7cebaa", "#43cf84", "#2a9a5c", "#0c2b1a"), "skip": ("#b3c2d3", "#8597ad", "#5d6f86", "#101b27")}
 
 

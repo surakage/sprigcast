@@ -49,6 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
+from sprigcast import chat_extras, chat_sap
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,9 @@ FILLS = (
     ("{commands}", "The commands viewers can use on that place"),
     ("{randomuser}", "Someone who chatted in the last 10 minutes"),
     ("{random:1-100}", "A random number in that range"),
+    ("{random:1-12:keep}", "A random number that stays the same for each viewer all stream"),
+    ("{sap:name.field}", "Live data from a Sap (Chat Bot > Sap); .gained .start .high .low, {sap:name.age}"),
+    ("{sap:https://...}", "The text a web link sends back (like customapi / urlfetch)"),
     ("{pick:yes|no|maybe}", "One of the choices, at random"),
     ("{count}", "How many times the command was used"),
     ("{points}", "The viewer's points ({pointsname}: what points are called)"),
@@ -84,6 +88,14 @@ FILLS = (
     ("{followage}", "How long the viewer has followed you (Twitch)"),
     ("{channel}", "Your channel's name on that place"),
     ("{place}", "Twitch, YouTube or Kick"),
+    ("{platform}", "Where the viewer is chatting: Twitch, YouTube or Kick"),
+    ("{bloom}", "The bloom on air"),
+    ("{recording}", "Whether you're recording: yes or no"),
+    ("{streak}", "How many streams in a row the viewer has chatted on"),
+    ("{quote}", "A random quote (or #n with a number after the command)"),
+    ("{addquote}", "Adds the words after the command as a quote"),
+    ("{join}", "Puts the viewer in the raffle (says how many are in)"),
+    ("{raffle}", "Draws the raffle's winner from every place"),
     ("{time}", "Your local time"),
 )
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
@@ -115,6 +127,15 @@ ACTIONS = ("", "shoutout", "clip", "marker", "timeout", "ban")
 ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Clip", "marker": "Stream Marker",
                 "timeout": "Timeout Everywhere", "ban": "Ban Everywhere"}
 ACTION_RUNNERS: dict[str, Callable] = {}
+# Also Does (user 2026-12-16): any number of things a command does, each with its own cooldown and level. Those in
+# TARGET_KINDS name what they act on (a sound or media leaf, a card leaf, a bloom), handed to the runner as target=.
+ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "shoutout", "timeout", "ban")
+TARGET_KINDS = ("sound", "card", "bloom")
+ALSO_MAX = 5
+ALSO_WORDS = {"clip": "Saves a clip", "marker": "Adds a stream marker", "sound": "Plays {target}",
+              "card": "Shows {target} on screen", "bloom": "Switches to the {target} bloom",
+              "shoutout": "Gives a shout-out", "timeout": "Times them out everywhere", "ban": "Bans them everywhere"}
+STREAK_TEXT = "Welcome back {user}, {streak} streams in a row! 🔥"
 
 # Ready-made commands anyone can add (user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is
 # universal so that the user can have ready set commands prepared"); words by Laurel (chat/preset-commands.md),
@@ -130,7 +151,10 @@ PRESETS = (
     ("highfive", "{user} high-fives {target} ✋", "everyone", "Fun", None, ""),
     ("rps", "{user} throws {args}... {channel} throws {pick:rock 🪨|paper 📄|scissors ✂️}!", "everyone", "Fun",
      None, ""),
-    ("raffle", "And the winner is... {randomuser}! 🎉", "moderators", "Fun", None, ""),
+    ("join", "{user} is in the raffle! ({join} in so far) 🎟️", "everyone", "Fun", None, ""),
+    ("raffle", "And the winner is... {raffle}! 🎉", "moderators", "Fun", None, ""),
+    ("quote", "{quote}", "everyone", "Fun", None, ""),
+    ("addquote", "{addquote}", "moderators", "Fun", None, ""),
     ("lurk", "{user} is lurking now. Enjoy the stream! 👀", "everyone", "Chat Basics", None, ""),
     ("unlurk", "{user} is back from lurking. Welcome back! 👋", "everyone", "Chat Basics", None, ""),
     ("hydrate", "Water break! {user} says grab a drink 💧", "everyone", "Chat Basics", None, ""),
@@ -197,8 +221,10 @@ POINT_DEFAULTS = {"enabled": False, "name": "Leaves", "amount": 10, "every_min":
 
 
 def defaults() -> dict[str, Any]:
-    return {"enabled": True, "bot": {}, "commands": [],
-            "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": []},
+    return {"enabled": True, "bot": {}, "commands": [], "saps": [], "typo_help": True,
+            "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
+            "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
+                      "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
             "points": dict(POINT_DEFAULTS)}
 
 
@@ -235,8 +261,8 @@ def _command(raw: dict) -> dict:
     name = _word(raw.get("name"))
     if not NAME_RE.match(name):
         raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
-    replies = _own_texts(raw.get("replies"))
-    reply = str(raw.get("reply") or "").strip() or next(iter(replies.values()), "")
+    replies = {p: chat_sap.convert(t) for p, t in _own_texts(raw.get("replies")).items()}
+    reply = chat_sap.convert(str(raw.get("reply") or "").strip()) or next(iter(replies.values()), "")
     if not reply:
         raise ValueError(f"!{name} needs a reply.")
     aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
@@ -253,7 +279,29 @@ def _command(raw: dict) -> dict:
             "location": raw.get("location") if raw.get("location") in LOCATIONS else "start",
             "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else "bot",
             "group": str(raw.get("group") or "").strip()[:GROUP_MAX],
-            "action": raw.get("action") if raw.get("action") in ACTIONS else ""}
+            "blooms": [str(b).strip()[:80] for b in raw.get("blooms") or [] if str(b).strip()][:50],
+            **_also_of(raw, name)}
+
+
+def _also_of(raw: dict, name: str) -> dict:
+    """"also" checked; an old command's one "action" is read as one. "action" stays the first one the old window
+    knows, so it still shows."""
+    picked = []
+    for item in raw.get("also") or []:
+        if not isinstance(item, dict) or item.get("kind") not in ALSO_KINDS:
+            continue
+        kind = item["kind"]
+        target = str(item.get("target") or "").strip()[:80]
+        if kind in TARGET_KINDS and not target:
+            raise ValueError(f"!{name}'s {ALSO_WORDS[kind].split()[0].lower()} needs something to act on.")
+        default_who = "moderators" if kind in ("bloom", "timeout", "ban") else "everyone"
+        picked.append({"kind": kind, "target": target, "cooldown_s": _int(item.get("cooldown_s"), 0, 0, 3600),
+                       "who": item.get("who") if item.get("who") in WHO else default_who})
+    action = raw.get("action") if raw.get("action") in ACTIONS else ""
+    if not picked and action:
+        picked = [{"kind": action, "target": "", "cooldown_s": 0, "who": "everyone"}]
+    first = next((a["kind"] for a in picked if a["kind"] in ACTIONS), "")
+    return {"also": picked[:ALSO_MAX], "action": first}
 
 
 def _points(raw: dict) -> dict:
@@ -276,8 +324,9 @@ def _timed(raw: dict) -> dict:
     base = defaults()["timed"]
     items, seen = [], set()
     for n, item in enumerate(raw.get("items") or []):
-        texts = _own_texts((item or {}).get("texts"))
-        text = (str((item or {}).get("text") or "").strip() or next(iter(texts.values()), ""))[:REPLY_MAX]
+        texts = {p: chat_sap.convert(t) for p, t in _own_texts((item or {}).get("texts")).items()}
+        text = (chat_sap.convert(str((item or {}).get("text") or "").strip())
+                or next(iter(texts.values()), ""))[:REPLY_MAX]
         if not text:
             continue
         key = str(item.get("id") or "").strip() or f"t{n + 1}"
@@ -291,7 +340,10 @@ def _timed(raw: dict) -> dict:
     return {"enabled": bool(raw.get("enabled", base["enabled"])),
             "every_min": _int(raw.get("every_min"), base["every_min"], 1, 240),
             "min_lines": _int(raw.get("min_lines"), base["min_lines"], 0, 500),
-            "shuffle": bool(raw.get("shuffle", base["shuffle"])), "items": items}
+            "shuffle": bool(raw.get("shuffle", base["shuffle"])), "items": items,
+            "pause_on_breaks": bool(raw.get("pause_on_breaks", True)),
+            "skip_if_used_s": _int(raw.get("skip_if_used_s"), 300, 0, 3600),
+            "no_repeat": bool(raw.get("no_repeat", True))}
 
 
 def clean(data: dict) -> dict:
@@ -312,6 +364,12 @@ def clean(data: dict) -> dict:
         commands.append(command)
     out["commands"] = sorted(commands, key=lambda c: c["name"])
     out["timed"] = _timed(data.get("timed") if isinstance(data.get("timed"), dict) else {})
+    out["saps"] = chat_sap.clean(data.get("saps"))
+    out["typo_help"] = bool(data.get("typo_help", True))
+    streak = data.get("streak") if isinstance(data.get("streak"), dict) else {}
+    out["streak"] = {"enabled": bool(streak.get("enabled", True)),
+                     "text": chat_sap.convert(str(streak.get("text") or "").strip())[:REPLY_MAX] or STREAK_TEXT,
+                     "min": _int(streak.get("min"), 3, 2, 100)}
     out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
     if out["points"]["enabled"]:
         for key in ("points_word", "top_word", "give_word"):
@@ -342,7 +400,10 @@ def load() -> dict[str, Any]:
                 _DATA.update(clean(raw))
             except ValueError:
                 log.info("chat bot: the saved file had a mistake; its commands were left out")
-                _DATA.update(clean({**raw, "commands": []}))
+                try:
+                    _DATA.update(clean({**raw, "commands": []}))
+                except ValueError:
+                    _DATA.update(clean({**raw, "commands": [], "saps": []}))
         return json.loads(json.dumps(_DATA))
 
 
@@ -361,9 +422,29 @@ def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
         _write()
     RUN.bag.clear()  # timed messages changed: a fresh round
     _chat_wanted_changed()
+    _tell_apps(checked["timed"]["enabled"])
     log.info("chat bot: saved (%d commands, %d timed messages)", len(checked["commands"]),
              len(checked["timed"]["items"]))
     return load()
+
+
+def _tell_apps(_timers_on: bool = True) -> None:
+    """chatbot.changed (group "chat") for the phone: with no keys it reads chatbot.list again (commands added,
+    removed or renamed; the list carries timersPaused). Only from the window's thread, with a window."""
+    try:
+        from PySide6.QtCore import QCoreApplication, QThread
+
+        from sprigcast import community
+        from sprigcast.control import native
+
+        app = QCoreApplication.instance()
+        if app is None or QThread.currentThread() is not app.thread():
+            return
+        api = community.window_api()
+        if api is not None:
+            native.send_event(api, "chatbot.changed", {}, group="chat")
+    except Exception:  # noqa: BLE001 (no window, no apps: nobody to tell)
+        log.debug("chat bot: apps not told", exc_info=True)
 
 
 def _write() -> None:
@@ -927,6 +1008,10 @@ class _Run:
         self.info_at = -1e9
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
         self.earn_at: float | None = None
+        self.stream_since: float | None = None  # the stream per-stream things belong to
+        self.kept: dict[tuple[str, ...], int] = {}  # {random:a-b:keep}: (command, viewer, range) -> number
+        self.also_used: dict[tuple[str, int], float] = {}  # (command, its n-th Also Does) -> when it last ran
+        self.last_timed = ""  # the timed message sent last: never twice in a row
 
     def reset(self) -> None:
         self.__init__()
@@ -990,20 +1075,42 @@ def _random_user(platform: str, now_mono: float | None = None) -> str:
     return random.choice(names) if names else ""
 
 
-def _random_number(spec: str) -> str:
-    low, _, high = (spec or "1-100").partition("-")
+def _random_number(spec: str, keep_for: tuple[str, ...] = ()) -> str:
+    """{random:1-100}; {random:1-12:keep}: the same viewer gets the same number all stream, for this command
+    (keep_for: (command, viewer)); a new stream rolls fresh ones."""
+    spec, _, keep = (spec or "1-100").partition(":")
+    low, _, high = spec.strip().partition("-")
     try:
         a, b = int(low), int(high or low)
     except ValueError:
         a, b = 1, 100
-    return str(random.randint(min(a, b), max(a, b)))
+    if keep.strip().lower() != "keep" or not keep_for or not keep_for[-1]:
+        return str(random.randint(min(a, b), max(a, b)))
+    _new_stream_check()
+    key = (*keep_for, f"{min(a, b)}-{max(a, b)}")
+    if key not in RUN.kept:
+        if len(RUN.kept) > 20000:  # a huge chat over a very long stream: never grows without end
+            RUN.kept.clear()
+        RUN.kept[key] = random.randint(min(a, b), max(a, b))
+    return str(RUN.kept[key])
+
+
+def _new_stream_check() -> bool:
+    """True once when a new stream started (or the first look): per-stream things start over."""
+    since = _live_since()
+    if since is not None and since != RUN.stream_since:
+        RUN.stream_since = since
+        RUN.kept.clear()
+        return True
+    return False
 
 
 def fill_words(template: str, platform: str, message=None, args=(), count: int = 0, data: dict | None = None,
-               slow: bool = False) -> str:
+               slow: bool = False, command: str = "") -> str:
     """template with its fill-ins (FILLS) for a place; one not known stays as typed. message None: a timed message
     (no one asked: {user} and {target} are left empty). slow: also the ones that ask the web about someone
-    ({targetgame}, {followage}): only on a helper thread (left empty otherwise)."""
+    ({targetgame}, {followage}) and fetch a Sap's link: only on a helper thread (otherwise empty, and a Sap gives
+    its last answer). command: whose {random:a-b:keep} it is."""
     args = [str(a) for a in args]
     user = str(getattr(message, "user", "") or "") if message is not None else ""
     data = load() if data is None else data
@@ -1021,8 +1128,26 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             return " ".join(args)
         if key == "channel":
             return _channel(platform) or ""
-        if key == "place":
+        if key in ("place", "platform"):
             return PLACE_NAMES.get(platform, platform.title())
+        if key == "bloom":
+            return chat_extras.bloom_name()
+        if key == "recording":
+            return chat_extras.recording()
+        if key == "streak":
+            return str(chat_extras.streak_of(viewer_key(message))) if message is not None else ""
+        if key == "quote":
+            return chat_extras.quote(args)
+        if key == "addquote":
+            if _TRYING.on:  # Test Chat changes nothing
+                return "Quote added."
+            return chat_extras.add_quote(args, user) if message is not None else ""
+        if key == "join":
+            if _TRYING.on:
+                return str(len(chat_extras.STREAM.entries) + 1)
+            return chat_extras.join(viewer_key(message), user, platform) if message is not None else ""
+        if key == "raffle":
+            return "(someone who typed !join)" if _TRYING.on else chat_extras.draw()
         if key == "uptime":
             return uptime()
         if key in ("game", "title", "viewers"):
@@ -1040,7 +1165,8 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         if key == "randomuser":
             return _random_user(platform)
         if key == "random":
-            return _random_number(extra or "")
+            viewer = f"{platform}:{getattr(message, 'user_id', '') or user.lower()}" if message is not None else ""
+            return _random_number(extra or "", (command, viewer))
         if key == "pick":
             choices = [c.strip() for c in (extra or "").split("|") if c.strip()]
             return random.choice(choices) if choices else ""
@@ -1048,11 +1174,33 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             return time.strftime("%I:%M %p").lstrip("0")
         return match.group(0)
 
-    return " ".join(_FILL.sub(one, template).split())
+    def in_link(match: re.Match) -> str:  # a quick Sap link's own fill-ins, made link-safe
+        said = one(match)
+        return said if said == match.group(0) else urllib.parse.quote(said, safe="")
+
+    found = chat_sap.spans(template)
+    if not found:
+        return " ".join(_FILL.sub(one, template).split())
+    # Each {sap:...} is set aside first (it may hold {user} inside), and what a site sends back is never read as
+    # fill-ins of ours
+    held, pieces, at = [], [], 0
+    for start, end, _inside in found:
+        pieces.append(template[at:start] + f"\x00{len(held)}\x00")
+        held.append(template[start:end])
+        at = end
+    pieces.append(template[at:])
+    filled = _FILL.sub(one, "".join(pieces))
+    answers = [chat_sap.fill(sap, lambda link: _FILL.sub(in_link, link), fetch=slow) for sap in held]
+    filled = re.sub("\x00(\\d+)\x00", lambda m: answers[int(m.group(1))].replace("\x00", ""), filled)
+    return " ".join(filled.split())
 
 
-def fill(reply: str, message, args: list[str], count: int) -> str:
-    return fill_words(reply, message.platform, message, args, count)
+_TRYING = threading.local()  # .on: Test Chat is asking (nothing is changed or sent)
+_TRYING.on = False
+
+
+def fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
+    return fill_words(reply, message.platform, message, args, count, command=command)
 
 
 def _find(word: str, data: dict) -> dict | None:
@@ -1099,7 +1247,11 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
             return answer
     found = _match(text, data)
     if found is None:
-        return ""
+        taken = plugin_words() if taken is None else taken
+        answer = _typo(text, message, data, taken, now)
+        if answer:
+            say(answer, (message.platform,))
+        return answer
     command, word, args = found
     if not command["enabled"] or message.platform not in command["places"]:
         return ""
@@ -1107,6 +1259,8 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
         return ""  # the plugin answers its own command
     if not _rank_ok(command["who"], badges):
         return ""
+    if not chat_extras.in_blooms(command.get("blooms") or []):
+        return ""  # Works In: not in the bloom on air
     viewer = (command["name"], f"{message.platform}:{getattr(message, 'user_id', '') or message.user.lower()}")
     if not boss:
         if now - RUN.used.get(command["name"], -1e9) < command["cooldown_s"]:
@@ -1120,6 +1274,7 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
         say(answer, (message.platform,))
         return answer
     RUN.used[command["name"]] = RUN.viewer[viewer] = now
+    chat_extras.used(command["name"], message.platform)
     with _LOCK:
         for kept in _DATA["commands"]:
             if kept["name"] == command["name"]:
@@ -1128,68 +1283,136 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     log.info("chat bot: !%s answered", command["name"])
     as_bot = command["send_as"] == "bot"
     reply = words_for(command, message.platform)  # each place its own words (user 2026-12-13)
-    if any(word in reply.lower() for word in SLOW_WORDS):
+    if any(word in reply.lower() for word in SLOW_WORDS) or chat_sap.uses(reply):
         from sprigcast.core import workers
 
-        def later(reply=reply, count=command["count"]):
-            said = fill_words(reply, message.platform, message, args, count, slow=True)
+        def later(reply=reply, count=command["count"], name=command["name"]):
+            said = fill_words(reply, message.platform, message, args, count, slow=True, command=name)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
                 _send_now(said, (message.platform,), as_bot)
 
         if not _act(command, message, args, as_bot, then=later):
             workers.run(later, name="chat-bot")
-        return fill(reply, message, args, command["count"])
-    answer = fill(reply, message, args, command["count"])
+        return fill(reply, message, args, command["count"], command["name"])
+    answer = fill(reply, message, args, command["count"], command["name"])
     if not _act(command, message, args, as_bot,
                 then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot)):
         say(answer, (message.platform,), as_bot=as_bot)
     return answer
 
 
-def _act(command: dict, message, args: list[str], as_bot: bool, then=None) -> bool:
-    """The command's action (ACTIONS), on a helper thread. The reply (then) is said only once the action worked, so
-    "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead, and a line the
-    runner gives back is said after the reply. False when there's nothing to do (the caller says the reply)."""
-    if not command.get("action"):
+def _typo(text: str, message, data: dict, taken: dict, now: float) -> str:
+    """Typo help: "!discrod" -> "Did you mean !discord?" (once a minute per viewer, never for a plugin's own words
+    or the points words)."""
+    if not data.get("typo_help", True) or not text.startswith("!"):
+        return ""
+    word = text[1:].split()[0].lower() if text[1:].split() else ""
+    points = data["points"]
+    if not word or word in taken or (points["enabled"] and word in (points["points_word"], points["top_word"],
+                                                                     points["give_word"])):
+        return ""
+    known = [w for c in data["commands"] if c["enabled"] and message.platform in c["places"]
+             and _rank_ok(c["who"], getattr(message, "badges", ()) or ()) for w in (c["name"], *c["aliases"])]
+    guess = chat_extras.did_you_mean(word, known)
+    if not guess or not chat_extras.may_tell(viewer_key(message), now):
+        return ""
+    return f"Did you mean !{guess}?"
+
+
+def _also_now(command: dict, message, now: float, dry: bool = False) -> list[dict]:
+    """The command's Also Does that may run now: each its own level and cooldown (Mods skip cooldowns)."""
+    badges = set(getattr(message, "badges", ()) or ())
+    out = []
+    for n, item in enumerate(command.get("also") or []):
+        if not _rank_ok(item["who"], badges):
+            continue
+        key = (command["name"], n)
+        if not badges & MODS and now - RUN.also_used.get(key, -1e9) < item["cooldown_s"]:
+            continue
+        if not dry:
+            RUN.also_used[key] = now
+        out.append(item)
+    return out
+
+
+def does_words(items: list[dict]) -> list[str]:
+    return [ALSO_WORDS[i["kind"]].replace("{target}", i["target"] or "it") for i in items]
+
+
+def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None) -> bool:
+    """The command's Also Does (ALSO_KINDS), in order, on a helper thread. The reply (then) is said only once they
+    worked, so "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead (and
+    the rest aren't done), and a line a runner gives back is said after the reply. False when there's nothing to do
+    (the caller says the reply)."""
+    items = _also_now(command, message, time.monotonic() if now is None else now)
+    if not items:
         return False
     try:  # the backend's runners register themselves (imported here, not at the top: no import loop)
         import sprigcast.chat_actions  # noqa: F401
     except ImportError:
         pass
-    runner = ACTION_RUNNERS.get(command["action"])
-    if runner is None:
+    runners = [(i, ACTION_RUNNERS.get(i["kind"])) for i in items]
+    runners = [(i, r) for i, r in runners if r is not None]
+    if not runners:
         return False
     from sprigcast.core import workers
 
     def run() -> None:
-        try:
-            extra = runner(message, list(args))
-        except Exception as exc:  # noqa: BLE001 (worded for chat by the runner, or logged)
-            log.info("chat bot: !%s's %s didn't work (%s)", command["name"], command["action"], exc)
-            extra = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
-        else:
-            if then is not None:
-                then()
-        if extra:
-            _send_now(str(extra)[:REPLY_MAX], (message.platform,), as_bot)
+        extras = []
+        for item, runner in runners:
+            try:
+                extra = (runner(message, list(args), target=item["target"]) if item["kind"] in TARGET_KINDS
+                         else runner(message, list(args)))
+            except Exception as exc:  # noqa: BLE001 (worded for chat by the runner, or logged)
+                log.info("chat bot: !%s's %s didn't work (%s)", command["name"], item["kind"], exc)
+                said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
+                if said:
+                    _send_now(said[:REPLY_MAX], (message.platform,), as_bot)
+                return
+            if extra:
+                extras.append(str(extra))
+        if then is not None:
+            then()
+        for extra in extras:
+            _send_now(extra[:REPLY_MAX], (message.platform,), as_bot)
 
     workers.run(run, name="chat-bot")
     return True
 
 
-def _next_timed(data: dict) -> dict | None:
+def _said_lately(item: dict, data: dict, now: float) -> bool:
+    """A command that says the same as this timed message was used in the last skip_if_used_s seconds."""
+    wait = data["timed"].get("skip_if_used_s", 0)
+    if not wait:
+        return False
+    text = " ".join(str(item["text"]).lower().split())
+    return any(now - RUN.used.get(c["name"], -1e9) < wait for c in data["commands"]
+               if " ".join(str(c["reply"]).lower().split()) == text)
+
+
+def _next_timed(data: dict, now: float | None = None) -> dict | None:
+    """The next timed message of this round (shuffled or in order). Smart timers: skipped when a command just
+    said the same; never the same one twice in a row (a new round doesn't start with the last one)."""
+    now = time.monotonic() if now is None else now
     items = [i for i in data["timed"]["items"] if i["enabled"]]
     if not items:
         return None
     ids = [i["id"] for i in items]
     RUN.bag[:] = [i for i in RUN.bag if i in ids]
-    if not RUN.bag:
-        RUN.bag[:] = ids
-        if data["timed"]["shuffle"]:
-            random.shuffle(RUN.bag)
-    pick = RUN.bag.pop(0)
-    return next(i for i in items if i["id"] == pick)
+    for _ in range(2 * len(ids) + 1):
+        if not RUN.bag:
+            RUN.bag[:] = ids
+            if data["timed"]["shuffle"]:
+                random.shuffle(RUN.bag)
+            if data["timed"].get("no_repeat", True) and len(RUN.bag) > 1 and RUN.bag[0] == RUN.last_timed:
+                RUN.bag.append(RUN.bag.pop(0))
+        wanted = RUN.bag.pop(0)
+        pick = next(i for i in items if i["id"] == wanted)
+        if not _said_lately(pick, data, now):
+            RUN.last_timed = pick["id"]
+            return pick
+    return None
 
 
 def timed(now: float | None = None) -> str:
@@ -1205,15 +1428,30 @@ def timed(now: float | None = None) -> str:
         return ""
     if now < RUN.next_at or RUN.lines < data["timed"]["min_lines"]:
         return ""
-    item = _next_timed(data)
+    if data["timed"].get("pause_on_breaks", True) and chat_extras.on_break():
+        return ""  # waits: the next one goes out once you're back
+    item = _next_timed(data, now)
     RUN.next_at, RUN.lines = now + every, 0
     if item is None:
         return ""
     log.info("chat bot: timed message sent")
+    chat_extras.timer_sent(item["id"])
     said = ""
+    as_bot = item.get("send_as", "bot") == "bot"
     for platform in item["places"]:  # each place its own fill-ins ({commands}, {channel}) and its own limit
-        said = fill_words(words_for(item, platform, "text"), platform, data=data)
-        say(said, (platform,), as_bot=item.get("send_as", "bot") == "bot")
+        words = words_for(item, platform, "text")
+        said = fill_words(words, platform, data=data)
+        if chat_sap.uses(words):  # a Sap reads the web: filled and sent from a helper thread
+            from sprigcast.core import workers
+
+            def later(words=words, platform=platform):
+                text = fill_words(words, platform, data=data, slow=True).strip()[:REPLY_MAX]
+                if text:
+                    _send_now(text, (platform,), as_bot)
+
+            workers.run(later, name="chat-bot")
+            continue
+        say(said, (platform,), as_bot=as_bot)
     return said
 
 
@@ -1382,6 +1620,7 @@ def tick(now: float | None = None) -> None:
                 ignored = getattr(line.message, "ignored", "")
                 if not ignored:
                     _chatted(line.message, now)
+                    _welcome_back(line.message)
                 if "!" in line.message.text and ignored in ("", "own"):
                     taken = plugin_words() if taken is None else taken
                     try:
@@ -1389,9 +1628,41 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
+    if _new_stream_check():
+        chat_extras.went_live()
+        _went_live()
     _wants_info(now)
     timed(now)
     _earn(now)
+
+
+def _welcome_back(message) -> None:
+    """Regulars: on a viewer's first line of a stream, after 3 or more streams in a row (the streak's min), the
+    welcome back line. Only while live, never for the bot's or your own lines."""
+    if _live_since() is None or getattr(message, "notice", False):
+        return
+    if str(getattr(message, "user", "")).lower() in bot_names() | {(_channel(message.platform) or "").lower()}:
+        return
+    data = load()
+    streak = chat_extras.first_line(viewer_key(message))
+    setting = data["streak"]
+    if not data["enabled"] or not setting["enabled"] or streak < setting["min"]:
+        return
+    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+
+
+def _went_live() -> None:
+    """A new stream: the Saps a .gained / .start / .high / .low uses are read once now (on a helper thread)."""
+    data = load()
+    if not data["enabled"] or not data.get("saps"):
+        return
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] if t["enabled"] for p in PLACES]
+    texts = [t for t in texts if chat_sap.uses(t)]
+    if texts:
+        from sprigcast.core import workers
+
+        workers.run(chat_sap.went_live, texts, name="chat-bot")
 
 
 def wanted(_collection=None) -> bool:
@@ -1457,3 +1728,163 @@ def test_command(name: str, user: str = "Moplet") -> str:
     place = command["places"][0]
     return fill(words_for(command, place), ChatMessage(platform=place, user=user, text=f"!{name}"), [],
                 command["count"] + 1)
+
+
+# Test Chat, stats ------------------------------------------------------------------------------------------------
+
+TRY_BADGES = {"everyone": (), "subscribers": ("subscriber",), "vips": ("vip",), "moderators": ("moderator",)}
+
+
+def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: str = "Moplet") -> dict[str, Any]:
+    """Test Chat: what the bot would answer if `user` typed `text` on `platform` as `who` (everyone, subscribers,
+    vips, moderators). Sends nothing, does nothing, no cooldown, count not raised, raffle and quotes untouched.
+    A Sap in the reply reads the web, so call it on a worker. -> {"reply", "does": [what Also Does would do],
+    "why": why there's no reply ("")}."""
+    from sprigcast.chat import ChatMessage
+
+    platform = platform if platform in PLACES else "twitch"
+    message = ChatMessage(platform=platform, user=user or "Moplet", text=str(text or ""),
+                          badges=TRY_BADGES.get(who, ()), user_id="try")
+    data = load()
+    out: dict[str, Any] = {"reply": "", "does": [], "why": ""}
+    if not data["enabled"]:
+        out["why"] = "The Chat Bot is off."
+        return out
+    found = _match(message.text, data)
+    if found is None:
+        guess = _typo(message.text, message, data, plugin_words(), time.monotonic()) if \
+            chat_extras.may_tell("try:" + str(time.monotonic()), time.monotonic()) else ""
+        out["reply"] = guess
+        out["why"] = "" if guess else "No command matches that line."
+        return out
+    command, word, args = found
+    name = "!" + command["name"]
+    if word in plugin_words():
+        out["why"] = f"{name} belongs to a plugin, which answers it."
+    elif not command["enabled"]:
+        out["why"] = f"{name} is turned off."
+    elif platform not in command["places"]:
+        out["why"] = f"{name} isn't on {PLACE_NAMES[platform]}."
+    elif not _rank_ok(command["who"], message.badges):
+        out["why"] = f"Only {command['who'].title()} can use {name}."
+    elif not chat_extras.in_blooms(command.get("blooms") or []):
+        out["why"] = f"{name} only works in: {', '.join(command['blooms'])}."
+    if out["why"]:
+        return out
+    _TRYING.on = True
+    try:
+        out["reply"] = fill_words(words_for(command, platform), platform, message, args, command["count"] + 1,
+                                  slow=True, command=command["name"])
+    finally:
+        _TRYING.on = False
+    out["does"] = does_words(_also_now(command, message, time.monotonic(), dry=True))
+    return out
+
+
+def stats() -> dict[str, Any]:
+    """Command Stats for this stream (or the last one, until you go live again): {"commands": {name: {"used",
+    "top"}}, "timers": {id: n}, "never": [enabled commands nobody used], "last": the stream before's}."""
+    data = load()
+    out = chat_extras.stats([c["name"] for c in data["commands"] if c["enabled"]])
+    out["last"] = chat_extras.last_stats()
+    return out
+
+
+def turn_off(names) -> dict[str, Any]:
+    """Turn Off Unused: these commands off (saved). Returns the settings."""
+    names = {_word(n) for n in names or ()}
+    data = load()
+    for command in data["commands"]:
+        if command["name"] in names:
+            command["enabled"] = False
+    return save(data)
+
+
+# The phone's Bot tab (Briar's companion app; Control API chatbot.list / chatbot.run / chatbot.timers) -------------
+
+LEVELS = {"everyone": "everyone", "subscribers": "subs", "vips": "subs", "moderators": "mods"}
+_ASKS_WORDS = re.compile(r"\{(?:args|query|[1-9])\}", re.IGNORECASE)
+_ASKS_USER = re.compile(r"\{(?:target|touser)\}", re.IGNORECASE)
+
+
+def phone_list() -> dict[str, Any]:
+    """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, group?, asks?}],
+    timers: [{id, name, everyMin, on}], timersPaused, automod: {on}}. asks: "user" when the reply names someone
+    ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
+    data = load()
+    commands = []
+    for c in data["commands"]:
+        row: dict[str, Any] = {"name": "!" + c["name"], "level": LEVELS.get(c["who"], "everyone"), "on": c["enabled"]}
+        about = " ".join(str(c["reply"]).split())
+        if about:
+            row["about"] = about[:80] + ("…" if len(about) > 80 else "")
+        does = does_words(c.get("also") or [])
+        if does:
+            row["alsoDoes"] = ", ".join(does)
+        if c.get("group"):
+            row["group"] = c["group"]
+        reply = " ".join(words_for(c, p) for p in c["places"])
+        if _ASKS_USER.search(reply):
+            row["asks"] = "user"
+        elif _ASKS_WORDS.search(reply):
+            row["asks"] = "words"
+        commands.append(row)
+    timers = [{"id": t["id"], "name": " ".join(t["text"].split())[:40], "everyMin": data["timed"]["every_min"],
+               "on": t["enabled"]} for t in data["timed"]["items"]]
+    try:
+        from sprigcast.chat import automod
+
+        mod_on = bool(automod.one().get().get("on"))
+    except Exception:  # noqa: BLE001 (Auto Mod not made yet)
+        mod_on = False
+    return {"commands": commands, "timers": timers, "timersPaused": not data["timed"]["enabled"],
+            "automod": {"on": mod_on}}
+
+
+def phone_run(name: str, args: str = "") -> dict[str, Any]:
+    """chatbot.run: the command as you (Mod level, no cooldowns), on each place it's on. -> {sent, why?}."""
+    from sprigcast.chat import ChatMessage
+
+    data = load()
+    command = _find(_word(name), data)
+    if command is None:
+        return {"sent": False, "why": f"There's no !{_word(name)}."}
+    if not command["enabled"]:
+        return {"sent": False, "why": f"!{command['name']} is turned off."}
+    if not chat_extras.in_blooms(command.get("blooms") or []):
+        return {"sent": False, "why": f"!{command['name']} only works in: {', '.join(command['blooms'])}."}
+    words = str(args or "").split()
+    places = [p for p in command["places"] if _channel(p)] or command["places"][:1]
+    with _LOCK:
+        for kept in _DATA["commands"]:
+            if kept["name"] == command["name"]:
+                kept["count"] = command["count"] = kept["count"] + 1
+        _write()
+    chat_extras.used(command["name"], places[0])
+    as_bot = command["send_as"] == "bot"
+    for n, platform in enumerate(places):
+        me = ChatMessage(platform=platform, user=_channel(platform) or "you", text=f"!{command['name']} {args}",
+                         badges=("broadcaster",), user_id="phone")
+        reply = words_for(command, platform)
+
+        def send(reply=reply, platform=platform, me=me):
+            said = fill_words(reply, platform, me, words, command["count"], slow=True,
+                              command=command["name"]).strip()[:REPLY_MAX]
+            if said:
+                _send_now(said, (platform,), as_bot)
+
+        if n == 0 and _act(command, me, words, as_bot, then=send):
+            continue  # Also Does runs once, then the first place's reply
+        from sprigcast.core import workers
+
+        workers.run(send, name="chat-bot")
+    log.info("chat bot: !%s run from the phone", command["name"])
+    return {"sent": True}
+
+
+def set_timers_paused(paused: bool) -> bool:
+    """chatbot.timers: pause or resume every timed message (kept). Returns paused."""
+    data = load()
+    data["timed"]["enabled"] = not paused
+    save(data)
+    return bool(paused)

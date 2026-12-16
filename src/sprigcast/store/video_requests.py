@@ -53,13 +53,13 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 6, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "The request list opens from the Video Requests item: right-click it, or Open the List in its "
-                 "settings. It's no longer in Tools."}
+          "new": "When YouTube's player breaks partway through a video, chat is told so (not that the video can't "
+                 "play outside YouTube), and a video that had played keeps its points spent."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -80,6 +80,8 @@ REFUSED = {
     "no link": "{name}, that isn't a YouTube video link. Your points are back.",
     "not found": "{name}, I couldn't find that video. Your points are back.",
     "not embeddable": "{name}, that video can't play outside YouTube. Your points are back.",
+    "player broke": "{name}, YouTube's player couldn't play that video here. Your points are back.",
+    "stopped": "{name}, YouTube's player stopped your video partway through, so it was skipped.",
     "live": "{name}, live streams can't be requested. Your points are back.",
     "too long": "{name}, that video is longer than {minutes} minutes. Your points are back.",
     "in list": "{name}, that video is already in the list. Your points are back.",
@@ -554,9 +556,15 @@ def _reported(what: str, video: str, code: int, duration: float) -> None:
         QUEUE.errors += 1
         log.info("video requests: the player couldn't play a video (YouTube error %d)", code)
         if code in (100, 101, 150, 2, 5) or QUEUE.errors >= KEEP_ERRORS:
-            asked = dict(QUEUE.now)
+            asked = dict(QUEUE.now or {})
+            # 2/100: no such video; 101/150: its owner won't let it play outside YouTube; 5: YouTube's HTML5
+            # player broke (Lichen, build 15: at 44-49 s, in Firefox too), so not the video's fault
+            why = "not found" if code in (2, 100) else "not embeddable" if code in (101, 150) else "player broke"
+            if why == "player broke" and asked.get("settled"):
+                why = "stopped"  # it had played: its points stay spent
             _settle_now(False)
-            _refuse("not found" if code in (2, 100) else "not embeddable", {**asked, "ref": ""}, settings)
+            if asked:
+                _refuse(why, {**asked, "ref": ""}, settings)
             QUEUE.errors = 0
             next_video()
 

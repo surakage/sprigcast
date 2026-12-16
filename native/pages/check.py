@@ -18,6 +18,7 @@ Pictures go in [folder] (SPRIGCAST_CHECK_OUT, default ./pages-check) for the bui
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import time
@@ -89,11 +90,32 @@ def loudness(host: RemoteHost, source_id: str, seconds: float) -> float:
     return float(np.sqrt(np.mean(samples * samples)))
 
 
+class _Ready(logging.Handler):
+    """Keeps the helper's 'page helper: CEF ... ready, sandboxed' line."""
+
+    def __init__(self):
+        super().__init__()
+        self.lines: list[str] = []
+
+    def emit(self, record):
+        text = record.getMessage()
+        if "page helper: CEF" in text:
+            self.lines.append(text)
+
+
 def basic(host: RemoteHost) -> list[str]:
     wrong: list[str] = []
+    ready = _Ready()
+    logging.getLogger("sprigcast.app.browser_helper").addHandler(ready)
     settings = {"url": TONE_PAGE, "width": 640, "height": 360, "audio_to_mixer": True, "mute": False}
     host.open("check-1", settings)
     first = wait_frame(host, "check-1", 30)
+    # (user 2026-12-16 "turn it on") SPRIGCAST_CHECK_SANDBOX=1: the pages must run in Chromium's sandbox
+    say(ready.lines[-1] if ready.lines else "no 'page helper: CEF ... ready' line")
+    if getattr(host, "_sandbox_off", False):
+        wrong.append("the helper stopped at start in the sandbox and went on without it")
+    elif os.environ.get("SPRIGCAST_CHECK_SANDBOX") == "1" and not any(x.endswith("sandboxed") for x in ready.lines):
+        wrong.append("the pages didn't run in Chromium's sandbox")
     if first is not None and first[0, 0].tolist() == [255, 255, 255, 255]:
         wrong.append("a white picture came before the page (the blank start page was shown)")
     end = time.monotonic() + 20

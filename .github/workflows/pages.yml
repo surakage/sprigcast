@@ -80,6 +80,9 @@ jobs:
           cmake -S native/pages -B build/pages -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCEF_URL="${{ steps.cef.outputs.url }}" -DCEF_SHA1="${{ steps.cef.outputs.sha1 }}"
           cmake --build build/pages
+          # Chromium's Linux sandbox helper, as a package installs it (setuid root): the checks run sandboxed
+          sudo chown root:root build/pages/out/chrome-sandbox
+          sudo chmod 4755 build/pages/out/chrome-sandbox
       - name: Build (Mac)
         if: runner.os == 'macOS'
         run: |
@@ -107,6 +110,7 @@ jobs:
         env:
           SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
           SPRIGCAST_CHECK_OUT: pages-check
+          SPRIGCAST_CHECK_SANDBOX: "1"
         run: |
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
           $run uv run --frozen python native/pages/check.py basic

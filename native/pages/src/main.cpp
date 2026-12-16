@@ -41,6 +41,9 @@
 
 #include "include/base/cef_callback.h"
 #include "include/cef_app.h"
+#if defined(_WIN32)
+#include "include/cef_sandbox_win.h"
+#endif
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
 #include "include/cef_command_line.h"
@@ -51,6 +54,9 @@
 #include "include/cef_version.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
+
+// SprigCastPages.app's own folder on the Mac (main_mac.mm finds it), empty elsewhere.
+extern std::string g_mac_bundle;
 
 namespace {
 
@@ -261,6 +267,74 @@ std::string PageState(const std::string& id, bool visible) {
   CefRefPtr<CefValue> value = CefValue::Create();
   value->SetDictionary(now);
   return CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
+}
+
+// ---- Page sign-in requests (app/page_requests.py): what a page's Google sign-ins send ---------------------------
+// For pages that work elsewhere but say "auth/requests-from-referer-<empty>-are-blocked" here (Sound Alerts). Only
+// scheme + host of each address (paths and queries hold keys and ids). A page address's first 4 lines, 40 in all,
+// then a line whenever what its sign-ins send changes (200 of those). SPRIGCAST_PAGE_REQUESTS_OFF=1 leaves it out.
+
+bool IsSignInHost(const std::string& host) {
+  return host == "identitytoolkit.googleapis.com" || host == "securetoken.googleapis.com" ||
+         host == "firebaseinstallations.googleapis.com";
+}
+
+std::string OriginOf(const std::string& address) {  // 'https://a.com/x?y' -> 'https://a.com'; '' -> '-'
+  size_t at = address.find("://");
+  if (at == std::string::npos)
+    return address.empty() ? "-" : address.substr(0, std::min<size_t>(40, address.find('/')));
+  std::string rest = address.substr(at + 3);
+  rest = rest.substr(0, rest.find_first_of("/?#"));
+  size_t user = rest.rfind('@');
+  if (user != std::string::npos) rest = rest.substr(user + 1);
+  return rest.empty() ? "-" : address.substr(0, at) + "://" + rest;
+}
+
+std::string HostOf(const std::string& address) {
+  std::string origin = OriginOf(address);
+  size_t at = origin.find("://");
+  return at == std::string::npos ? std::string() : origin.substr(at + 3);
+}
+
+std::string PathOf(const std::string& address) {  // the path alone, no query
+  size_t at = address.find("://");
+  if (at == std::string::npos) return {};
+  size_t slash = address.find('/', at + 3);
+  if (slash == std::string::npos) return {};
+  std::string path = address.substr(slash);
+  return path.substr(0, std::min<size_t>(60, path.find_first_of("?#")));
+}
+
+#if defined(_WIN32)
+const bool g_watch_sign_ins = GetEnvironmentVariableA("SPRIGCAST_PAGE_REQUESTS_OFF", nullptr, 0) == 0;
+#else
+const bool g_watch_sign_ins = std::getenv("SPRIGCAST_PAGE_REQUESTS_OFF") == nullptr;
+#endif
+bool IsYouTubeEmbed(const std::string& address) {
+  std::string host = HostOf(address);
+  if (host.rfind("www.", 0) == 0) host = host.substr(4);
+  if (host != "youtube.com" && host != "youtube-nocookie.com" && host != "m.youtube.com") return false;
+  return PathOf(address).rfind("/embed/", 0) == 0;
+}
+
+std::mutex g_sign_ins_lock;
+std::map<std::string, int> g_sign_ins_by_page;
+std::map<std::string, std::string> g_sign_ins_last;
+int g_sign_ins_total = 0, g_sign_ins_changes = 0;
+
+bool SignInWorthWriting(const std::string& page, const std::string& sent) {
+  std::lock_guard<std::mutex> lock(g_sign_ins_lock);
+  auto last = g_sign_ins_last.find(page);
+  bool changed = last != g_sign_ins_last.end() && last->second != sent;
+  g_sign_ins_last[page] = sent;
+  if (changed && g_sign_ins_changes < 200) {
+    ++g_sign_ins_changes;
+    return true;
+  }
+  if (g_sign_ins_total >= 40 || g_sign_ins_by_page[page] >= 4) return false;
+  ++g_sign_ins_by_page[page];
+  ++g_sign_ins_total;
+  return true;
 }
 
 // ---- Page videos (app/page_video.py): MP4s this Chromium can't play go by SprigCast's converter ----------------
@@ -544,6 +618,9 @@ class Page : public CefClient,
 
   void OnAudioStreamStarted(CefRefPtr<CefBrowser>, const CefAudioParameters& params, int channels) override {
     channels_ = channels;
+    // (A capture thread.) The capture holds the sound now: Chromium's own mute, kept on until here, can go.
+    CefRefPtr<Page> self = this;
+    CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page) { page->Capturing(true); }, self));
     if (params.sample_rate != kRate)
       Log(30, "browser source " + id_ + ": its sound came at " + std::to_string(params.sample_rate) + " Hz");
   }
@@ -557,7 +634,7 @@ class Page : public CefClient,
     Emit(sound_header_, both.data(), both.size() * sizeof(float));
   }
 
-  void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override {}
+  void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override { Capturing(false); }  // (the UI thread)
 
   void OnAudioStreamError(CefRefPtr<CefBrowser>, const CefString& message) override {
     if (closing_ || g_quitting) return;  // the page (or the program) is ending: its sound ends with it
@@ -568,6 +645,11 @@ class Page : public CefClient,
   bool OnConsoleMessage(CefRefPtr<CefBrowser>, cef_log_severity_t level, const CefString& message, const CefString&,
                         int) override {
     std::string text = message.ToString();
+    if (text == "sprigcast:online-again") {  // ONLINE_JS: the internet was gone a while and came back
+      Healed("the internet came back");
+      if (browser_ && !closing_) browser_->ReloadIgnoreCache();
+      return true;
+    }
     if (text.rfind("sprigcast:", 0) == 0) {  // MEDIA_JS saying a video can't play: SprigCast words it
       Emit("{\"kind\":\"console\",\"id\":" + Quote(id_) + ",\"level\":" +
            (level >= LOGSEVERITY_ERROR ? "40" : "20") + ",\"text\":" + Quote(text.substr(0, 400)) + "}");
@@ -607,6 +689,12 @@ class Page : public CefClient,
     if (closing_) {  // closed (or changed) while it was being made
       Close(remake_);
       return;
+    }
+    ping_ = 0;
+    missed_ = 0;
+    if (!beating_) {  // one heartbeat per page, kept through its remakes
+      beating_ = true;
+      Beat();
     }
     showing_ = false;  // the blank page it starts on is never shown (it paints white, not see-through)
     observer_ = browser->GetHost()->AddDevToolsMessageObserver(this);
@@ -652,6 +740,7 @@ class Page : public CefClient,
 
   void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
     if (!frame->IsMain()) return;
+    if (retries_) Healed("it couldn't load for a while, then did (" + std::to_string(retries_ + 1) + " tries)");
     retries_ = 0;
     PushState();
     if (paused_) Run("window.__sprigcastVisible && window.__sprigcastVisible(false)");
@@ -672,6 +761,7 @@ class Page : public CefClient,
                                  const CefString&) override {
     Log(30, "browser source " + id_ + ": page stopped (" + std::to_string(status) + ", " + std::to_string(code) +
                 "), loading it again");
+    Healed("its page crashed");
     Later(2.0, [](Page* page) {
       if (page->browser_) page->browser_->Reload();
     });
@@ -680,18 +770,47 @@ class Page : public CefClient,
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
                                                                  CefRefPtr<CefRequest>, bool is_navigation, bool,
                                                                  const CefString&, bool&) override {
-    if (is_navigation) return nullptr;
-    std::lock_guard<std::mutex> lock(g_videos_lock);
-    return g_videos_base.empty() ? nullptr : this;
+    return this;  // a host check per request (sign-ins, videos, YouTube embeds), nothing that waits
   }
 
   // CefResourceRequestHandler (on Chromium's network thread): a lookup, nothing that waits but a file's first bytes
-  ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
-                                   CefRefPtr<CefCallback>) override {
-    if (request->GetResourceType() != RT_MEDIA) return RV_CONTINUE;
+  ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                                   CefRefPtr<CefRequest> request, CefRefPtr<CefCallback>) override {
+    cef_resource_type_t type = request->GetResourceType();
+    if (type == RT_MAIN_FRAME || type == RT_SUB_FRAME) {
+      // YouTube's embed player says Error 153 when it's opened with no Referer (a bare youtube.com/embed/...
+      // link as the page, Maple build 15): Chrome would send the page it's embedded in; we say SprigCast's site.
+      if (request->GetReferrerURL().empty() && IsYouTubeEmbed(request->GetURL().ToString()))
+        request->SetReferrer("https://sprigcast.slothbloom.com/", REFERRER_POLICY_DEFAULT);
+      return RV_CONTINUE;
+    }
+    if (type != RT_MEDIA) {
+      if (g_watch_sign_ins) SignIn(browser, frame, request);
+      return RV_CONTINUE;
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_videos_lock);
+      if (g_videos_base.empty()) return RV_CONTINUE;
+    }
     std::string target = VideoRoute(request->GetURL().ToString());
     if (!target.empty()) request->SetURL(target);
     return RV_CONTINUE;
+  }
+
+  void SignIn(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request) {
+    std::string address = request->GetURL().ToString();
+    std::string host = HostOf(address);
+    if (!IsSignInHost(host)) return;
+    std::string page = browser ? OriginOf(browser->GetMainFrame()->GetURL().ToString()) : "-";
+    std::string referer = OriginOf(request->GetReferrerURL().ToString());
+    std::string origin = OriginOf(request->GetHeaderByName("Origin").ToString());
+    std::string initiator = frame ? OriginOf(frame->GetURL().ToString()) : "-";
+    if (!SignInWorthWriting(page, referer + " " + origin + " " + initiator)) return;
+    cef_resource_type_t type = request->GetResourceType();
+    std::string kind = type == RT_XHR ? "XHR" : type == RT_SUB_RESOURCE ? "SubResource" : std::to_string(type);
+    Log(20, "page sign-in request: " + request->GetMethod().ToString() + " " + host + PathOf(address) + " from " +
+                page + " (Referer " + referer + ", Origin " + origin + ", initiator " + initiator + ", kind " + kind +
+                ")");
   }
 
   // CefJSDialogHandler: no alert/confirm/prompt boxes from a page nobody is looking at
@@ -723,6 +842,11 @@ class Page : public CefClient,
   // CefDevToolsMessageObserver
   void OnDevToolsMethodResult(CefRefPtr<CefBrowser>, int message, bool success, const void* result,
                               size_t size) override {
+    if (message != 0 && message == ping_) {  // Beat's question came back: the page answers
+      ping_ = 0;
+      missed_ = 0;
+      return;
+    }
     if (pending_scripts_.erase(message)) {
       if (!success)
         Log(30, "browser source " + id_ + ": one of its scripts wasn't taken: " +
@@ -746,6 +870,45 @@ class Page : public CefClient,
   }
 
  private:
+  // Pages that fix themselves (user 2026-12-16): every kBeatS a page on air is asked "1" through DevTools, which its
+  // main thread answers; one that leaves kMissedMost questions in a row unanswered is frozen (a script stuck in a
+  // loop, a hung page process) and is made again. Crashes and pages that couldn't load are handled where Chromium
+  // says so; each fix is told to SprigCast ("healed") for the leaf's status and Garden check.
+  static constexpr double kBeatS = 20.0;
+  static constexpr int kMissedMost = 2;
+
+  void Beat() {
+    if (closing_ && !remake_) {  // closed for good: the heartbeat (and its hold on the page) ends
+      beating_ = false;
+      return;
+    }
+    CefRefPtr<Page> self = this;
+    CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page) { page->Beat(); }, self),
+                       static_cast<int64_t>(kBeatS * 1000));
+    if (!browser_ || closing_) return;
+    if (paused_ || !showing_) {  // asleep or not loaded yet: nothing to judge
+      ping_ = 0;
+      missed_ = 0;
+      return;
+    }
+    if (ping_ != 0 && ++missed_ >= kMissedMost) {
+      Healed("it stopped responding");
+      ping_ = 0;
+      missed_ = 0;
+      Close(true);  // made again with the same spec (OnBeforeClose)
+      return;
+    }
+    if (ping_ != 0) return;  // still waiting on the last one
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetString("expression", "1");
+    ping_ = browser_->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+  }
+
+  void Healed(const std::string& why) {
+    Log(30, "browser source " + id_ + ": SprigCast fixed it on its own: " + why);
+    Emit("{\"kind\":\"healed\",\"id\":" + Quote(id_) + ",\"why\":" + Quote(why) + "}");
+  }
+
   void Load() {
     if (!browser_ || closing_) return;
     browser_->GetMainFrame()->LoadURL(spec_.url.empty() ? "about:blank" : spec_.url);
@@ -759,9 +922,20 @@ class Page : public CefClient,
       sound_on_ = sound_on;
       Emit("{\"kind\":\"sound_on\",\"id\":" + Quote(id_) + ",\"on\":" + (sound_on ? "true" : "false") + "}");
     }
-    // To the mixer: Chromium hands the sound here and plays none itself, and Silent drops it here (no reload).
-    // On the desktop: Silent is Chromium's own mute.
-    if (browser_) browser_->GetHost()->SetAudioMuted(!spec_.to_mixer && spec_.mute);
+    ChromiumMute();
+  }
+
+  // To the mixer: Chromium hands the sound here and plays none itself, and Silent drops it here (no reload). But
+  // Chromium starts its capture only once the page is heard, so the first moment of each sound would play on the
+  // desktop too (Dew, build 15: at each load of an "In SprigCast" page). So Chromium's own mute stays on until the
+  // capture has started (Capturing). On the desktop: Silent is Chromium's own mute.
+  void ChromiumMute() {
+    if (browser_) browser_->GetHost()->SetAudioMuted(spec_.to_mixer ? !capturing_ : spec_.mute);
+  }
+
+  void Capturing(bool on) {
+    capturing_ = on;
+    ChromiumMute();
   }
 
   void Run(const std::string& code) {
@@ -794,12 +968,16 @@ class Page : public CefClient,
   std::atomic<bool> closing_{false};
   bool remake_ = false;
   bool sound_on_ = false, said_sound_ = false;
+  bool capturing_ = false;  // Chromium is handing this page's sound here (OnAudioStreamStarted until Stopped)
   std::atomic<bool> muted_{false};
   std::atomic<int> channels_{2};
   std::string sound_header_ = "{\"kind\":\"sound\",\"id\":" + Quote(id_) + "}";
   std::set<int> pending_scripts_;
   std::map<int, int> evals_;  // DevTools message id -> SprigCast's ask number
   int retries_ = 0;
+  int ping_ = 0;    // Beat's DevTools question waiting for its answer (0: none)
+  int missed_ = 0;  // Beat's questions in a row left unanswered
+  bool beating_ = false;
   int errors_ = 0;
   double last_error_ = 0;
   std::set<std::string> told_;
@@ -930,6 +1108,14 @@ class App : public CefApp, public CefBrowserProcessHandler {
     if (!line->HasSwitch("renderer-process-limit")) line->AppendSwitchWithValue("renderer-process-limit", "2");
     // page_rest's sizes, to the byte and fresh.
     if (!line->HasSwitch("enable-precise-memory-info")) line->AppendSwitch("enable-precise-memory-info");
+#if defined(_WIN32)
+    // The network service's own sandbox (an LPAC one) needs every file of SprigCast readable by "ALL RESTRICTED
+    // APPLICATION PACKAGES", which an install folder doesn't give: it stays out; pages, graphics and the rest
+    // are sandboxed.
+    std::string off = line->GetSwitchValue("disable-features").ToString();
+    line->AppendSwitchWithValue("disable-features", off.empty() ? "NetworkServiceSandbox"
+                                                                : off + ",NetworkServiceSandbox");
+#endif
 #if defined(__APPLE__)
     // Chromium's audio service quits about a minute after the last page sound and starts as a new program with
     // the next one; each new program makes the Mac desktop sound tap restart to leave it out. Keep it for a day.
@@ -957,9 +1143,43 @@ std::string CacheFolder(CefRefPtr<CefCommandLine> line) {
   return std::string();
 }
 
-int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
+#if defined(__linux__)
+std::string ReadSmall(const char* path) {
+  FILE* file = std::fopen(path, "r");
+  if (!file) return {};
+  char text[32] = {0};
+  size_t got = std::fread(text, 1, sizeof text - 1, file);
+  std::fclose(file);
+  std::string out(text, got);
+  while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+  return out;
+}
+
+// Chromium's Linux sandbox needs either chrome-sandbox beside this program owned by root with the setuid bit (a
+// package can set that; a .tar.gz or AppImage can't), or user namespaces, which Ubuntu 24.04's AppArmor keeps from
+// apps without a profile. With neither, Chromium would stop at start ("No usable sandbox"): pages run without it,
+// said once in the log. "" = usable, else why not.
+std::string LinuxSandboxMissing() {
+  char self[4096];
+  ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+  if (n > 0) {
+    self[n] = 0;
+    std::string helper(self);
+    helper = helper.substr(0, helper.rfind('/') + 1) + "chrome-sandbox";
+    struct stat info {};
+    if (stat(helper.c_str(), &info) == 0 && info.st_uid == 0 && (info.st_mode & S_ISUID)) return {};
+  }
+  if (ReadSmall("/proc/sys/kernel/unprivileged_userns_clone") == "0") return "user namespaces are off";
+  if (ReadSmall("/proc/sys/user/max_user_namespaces") == "0") return "user namespaces are off";
+  if (ReadSmall("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == "1")
+    return "AppArmor keeps user namespaces from apps without a profile, and chrome-sandbox isn't setuid root";
+  return {};
+}
+#endif
+
+int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line, void* sandbox_info) {
   CefRefPtr<App> app = new App();
-  int code = CefExecuteProcess(args, app, nullptr);
+  int code = CefExecuteProcess(args, app, sandbox_info);
   if (code >= 0) return code;  // one of Chromium's own processes (pages, graphics, network), not this one
 
   // The pipe is ours alone: anything else this process (or Chromium) prints goes to stderr.
@@ -972,7 +1192,21 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
 #endif
 
   CefSettings settings;
-  settings.no_sandbox = true;
+  // Chromium's sandbox keeps a page's process from the rest of the PC (user 2026-12-16 "turn it on"): Windows
+  // (CEF's bootstrap), Mac (each helper app starts its sandbox) and Linux where the system lets it. --no-sandbox
+  // (SprigCast passes it after the helper stopped at start again and again) turns it off.
+  settings.no_sandbox = line->HasSwitch("no-sandbox");
+#if defined(_WIN32)
+  if (!sandbox_info) settings.no_sandbox = true;
+#elif defined(__linux__)
+  if (!settings.no_sandbox) {
+    std::string missing = LinuxSandboxMissing();
+    if (!missing.empty()) {
+      settings.no_sandbox = true;
+      Log(30, "page helper: Chromium's sandbox isn't available here (" + missing + "): pages run without it");
+    }
+  }
+#endif
   settings.windowless_rendering_enabled = true;
   settings.multi_threaded_message_loop = false;
   settings.persist_session_cookies = true;
@@ -989,12 +1223,19 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
     CefString(&settings.log_file) = cache + "/chromium.log";
 #endif
   }
-  if (!CefInitialize(args, settings, app, nullptr)) {
+#if defined(__APPLE__)
+  if (!g_mac_bundle.empty()) {
+    CefString(&settings.main_bundle_path) = g_mac_bundle;
+    CefString(&settings.framework_dir_path) =
+        g_mac_bundle + "/Contents/Frameworks/Chromium Embedded Framework.framework";
+  }
+#endif
+  if (!CefInitialize(args, settings, app, sandbox_info)) {
     Log(40, "page helper: Chromium didn't start (code " + std::to_string(CefGetExitCode()) + ")");
     return 1;
   }
   Log(20, "page helper: CEF " + std::string(CEF_VERSION) + " (Chromium " + std::to_string(CHROME_VERSION_MAJOR) +
-              ") ready");
+              ") ready" + (settings.no_sandbox ? ", without Chromium's sandbox" : ", sandboxed"));
   std::thread(Listen).detach();
   CefRunMessageLoop();
   g_pages.clear();
@@ -1007,20 +1248,32 @@ int RunHelper(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
 }  // namespace
 
 // The Mac's main (src/main_mac.mm) sets up Cocoa first, then comes here.
-int SprigCastPagesRun(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) { return RunHelper(args, line); }
+std::string g_mac_bundle;
+int SprigCastPagesRun(const CefMainArgs& args, CefRefPtr<CefCommandLine> line) {
+  return RunHelper(args, line, nullptr);
+}
 
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(CEF_USE_BOOTSTRAP)
+// Windows with the sandbox: CEF's bootstrap.exe (shipped as SprigCastPages.exe) starts the sandbox, loads this
+// program (SprigCastPages.dll) and comes here, in every one of Chromium's processes.
+CEF_BOOTSTRAP_EXPORT int RunWinMain(HINSTANCE instance, LPWSTR, int, void* sandbox_info, cef_version_info_t*) {
+  CefMainArgs args(instance);
+  CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
+  line->InitFromString(::GetCommandLineW());
+  return RunHelper(args, line, sandbox_info);
+}
+#elif defined(_WIN32)
 int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   CefMainArgs args(instance);
   CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
   line->InitFromString(::GetCommandLineW());
-  return RunHelper(args, line);
+  return RunHelper(args, line, nullptr);
 }
 #elif !defined(__APPLE__)
 int main(int argc, char* argv[]) {
   CefMainArgs args(argc, argv);
   CefRefPtr<CefCommandLine> line = CefCommandLine::CreateCommandLine();
   line->InitFromArgv(argc, argv);
-  return RunHelper(args, line);
+  return RunHelper(args, line, nullptr);
 }
 #endif

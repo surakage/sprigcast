@@ -30,6 +30,12 @@ log = logging.getLogger(__name__)
 
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
+HELPER_DOWN = "Page helper keeps stopping"  # a page's status while its helper ends at start again and again
+HEALED = "Reloaded itself"  # a page's status for HEALED_SHOWN_S after SprigCastPages fixed it ("...: it froze")
+HEALED_SHOWN_S = 600.0
+SANDBOX_OFF_AFTER = 2  # quick ends in a row before the helper starts without Chromium's sandbox
+QUICK_END_S = 10.0  # a helper that ends sooner than this after its start waits twice as long each time...
+RESTART_MOST_S = 60.0  # ...up to this (Maple, build 15: a Mac helper that ended at once restarted every 2 s)
 HEADER = 64  # bytes before the two picture slots: seq (u64), width, height, slot, texture number (u32 each)
 SLOT_BYTES_AT = 32  # then, here, the size of one slot (u64): where the second one starts
 ON_CARD = 2  # the slot of a picture drawn on the card (a texture the engine copies), not in the slots
@@ -177,6 +183,7 @@ class RemoteHost:
         self._frames: dict[str, FrameSlot] = {}
         self._sounds: dict[str, Any] = {}  # source id -> PageSound (fed from the pipe, read by the mixer)
         self._notes: dict[str, str] = {}  # source id -> what its page said is wrong (a video that can't play)
+        self._healed: dict[str, tuple[float, str]] = {}  # source id -> (when, why) SprigCastPages last fixed it
         self._lock = threading.RLock()
         self._send_lock = threading.Lock()
         self._outbox: list[tuple[Any, bytes]] = []  # (helper process, line) waiting for the sending thread
@@ -189,6 +196,9 @@ class RemoteHost:
         self._shut = False
         self._timer = None
         self.starts = 0  # helpers started (a test, and the log, can tell a restart)
+        self._started_at = 0.0  # when the running helper started (monotonic)
+        self._quick_ends = 0  # helpers in a row that ended soon after their start
+        self._sandbox_off = False  # started with --no-sandbox (it stopped at start again and again with it)
         self.card: tuple[int, int] | None = None  # the native engine's card (use_card): pages are drawn on it
         self._started_card: tuple[int, int] | None = None  # the card the running helper was given
         from PySide6.QtCore import QCoreApplication, QTimer
@@ -216,6 +226,13 @@ class RemoteHost:
                 from sprigcast.app import cef_pages
 
                 command = cef_pages.command(self.cef, self.card)
+                if self._quick_ends >= SANDBOX_OFF_AFTER:  # (a test's stand-in command is left as it is)
+                    if not self._sandbox_off:
+                        log.warning("page helper: it stopped at start %d times in a row; starting it without "
+                                    "Chromium's sandbox from now on", self._quick_ends)
+                    self._sandbox_off = True
+                if self._sandbox_off:
+                    command = [*command, "--no-sandbox"]
             try:
                 self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True, env=env)
@@ -224,6 +241,7 @@ class RemoteHost:
                 self.proc = None
                 return False
             self.starts += 1
+            self._started_at = time.monotonic()
             self._started_card = self.card
             from sprigcast.core import pacing
 
@@ -322,7 +340,7 @@ class RemoteHost:
                 from sprigcast.core import helper_health
 
                 helper_health.note_restart("page helper", f"code {proc.returncode}")
-            time.sleep(RESTART_AFTER_S)
+            time.sleep(self._restart_wait(time.monotonic() - self._started_at))
             with self._lock:
                 pages = list(self._wanted.items())
                 if not pages or self._shut or not self._ensure():
@@ -331,6 +349,16 @@ class RemoteHost:
                     self._send(self._open_message(source_id, settings))
                     if self._paused.get(source_id):
                         self._send({"op": "pause", "id": source_id, "paused": True})
+
+    def _restart_wait(self, lived: float) -> float:
+        """How long to wait before starting a helper that ended after `lived` seconds: RESTART_AFTER_S, doubled for
+        each helper in a row that ended within QUICK_END_S of its start, up to RESTART_MOST_S."""
+        self._quick_ends = self._quick_ends + 1 if lived < QUICK_END_S else 0
+        wait = min(RESTART_AFTER_S * 2 ** max(self._quick_ends - 1, 0), RESTART_MOST_S)
+        if self._quick_ends > 1:
+            log.warning("browser helper ended %.1f s after its start (%d times in a row): next start in %.0f s",
+                        lived, self._quick_ends, wait)
+        return wait
 
     def _on_message(self, header: dict, payload: bytes) -> None:
         kind, source_id = header.get("kind"), header.get("id", "")
@@ -367,6 +395,9 @@ class RemoteHost:
                     self._notes[source_id] = str(header["text"])
                 else:
                     self._notes.pop(source_id, None)
+        elif kind == "healed":  # SprigCastPages fixed a page on its own (it froze, crashed, lost its internet)
+            with self._lock:
+                self._healed[source_id] = (time.monotonic(), str(header.get("why", "")))
         elif kind == "console":  # SprigCastPages: what a page said in its console, for SprigCast to word
             self._console(source_id, str(header.get("text", "")), int(header.get("level", logging.INFO)))
         elif kind == "cursor":
@@ -517,6 +548,7 @@ class RemoteHost:
             self._paused.pop(source_id, None)
             self._sounds.pop(source_id, None)
             self._notes.pop(source_id, None)
+            self._healed.pop(source_id, None)
             self._cursors.pop(source_id, None)
             slot = self._frames.pop(source_id, None)
         if slot is not None:
@@ -561,8 +593,19 @@ class RemoteHost:
         return "plays on desktop audio" if sound is not None and sound.on_desktop_reason else ""
 
     def page_note(self, source_id: str) -> str:
-        """What the page said is wrong (a video that can't play), for the source's status."""
-        return self._notes.get(source_id, "")
+        """What the page said is wrong (a video that can't play), for the source's status; first, a helper that
+        ends at start 3 times in a row (Maple, build 15: 146 crashes in 4 min with "Ready to go live" showing)."""
+        proc = self.proc
+        running_well = proc is not None and proc.poll() is None and time.monotonic() - self._started_at > QUICK_END_S
+        if self._quick_ends >= 3 and not running_well:
+            return HELPER_DOWN
+        note = self._notes.get(source_id, "")
+        if note:
+            return note
+        healed = getattr(self, "_healed", {}).get(source_id)
+        if healed is not None and time.monotonic() - healed[0] < HEALED_SHOWN_S:
+            return f"{HEALED}: {healed[1]}"
+        return ""
 
     def reload(self, source_id: str) -> None:
         self._send({"op": "reload", "id": source_id})

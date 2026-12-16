@@ -33,17 +33,18 @@ def test_page_spec_carries_everything_the_program_goes_by():
     assert (spec["width"], spec["height"]) == (1920, 1080)
     assert spec["fps"] == cef_pages.MOST_FPS  # CEF draws off-screen pages at 60 at most
     assert spec["mute"] is True and spec["to_mixer"] is True
-    shim, media, css, net = spec["scripts"]
+    shim, media, css, net, online = spec["scripts"]
     assert "window.obsstudio" in shim and shim.startswith("if (window.top === window)")
     assert media == browser_host.MEDIA_JS  # every frame: a clip player may sit in an iframe
     assert "color: red" in css and css.startswith("if (window.top === window)")
     assert "__sprigcastNet" in net
+    assert "sprigcast:online-again" in online and online.startswith("if (window.top === window)")
     assert not any("sprigcastAudio" in s for s in spec["scripts"])  # sound comes from Chromium, not a script
 
 
 def test_no_css_means_no_css_script_and_the_same_scripts_each_time():
     a, b = cef_pages.page_spec({"url": "https://a.test"}), cef_pages.page_spec({"url": "https://a.test", "css": " "})
-    assert len(a["scripts"]) == 3 and a["scripts"] == b["scripts"]  # same scripts: the page isn't made again
+    assert len(a["scripts"]) == 4 and a["scripts"] == b["scripts"]  # same scripts: the page isn't made again
 
 
 def test_the_program_starts_with_its_cache_and_the_card(helper_named, monkeypatch):
@@ -53,6 +54,17 @@ def test_the_program_starts_with_its_cache_and_the_card(helper_named, monkeypatc
     assert any(arg.startswith("--sprigcast-cache=") and arg.endswith("pages") for arg in line)
     assert "--use-adapter-luid=7,4660" in line
     assert line[-1] == "--disable-gpu"
+
+
+@pytest.mark.parametrize("platform,asks_keyring", [("linux", False), ("win32", True), ("darwin", True)])
+def test_linux_pages_keep_their_cookie_key_without_the_desktop_keyring(helper_named, monkeypatch, platform,
+                                                                        asks_keyring):
+    # GNOME asked "Choose password for new keyring" at the first page on an auto-login Ubuntu (build 15) and
+    # pages stayed blank until it was answered
+    monkeypatch.delenv("SPRIGCAST_PAGES_FLAGS", raising=False)
+    monkeypatch.setattr(cef_pages.sys, "platform", platform)
+    line = cef_pages.command(helper_named)
+    assert ("--password-store=basic" not in line) == asks_keyring
 
 
 def test_open_sends_the_page_spec_to_the_cef_program(helper_named):
