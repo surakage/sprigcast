@@ -247,7 +247,7 @@ class SapPage(QWidget):
 
     def __init__(self, window):
         super().__init__()
-        self.window = window
+        self.bot_window = window
         self.picked: str | None = None
         self.answer: dict[str, str] = {}
         self.setStyleSheet("background: transparent;")
@@ -323,10 +323,10 @@ class SapPage(QWidget):
             self.keep.addItem(tr(words), seconds)
         self.keep.setToolTip(tr("How long an answer is kept before the website is asked again"))
         grid.addLayout(column("Keep Answer For", self.keep), 0, 0)
-        self.style = combo()
+        self.numbers = combo()
         for key, words in STYLES:
-            self.style.addItem(words, key)
-        grid.addLayout(column("Numbers", self.style), 0, 1)
+            self.numbers.addItem(words, key)
+        grid.addLayout(column("Numbers", self.numbers), 0, 1)
         box.addLayout(grid)
 
         answer = card("sapAnswer")
@@ -353,7 +353,7 @@ class SapPage(QWidget):
         self.code.setReadOnly(True)
         use.addWidget(self.code, 1)
         self.copy = pill("Copy", theme.CANCEL_COLORS, "Copy the fill-in, to paste into a reply")
-        self.copy.clicked.connect(lambda: copy(self.code.text(), self.window._say))
+        self.copy.clicked.connect(lambda: copy(self.code.text(), self.bot_window._say))
         use.addWidget(self.copy)
         inside.addLayout(use)
         box.addWidget(answer)
@@ -381,7 +381,7 @@ class SapPage(QWidget):
     # The list ------------------------------------------------------------------------------------------------
 
     def saps(self) -> list[dict]:
-        return list(self.window.data.get("saps") or [])
+        return list(self.bot_window.data.get("saps") or [])
 
     def fill(self) -> None:
         while self.rows.count() > 1:
@@ -430,7 +430,7 @@ class SapPage(QWidget):
 
     def _copy_chip(self, sap_name: str, key: str, value: str) -> Chip:
         chip = Chip(key, value)
-        chip.clicked.connect(lambda: copy(fill_in(sap_name, key), self.window._say))
+        chip.clicked.connect(lambda: copy(fill_in(sap_name, key), self.bot_window._say))
         return chip
 
     def _source(self, sap: dict) -> str:
@@ -472,7 +472,7 @@ class SapPage(QWidget):
         self.key_holder.setVisible(needs)
         self.get_key.setVisible(needs and bool(self._key_link(sap)))
         self.keep.setCurrentIndex(max(0, self.keep.findData(sap.get("cache_s", 30))))
-        self.style.setCurrentIndex(max(0, self.style.findData(sap.get("style", "commas"))))
+        self.numbers.setCurrentIndex(max(0, self.numbers.findData(sap.get("style", "commas"))))
         if changed:
             self.answer = last_answer(sap) or {}
             self.picked_field = next(iter(short_names(sap)), None)
@@ -558,7 +558,7 @@ class SapPage(QWidget):
             if isinstance(chip, Chip):
                 chip.set_picked(chip.key == key)
         self.code.setText(fill_in(sap["name"], key + ("." + mod if mod else "")))
-        copy(self.code.text(), self.window._say)
+        copy(self.code.text(), self.bot_window._say)
 
     def _test(self) -> None:
         sap = self._sap_named(self.picked)
@@ -574,13 +574,13 @@ class SapPage(QWidget):
             if error is not None or not result or result.get("error"):
                 why = (result or {}).get("error") or str(error or "")
                 self.answer_tag.setText(tr("ANSWER"))
-                self.window._say(tr("The website didn't answer: {why}", why=why or tr("try again")), warn=True)
+                self.bot_window._say(tr("The website didn't answer: {why}", why=why or tr("try again")), warn=True)
                 return
             self.answer = result["fields"]
             self._show_answer()
             self.answer_tag.setText(tr("ANSWER  ·  just now"))
 
-        self.window.run(lambda: look(changed, typed) if typed or changed["url"] != sap["url"] else look(sap["name"]),
+        self.bot_window.run(lambda: look(changed, typed) if typed or changed["url"] != sap["url"] else look(sap["name"]),
                         back)
 
     def _apply(self) -> None:
@@ -589,7 +589,7 @@ class SapPage(QWidget):
             return
         name = self.name.text().strip().lower()
         new = dict(sap, name=name, url=self.url.text().strip(), cache_s=self.keep.currentData(),
-                   style=self.style.currentData())
+                   style=self.numbers.currentData())
         key = self.key.text().strip()
         if key:
             new["has_key"] = True
@@ -600,7 +600,7 @@ class SapPage(QWidget):
             self.key.clear()
         self.picked = name
         self.fill()
-        self.window._say(tr("Kept {name}.", name=name))
+        self.bot_window._say(tr("Kept {name}.", name=name))
 
     def _remove(self) -> None:
         name = self.picked
@@ -609,18 +609,18 @@ class SapPage(QWidget):
         if self._save([s for s in self.saps() if s["name"] != name]):
             self.picked = None
             self.fill()
-            self.window._say(tr("Removed {name}. Replies using it show their fallback text.", name=name))
+            self.bot_window._say(tr("Removed {name}. Replies using it show their fallback text.", name=name))
 
     def _save(self, saps: list[dict]) -> bool:
         try:
-            self.window.data = _bot().save({**self.window.data, "saps": saps})
+            self.bot_window.data = _bot().save({**self.bot_window.data, "saps": saps})
         except ValueError as exc:
-            self.window._say(str(exc), warn=True)
+            self.bot_window._say(str(exc), warn=True)
             return False
         return True
 
     def add_sap(self) -> None:
-        dialog = AddSapDialog(self.window, self.window.run, taken={s["name"] for s in self.saps()})
+        dialog = AddSapDialog(self.bot_window, self.bot_window.run, taken={s["name"] for s in self.saps()})
         if dialog.exec() and dialog.made is not None:
             sap, key = dialog.made
             if self._save([*self.saps(), sap]):
@@ -630,7 +630,7 @@ class SapPage(QWidget):
                 self.answer = dialog.answer
                 self.picked_field = dialog.picked_field
                 self.fill()
-                self.window._say(tr("Added {name}. Copy its fill-in into any reply.", name=sap["name"]))
+                self.bot_window._say(tr("Added {name}. Copy its fill-in into any reply.", name=sap["name"]))
 
 
 MOD_WORDS = {"gained": "how much it changed since you went live", "start": "what it was when you went live",
