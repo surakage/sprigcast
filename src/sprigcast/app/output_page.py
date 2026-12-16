@@ -1088,7 +1088,8 @@ class RecordingTabs(QWidget):
         self.clip_seconds.setToolTip(tr("Your own clip length, 5 to 600 seconds (10 minutes).\n"
                                         "Longer clips use more disk space while clips are ready."))
         self.clip_seconds.setAccessibleName(tr("Clip length in seconds"))
-        self.clip_seconds.setVisible(current == 0)
+        if current != 0:  # (only hidden here: shown before it's placed, Windows flashed it as a window, Dew build 15)
+            self.clip_seconds.hide()
         # Snug and centred beside the length pills, the same height and roundness (user 2026-12-15: "the seconds is
         # not clipped to the edge with that long box size it properly").
         self.clip_seconds.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1103,7 +1104,8 @@ class RecordingTabs(QWidget):
                                     high=CLIP_CUSTOM[1]))
         self.clip_limit.setObjectName("hint")
         self.clip_limit.setStyleSheet(f"color: {theme.MUTED};")
-        self.clip_limit.setVisible(current == 0)
+        if current != 0:  # (as clip_seconds: hidden only, until it's placed)
+            self.clip_limit.hide()
         lengths.picked.connect(lambda value: (self.clip_seconds.setVisible(value == 0),
                                               self.clip_limit.setVisible(value == 0),
                                               value == 0 and self.clip_seconds.setFocus()))

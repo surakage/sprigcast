@@ -288,3 +288,22 @@ def test_the_ready_made_pop_up_marks_what_you_have():
     pop.ticks["love"].setChecked(True)
     assert pop.chosen() == ["hug", "love"] and pop.add_button.text() == "Add 2"
     pop.deleteLater()
+
+
+def test_apply_remakes_only_the_saved_row(window):
+    """(Dew, build 15: Apply froze 0.8 s rebuilding every row) the same name and group: only its row is made again."""
+    window.pick("")
+    window.name.setText("discord")
+    window.shared = "Join us"
+    window._apply_command()
+    others = {n: r for n, r in window.rows.items() if n != "lurk"}
+    window.pick("lurk")
+    old = window.rows["lurk"]
+    window.cooldown.setValue(42) if hasattr(window, "cooldown") else None
+    window._apply_command()
+    assert window.rows["lurk"] is not old and window.picked == "lurk"
+    assert all(window.rows[n] is r for n, r in others.items())  # the other rows were kept
+    assert window.command_rows.indexOf(window.rows["lurk"]) >= 0 and window.command_rows.indexOf(old) < 0
+    window.name.setText("lurker")  # a new name moves it: the list is filled again
+    window._apply_command()
+    assert "lurker" in window.rows and "lurk" not in window.rows
