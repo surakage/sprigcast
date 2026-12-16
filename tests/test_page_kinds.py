@@ -62,3 +62,41 @@ def test_editing_a_page_never_changes_it_from_its_link():
     assert (dialog.values()["width"], dialog.values()["height"]) == (300, 300)
     dialog.close()
     app.processEvents()
+
+
+def test_the_pop_up_previews_the_page_and_closes_it_after(monkeypatch):
+    """(user 2026-12-16) live preview: the pop-up opens its own silent page and shows its pictures; gone with it."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import web_page_dialog
+    from sprigcast.app.web_page_dialog import PREVIEW_ID, WebPageDialog
+    from sprigcast.sources import browser
+    from sprigcast.sources.browser import DEFAULTS
+
+    class Host:
+        def __init__(self):
+            self.opened, self.closed = [], []
+
+        def open(self, source_id, settings):
+            self.opened.append((source_id, settings))
+
+        def close(self, source_id):
+            self.closed.append(source_id)
+
+        def take(self, _source_id):
+            return np.full((60, 80, 4), 200, dtype=np.uint8)
+
+    host = Host()
+    monkeypatch.setattr(browser, "_host", host)
+    app = QApplication.instance() or QApplication([])
+    dialog = WebPageDialog("New Web Page", {**DEFAULTS}, primary="Add", canvas=(1920, 1080))
+    dialog.url.setText("https://example.com/alerts")
+    dialog.preview.show_page(dialog.values())  # (the pop-up waits PREVIEW_WAIT_MS after the last key)
+    source_id, settings = host.opened[-1]
+    assert source_id == PREVIEW_ID and settings["mute"] is True and settings["fps"] == web_page_dialog.PREVIEW_FPS
+    dialog.preview._show_newest()
+    assert dialog.preview.pixmap() is not None and not dialog.preview.pixmap().isNull()
+    dialog.reject()
+    app.processEvents()
+    assert host.closed == [PREVIEW_ID]

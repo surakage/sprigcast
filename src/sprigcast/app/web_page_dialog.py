@@ -131,6 +131,94 @@ def link_text(text: str) -> str:
     return url
 
 
+PREVIEW_ID = "page-preview"  # the pop-up's own page in SprigCastPages (closed with the pop-up)
+PREVIEW_FPS = 10  # the preview page draws at this rate...
+PREVIEW_SHOW_MS = 250  # ...and the pop-up shows its newest picture this often: light while you set it up
+PREVIEW_WAIT_MS = 700  # a change to the link, size or look shows this long after the last key
+
+
+class PagePreview(QLabel):
+    """Live preview (user 2026-12-16): the page as it will look, while the pop-up is open, before Add. It runs in
+    SprigCastPages like any page, silent, at PREVIEW_FPS, and closes with the pop-up."""
+
+    def __init__(self, parent=None):
+        from PySide6.QtCore import QTimer
+
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumHeight(150)
+        self.setStyleSheet(f"QLabel {{ background: {theme.CARD}; border: 1px solid {theme.EDGE};"
+                           f" border-radius: 12px; color: {theme.LABEL}; }}")
+        self.setText(tr("Paste a link or pick a file to see the page here."))
+        self.setWordWrap(True)
+        self._settings: dict[str, Any] | None = None
+        self._open = False
+        self._shown_any = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(PREVIEW_SHOW_MS)
+        self._timer.timeout.connect(self._show_newest)
+
+    @staticmethod
+    def host():
+        from sprigcast.sources import browser
+
+        host = browser._host
+        return host if host is not None and hasattr(host, "take") and hasattr(host, "open") else None
+
+    def show_page(self, settings: dict[str, Any]) -> None:
+        host = self.host()
+        has_page = bool(str(settings.get("file", "") or "").strip()) or \
+            str(settings.get("url", "") or "").strip() not in ("", "https://", "http://")
+        if host is None or not has_page:
+            self.stop()
+            if host is None:
+                self.setText(tr("The preview needs SprigCast's page helper."))
+            return
+        page = {**settings, "mute": True, "custom_fps": True, "fps": PREVIEW_FPS, "keep_running": True}
+        if page == self._settings:
+            return
+        self._settings = page
+        host.open(PREVIEW_ID, page)
+        self._open = True
+        if not self._shown_any:
+            self.setText(tr("Loading the page…"))
+        self._timer.start()
+
+    def _show_newest(self) -> None:
+        host = self.host()
+        frame = host.take(PREVIEW_ID) if host is not None else None
+        if frame is None:
+            return
+        from PySide6.QtGui import QImage, QPainter, QPixmap
+
+        h, w = frame.shape[:2]
+        image = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+        box = self.contentsRect().size()
+        scaled = image.scaled(box, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        # A checkerboard under it, so a see-through page reads as see-through
+        canvas = QPixmap(scaled.size())
+        canvas.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(canvas)
+        step = 10
+        for y in range(0, canvas.height(), step):
+            for x in range(0, canvas.width(), step):
+                painter.fillRect(x, y, step, step, Qt.GlobalColor.darkGray if (x // step + y // step) % 2
+                                 else Qt.GlobalColor.gray)
+        painter.drawImage(0, 0, scaled)
+        painter.end()
+        self.setPixmap(canvas)
+        self._shown_any = True
+
+    def stop(self) -> None:
+        self._timer.stop()
+        if self._open:
+            host = self.host()
+            if host is not None:
+                host.close(PREVIEW_ID)
+            self._open = False
+        self._settings = None
+
+
 class WebPageDialog(CardDialog):
     """New or change a web page. values() gives the settings; on_reload (when set) reloads it now, and
     on_interact(dialog) (when set) opens the page on screen to click and type in. It may return that window,
@@ -231,6 +319,12 @@ class WebPageDialog(CardDialog):
         (self.file_tab if self.file.text() else self.link_tab).setChecked(True)
         self._show_where()
         self.body.addWidget(where)
+
+        # Live preview: the page itself, before Add (user 2026-12-16)
+        preview_card, box = _section(tt("Preview"))
+        self.preview = PagePreview()
+        box.addWidget(self.preview)
+        self.body.addWidget(preview_card)
 
         # Size and frame rate, side by side (V1 mockup 48: Display, the rate as one drop-down).
         look, box = _section(tt("Display"))
@@ -368,13 +462,25 @@ class WebPageDialog(CardDialog):
         yes = self.add_buttons(tr(primary))
         self.yes = yes
         if self.wide:
-            self._two_columns((where, look), (sound_card, how, css_card))
+            self._two_columns((where, look, preview_card), (sound_card, how, css_card))
         # Smart links fill in a NEW page only, and only what the streamer hasn't changed by hand since.
         self.suggested_name = ""
         self._canvas = canvas
         self._auto = {"size": (self.width_box.value(), self.height_box.value()), "sound": self._sound()}
         if primary == "Add":
             self.url.textChanged.connect(self._recognise)
+        from PySide6.QtCore import QTimer
+
+        self._preview_wait = QTimer(self)
+        self._preview_wait.setSingleShot(True)
+        self._preview_wait.setInterval(PREVIEW_WAIT_MS)
+        self._preview_wait.timeout.connect(lambda: self.preview.show_page(self.values()))
+        for changed in (self.url.textChanged, self.file.textChanged, self.width_box.valueChanged,
+                        self.height_box.valueChanged, self.css.textChanged, self.zoom.currentIndexChanged,
+                        self.link_tab.toggled):
+            changed.connect(lambda *_: self._preview_wait.start())
+        self.finished.connect(lambda _code: self.preview.stop())
+        self._preview_wait.start()  # the page as it is now
 
     def _recognise(self, link: str) -> None:
         from sprigcast.app.page_kinds import hint, recognise
