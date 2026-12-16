@@ -1,0 +1,204 @@
+"""The Chat Bot upgrades (user approved all ten, 2026-12-16): Works In and {bloom}, Also Does lists, smart timers,
+Test Chat, typo help, regulars' streaks, one raffle and quote book across places, command stats."""
+
+from __future__ import annotations
+
+import pytest
+
+from sprigcast import chat_bot, chat_extras, plugin_hooks
+from sprigcast.chat import ChatMessage
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    lines = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True: lines.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: lines.append(text))
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    return lines
+
+
+@pytest.fixture
+def on_air(monkeypatch):
+    blooms = [("b1", "Gameplay")]
+    monkeypatch.setattr(chat_extras, "blooms_on_air", lambda: list(blooms))
+    return blooms
+
+
+@pytest.fixture
+def live(monkeypatch):
+    state = {"stream": 1.0, "record": None}
+    monkeypatch.setattr(plugin_hooks, "output_since", lambda what: state.get(what))
+    monkeypatch.setattr(chat_bot, "bot_names", lambda: set())
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    return state
+
+
+def msg(text, user="Fern", user_id="u1", platform="twitch", badges=()):
+    return ChatMessage(platform=platform, user=user, text=text, user_id=user_id, badges=tuple(badges))
+
+
+def setup(commands=(), timed=(), **top):
+    data = chat_bot.defaults()
+    data["commands"] = [{"cooldown_s": 0, "viewer_cooldown_s": 0, **c} for c in commands]
+    data["timed"]["items"] = list(timed)
+    data.update(top)
+    return chat_bot.save(data, taken={})
+
+
+def test_bloom_recording_and_platform_fill_ins(sent, on_air, live):
+    live["record"] = 5.0
+    setup([{"name": "where", "reply": "{bloom} rec {recording} on {platform}", "places": ["kick"]}])
+    chat_bot.heard(msg("!where", platform="kick"), taken={})
+    assert sent == ["Gameplay rec yes on Kick"]
+
+
+def test_works_in_only_answers_in_its_blooms(sent, on_air):
+    setup([{"name": "rank", "reply": "Gold", "blooms": ["Gameplay"]}, {"name": "song", "reply": "Rain",
+                                                                         "blooms": ["Just Chatting"]}])
+    chat_bot.heard(msg("!rank"), taken={})
+    chat_bot.heard(msg("!song"), taken={})
+    assert sent == ["Gold"]
+
+
+def test_also_does_runs_each_with_its_own_level_and_cooldown(sent, monkeypatch, on_air):
+    ran = []
+    monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "sound", lambda m, a, target="": ran.append(("sound", target)))
+    monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "bloom", lambda m, a, target="": ran.append(("bloom", target)))
+    monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "clip", lambda m, a: ran.append(("clip", "")))
+    import sys
+    monkeypatch.setitem(sys.modules, "sprigcast.chat_actions", type(sys)("stub"))
+    setup([{"name": "hype", "reply": "HYPE", "also": [
+        {"kind": "sound", "target": "Airhorn", "cooldown_s": 60},
+        {"kind": "bloom", "target": "Hype Cam"},  # Mods only by default
+        {"kind": "clip"}]}])
+    chat_bot.heard(msg("!hype"), now=0.0, taken={})
+    assert ran == [("sound", "Airhorn"), ("clip", "")] and sent == ["HYPE"]
+    chat_bot.heard(msg("!hype", user_id="u2"), now=10.0, taken={})  # the sound waits its minute
+    assert ran[2:] == [("clip", "")]
+    chat_bot.heard(msg("!hype", badges=("moderator",)), now=11.0, taken={})
+    assert ran[3:] == [("sound", "Airhorn"), ("bloom", "Hype Cam"), ("clip", "")]
+
+
+def test_an_old_single_action_is_read_as_one_also():
+    data = setup([{"name": "so", "reply": "go see {target}", "action": "shoutout"}])
+    command = data["commands"][0]
+    assert command["also"] == [{"kind": "shoutout", "target": "", "cooldown_s": 0, "who": "everyone"}]
+    assert command["action"] == "shoutout"
+    with pytest.raises(ValueError, match="needs something"):
+        setup([{"name": "x", "reply": "x", "also": [{"kind": "sound"}]}])
+
+
+def test_smart_timers_skip_breaks_repeats_and_what_a_command_just_said(sent, on_air, live, monkeypatch):
+    monkeypatch.setattr(chat_bot.random, "shuffle", lambda bag: None)
+    data = setup([{"name": "discord", "reply": "Join the Discord!"}],
+                 [{"id": "a", "text": "Join the Discord!"}, {"id": "b", "text": "Stay hydrated"}])
+    data["timed"].update(min_lines=0, every_min=1)
+    chat_bot.save(data, taken={})
+    chat_bot.timed(now=0.0)  # went live: the first wait starts
+    chat_bot.heard(msg("!discord"), now=50.0, taken={})
+    sent.clear()
+    chat_bot.timed(now=61.0)
+    assert sent == ["Stay hydrated"]  # "a" skipped: !discord said it 11 s ago
+    on_air[:] = [("b9", "BRB")]
+    chat_bot.timed(now=200.0)
+    assert sent == ["Stay hydrated"]  # paused on the break bloom
+    on_air[:] = [("b1", "Gameplay")]
+    chat_bot.timed(now=400.0)
+    assert sent[-1] == "Join the Discord!"
+    chat_bot.timed(now=500.0)
+    chat_bot.timed(now=600.0)
+    assert sent[-1] != sent[-2]  # never twice in a row, even across rounds
+
+
+def test_test_chat_answers_without_sending_or_changing_anything(sent, on_air, monkeypatch):
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    setup([{"name": "join", "reply": "{user} is in ({join})"}, {"name": "secret", "reply": "shh",
+                                                                 "who": "moderators"},
+           {"name": "hype", "reply": "HYPE", "also": [{"kind": "clip"}]}])
+    assert chat_bot.try_line("!join", user="Ivy") == {"reply": "Ivy is in (1)", "does": [], "why": ""}
+    assert chat_extras.STREAM.entries == {}
+    assert chat_bot.try_line("!secret")["why"] == "Only Moderators can use !secret."
+    assert chat_bot.try_line("!secret", who="moderators")["reply"] == "shh"
+    assert chat_bot.try_line("!hype")["does"] == ["Saves a clip"]
+    assert chat_bot.try_line("!jion")["reply"] == "Did you mean !join?"
+    assert sent == [] and chat_bot.load()["commands"][0]["count"] == 0
+
+
+def test_typo_help_once_a_minute_per_viewer(sent, on_air):
+    setup([{"name": "discord", "reply": "x"}])
+    chat_bot.heard(msg("!dicsord"), now=0.0, taken={})
+    chat_bot.heard(msg("!discrod"), now=10.0, taken={})
+    chat_bot.heard(msg("!zzz"), now=100.0, taken={})  # nothing close
+    chat_bot.heard(msg("!catch"), now=200.0, taken={"catch": "Critter Catch"})
+    assert sent == ["Did you mean !discord?"]
+    setup([{"name": "discord", "reply": "x"}], typo_help=False)
+    chat_bot.heard(msg("!discrod", user_id="u9"), now=300.0, taken={})
+    assert sent == ["Did you mean !discord?"]
+
+
+def test_regulars_get_a_welcome_back_after_three_streams_in_a_row(sent, live):
+    setup()
+    for stream in range(1, 5):
+        live["stream"] = float(stream)
+        chat_bot._new_stream_check() and chat_extras.went_live()
+        chat_bot._welcome_back(msg("hi"))
+        chat_bot._welcome_back(msg("again"))  # only the first line of a stream counts
+    assert sent == ["Welcome back Fern, 3 streams in a row! 🔥", "Welcome back Fern, 4 streams in a row! 🔥"]
+    live["stream"] = 6.0
+    chat_extras.went_live()
+    chat_extras.went_live()  # missed a stream
+    chat_bot._new_stream_check()
+    chat_bot._welcome_back(msg("hi"))
+    assert len(sent) == 2 and chat_extras.streak_of("twitch:u1") == 1
+
+
+def test_raffle_draws_from_every_place_and_quotes_add_up(sent, monkeypatch):
+    added = chat_bot.add_presets(chat_bot.defaults(), ["join", "raffle", "quote", "addquote"])[0]
+    for command in added["commands"]:
+        command.update(cooldown_s=0, viewer_cooldown_s=0)
+    chat_bot.save(added, taken={})
+    chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
+    chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
+    assert sent[-1] == "Moss is in the raffle! (1 in so far) 🎟️"
+    chat_bot.heard(msg("!raffle", badges=("moderator",)), taken={})
+    assert sent[-1] == "And the winner is... Moss on Kick! 🎉"
+    chat_bot.heard(msg("!addquote I love sloths", badges=("moderator",)), taken={})
+    assert sent[-1] == "Quote #1 added."
+    chat_bot.heard(msg("!quote 1"), taken={})
+    assert sent[-1].startswith('#1: "I love sloths"')
+
+
+def test_command_stats_and_turning_off_the_unused(sent, live):
+    setup([{"name": "hug", "reply": "hug", "places": ["twitch", "kick"]}, {"name": "lurk", "reply": "bye"}], [{"id": "t1", "text": "hi"}])
+    chat_bot.heard(msg("!hug"), taken={})
+    chat_bot.heard(msg("!hug", platform="kick"), taken={})
+    chat_bot.heard(msg("!hug", platform="kick", user_id="u2"), taken={})
+    got = chat_bot.stats()
+    assert got["commands"] == {"hug": {"used": 3, "top": "kick"}} and got["never"] == ["lurk"]
+    chat_bot.turn_off(got["never"])
+    assert [c["enabled"] for c in chat_bot.load()["commands"]] == [True, False]
+    chat_extras.went_live()  # a new stream: these become last stream's
+    assert chat_bot.stats()["last"]["commands"]["hug"]["used"] == 3
+    assert chat_bot.stats()["commands"] == {}
+
+
+def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me" if platform == "twitch" else "")
+    setup([{"name": "hug", "reply": "{user} hugs {target}", "group": "Fun"},
+           {"name": "ask", "reply": "You asked: {args}", "who": "moderators"},
+           {"name": "clip", "reply": "Clipped!", "also": [{"kind": "clip"}], "who": "vips"}],
+          [{"id": "t1", "text": "Stay   hydrated"}])
+    got = chat_bot.phone_list()
+    assert got["commands"][2] == {"name": "!hug", "level": "everyone", "on": True, "about": "{user} hugs {target}",
+                                  "group": "Fun", "asks": "user"}
+    assert got["commands"][0]["asks"] == "words" and got["commands"][0]["level"] == "mods"
+    assert got["commands"][1]["alsoDoes"] == "Saves a clip" and got["commands"][1]["level"] == "subs"
+    assert got["timers"] == [{"id": "t1", "name": "Stay hydrated", "everyMin": 15, "on": True}]
+    assert got["timersPaused"] is False
+    assert chat_bot.phone_run("!hug", "Moss") == {"sent": True}
+    assert sent[-1] == "me hugs Moss"
+    assert chat_bot.phone_run("nope")["sent"] is False
+    assert chat_bot.set_timers_paused(True) is True and chat_bot.phone_list()["timersPaused"] is True

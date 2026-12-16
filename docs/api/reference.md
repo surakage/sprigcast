@@ -17,7 +17,8 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.delete`](#chatdelete), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
+  - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
+  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.run`](#chatbotrun), [`chatbot.timers`](#chatbottimers)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
@@ -509,6 +510,18 @@ You went live from somewhere else (a phone): chats still waiting for a stream to
 {"id": "1", "do": "chat.checkNow"}
 ```
 
+#### `chat.clear`
+
+Clear the whole chat where an app may (Twitch).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `place` | no | string | twitch (default) (id, name or service) |
+
+```json
+{"id": "1", "do": "chat.clear"}
+```
+
 #### `chat.delete`
 
 Delete a chat line, where the place lets SprigCast (Twitch, YouTube).
@@ -525,6 +538,35 @@ Delete a chat line, where the place lets SprigCast (Twitch, YouTube).
 
 ```json
 {"id": "Name", "do": "chat.delete", "platform": "Name"}
+```
+
+#### `chat.modes.get`
+
+Chat modes where an app may set them (Twitch): slow (seconds, 0 off), followersOnly (minutes, -1 off), subsOnly, emoteOnly, shield. A place or key that's missing can't be set. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `places` | object | {twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places an app may set |
+
+```json
+{"id": "1", "do": "chat.modes.get"}
+```
+
+#### `chat.modes.set`
+
+Change chat modes (others stay). Answers the modes as chat.modes.get.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `place` | no | string | twitch (default: every place that can) (id, name or service) |
+| `slow` | no | integer | seconds, 0 off |
+| `followersOnly` | no | integer | minutes, -1 off |
+| `subsOnly` | no | boolean | true or false |
+| `emoteOnly` | no | boolean | true or false |
+| `shield` | no | boolean | true or false |
+
+```json
+{"id": "1", "do": "chat.modes.set"}
 ```
 
 #### `chat.pin`
@@ -620,6 +662,48 @@ Take the pinned chat line down.
 
 ```json
 {"id": "1", "do": "chat.unpin"}
+```
+
+### chatbot
+
+#### `chatbot.list`
+
+The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoes, on, group, asks user/words), its timed messages (id, name, everyMin, on), timersPaused and Auto Mod's on. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `commands` | array | {name, about?, level, alsoDoes?, on, group?, asks?} |
+| `timers` | array | {id, name, everyMin, on} |
+| `timersPaused` | boolean | timed messages paused |
+| `automod` | object | {on} |
+
+```json
+{"id": "1", "do": "chatbot.list"}
+```
+
+#### `chatbot.run`
+
+Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `command` | yes | string | the command, with or without ! |
+| `args` | no | string | the words after it (a name, a question) |
+
+```json
+{"id": "1", "do": "chatbot.run", "command": "Name"}
+```
+
+#### `chatbot.timers`
+
+Pause or resume every timed message.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `paused` | yes | boolean | true to pause, false to resume |
+
+```json
+{"id": "1", "do": "chatbot.timers", "paused": true}
 ```
 
 ### clip
@@ -3821,10 +3905,12 @@ High volume: only when asked for by name.
 | --- | --- | --- |
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
+| `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
 | `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
+| `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
 
 ### phone events
 

@@ -110,6 +110,8 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
+    "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers; event chatbot.changed (group "chat")
+    "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
     "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
@@ -2179,6 +2181,95 @@ class NativeApi:
         platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
         return self._moderate(platform, "ban", to_apps.by_user(platform, user_id), user_id)
 
+    # The phone's Bot tab --------------------------------------------------------------------------------------
+
+    @action("chatbot.list", "The Chat Bot's commands (name with \"!\", about, level everyone/subs/mods, alsoDoes, on, "
+            "group, asks user/words), its timed messages (id, name, everyMin, on), timersPaused and Auto Mod's on.")
+    def chatbot_list(self, data):
+        from sprigcast import chat_bot
+
+        return chat_bot.phone_list()
+
+    @action("chatbot.run", "Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.",
+            command="the command, with or without !", args="?the words after it (a name, a question)")
+    def chatbot_run(self, data):
+        from sprigcast import chat_bot
+
+        return chat_bot.phone_run(_get(data, "command", str), _get(data, "args", str, True, ""))
+
+    @action("chatbot.timers", "Pause or resume every timed message.", paused="true to pause, false to resume")
+    def chatbot_timers(self, data):
+        from sprigcast import chat_bot
+
+        paused = chat_bot.set_timers_paused(_get(data, "paused", bool))
+        send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
+        return {"paused": paused}
+
+    @action("chat.modes.get", "Chat modes where an app may set them (Twitch): slow (seconds, 0 off), followersOnly "
+            "(minutes, -1 off), subsOnly, emoteOnly, shield. A place or key that's missing can't be set.")
+    def chat_modes_get(self, data):
+        from sprigcast import chat_modes
+
+        if self.later_ok:
+            return Later(chat_modes.get, lambda future: future.result())
+        return {"places": {}}  # it asks the web: only a connected app's own message waits for that
+
+    @action("chat.modes.set", "Change chat modes (others stay). Answers the modes as chat.modes.get.",
+            place="?twitch (default: every place that can)", slow="?seconds, 0 off", followersOnly="?minutes, -1 off",
+            subsOnly="?true or false", emoteOnly="?true or false", shield="?true or false")
+    def chat_modes_set(self, data):
+        from sprigcast import chat_modes
+
+        changes = {k: data[k] for k in chat_modes.KEYS if data.get(k) is not None}
+        place = _get(data, "place", str, True, "")
+
+        def job():
+            return chat_modes.set_modes(changes, place)
+
+        def done(future):
+            try:
+                out = future.result()
+            except ValueError as exc:
+                raise _bad(str(exc)) from None
+            except Exception as exc:  # noqa: BLE001 (Twitch's words, or a sign-in that's too old)
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            send_event(self, "chat.modes.changed", out, group="chat")
+            return out
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        def later():
+            try:
+                job()
+            except Exception as exc:  # noqa: BLE001 (logged; nobody waits for the answer)
+                log.info("chat modes: not changed (%s)", exc)
+
+        workers.run(later, name="chat-modes")
+        return {"queued": True}
+
+    @action("chat.clear", "Clear the whole chat where an app may (Twitch).", place="?twitch (default)")
+    def chat_clear(self, data):
+        from sprigcast import chat_modes
+
+        place = _get(data, "place", str, True, "")
+
+        def done(future):
+            try:
+                return future.result()
+            except ValueError as exc:
+                raise _bad(str(exc)) from None
+            except Exception as exc:  # noqa: BLE001
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+
+        if self.later_ok:
+            return Later(lambda: chat_modes.clear(place), done)
+        from sprigcast.core import workers
+
+        workers.run(chat_modes.clear, place, name="chat-clear")
+        return {"queued": True}
+
     @action("automod.get", "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast "
             "opened: matched, acted, failed and held back, and matches by rule.")
     def automod_get(self, data):
@@ -2198,7 +2289,10 @@ class NativeApi:
         unknown = sorted(set(settings) - set(automod.DEFAULTS))
         if unknown:
             raise _bad(f"unknown settings: {', '.join(unknown)}.")
-        return {"settings": automod.one().apply(settings)}
+        applied = automod.one().apply(settings)
+        if "on" in settings:
+            send_event(self, "chatbot.changed", {"automod": bool(applied.get("on"))}, group="chat")
+        return {"settings": applied}
 
     @action("automod.bans", "Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since 1970), "
             "platform, user, rule, text, places and undone.")
