@@ -118,7 +118,8 @@ jobs:
         run: |
           $files = @(Get-ChildItem packaging\out\*.exe) + @(Get-Item packaging\build\python\SprigCast.exe,
             packaging\build\python\Lib\site-packages\sprigcast\engine\*.exe, packaging\build\python\Lib\site-packages\sprigcast\engine\sprigcore.dll,
-            packaging\build\python\Lib\site-packages\sprigcast\camera\*.dll)
+            packaging\build\python\Lib\site-packages\sprigcast\camera\*.dll,
+            packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.*)
           $bad = 0
           foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature $f.FullName
