@@ -396,3 +396,19 @@ def test_the_control_api_starts_leaves_by_the_same_rule():
     assert (round(1920 * page.scale), page.x, round(page.y)) == (1080, 0, 656)  # as wide as the tall canvas
     assert round(1920 * paint.scale) == 1080  # bigger than the canvas: fitted inside it
     assert (dot.x, dot.y, dot.scale) == (0, 0, 1.0)  # small: OBS's place, as big as it is
+
+
+def test_text_from_the_api_starts_a_little_in_like_the_plus_menu():
+    """Maple, build 15: item.add with a text leaf sat at 0, 0 on both canvases; the + menu puts it 5% in, below
+    TikTok's tabs on a tall canvas."""
+    import sprigcast.sources  # noqa: F401 (registers the built-in kinds)
+    from sprigcast.core.scene import SceneItem
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080), Canvas(id=V, width=1080, height=1920)],
+                          sources=[SourceConfig(id="words", kind="text", name="Words", settings={"text": "Hi"})],
+                          scenes=[Scene(id="b", name="Main", canvas=H), Scene(id="v", name="Tall", canvas=V)])
+    wide, tall = SceneItem(source="words"), SceneItem(source="words")
+    col.starting_place(wide, "text", col.scene("b"))
+    col.starting_place(tall, "text", col.scene("v"))
+    assert (wide.x, wide.y, wide.scale) == (96, 54, 1.0)
+    assert (tall.x, tall.y) == (54, 230.4)

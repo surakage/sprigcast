@@ -1974,7 +1974,7 @@ class SceneCollection(BaseModel):
         """Give an item that's about to go into this layout the place and size the + menu gives it, for things
         added another way (the Control API's item.add, OBS's CreateInput and CreateSceneItem): a plugin's card
         starts readable in a free corner (see _free_spot), a band along the bottom, an overlay like Snap fills
-        the canvas, and text is the same share of the canvas at 720p, 1080p or 4K. Anything else keeps its
+        the canvas, and text is the same share of the canvas at 720p, 1080p or 4K, a little in from the corner. Anything else keeps its
         place (0, 0, as big as the source), as in OBS."""
         from sprigcast.core.source import source_class  # plugin kinds register at run time
 
@@ -1991,8 +1991,14 @@ class SceneCollection(BaseModel):
                                        getattr(cls, "own_sprig_band", None), layout, item.source, taken)
             item.x, item.y, item.scale, item.scale_y = spot.x, spot.y, spot.scale, None
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
-            k = self.shown_view(layout)[0]
-            item.scale, item.scale_y = min(canvas.width, canvas.height) / 1080 / max(k, 0.01), None
+            k, vx, vy, left, top, width, height = self.view_region(layout)
+            k = max(k, 0.01)
+            item.scale, item.scale_y = min(canvas.width, canvas.height) / 1080 / k, None
+            # a little in from the corner, as from the + menu (Maple, build 15: item.add text sat at 0, 0), and
+            # below TikTok's tabs on a tall canvas
+            down = max(height * 0.05, canvas.height * PORTRAIT_TOP - top) if canvas.height > canvas.width \
+                else height * 0.05
+            item.x, item.y = round((left + width * 0.05 - vx) / k, 2), round((top + down - vy) / k, 2)
         else:  # (user 2026-12-16) pages fill the canvas, pictures come in at their own size, as from the + menu
             config = next((s for s in self.sources if s.id == item.source), None)
             settings = config.settings if config is not None else {}
