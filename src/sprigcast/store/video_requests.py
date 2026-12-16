@@ -53,13 +53,13 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 6, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "The request list opens from the Video Requests item: right-click it, or Open the List in its "
-                 "settings. It's no longer in Tools."}
+          "new": "When YouTube's player breaks partway through a video, chat is told so (not that the video can't "
+                 "play outside YouTube), and a video that had played keeps its points spent."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
