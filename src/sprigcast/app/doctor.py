@@ -396,6 +396,9 @@ def _sources(c: Checkup) -> list[Finding]:
             continue
         if status and status.startswith("Sound plays on desktop"):  # a page's note, not a problem
             continue
+        if status and status.startswith("Reloaded itself: "):  # fixed on its own: worth knowing, nothing to do
+            found.append(Finding("info", tr("Web pages"), tr("{name} stopped working and SprigCast loaded it again on its own ({why}).", name=s.name, why=tr(status.removeprefix('Reloaded itself: ')))))
+            continue
         if status == "Page helper keeps stopping":  # every page is blank: one line for all of them
             if not any(f.area == tr("Web pages") for f in found):
                 found.append(Finding("bad", tr("Web pages"), tr("Web pages can't show: SprigCast's page helper keeps stopping as it starts. Restart SprigCast, and send a report if it keeps happening.")))
