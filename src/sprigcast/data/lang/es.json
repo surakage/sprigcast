@@ -4951,5 +4951,14 @@
  "Never used: {names}": "Nunca usados: {names}",
  "and {n} more": "y {n} más",
  "Turned off {n} unused commands.": "Se apagaron {n} comandos no usados.",
- "Turned off 1 unused command.": "Se apagó 1 comando no usado."
+ "Turned off 1 unused command.": "Se apagó 1 comando no usado.",
+ "Shh, Secret": "Shh, secreto",
+ "The Vault": "La cámara acorazada",
+ "Undercover": "De incógnito",
+ "Hold Up": "Alto ahí",
+ "Backstage Only": "Solo backstage",
+ "Identity Hidden": "Identidad oculta",
+ "Censored": "Censurado",
+ "Do Not Disturb": "No molestar",
+ "Behind the Curtain": "Tras el telón"
 }

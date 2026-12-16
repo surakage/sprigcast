@@ -58,6 +58,8 @@ def fill(menu, config, changed: Callable[[], None], ask_text: Callable[[str], tu
     card = menu.addMenu(tt("Stand By Card"))
     style_now = (config.settings or {}).get("stand_by_style", "bars")
     for key in (stand_by.SURPRISE, *stand_by.STYLES):
+        if key == stand_by.PICTURES[0]:  # (user 2026-12-16) the privacy cover pictures, after the drawn cards
+            card.addSeparator()
         pick = card.addAction(tt("Surprise Me") if key == stand_by.SURPRISE else tt(stand_by.STYLE_NAMES[key]))
         pick.setCheckable(True)
         pick.setChecked(style_now == key)
