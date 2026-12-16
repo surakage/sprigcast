@@ -2250,6 +2250,28 @@ class SceneCollection(BaseModel):
 
     # Changes -------------------------------------------------------------
 
+    def free_name(self, name: str, what: str, me: object | None = None) -> str:
+        """(user 2026-12-16 "multiple sprigs can have the same name along with blooms and other things") `name`,
+        or "name 2", "name 3"... when another bloom, sprig or leaf (what: "bloom", "sprig" or "leaf") already has
+        it, in any case. `me` is the one being named (left out, with a bloom's twins on other canvases and a sprig's
+        other shapes, which share its name). A bloom and the sprig named after it may share a name (leaf_sprig)."""
+        name = name.strip()
+        if what == "bloom":
+            mine = {s.id for s in self.linked_with(me.id)} if isinstance(me, Scene) and me in self.scenes else set()
+            taken = [s.name for s in self.scenes if s.kind == "show" and s.id not in mine]
+        elif what == "sprig":
+            main = self.main_part(me) if isinstance(me, Scene) else None
+            taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main]
+        else:
+            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me]
+        used = {t.casefold() for t in taken}
+        if name.casefold() not in used:
+            return name
+        n = 2
+        while f"{name} {n}".casefold() in used:
+            n += 1
+        return f"{name} {n}"
+
     def linked_with(self, scene_id: str) -> list[Scene]:
         """The scene and the scenes on other canvases that switch together with it."""
         scene = self.scene(scene_id)
