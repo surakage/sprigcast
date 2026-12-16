@@ -1876,17 +1876,21 @@ class SceneCollection(BaseModel):
         return boxes
 
     def shown_view(self, layout: Scene) -> tuple[float, float, float]:
+        return self._shown(layout)[:3]
+
+    def _shown(self, layout: Scene) -> tuple[float, float, float, tuple[float, float, float, float] | None]:
         """How a sprig's layout shows on its canvas: (k, x, y), its point (u, v) lands at (x + k u, y + k v).
         Taken from the bloom on air (else the bloom showing it biggest), through every sprig it sits in; a
         bloom, or a sprig no bloom shows, is (1, 0, 0). Used so a plugin added to a sprig shown at a third of
-        the size starts big enough to read where it shows (PC test 2026-11-17: "miniscule")."""
+        the size starts big enough to read where it shows (PC test 2026-11-17: "miniscule"). With the canvas box
+        (left, top, right, bottom) its place shows it in, or None."""
         if layout.kind != "part":
-            return 1.0, 0.0, 0.0
+            return 1.0, 0.0, 0.0, None
         configs = {s.id: s for s in self.sources}
         canvases = {c.id: (c.width, c.height) for c in self.canvases}
-        found: list[tuple[float, float, float]] = []
+        found: list[tuple] = []
 
-        def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...]) -> None:
+        def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...], clip=None) -> None:
             for placed in scene.items:
                 config = configs.get(placed.source)
                 part = self.part_of(config) if config is not None else None
@@ -1901,10 +1905,21 @@ class SceneCollection(BaseModel):
                 _, sy = placed.picture_scale(size)
                 view = (k * abs(sx), x + k * (placed.x + left - sx * placed.crop[0]),
                         y + k * (placed.y + top - sy * placed.crop[1]))
-                if shape.id == layout.id:
-                    found.append(view)
+                # what of it shows: its box (crop and all) on the canvas, inside the boxes it sits in (placement
+                # pass 2026-12-16: a sprig cropped to a corner counted as showing all of its canvas)
+                corners = placed.box(size)
+                if corners:
+                    xs, ys = [x + k * p[0] for p in corners], [y + k * p[1] for p in corners]
+                    here = (min(xs), min(ys), max(xs), max(ys))
+                    if clip is not None:
+                        here = (max(here[0], clip[0]), max(here[1], clip[1]), min(here[2], clip[2]),
+                                min(here[3], clip[3]))
                 else:
-                    walk(shape, *view, (*path, part.id))
+                    here = clip
+                if shape.id == layout.id:
+                    found.append((*view, here))
+                else:
+                    walk(shape, *view, (*path, part.id), here)
 
         on_air = self.active_scenes.get(layout.canvas)
         blooms = [b for b in self.scenes if b.kind == "show" and b.canvas == layout.canvas]
@@ -1913,15 +1928,17 @@ class SceneCollection(BaseModel):
             walk(bloom, 1.0, 0.0, 0.0, (bloom.id,))
             if found and bloom.id == on_air:
                 return found[0]
-        return max(found, key=lambda v: v[0]) if found else (1.0, 0.0, 0.0)
+        return max(found, key=lambda v: v[0]) if found else (1.0, 0.0, 0.0, None)
 
     def view_region(self, layout: Scene) -> tuple[float, float, float, float, float, float, float]:
         """Where a layout shows on its canvas: (k, x, y) from shown_view, and the part of the canvas it covers
         (left, top, width, height), in canvas pixels."""
         canvas = self.canvas(layout.canvas)
-        k, x, y = self.shown_view(layout)
+        k, x, y, clip = self._shown(layout)
         left, top = max(0.0, x), max(0.0, y)
         right, bottom = min(float(canvas.width), x + k * canvas.width), min(float(canvas.height), y + k * canvas.height)
+        if clip is not None:  # only what its place (and crop) shows
+            left, top, right, bottom = max(left, clip[0]), max(top, clip[1]), min(right, clip[2]), min(bottom, clip[3])
         if right - left < 1 or bottom - top < 1:  # shown off the canvas: as if it filled it
             return 1.0, 0.0, 0.0, 0.0, 0.0, float(canvas.width), float(canvas.height)
         return k, x, y, left, top, right - left, bottom - top

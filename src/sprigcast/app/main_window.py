@@ -4929,6 +4929,7 @@ class MainWindow(QMainWindow):
                     edited = getattr(preview, "scene", None)
                     preview.sprig_insides = self._sprig_insides(
                         edited.canvas if edited is not None else preview.canvas_id, samples)
+                    preview.shown_area = self._snap_area(edited)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -8464,8 +8465,26 @@ class MainWindow(QMainWindow):
         self._pair_capture_card_sound(config)
         # Where it goes: 1280 x 720 in the middle once its picture arrives, like every source (_place_new_sources).
 
+    def _shown_area(self, scene: Scene) -> tuple[float, float, float, float]:
+        """What of this layout shows on its canvas, in the layout's own units: (x, y, width, height). The whole
+        canvas for a bloom or a sprig shown full; only its visible part for a sprig shown cropped in its bloom, so
+        Fit, Fill, Stretch and Center work on what you see (placement pass 2026-12-16)."""
+        k, vx, vy, left, top, width, height = self.collection.view_region(scene)
+        k = k or 1.0
+        return (left - vx) / k, (top - vy) / k, width / k, height / k
+
+    def _snap_area(self, scene: Scene | None) -> tuple[float, float, float, float] | None:
+        """A sprig shown cropped in its bloom: the part that shows, for leaves dragged in it to snap to."""
+        if scene is None or scene.kind != "part":
+            return None
+        area = self._shown_area(scene)
+        canvas = self.collection.canvas(scene.canvas)
+        whole = abs(area[0]) < 0.5 and abs(area[1]) < 0.5 and abs(area[2] - canvas.width) < 0.5 and \
+            abs(area[3] - canvas.height) < 0.5
+        return None if whole else area
+
     def _fit_item(self, checked: bool = False, size: tuple[int, int] | None = None) -> None:
-        """Scale the selected item to fit its canvas and centre it."""
+        """Scale the selected item to fit what shows of its canvas and centre it (a turned one by its turned box)."""
         scene, item = self._scene(), self._item()
         if scene is None or item is None:
             return
@@ -8473,23 +8492,35 @@ class MainWindow(QMainWindow):
         if not size or not size[0] or not size[1]:
             self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
-        canvas = self.collection.canvas(scene.canvas)
+        ox, oy, cw, ch = self._shown_area(scene)
         w, h = item.cropped_size(size)
         if not w or not h:
             return
         if item.bounded:  # the box fills the canvas; the picture fits in it its own way
-            item.bounds_size, item.rotation = (float(canvas.width), float(canvas.height)), 0.0
-            item.x = item.y = 0.0
+            item.bounds_size, item.rotation = (float(cw), float(ch)), 0.0
+            item.x, item.y = ox, oy
             self._changed()
             self._refresh_properties()
             return
-        item.scale = min(canvas.width / w, canvas.height / h)
+        turned = round(item.rotation / 90) % 2 == 1 and abs(item.rotation - 90 * round(item.rotation / 90)) < 0.01
+        if not turned:
+            item.rotation = 0.0
+        tw, th = (h, w) if turned else (w, h)  # (a phone turned a quarter: its turned box fits)
+        item.scale = min(cw / tw, ch / th)
         item.scale_y = None
-        item.rotation = 0.0
-        item.x = (canvas.width - w * item.scale) / 2
-        item.y = (canvas.height - h * item.scale) / 2
+        self._center_on(item, size, ox, oy, cw, ch)
         self._changed()
         self._refresh_properties()
+
+    def _center_on(self, item: SceneItem, size, ox: float, oy: float, cw: float, ch: float) -> None:
+        """Move the item so its box (turned as it is) sits in the middle of the area."""
+        points = item.box(size)
+        if not points:
+            return
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        item.x += ox + (cw - (max(xs) - min(xs))) / 2 - min(xs)
+        item.y += oy + (ch - (max(ys) - min(ys))) / 2 - min(ys)
+        item.x, item.y = round(item.x, 2), round(item.y, 2)
 
     def _reset_crop(self) -> None:
         item = self._item()
@@ -8508,15 +8539,16 @@ class MainWindow(QMainWindow):
         if not size or not size[0] or not size[1]:
             self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
-        canvas = self.collection.canvas(scene.canvas)
-        change(item, (canvas.width, canvas.height), size)
+        ox, oy, cw, ch = self._shown_area(scene)
+        change(item, (cw, ch), size, (ox, oy))
         self._changed()
         self._refresh_properties()
 
     def _stretch_item(self) -> None:
-        def change(item, canvas, size):
+        def change(item, canvas, size, at):
             cw, ch = item.cropped_size(size)
-            item.rotation, item.x, item.y, item.bounds = 0.0, 0.0, 0.0, "off"
+            item.rotation, item.bounds = 0.0, "off"
+            item.x, item.y = at
             item.scale = canvas[0] / cw
             item.scale_y = None if abs(canvas[1] / ch - item.scale) < 1e-6 else canvas[1] / ch
         self._edit_item(change)
@@ -8524,19 +8556,19 @@ class MainWindow(QMainWindow):
     def _fill_item(self) -> None:
         """Cover the whole canvas, keeping the shape: what sticks out is cropped evenly off both sides
         (a 4:3 or 5:3 camera on a 16:9 canvas: no empty strips, nothing squashed)."""
-        def change(item, canvas, size):
-            item.rotation, item.x, item.y, item.scale_y, item.bounds = 0.0, 0.0, 0.0, None, "off"
-            item.crop, item.scale = cover(size, canvas)
+        def change(item, canvas, size, at):
+            item.rotation, item.scale_y, item.bounds = 0.0, None, "off"
+            item.x, item.y = at
+            item.crop, item.scale = cover(size, (round(canvas[0]), round(canvas[1])))
         self._edit_item(change)
 
     def _center_item(self) -> None:
-        def change(item, canvas, size):
-            w, h = item.drawn_size(size)
-            item.x, item.y = round((canvas[0] - w) / 2), round((canvas[1] - h) / 2)
+        def change(item, canvas, size, at):
+            self._center_on(item, size, at[0], at[1], canvas[0], canvas[1])
         self._edit_item(change)
 
     def _reset_item_size(self) -> None:
-        def change(item, canvas, size):
+        def change(item, canvas, size, at):
             item.scale, item.scale_y, item.rotation, item.crop, item.bounds = 1.0, None, 0.0, (0, 0, 0, 0), "off"
         self._edit_item(change)
 

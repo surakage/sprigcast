@@ -186,6 +186,8 @@ class Preview(QWidget):
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
         self.sprig_insides: dict[str, list] = {}
+        # (x, y, w, h) of this sprig that shows on its canvas when its bloom crops it: dragged leaves snap to its edges
+        self.shown_area: tuple[float, float, float, float] | None = None
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
@@ -1111,7 +1113,8 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / scale
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)  # the others stay put while this one moves
-            others = self._drag_others if prefs["sources"] else []
+            others = (self._drag_others if prefs["sources"] else []) + \
+                ([self.shown_area] if prefs["edges"] and self.shown_area else [])
             edit.move(item, start_item, size, delta, self._bounds(), snap,
                       edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
@@ -1125,7 +1128,8 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / self._scale()
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)
-            others = self._drag_others if prefs["sources"] else []
+            others = (self._drag_others if prefs["sources"] else []) + \
+                ([self.shown_area] if prefs["edges"] and self.shown_area else [])
             edit.snap_resize(item, start_item, size, corner, point, self._bounds(), snap, keep_aspect=keep,
                              edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],

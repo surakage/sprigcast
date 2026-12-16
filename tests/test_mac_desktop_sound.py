@@ -279,6 +279,17 @@ def test_page_renderers_that_play_no_sound_dont_join_the_list(monkeypatch):
     assert 703 not in mac_desktop_sound._silent  # read again next look, not kept as "plays sound"
 
 
+def test_live_captions_helper_doesnt_join_the_list(monkeypatch):
+    """Maple build 15: Live Captions' helper starting restarted the desktop sound tap twice per garden visit."""
+    from sprigcast.core import processes
+
+    own = os.getpid()
+    running = [processes.Running(own, 1, "python", 0), processes.Running(800, own, "/x/captions/SprigCastCaptions", 0),
+               processes.Running(801, own, "/x/afplay", 0)]
+    monkeypatch.setattr(processes, "snapshot", lambda: running)
+    assert mac_desktop_sound.left_out() == sorted([own, 801])  # a sound player still is
+
+
 def test_a_page_part_read_on_the_next_look_doesnt_restart_the_tap(monkeypatch):
     """Maple build 14: a renderer whose command line wasn't readable yet counted as playing sound for good."""
     from sprigcast.core import processes
