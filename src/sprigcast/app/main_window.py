@@ -8161,6 +8161,8 @@ class MainWindow(QMainWindow):
             if built:
                 settings = {**settings, "width": built[0], "height": built[1]}
         name = name if kind in ("text", "browser") else plugin_leaf_name(kind, name)
+        if kind == "browser" and getattr(dialog, "suggested_name", ""):  # a smart link's name (app/page_kinds.py)
+            name = dialog.suggested_name
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name, kind),
                               settings=settings)
         if sprig and self._new_plugin_sprig(cls, config):

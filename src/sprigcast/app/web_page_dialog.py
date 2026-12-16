@@ -209,6 +209,11 @@ class WebPageDialog(CardDialog):
         url = str(s.get("url", "") or "")
         self.url.setText("" if url in ("https://", "http://") else url)
         box.addWidget(self.url)
+        # Smart links (user 2026-12-16): what a known service's link was recognised as, and what it set
+        self.kind_note = _muted("")
+        self.kind_note.setWordWrap(True)
+        self.kind_note.hide()
+        box.addWidget(self.kind_note)
         file_row = QHBoxLayout()
         self.file = self.line_edit("Pick an .html file")
         self.file.setText(str(s.get("file", "") or ""))
@@ -364,6 +369,32 @@ class WebPageDialog(CardDialog):
         self.yes = yes
         if self.wide:
             self._two_columns((where, look), (sound_card, how, css_card))
+        # Smart links fill in a NEW page only, and only what the streamer hasn't changed by hand since.
+        self.suggested_name = ""
+        self._canvas = canvas
+        self._auto = {"size": (self.width_box.value(), self.height_box.value()), "sound": self._sound()}
+        if primary == "Add":
+            self.url.textChanged.connect(self._recognise)
+
+    def _recognise(self, link: str) -> None:
+        from sprigcast.app.page_kinds import hint, recognise
+
+        kind = recognise(link)
+        if kind is None:
+            self.kind_note.hide()
+            self.suggested_name = ""
+            return
+        size = kind.size or (tuple(self._canvas) if self._canvas else (1920, 1080))
+        if (self.width_box.value(), self.height_box.value()) == self._auto["size"]:  # untouched: follows the link
+            self.width_box.setValue(int(size[0]))
+            self.height_box.setValue(int(size[1]))
+            self._auto["size"] = (int(size[0]), int(size[1]))
+        if self._sound() == self._auto["sound"]:
+            self.sound_tabs[kind.sound].setChecked(True)
+            self._auto["sound"] = kind.sound
+        self.suggested_name = kind.name
+        self.kind_note.setText(hint(kind, (self.width_box.value(), self.height_box.value())))
+        self.kind_note.show()
 
     def _two_columns(self, left_frames, right_frames) -> None:
         at = self.body.indexOf(left_frames[0])
