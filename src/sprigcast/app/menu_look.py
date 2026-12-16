@@ -181,11 +181,19 @@ class V1Menu(QMenu):
     def showEvent(self, event) -> None:  # noqa: N802
         """Wholly above the taskbar: a long submenu (Build's + → Plugins) ran down under it, its last row cut at
         the edge (Dew's sweep 20). Qt fitted it to the whole screen; this keeps it in the free part."""
+        # measured again now: a menu that fills itself on aboutToShow (+ Add's Plugin row and its "Adds Its Own Sprig"
+        # note) added its rows after _ready had measured, and the note was drawn over the row's words
+        self._ready()
+        if self.width() < self.minimumWidth():
+            self.resize(self.minimumWidth(), self.height())
         super().showEvent(event)
         screen = self.screen()
         if screen is None:
             return
         room, box = screen.availableGeometry(), self.geometry()
+        if box.right() > room.right():
+            self.move(max(room.left(), room.right() - box.width() + 1), box.y())
+            box = self.geometry()
         if box.height() > room.height():
             self.setMaximumHeight(room.height())  # scrolls inside, as Qt's long menus do
             box = self.geometry()
