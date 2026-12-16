@@ -125,6 +125,7 @@ void main() {
     Size size,
     TargetPlatform platform, {
     String? layout,
+    bool dark = true,
   }) async {
     debugDefaultTargetPlatformOverride = platform;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -139,8 +140,9 @@ void main() {
         (_) async => const StandardMessageCodec().encodeMessage(<Object?>[false]),
       );
     }
-    look.value = 'dark';
-    Canopy.use(true);
+    look.value = dark ? 'dark' : 'light';
+    Canopy.use(dark);
+    addTearDown(() => Canopy.use(true));
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -183,7 +185,7 @@ void main() {
     await settle(tester);
   }
 
-  const fiveStarred = '{"quick":["!discord","!so","!clip","!hydrate","!brb"],"colors":{"!so":5,"!clip":2}}';
+  const fiveStarred = '{"quick":["!discord","!so","!clip","!hydrate","!brb"]}';
 
   const sizes = [
     (name: 'iphone-se', size: Size(320, 568), platform: TargetPlatform.iOS),
@@ -320,6 +322,27 @@ void main() {
     expect(find.text('!discord'), findsOneWidget); // the quick reply !discord shows once
     expect(tester.takeException(), isNull);
     await shot(tester, 'chat-page');
+    await close(tester, model);
+  });
+
+  testWidgets('Light look: Bot, Mod and the Chat page keep their job colours', (tester) async {
+    final (model, _) = await open(
+      tester,
+      const Size(412, 892),
+      TargetPlatform.android,
+      layout: fiveStarred,
+      dark: false,
+    );
+    await toBot(tester);
+    expect(tester.takeException(), isNull);
+    await shot(tester, 'light');
+    await tester.tap(find.text('Mod'));
+    await settle(tester);
+    await shot(tester, 'light-mod');
+    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await shot(tester, 'light-chat-page');
     await close(tester, model);
   });
 
