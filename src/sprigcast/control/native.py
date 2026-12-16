@@ -116,6 +116,7 @@ FEATURES = (
     "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
     "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
     "chatbot.saps",        # chatbot.saps, chatbot.sap
+    "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
@@ -2356,6 +2357,47 @@ class NativeApi:
         paused = chat_bot.set_timers_paused(_get(data, "paused", bool))
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
+
+    @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
+            "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
+            "stream before's).")
+    def chatbot_stats(self, data):
+        from sprigcast import chat_bot
+
+        return chat_bot.stats()
+
+    @action("chatbot.try", "Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, "
+            "starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no "
+            "reply. A reply with a Sap in it reads the site, at most 3 seconds.", text="the chat line, e.g. !uptime",
+            platform="?twitch (default), youtube or kick", who="?everyone (default), subscribers, vips or moderators",
+            user="?the name it's from")
+    def chatbot_try(self, data):
+        from sprigcast import chat_bot
+
+        who = _get(data, "who", str, optional=True, default="everyone")
+        if who not in chat_bot.TRY_BADGES:
+            raise _bad("who must be everyone, subscribers, vips or moderators.", field="who")
+        return chat_bot.try_line(_get(data, "text", str)[:500], _get(data, "platform", str, True, "twitch"), who,
+                                 _get(data, "user", str, True, "Moplet")[:40] or "Moplet")
+
+    @action("chatbot.raffle", "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a "
+            "winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",
+            draw="?true to pick a winner")
+    def chatbot_raffle(self, data):
+        import random
+
+        from sprigcast import chat_extras
+
+        draw = _get(data, "draw", bool, optional=True, default=False)
+        with chat_extras._LOCK:
+            entries = list(chat_extras.STREAM.entries.values())
+            if not draw:
+                return {"entries": len(entries)}
+            if not entries:
+                return {"entries": 0, "winner": None}
+            name, platform = random.choice(entries)
+            chat_extras.STREAM.entries.clear()
+        return {"entries": len(entries), "winner": {"user": name, "platform": platform}}
 
     @action("chatbot.saps", "The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, "
             "cacheS, hasKey and preset. Keys and links are never sent.")

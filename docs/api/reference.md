@@ -18,7 +18,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
-  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.timers`](#chatbottimers)
+  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
@@ -710,6 +710,23 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 {"id": "1", "do": "chatbot.list"}
 ```
 
+#### `chatbot.raffle`
+
+The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a winner from them, which empties the raffle as !raffle does. Nothing is said in chat.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `draw` | no | boolean | true to pick a winner |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `entries` | integer | how many joined |
+| `winner` | ['object', 'null'] | {user, platform} with draw true; null when nobody joined |
+
+```json
+{"id": "1", "do": "chatbot.raffle"}
+```
+
 #### `chatbot.run`
 
 Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.
@@ -748,6 +765,21 @@ The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, st
 {"id": "1", "do": "chatbot.saps"}
 ```
 
+#### `chatbot.stats`
+
+Command Stats for this stream (or the last one, until you go live again): commands {name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the stream before's). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `commands` | object | {name: {used, top}} this stream |
+| `timers` | object | {id: times sent} |
+| `never` | array | turned-on commands nobody used |
+| `last` | object | the stream before's |
+
+```json
+{"id": "1", "do": "chatbot.stats"}
+```
+
 #### `chatbot.timers`
 
 Pause or resume every timed message.
@@ -758,6 +790,27 @@ Pause or resume every timed message.
 
 ```json
 {"id": "1", "do": "chatbot.timers", "paused": true}
+```
+
+#### `chatbot.try`
+
+Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no reply. A reply with a Sap in it reads the site, at most 3 seconds.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the chat line, e.g. !uptime |
+| `platform` | no | string | twitch (default), youtube or kick |
+| `who` | no | `everyone` \| `subscribers` \| `vips` \| `moderators` | everyone (default), subscribers, vips or moderators |
+| `user` | no | string | the name it's from |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `reply` | string | what the bot would say (empty: nothing) |
+| `does` | array | what Also Does would do |
+| `why` | string | why there's no reply |
+
+```json
+{"id": "1", "do": "chatbot.try", "text": "Name"}
 ```
 
 ### clip
