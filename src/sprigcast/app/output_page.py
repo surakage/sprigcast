@@ -629,8 +629,8 @@ class StreamQuality(QWidget):
         self.banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.banner.setToolTip(tr("Twitch picks the resolutions, bitrates, keyframes and B-frames of the Twitch "
                                "output. These settings still apply to your other streams."))
-        self.banner.setVisible(enhanced_in_use(collection))
         box.addWidget(self.banner)
+        self.banner.setVisible(enhanced_in_use(collection))  # (Dew, build 16) once placed: no flash as a window
         if streaming:
             box.addWidget(_hint(tr("You're live. End the stream to change these.")))
         self.stream_form = EncoderForm(tr("Encoder"), collection.stream_encoder, encoder_name, streaming=True)

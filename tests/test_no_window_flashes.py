@@ -86,3 +86,41 @@ def test_seeds_opens_without_flashing_windows(window, monkeypatch):
     if window.seeds is None:
         pytest.skip("Seeds are off here")
     assert _windows_shown(window, monkeypatch, window.open_seeds) == []
+
+
+def _shown_while(make):
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    seen = []
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event):  # noqa: N802
+            if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
+                seen.append(f"{type(obj).__name__} {obj.width()}x{obj.height()}")
+            return False
+
+    watch = Watch()
+    QApplication.instance().installEventFilter(watch)
+    try:
+        made = make()
+    finally:
+        QApplication.instance().removeEventFilter(watch)
+    return seen, made
+
+
+def test_a_question_card_shows_no_window_while_made(window):
+    """(Dew, build 16: Remove Sprig's question flashed 432x129) its words were shown before they were placed."""
+    from sprigcast.app.message import MessageCard
+
+    seen, card = _shown_while(lambda: MessageCard("Remove", "Remove the sprig 'PC Gaming'?", window))
+    card.deleteLater()
+    assert seen == []
+
+
+def test_settings_stream_with_twitch_enhanced_shows_no_flash(window, monkeypatch):
+    """(Dew, build 16: Settings > Stream flashed 320x95) the Enhanced Broadcasting line, shown before placed."""
+    from sprigcast.app import output_page
+
+    monkeypatch.setattr(output_page, "enhanced_in_use", lambda collection: True)
+    assert _windows_shown(window, monkeypatch, lambda: window._open_settings("Stream"), settle=3.0) == []
