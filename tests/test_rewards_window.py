@@ -19,6 +19,10 @@ def window(monkeypatch, tmp_path):
              "kick": [R("kick", "k1", "Sip", 50, ours=True)]}
     saved = []
     monkeypatch.setattr(rewards, "list_rewards", lambda place: list(found[place]))
+    from sprigcast import community
+
+    account = ["suraruisuh"]
+    monkeypatch.setattr(community, "_account", lambda: account[0])
 
     def save(r, others=None):
         saved.append(r)
@@ -42,6 +46,7 @@ def window(monkeypatch, tmp_path):
     made = RewardsWindow(None, run=run)
     made.saved = saved
     made.found = found
+    made.account = account
     return made
 
 
@@ -240,3 +245,21 @@ def test_show_in_picks_blooms_and_saves_at_once(window, monkeypatch, tmp_path):
     assert reward_blooms.blooms_of("twitch", "1") == [] and window.blooms_button.text() == "Every Bloom"
     window.pick(window.rows[1].reward)  # another app's reward: can't be changed
     assert not window.blooms_button.isEnabled()
+
+
+def test_rewards_follow_the_signed_in_twitch_account(window):
+    """(user 2026-12-16) rewards belong to the Twitch account that made them: signed out, none and a sign-in line;
+    another account, only its own; back again, the first account's as they were."""
+    assert window.twitch_out.isHidden() and [row.reward.title for row in window.rows] == ["Hydrate!", "Highlight"]
+    window.account[0] = ""
+    window.show_place("twitch")
+    assert not window.twitch_out.isHidden() and window.main.isHidden() and window.add.isHidden()
+    mine = window.found["twitch"]
+    window.found["twitch"] = [R("twitch", "b1", "Stretch", 100, ours=True)]
+    window.account[0] = "otherone"
+    window.show_place("twitch")
+    assert window.twitch_out.isHidden() and [row.reward.title for row in window.rows] == ["Stretch"]
+    window.found["twitch"] = mine
+    window.account[0] = "suraruisuh"
+    window.show_place("twitch")
+    assert [row.reward.title for row in window.rows] == ["Hydrate!", "Highlight"]

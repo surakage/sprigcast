@@ -621,6 +621,9 @@ class RewardsWindow(CardDialog):
 
         self.kick_off = self._kick_card()
         self.body.addWidget(self.kick_off)
+        self.twitch_out = self._twitch_out_card()
+        self.body.addWidget(self.twitch_out)
+        self._read_for: dict[str, str] = {}  # place -> the account its list was read for (Twitch: the login)
 
         self.main = QWidget()
         self.main.setStyleSheet("background: transparent;")
@@ -672,6 +675,17 @@ class RewardsWindow(CardDialog):
         box.addWidget(words)
         self.kick_switch = _switch_row(box, "Turn On Kick Rewards")
         self.kick_switch.toggled.connect(self._kick_turned)
+        return frame
+
+    def _twitch_out_card(self) -> QFrame:
+        """(user 2026-12-16) rewards belong to the Twitch account that made them: signed out, there are none to show."""
+        frame, box = section(tt("Twitch Rewards"), 10)
+        words = QLabel(tr("Sign in to Twitch to see your rewards (Settings → Stream). Each Twitch account keeps its own "
+                          "rewards: sign in with the account that made them and they come back just as you left them."))
+        words.setWordWrap(True)
+        words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(words)
+        frame.hide()
         return frame
 
     def _list_card(self) -> QFrame:
@@ -942,6 +956,7 @@ class RewardsWindow(CardDialog):
         if queues:
             self.main.hide()
             self.kick_off.hide()
+            self.twitch_out.hide()
             self.save_button.hide()
             self.queues.start()
         else:
@@ -951,8 +966,17 @@ class RewardsWindow(CardDialog):
     def show_place(self, place: str) -> None:
         self.place = place
         self.places.set_value(place)
+        from sprigcast import community
+
+        account = community._account() if place == "twitch" else place
+        if place in self._read_for and self._read_for[place] != account:  # another account signed in since: its own
+            self.lists.pop(place, None)
+            self.picked = None
+        twitch_out = place == "twitch" and not account
+        self.twitch_out.setVisible(twitch_out)
         kick_off = place == "kick" and not QSettings().value(rewards.KICK_REWARDS, False, type=bool)
         self.kick_off.setVisible(kick_off)
+        kick_off = kick_off or twitch_out  # (either way: no list, no tools)
         self.main.setVisible(not kick_off)
         self.refresh_button.setVisible(not kick_off)
         self.folder_button.setVisible(not kick_off)
@@ -971,6 +995,9 @@ class RewardsWindow(CardDialog):
         """Read the platform's rewards. quiet: in the background (back to the window, after a save): no "Reading"
         line, and the reward being edited keeps what's typed in its form."""
         self._loaded_at[place] = time.monotonic()
+        from sprigcast import community
+
+        asked_for = community._account() if place == "twitch" else place
         if not quiet:
             self._say(tr("Reading your {place} rewards…", place=PLACE_NAMES[place]))
             self._busy(True)
@@ -987,6 +1014,7 @@ class RewardsWindow(CardDialog):
                     self._say(_words(error), warn=True)
                 return
             self.lists[place] = list(found or [])
+            self._read_for[place] = rewards.LAST_FOR.get(place) or asked_for
             if place == self.place:
                 if not quiet:
                     self._say("")
@@ -1004,9 +1032,20 @@ class RewardsWindow(CardDialog):
             if getattr(self, "queues", None) is not None and self.queues.isVisible():
                 return
             place = getattr(self, "place", None)
+            if place == "twitch" and not self.busy and self._account_changed(place):
+                self.show_place(place)  # signed in, out or as someone else meanwhile: that account's rewards
+                return
             if (place in self.lists and not self.busy
                     and time.monotonic() - self._loaded_at.get(place, 0.0) >= RELOAD_EVERY_S):
                 self.load(place, quiet=True)
+
+    def _account_changed(self, place: str) -> bool:
+        from sprigcast import community
+
+        account = community._account()
+        if not account:
+            return not self.twitch_out.isVisible()
+        return self.twitch_out.isVisible() or self._read_for.get(place, account) != account
 
     def _fill(self, found: list[rewards.Reward], keep: str | None = None, keep_form: bool = False) -> None:
         """The list: your folders A-Z (each open one's rewards A-Z under it), then your rewards in no folder A-Z,
