@@ -373,6 +373,11 @@ class WebPageDialog(CardDialog):
         self.fit_button.setToolTip(tr("Sets the Resolution to the size of what the page shows now (see Preview), so "
                                       "it lines up without empty space around it."))
         self.fit_button.setAutoDefault(False)
+        self.fit_button.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE};"
+                                      f" border-radius: 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
+                                      " padding: 8px 12px; }"
+                                      f"QPushButton:hover {{ background: {theme.RAISED_HOVER};"
+                                      f" border-color: {theme.ACCENT}; }}")
         self.fit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.fit_button.clicked.connect(self._fit)
         grid.addWidget(self.fit_button, 3, 0)
