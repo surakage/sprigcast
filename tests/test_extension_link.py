@@ -34,7 +34,7 @@ def test_only_twitch_journals():
 
 def test_jobs_send_only_what_changed(monkeypatch):
     files = {"critter-catch.json": {"keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
-    monkeypatch.setattr(ext.community, "data_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)  # (the signed-in account's file)
     monkeypatch.setattr(ext.community, "load_json", lambda path: files.get(path, {}))
     link = ext.Link()
     first = link.jobs({"critter_catch", "chat_walkers"}, {}, True, True)
@@ -291,3 +291,31 @@ def test_the_setup_page_points_at_the_tools_item():
     assert "Tools → Twitch Extension" in page.read_text(encoding="utf-8")
     main = Path(__file__).parents[1] / "src/sprigcast/app/main_window.py"
     assert 'tt("Twitch Extension…")' in main.read_text(encoding="utf-8")
+
+
+def test_an_older_helper_without_the_points_part_still_gets_the_rest(monkeypatch):
+    """Dew, build 16: "Connected, but the helper answered 404". A helper put up before the Chat Bot's commands and
+    points answers 404 there: those wait (said once), the snapshot and journals still go."""
+    import io
+    import urllib.error
+
+    sent = []
+
+    def post(path, auth, body=None, method="POST", timeout=10.0):
+        sent.append(path)
+        if path in ("/v1/commands", "/v1/points"):
+            raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b"{}"))
+        return {}
+
+    monkeypatch.setattr(ext, "_post", post)
+    link = ext.Link()
+    jobs = [("/v1/snapshot", b"{}", "POST"), ("/v1/commands", b"{}", "POST"), ("/v1/points", {}, "POST")]
+    monkeypatch.setattr(link, "jobs", lambda *a, **k: list(jobs))
+    link._busy.acquire()
+    link._round("key", set(), {}, True, False)
+    assert sent == ["/v1/snapshot", "/v1/commands", "/v1/points"]
+    assert link.status.startswith("connected (") and "update" in link.status
+    sent.clear()
+    link._busy.acquire()
+    link._round("key", set(), {}, True, False)
+    assert sent == ["/v1/snapshot"]  # not asked again this run

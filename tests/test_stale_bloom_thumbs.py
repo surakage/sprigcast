@@ -45,7 +45,20 @@ def test_a_changed_bloom_loses_its_old_picture(qapp, tmp_path, monkeypatch):
         assert bloom.id not in w.live_panel.thumbs  # changed: no picture rather than the old one
 
         w.live_panel.thumbs.clear()
-        w._load_thumbs()  # the saved one is older than the bloom now
+        w._load_thumbs()
+        wait_for_thumbs(w)  # the saved one is older than the bloom now
         assert bloom.id not in w.live_panel.thumbs
     finally:
         w.close()
+
+
+def wait_for_thumbs(w, seconds: float = 5.0) -> None:
+    """_load_thumbs reads on a worker (Dew, build 16): wait until its pictures reached the window."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.monotonic() + seconds
+    while getattr(w, "_thumbs_done", 0) != getattr(w, "_thumbs_round", 0) and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)

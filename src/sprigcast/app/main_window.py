@@ -169,7 +169,7 @@ from sprigcast.core.scene import (
     SceneItem,
     SourceConfig,
 )
-from sprigcast.core.source import known_kinds, source_class
+from sprigcast.core.source import Source, known_kinds, source_class
 from sprigcast.output.keys import get_key, set_key
 from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, resolve_codec
 from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
@@ -283,6 +283,16 @@ SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever 
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
 
+def _has_sample(collection, source_id: str) -> bool:
+    """Whether a leaf's kind paints a sample of its own (a plugin's), not the plain stand-in."""
+    source = next((s for s in collection.sources if s.id == source_id), None)
+    cls = source_class(source.kind) if source is not None else None
+    if cls is None:
+        return False
+    own = getattr(getattr(cls, "sample", None), "__func__", None) is not Source.sample.__func__
+    return getattr(cls, "canvas_sample", None) is not None or own
+
+
 def sample_image(kind: str, settings: dict):
     """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
     try:
@@ -365,6 +375,12 @@ class _Repotted(QObject):
     """Carries the repot result from its thread back to the window."""
 
     done = Signal(list)
+
+
+class _ThumbsRead(QObject):
+    """Carries the saved bloom pictures read on a worker back to the window: (round, [(bloom id, image, key)])."""
+
+    done = Signal(object)
 
 
 class _ReportSaved(QObject):
@@ -3558,17 +3574,42 @@ class MainWindow(QMainWindow):
         return self.scenes_path.parent / "thumbs" / self.scenes_path.stem
 
     def _load_thumbs(self) -> None:
-        """Pictures saved last time, so swatches and tiles aren't blank until each bloom is seen again."""
+        """Pictures saved last time, so swatches and tiles aren't blank until each bloom is seen again. Read on a
+        worker: a garden switch held the window 543 ms here decoding them (Dew, build 16); they show as they come."""
         ids = {s.id for s in self.collection.scenes if s.kind == "show"}
         folder = self._thumbs_dir()
-        if not folder.is_dir():
+        self._thumbs_round = turn = getattr(self, "_thumbs_round", 0) + 1  # a later switch: this round's are dropped
+        carrier = getattr(self, "_thumbs_carrier", None)
+        if carrier is None:
+            carrier = self._thumbs_carrier = _ThumbsRead(self)
+            carrier.done.connect(self._thumbs_read)
+
+        def read() -> None:
+            out = []
+            try:
+                for path in folder.glob("*.png") if folder.is_dir() else ():
+                    if path.stem in ids:
+                        image = QImage(str(path))
+                        if not image.isNull():
+                            out.append((path.stem, image, image.text(THUMB_KEY)))
+            finally:
+                carrier.done.emit((turn, out))
+
+        from sprigcast.core import workers
+
+        workers.run(read, name="bloom pictures")
+
+    def _thumbs_read(self, got) -> None:
+        turn, out = got
+        if turn != getattr(self, "_thumbs_round", 0):
             return
-        for path in folder.glob("*.png"):
-            if path.stem in ids:
-                image = QImage(str(path))
-                kept = image.text(THUMB_KEY) if not image.isNull() else ""
-                if not image.isNull() and (not kept or kept == self._bloom_key(path.stem)):
-                    self.live_panel.thumbs[path.stem] = image  # (a bloom changed since: no picture, not a wrong one)
+        self._thumbs_done = turn  # (tests wait for this)
+        for scene_id, image, kept in out:
+            if scene_id in self.live_panel.thumbs:
+                continue  # a fresher one was grabbed since
+            if not kept or kept == self._bloom_key(scene_id):  # (a bloom changed since: no picture, not a wrong one)
+                self.live_panel.set_thumb(scene_id, image)
+                self.scene_tree.set_thumb(scene_id, image)
 
     def _save_thumbs(self) -> None:
         """Once, on close: a small PNG per bloom (old blooms' pictures are cleared out)."""
@@ -5108,7 +5149,12 @@ class MainWindow(QMainWindow):
         # Only the ones Build is drawing now: a garden with 37 plugin sprigs off screen painted and kept a sample
         # for each (Maple, Mac 0.6 build 5: +1 GB and +13% CPU with nothing of it shown; user: plugins not shown
         # mustn't stress the system).
-        idle &= self._build_drawn_sources()
+        drawn = self._build_drawn_sources()
+        idle &= drawn
+        # A plugin in a sprig opened from the Sprigs list that no bloom on view uses: the engine hasn't opened it, so
+        # it has no status at all, and Break & End Guard's box stayed empty until the canvas changed (Dew, build
+        # 16). One that shows nothing yet shows its sample too (only kinds that have one).
+        idle |= {sid for sid in drawn - set(self.source_statuses) if _has_sample(self.collection, sid)}
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}
@@ -6130,10 +6176,60 @@ class MainWindow(QMainWindow):
             raise guest.GuestError(tr("Select a scene first."))
         if getattr(self, "_guest_session", None) is not None:
             return self._guest_session
+        return self._add_guest_session(guest.new_link())  # (start_guest_link_soon: the same without the wait)
+
+    def start_guest_link_soon(self, done) -> None:
+        """start_guest_link without the wait: the link is asked for on a worker (opening Guest Link held the window
+        491 ms on that call, Dew, build 16), then its leaf is added here and done(session) runs on the window's
+        thread, or done(guest.GuestError) with words to show. A link already open: done(it) straight away."""
+        from sprigcast.app import guest
+
+        if getattr(self, "_guest_session", None) is not None:
+            done(self._guest_session)
+            return
+        if self._scene() is None:
+            done(guest.GuestError(tr("Select a scene first.")))
+            return
+        carrier = _ReportSaved(self)  # (one signal carrying an object back to this thread)
+
+        def back(made) -> None:
+            carrier.deleteLater()
+            if isinstance(made, Exception):
+                done(made if isinstance(made, guest.GuestError) else
+                     guest.GuestError(tr("Couldn't make a link right now. Try again.")))
+                return
+            try:
+                done(self._add_guest_session(made))
+            except guest.GuestError as exc:
+                done(exc)
+
+        carrier.done.connect(back)
+
+        def ask() -> None:
+            try:
+                made = guest.new_link()
+            except Exception as exc:  # noqa: BLE001 (handed back as words)
+                made = exc
+            carrier.done.emit(made)
+
+        from sprigcast.core import workers
+
+        workers.run(ask, name="guest link")
+
+    def _add_guest_session(self, made):
+        """A link made off the window's thread gets its leaf in the bloom now (one link at a time: if one opened
+        meanwhile, that one stays)."""
+        from sprigcast.app import guest
+
+        if getattr(self, "_guest_session", None) is not None:
+            return self._guest_session
+        scene = self._scene()
+        if scene is None:
+            raise guest.GuestError(tr("Select a scene first."))
         if scene.kind == "show" and hasattr(self, "_open_bloom_sprig"):  # blooms hold sprigs only
             scene = self._open_bloom_sprig(scene)
-        self._guest_session = guest.start(self.collection, scene)
-        log.info("guest link %s: started for this bloom (%s)", guest.short(self._guest_session.room), self._from())
+        self._guest_session = guest.add_leaf(self.collection, scene, made)
+        log.info("guest link %s: started for this bloom (%s)", guest.short(made.room), self._from())
         self._changed()
         self._refresh_sources(keep_row=0)
         self._refresh_audio()

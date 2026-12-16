@@ -209,6 +209,7 @@ def test_bloom_pictures_survive_a_restart(tmp_path, monkeypatch):
         assert (tmp_path / "thumbs" / "h2.png").exists()
         w.live_panel.thumbs.clear()
         w._load_thumbs()
+        wait_for_thumbs(w)
         assert w.live_panel.thumbs["h2"].width() == 32
     finally:
         w.close()
@@ -443,3 +444,15 @@ def test_the_list_is_not_rebuilt_while_a_row_is_dragged(tmp_path, monkeypatch):
         assert cleared  # rebuilt once it ended
     finally:
         w.close()
+
+
+def wait_for_thumbs(w, seconds: float = 5.0) -> None:
+    """_load_thumbs reads on a worker (Dew, build 16): wait until its pictures reached the window."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.monotonic() + seconds
+    while getattr(w, "_thumbs_done", 0) != getattr(w, "_thumbs_round", 0) and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)

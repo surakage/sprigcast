@@ -58,7 +58,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 20, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 21, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -197,7 +197,8 @@ class Picks:
         return row
 
 
-JOURNALS = Journals(community.data_file("critter-catch.json"))
+JOURNALS = community.board("critter-catch.json", Journals(community.account_file("critter-catch.json")),
+                           Journals.__init__)  # (Critter Catch's, per Twitch account)
 PICKS = Picks(community.data_file("chat-walkers.json"))
 
 
@@ -806,7 +807,7 @@ def crown_holder(now: float | None = None) -> str:
     if t < _CROWN_HOLDER[0]:
         return _CROWN_HOLDER[2]
     _CROWN_HOLDER[0] = t + 3.0
-    path = community.data_file("fan_crown.json")
+    path = community.account_file("fan_crown.json")  # (per Twitch account)
     try:
         stamp = path.stat().st_mtime if path is not None and path.exists() else 0.0
     except OSError:
