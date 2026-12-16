@@ -33,17 +33,18 @@ def test_page_spec_carries_everything_the_program_goes_by():
     assert (spec["width"], spec["height"]) == (1920, 1080)
     assert spec["fps"] == cef_pages.MOST_FPS  # CEF draws off-screen pages at 60 at most
     assert spec["mute"] is True and spec["to_mixer"] is True
-    shim, media, css, net = spec["scripts"]
+    shim, media, css, net, online = spec["scripts"]
     assert "window.obsstudio" in shim and shim.startswith("if (window.top === window)")
     assert media == browser_host.MEDIA_JS  # every frame: a clip player may sit in an iframe
     assert "color: red" in css and css.startswith("if (window.top === window)")
     assert "__sprigcastNet" in net
+    assert "sprigcast:online-again" in online and online.startswith("if (window.top === window)")
     assert not any("sprigcastAudio" in s for s in spec["scripts"])  # sound comes from Chromium, not a script
 
 
 def test_no_css_means_no_css_script_and_the_same_scripts_each_time():
     a, b = cef_pages.page_spec({"url": "https://a.test"}), cef_pages.page_spec({"url": "https://a.test", "css": " "})
-    assert len(a["scripts"]) == 3 and a["scripts"] == b["scripts"]  # same scripts: the page isn't made again
+    assert len(a["scripts"]) == 4 and a["scripts"] == b["scripts"]  # same scripts: the page isn't made again
 
 
 def test_the_program_starts_with_its_cache_and_the_card(helper_named, monkeypatch):

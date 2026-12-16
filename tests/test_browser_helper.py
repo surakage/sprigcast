@@ -2,6 +2,7 @@
 freezes SprigCast's window or renderer (the 2026-11-17 heavy run: 280-360 ms each time)."""
 
 import os
+import time
 
 import numpy as np
 
@@ -118,3 +119,27 @@ def test_a_helper_that_keeps_stopping_at_start_goes_on_without_the_sandbox(monke
         assert "--no-sandbox" not in started[0] and started[1][-1] == "--no-sandbox"
     finally:
         host.shutdown()
+
+
+def test_a_page_fixed_on_its_own_says_so_for_a_while():
+    """(user 2026-12-16) pages that fix themselves: SprigCastPages reloads a frozen, crashed or cut-off page and says
+    so; the leaf's status (and Garden check) carry it for HEALED_SHOWN_S."""
+    from sprigcast.app import browser_helper
+
+    host = object.__new__(browser_helper.RemoteHost)
+    host._quick_ends, host._notes, host._healed, host.proc, host._started_at = 0, {}, {}, None, 0.0
+    host._lock = __import__("threading").RLock()
+    host._on_message({"kind": "healed", "id": "b", "why": "it stopped responding"}, b"")
+    assert host.page_note("b") == "Reloaded itself: it stopped responding"
+    host._notes["b"] = "Video can't play: format not supported"  # what the page says now comes first
+    assert host.page_note("b").startswith("Video can't play")
+    del host._notes["b"]
+    host._healed["b"] = (time.monotonic() - browser_helper.HEALED_SHOWN_S - 1, "it stopped responding")  # long ago
+    assert host.page_note("b") == ""
+
+
+def test_pages_watch_for_their_internet_coming_back():
+    from sprigcast.app import cef_pages
+
+    spec = cef_pages.page_spec({"url": "https://example.com", "width": 800, "height": 600})
+    assert any("sprigcast:online-again" in script for script in spec["scripts"])

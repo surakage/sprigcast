@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
 HELPER_DOWN = "Page helper keeps stopping"  # a page's status while its helper ends at start again and again
+HEALED = "Reloaded itself"  # a page's status for HEALED_SHOWN_S after SprigCastPages fixed it ("...: it froze")
+HEALED_SHOWN_S = 600.0
 SANDBOX_OFF_AFTER = 2  # quick ends in a row before the helper starts without Chromium's sandbox
 QUICK_END_S = 10.0  # a helper that ends sooner than this after its start waits twice as long each time...
 RESTART_MOST_S = 60.0  # ...up to this (Maple, build 15: a Mac helper that ended at once restarted every 2 s)
@@ -181,6 +183,7 @@ class RemoteHost:
         self._frames: dict[str, FrameSlot] = {}
         self._sounds: dict[str, Any] = {}  # source id -> PageSound (fed from the pipe, read by the mixer)
         self._notes: dict[str, str] = {}  # source id -> what its page said is wrong (a video that can't play)
+        self._healed: dict[str, tuple[float, str]] = {}  # source id -> (when, why) SprigCastPages last fixed it
         self._lock = threading.RLock()
         self._send_lock = threading.Lock()
         self._outbox: list[tuple[Any, bytes]] = []  # (helper process, line) waiting for the sending thread
@@ -392,6 +395,9 @@ class RemoteHost:
                     self._notes[source_id] = str(header["text"])
                 else:
                     self._notes.pop(source_id, None)
+        elif kind == "healed":  # SprigCastPages fixed a page on its own (it froze, crashed, lost its internet)
+            with self._lock:
+                self._healed[source_id] = (time.monotonic(), str(header.get("why", "")))
         elif kind == "console":  # SprigCastPages: what a page said in its console, for SprigCast to word
             self._console(source_id, str(header.get("text", "")), int(header.get("level", logging.INFO)))
         elif kind == "cursor":
@@ -542,6 +548,7 @@ class RemoteHost:
             self._paused.pop(source_id, None)
             self._sounds.pop(source_id, None)
             self._notes.pop(source_id, None)
+            self._healed.pop(source_id, None)
             self._cursors.pop(source_id, None)
             slot = self._frames.pop(source_id, None)
         if slot is not None:
@@ -592,7 +599,13 @@ class RemoteHost:
         running_well = proc is not None and proc.poll() is None and time.monotonic() - self._started_at > QUICK_END_S
         if self._quick_ends >= 3 and not running_well:
             return HELPER_DOWN
-        return self._notes.get(source_id, "")
+        note = self._notes.get(source_id, "")
+        if note:
+            return note
+        healed = getattr(self, "_healed", {}).get(source_id)
+        if healed is not None and time.monotonic() - healed[0] < HEALED_SHOWN_S:
+            return f"{HEALED}: {healed[1]}"
+        return ""
 
     def reload(self, source_id: str) -> None:
         self._send({"op": "reload", "id": source_id})
