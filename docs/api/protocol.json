@@ -1557,6 +1557,7 @@
     "build.quick",
     "chatbot.saps",
     "chatbot.extras",
+    "bloom.rename",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -2307,6 +2308,28 @@
           "about": "name or id",
           "type": "string",
           "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "bloom.rename",
+      "group": "bloom",
+      "about": "Give a bloom a new name, as renaming it in Build: its twins on the other canvases that carried its name follow (\"Main (Vertical)\" becomes \"Stream (Vertical)\"), and so does its own sprig. A name already taken gets a number. Answers the names it has now.",
+      "fields": [
+        {
+          "name": "bloom",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "new name",
+          "type": "string"
         }
       ],
       "looksOnly": false,
@@ -7696,6 +7719,28 @@
       ],
       "looksOnly": false,
       "oneStep": true
+    },
+    {
+      "name": "sprig.rename",
+      "group": "sprig",
+      "about": "Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "new name",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "sprig.state",

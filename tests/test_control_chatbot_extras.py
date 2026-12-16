@@ -33,3 +33,16 @@ def test_raffle_counts_and_draws(api, monkeypatch):
 
 def test_feature():
     assert "chatbot.extras" in FEATURES
+
+
+def test_bloom_and_sprig_rename(api):
+    asked = []
+    api.host.rename_scene = lambda scene, name: (asked.append((scene.id, name)), setattr(scene, "name", name))
+    out = api.run("bloom.rename", {"bloom": "Chatting", "name": " Talk "})
+    assert asked == [("chat-h", "Talk")] and out["bloom"] == "Talk" and out["bloomId"] == "chat-h"
+    assert [t["bloomId"] for t in out["twins"]] == ["chat-v"]
+    assert api.run("sprig.rename", {"sprig": "Frame", "name": "Border"})["sprig"] == "Border"
+    with pytest.raises(ApiError) as caught:
+        api.run("bloom.rename", {"bloom": "Talk", "name": "  "})
+    assert caught.value.code == "bad_request"
+    assert "bloom.rename" in FEATURES

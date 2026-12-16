@@ -15,7 +15,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **audioSplit**: [`audioSplit.addApp`](#audiosplitaddapp), [`audioSplit.get`](#audiosplitget), [`audioSplit.removeApp`](#audiosplitremoveapp), [`audioSplit.set`](#audiosplitset), [`audioSplit.setChannel`](#audiosplitsetchannel), [`audioSplit.toggle`](#audiosplittoggle)
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
-  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
+  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
   - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry)
@@ -37,7 +37,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
-  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
@@ -431,6 +431,19 @@ Remove a bloom (in every shape). Its sources stay while other blooms use them.
 
 ```json
 {"id": "1", "do": "bloom.remove", "bloom": "Name"}
+```
+
+#### `bloom.rename`
+
+Give a bloom a new name, as renaming it in Build: its twins on the other canvases that carried its name follow ("Main (Vertical)" becomes "Stream (Vertical)"), and so does its own sprig. A name already taken gets a number. Answers the names it has now.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `bloom` | yes | string | name or id |
+| `name` | yes | string | new name |
+
+```json
+{"id": "1", "do": "bloom.rename", "bloom": "Name", "name": "Name"}
 ```
 
 #### `bloom.show`
@@ -2231,6 +2244,19 @@ Remove a sprig in every shape, and take it out of every bloom. Sources only it u
 
 ```json
 {"id": "1", "do": "sprig.remove", "sprig": "Name"}
+```
+
+#### `sprig.rename`
+
+Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id |
+| `name` | yes | string | new name |
+
+```json
+{"id": "1", "do": "sprig.rename", "sprig": "Name", "name": "Name"}
 ```
 
 #### `sprig.state`

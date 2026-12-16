@@ -276,6 +276,7 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `bloom.quickLayout` | Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and its game, screen or page put in a common place made for each canvas's shape. Everything else stays where it is; `edit.undo` puts it back. Answers `moved` (leaves moved per canvas; 0: nothing to lay out). | `layout`: camCorner, gameCam or justChatting, `bloom` (optional), `sprig` (optional), `shape` (optional): both (default), horizontal or vertical |
 | `bloom.startFromCanvas` | Every leaf in one shape takes its place from the other canvas, scaled to fit: a draft to adjust (Build's Start From Other Canvas). Answers how many were `placed`. | `shape`: horizontal or vertical, the shape to change, `bloom` (optional), `sprig` (optional) |
 | `bloom.remove` | Remove a bloom (in every shape). Its sources stay while other blooms use them. | `bloom`: name or id |
+| `bloom.rename` | Give a bloom a new name, as renaming it in Build: its twins on the other canvases that carried its name follow ("Main (Vertical)" becomes "Stream (Vertical)"), and so does its own sprig. A name already taken gets a number. Answers `bloom`, `bloomId`, `twins` (`{bloom, bloomId}`) and its own `sprig` (null when it has none of its own). | `bloom`: name or id, `name`: new name |
 | `bloom.show` | Put a bloom on air. | `bloom`: name or id, `shape` (optional): both (default), horizontal or vertical |
 | `blooms.list` | Every bloom, its shapes and which shapes it's on air in. | none |
 
@@ -481,6 +482,7 @@ A Text source's settings (`source.get` shows them all, `source.set` changes the 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `sprig.remove` | Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay. | `sprig`: name or id |
+| `sprig.rename` | Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number. Answers `sprig` and `sprigId`. | `sprig`: name or id, `name`: new name |
 | `sprig.addToBlooms` | Put a sprig in several blooms at once (Build's Add to Blooms), on every canvas each bloom has. A bloom that already shows it, or is inside it, is skipped. Answers `added` and `skipped` (bloom names). | `sprig`: name or id, `blooms`: a list of bloom names or ids |
 | `sprig.copyForBloom` | Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's `sprig` and `sprigId`. `not_allowed` with reason `not_in_bloom` when the bloom doesn't show it. | `sprig`: name or id, `bloom`: the bloom that gets the copy |
 | `sprig.state` | Switch a sprig to one of its Live states (null: as built). | `sprig`: name or id, `state`: state name or null |

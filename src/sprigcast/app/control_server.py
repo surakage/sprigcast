@@ -401,6 +401,10 @@ class WindowHost:
     def source_sizes(self) -> dict[str, tuple[int, int]]:
         return self.w.source_sizes
 
+    def rename_scene(self, scene, name: str) -> None:
+        """A bloom or sprig renamed by an app, as in Build (twins and the bloom's own sprig follow)."""
+        self.w._name_scene(scene, name)
+
     def hug_placed(self, config, part, layout) -> None:
         """A plugin card's sprig placed by an app starts cropped to its card, as one placed by hand."""
         self.w._hug_placed(config, part, layout)
