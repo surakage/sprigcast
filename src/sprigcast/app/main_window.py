@@ -7721,17 +7721,39 @@ class MainWindow(QMainWindow):
             if not w or not h:
                 continue
             config = self.collection.source(source_id)
-            fills = self._overlay_kind(config) and abs(w / h - width / height) < 0.02
-            across = (w > h) != (width > height)  # a wide picture on a tall canvas: as wide as it, never past it
-            share = 1.0 if fills or across else self.START_SHARE
-            box_w, box_h = width * share, height * share
-            fit = min(box_w / w, box_h / h)
+            how = self._start_place(config, w, h, width, height)
+            if how == "own":  # (user 2026-12-16) its own size on the canvas, shrunk only to fit inside it
+                fit = min(1.0, width / w, height / h)
+            else:
+                across = (w > h) != (width > height)  # a wide picture on a tall canvas: as wide as it, never past it
+                share = 1.0 if how == "fill" or across else self.START_SHARE
+                fit = min(width * share / w, height * share / h)
             item.scale, item.scale_y, item.rotation = fit / k, None, 0.0
             item.x = round((left + (width - w * fit) / 2 - vx) / k, 2)
             item.y = round((top + (height - h * fit) / 2 - vy) / k, 2)
             self._changed()
             if self._item() is item:
                 self._refresh_properties()
+
+    FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
+    OWN_SIZE_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
+
+    def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
+        """How a new leaf starts (user 2026-12-16 "web pages or leafs that should fill the canvas automatically
+        ... images and videos should be placed by the size it is originally", "same with video capture"):
+        "fill" the canvas (web pages, screens, games, slide shows, plugins drawn for the canvas), "own" (its own
+        size, shrunk only to fit the canvas: pictures, videos, cameras, capture cards and pages from a file), or
+        "share" (START_SHARE of it: windows and the rest)."""
+        kind = config.kind if config is not None else ""
+        if kind == "browser" and str(config.settings.get("file", "") or "").strip():
+            return "own"  # a page from a file (an alert): the size it's built for, shrunk only to fit
+        if kind in self.FILL_KINDS:
+            return "fill"
+        if kind in self.OWN_SIZE_KINDS:
+            return "own"
+        if self._overlay_kind(config) and abs(w / h - width / height) < 0.02:
+            return "fill"
+        return "share"
 
     def _overlay_kind(self, config) -> bool:
         """A web page or a plugin: an overlay drawn for the canvas it's on, which starts filling it."""
@@ -8032,6 +8054,9 @@ class MainWindow(QMainWindow):
         if fills and {"width", "height"} <= set(defaults):
             canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
             defaults.update(width=canvas.width, height=canvas.height)
+        elif kind == "browser" and not sprig:  # (user 2026-12-16) a new page is laid out for the canvas it fills
+            _k, _vx, _vy, _left, _top, region_w, region_h = self.collection.view_region(self._scene())
+            defaults.update(width=round(region_w), height=round(region_h))
         form_grab = self._form_grab(cls, kind)  # its live Preview card
         if kind == "browser":
             from sprigcast.app.web_page_dialog import WebPageDialog
@@ -8054,6 +8079,15 @@ class MainWindow(QMainWindow):
             if form_grab is not None:
                 form_grab.stop()
         settings = dialog.values()
+        if kind == "browser" and str(settings.get("file", "") or "").strip() and \
+                (settings.get("width"), settings.get("height")) == (defaults.get("width"), defaults.get("height")):
+            from sprigcast.core.page_size import declared_size
+
+            # (user 2026-12-16) a page from a file (an alert) comes in at the size it's built for, shape kept,
+            # unless a size was typed; one that states no size is laid out for the canvas
+            built = declared_size(str(settings["file"]).strip())
+            if built:
+                settings = {**settings, "width": built[0], "height": built[1]}
         name = name if kind in ("text", "browser") else plugin_leaf_name(kind, name)
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name, kind),
                               settings=settings)
