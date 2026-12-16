@@ -234,18 +234,44 @@ class GuestLinkCard(CardDialog):
 
     # the link
     def _start(self) -> None:
+        """A new link. (Dew, build 16: making it held the window 491 ms) asked for on a worker when the window can,
+        with "Making a link…" meanwhile; the card fills in when it's back."""
         from sprigcast.app import guest
 
-        try:
-            self.session = self.window_.start_guest_link()
-        except guest.GuestError as exc:
-            log.info("guest link: none made: %s", exc)
+        soon = getattr(self.window_, "start_guest_link_soon", None)
+        if soon is None:
+            try:
+                made = self.window_.start_guest_link()
+            except Exception as exc:  # noqa: BLE001 (said by _made)
+                made = exc
+            self._made(made)
+            return
+        if getattr(self, "_making", False):
+            return
+        self._making = True
+        self.again.setEnabled(False)
+        self._show_state({"state": "connecting", "words": tr("Making a link…")})
+        soon(self._made)
+
+    def _made(self, made) -> None:
+        from shiboken6 import isValid
+
+        from sprigcast.app import guest
+
+        if not isValid(self):
+            return
+        self._making = False
+        self.again.setEnabled(True)
+        if isinstance(made, guest.GuestError):
+            log.info("guest link: none made: %s", made)
             self.session = None
-            self._show_state({"state": "failed", "words": str(exc)})
-        except Exception as exc:  # noqa: BLE001 (network: say so, offer New Link)
-            log.warning("guest link: couldn't make one: %s", type(exc).__name__)
+            self._show_state({"state": "failed", "words": str(made)})
+        elif isinstance(made, Exception):  # network: say so, offer New Link
+            log.warning("guest link: couldn't make one: %s", type(made).__name__)
             self.session = None
             self._show_state({"state": "failed", "words": tr("Couldn't make a link right now. Try again.")})
+        else:
+            self.session = made
         self._show_session()
 
     def _show_session(self) -> None:
