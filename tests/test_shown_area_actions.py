@@ -81,3 +81,48 @@ def test_actions_use_what_shows(tmp_path, monkeypatch, canvas, W, H):
         assert abs((l + r) / 2 - W * 0.75) < 2 and abs((t + b) / 2 - H * 0.75) < 2
     finally:
         w.close()
+
+
+@pytest.mark.parametrize("canvas,W,H", [("horizontal", 1920, 1080), ("vertical", 1080, 1920)])
+def test_align_and_copy_place(tmp_path, monkeypatch, canvas, W, H):
+    """Align puts a leaf flush to a side, or the middle, of what shows; Copy and Paste place and size carry a
+    leaf's place onto another (OBS's Copy Transform)."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("ShownAreaTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_col(canvas, W, H), tmp_path / "s.json")
+    try:
+        w.source_sizes = {"cam": (1280, 720), "pic": (800, 800), "p": (W, H)}
+        w.last_bloom_id = "b"
+        w.selected_scene_id = "fr"
+        w._refresh_scenes(); w._refresh_sources(); w._show_part_editor(); app.processEvents()
+        sc = w._scene()
+
+        def select(src):
+            idx = next(i for i, it in enumerate(sc.items) if it.source == src)
+            w.source_list.setCurrentRow(len(sc.items) - 1 - idx); app.processEvents()
+            return sc.items[idx]
+
+        cam = select("cam")
+        cam.scale = 0.25  # 320 x 180
+        w._align_item("left"); w._align_item("top")
+        assert _bb(cam, (1280, 720))[:2] == (W // 2, H // 2)
+        w._align_item("right"); w._align_item("bottom")
+        assert _bb(cam, (1280, 720))[2:] == (W, H)
+        w._align_item("h_middle"); w._align_item("v_middle")
+        l, t, r, b = _bb(cam, (1280, 720))
+        assert abs((l + r) / 2 - W * 0.75) < 1 and abs((t + b) / 2 - H * 0.75) < 1
+        w._copy_place()
+        pic = select("pic")
+        w._paste_place()
+        assert (pic.x, pic.y, pic.scale, pic.rotation) == (cam.x, cam.y, cam.scale, cam.rotation)
+    finally:
+        w.close()

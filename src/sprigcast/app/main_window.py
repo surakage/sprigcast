@@ -2152,6 +2152,14 @@ class MainWindow(QMainWindow):
             transform = menu.addMenu(tt("Transform"))
             for key in ("fit", "fill", "stretch", "center"):
                 transform.addAction(tt(acts[key]))
+            align = transform.addMenu(tt("Align"))
+            for n, key in enumerate(("align_left", "align_h", "align_right", "align_top", "align_v", "align_bottom")):
+                if n == 3:
+                    align.addSeparator()
+                align.addAction(tt(acts[key]))
+            transform.addAction(tt(acts["copy_place"]))
+            acts["paste_place"].setEnabled(bool(getattr(self, "_place_clipboard", None)))
+            transform.addAction(tt(acts["paste_place"]))
             transform.addSeparator()
             for key in ("reset", "uncrop"):
                 transform.addAction(tt(acts[key]))
@@ -8640,6 +8648,52 @@ class MainWindow(QMainWindow):
             self._center_on(item, size, at[0], at[1], canvas[0], canvas[1])
         self._edit_item(change)
 
+    def _align_item(self, side: str) -> None:
+        """Move the selected leaf flush to a side of what shows (left, right, top, bottom), or to its middle across
+        (h_middle) or down (v_middle), keeping its size (user 2026-12-16: placement easy to use)."""
+        def change(item, canvas, size, at):
+            points = item.box(size)
+            if not points:
+                return
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            ox, oy = at
+            cw, ch = canvas
+            if side == "left":
+                item.x += ox - min(xs)
+            elif side == "right":
+                item.x += ox + cw - max(xs)
+            elif side == "h_middle":
+                item.x += ox + (cw - (max(xs) - min(xs))) / 2 - min(xs)
+            elif side == "top":
+                item.y += oy - min(ys)
+            elif side == "bottom":
+                item.y += oy + ch - max(ys)
+            elif side == "v_middle":
+                item.y += oy + (ch - (max(ys) - min(ys))) / 2 - min(ys)
+            item.x, item.y = round(item.x, 2), round(item.y, 2)
+        self._edit_item(change)
+
+    PLACE_FIELDS = ("x", "y", "scale", "scale_y", "rotation", "crop", "align", "bounds", "bounds_size",
+                    "bounds_align", "flip_x", "flip_y")
+
+    def _copy_place(self) -> None:
+        """Copy the selected leaf's place, size, turn and crop, to paste onto another leaf (OBS's Copy Transform)."""
+        item = self._item()
+        if item is None:
+            return
+        self._place_clipboard = {f: getattr(item, f) for f in self.PLACE_FIELDS if hasattr(item, f)}
+        self.statusBar().showMessage(tr("Copied its place and size."), 3000)
+
+    def _paste_place(self) -> None:
+        place = getattr(self, "_place_clipboard", None)
+        item = self._item()
+        if not place or item is None or item.locked:
+            return
+        for field, value in place.items():
+            setattr(item, field, value)
+        self._changed()
+        self._refresh_properties()
+
     def _reset_item_size(self) -> None:
         def change(item, canvas, size, at):
             item.scale, item.scale_y, item.rotation, item.crop, item.bounds = 1.0, None, 0.0, (0, 0, 0, 0), "off"
@@ -8764,6 +8818,14 @@ class MainWindow(QMainWindow):
             ("fill", "Fill canvas (crop edges)", "Ctrl+Alt+F", self._fill_item),
             ("stretch", "Stretch to canvas", "Ctrl+Shift+F", self._stretch_item),
             ("center", "Center on canvas", "Ctrl+E", self._center_item),
+            ("align_left", "Left edge", "Ctrl+Alt+Left", lambda: self._align_item("left")),
+            ("align_h", "Middle across", "", lambda: self._align_item("h_middle")),
+            ("align_right", "Right edge", "Ctrl+Alt+Right", lambda: self._align_item("right")),
+            ("align_top", "Top edge", "Ctrl+Alt+Up", lambda: self._align_item("top")),
+            ("align_v", "Middle down", "", lambda: self._align_item("v_middle")),
+            ("align_bottom", "Bottom edge", "Ctrl+Alt+Down", lambda: self._align_item("bottom")),
+            ("copy_place", "Copy place and size", "Ctrl+Alt+Shift+C", self._copy_place),
+            ("paste_place", "Paste place and size", "Ctrl+Alt+Shift+V", self._paste_place),
             ("reset", "Reset transform", "Ctrl+R", self._reset_item_size),
             ("uncrop", "Remove crop", "Ctrl+Shift+R", self._reset_crop),
             ("front", "Bring to front", "Ctrl+Shift+Up", lambda: self._to_edge(True)),

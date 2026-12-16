@@ -13,7 +13,7 @@ import os
 import sys
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from sprigcast.app import safe_zones, theme
@@ -1004,6 +1004,38 @@ class Preview(QWidget):
         p.drawEllipse(pin, half * 1.2, half * 1.2)
         p.setBrush(ACCENT)
         p.drawEllipse(pin, 1.6, 1.6)
+        if self._drag is not None and self._drag[0] in ("move", "scale", "crop"):
+            self._paint_readout(p, item, size, (top_left, top_right, bottom_left, bottom_right))
+
+    def _paint_readout(self, p: QPainter, item, size, corners) -> None:
+        """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is
+        (moving) or how big it shows (resizing, cropping), in the canvas pixels Place shows."""
+        if self._drag[0] == "move":
+            text = f"X {round(item.x)}  ·  Y {round(item.y)}"
+        else:
+            w, h = item.drawn_size(size)
+            text = f"{round(w)} × {round(h)}"
+        font = QFont(p.font())
+        font.setPointSizeF(max(8.0, font.pointSizeF() * 0.9))
+        p.save()
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        pad_w, pad_h = 10.0, 4.0
+        width, height = metrics.horizontalAdvance(text) + 2 * pad_w, metrics.height() + 2 * pad_h
+        xs, ys = [c.x() for c in corners], [c.y() for c in corners]
+        left = (min(xs) + max(xs) - width) / 2
+        top = max(ys) + 8
+        if top + height > self.height() - 4:  # no room under it: above it, else inside the bottom edge
+            top = min(ys) - 8 - height if min(ys) - 8 - height > 4 else self.height() - 4 - height
+        left = max(4.0, min(left, self.width() - 4 - width))
+        pill = QRectF(left, top, width, height)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.setBrush(QColor(theme.PANEL))
+        p.drawRoundedRect(pill, height / 2, height / 2)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     # Mouse and keyboard --------------------------------------------------------------------
 
