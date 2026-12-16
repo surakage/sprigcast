@@ -7744,14 +7744,15 @@ class MainWindow(QMainWindow):
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""
-        part = self.collection.bloom_sprig(show)
+        part = self.collection.leaf_sprig(show)
         if part is None:
             part = Scene(id=self.collection.new_id("part"), name=show.name, canvas=show.canvas, kind="part")
             self.collection.scenes.append(part)
             placement = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=show.name,
                                      settings={"scene": part.id})
             self.collection.sources.append(placement)
-            show.items.append(SceneItem(source=placement.id))
+            # under the plugin sprigs already there (last is on top), so a new camera doesn't cover their cards
+            show.items.insert(0, SceneItem(source=placement.id))
         shape = self.collection.shape_for(part, show.canvas)
         self.last_bloom_id = show.id
         self.selected_scene_id = shape.id

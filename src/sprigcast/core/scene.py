@@ -696,6 +696,13 @@ class TransitionRule(BaseModel):
 _BY_ID: dict[int, tuple] = {}
 
 
+
+def _keeps_card_put(cls) -> bool:
+    """A plugin card whose places keep it put as its width changes (keep_cards_put): clock cards (card_box) and
+    every card in a sprig of its own set in a corner. A Hydration card set bottom right is wider than its
+    own_sprig shape (its words), so it ran past the canvas's right edge (sweep 2026-12-16)."""
+    return bool(getattr(cls, "card_box", None) or (getattr(cls, "own_sprig_corner", None) and getattr(cls, "own_sprig", None)))
+
 class SceneCollection(BaseModel):
     version: int = FORMAT_VERSION
     canvases: list[Canvas]
@@ -1478,6 +1485,29 @@ class SceneCollection(BaseModel):
                  if p is not None]
         return next((p for p in parts if p.name == show.name), parts[0] if parts else None)
 
+    def leaf_sprig(self, show: Scene) -> Scene | None:
+        """The sprig a leaf added to a bloom goes in: the one named after it, else its top one that isn't a plugin's
+        own sprig. None: the bloom needs a sprig of its own. A bloom holding only plugin sprigs put a new camera
+        or picture inside a plugin's sprig, which every other bloom showing that plugin then showed too (sweep
+        2026-12-16)."""
+        sources = {c.id: c for c in self.sources}
+        parts = [p for p in (self.part_of(sources[i.source]) for i in reversed(show.items) if i.source in sources)
+                 if p is not None]
+        named = next((p for p in parts if p.name == show.name), None)
+        if named is not None:
+            return named
+        plugins = next((f.id for f in self.part_folders() if f.name.strip().lower() == "plugins"), None)
+        return next((p for p in parts if not self._plugin_sprig(p, plugins, sources)), None)
+
+    def _plugin_sprig(self, part: Scene, plugins_folder: str | None, sources: dict) -> bool:
+        """A plugin's own sprig: filed in Plugins, or holding only plugins that live in sprigs of their own."""
+        from sprigcast.core.source import source_class
+
+        if plugins_folder is not None and part.folder == plugins_folder:
+            return True
+        kinds = [sources[i.source].kind for i in part.items if i.source in sources]
+        return bool(kinds) and all(getattr(source_class(k), "own_sprig", None) for k in kinds)
+
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)
@@ -1703,7 +1733,8 @@ class SceneCollection(BaseModel):
         from sprigcast.core.source import source_class
 
         config = next((s for s in self.sources if s.id == source_id), None)
-        if config is not None and getattr(source_class(config.kind), "card_box", None) and CARD_W not in config.settings:
+        cls = source_class(config.kind) if config is not None else None
+        if config is not None and _keeps_card_put(cls) and CARD_W not in config.settings:
             config.settings = {**config.settings, CARD_W: float(size[0])}
 
     def keep_cards_put(self, sizes: dict[str, tuple[int, int]]) -> tuple[bool, list[SourceConfig]]:
@@ -1718,12 +1749,15 @@ class SceneCollection(BaseModel):
         moved, touched = False, []
         canvases = {c.id: c for c in self.canvases}
         for config in self.sources:
-            box = getattr(source_class(config.kind), "card_box", None)
+            cls = source_class(config.kind)
+            box = getattr(cls, "card_box", None)
             size = sizes.get(config.id)
-            if not box or not size or size[0] <= 0:
+            if not _keeps_card_put(cls) or not size or size[0] <= 0:
                 continue
             new_w = float(size[0])
             laid = config.settings.get(CARD_W)
+            if box is None and laid is None:  # a card placed before its places followed its width: noted only
+                box = (new_w, None)  # (one set on the right by hand would have moved by its growth since)
             try:
                 laid_w, side = (float(laid), None) if laid is not None else (float(box[0]), box[1])
             except (TypeError, ValueError):
