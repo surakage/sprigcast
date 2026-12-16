@@ -69,12 +69,13 @@ SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
 PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
-# A device that delivers the same short rate again after being opened again is steady at that rate (a VM's sound
-# card at ~43,000 of 48,000, Lichen build 15: opened again 5 times in 20 min as it hovered round SLOW_SHARE, and
-# each "recovered" started the count over): left as it is, the engine evens a steady rate out. A recovery only
-# starts the count over once it has held RECOVERED_FOR_S.
-STEADY_WITHIN = 0.03
+# A device still short of its rate after being opened once, and close to it, is steady at that rate: opening it again
+# doesn't help and each time is a real gap. A VM's sound card at ~43,000 of 48,000 was opened again 5 times in 20 min
+# as it hovered round SLOW_SHARE (Lichen build 15); with "the same share again" as the test, its desktop sound
+# wandering 85-90% was still opened again 4 times and the mic twice (Lichen build 16). It's left as it is: the
+# engine evens a steady rate out. Only a recovery that has held RECOVERED_FOR_S starts the count over.
 STEADY_FROM = 0.8  # (only close to its rate: one far under it is still tried SLOW_REOPENS times)
+STEADY_WITHIN = 0.03  # SPRIGCAST_SLOW_DEVICE_SAME_SHARE=1: build 16's test (the share at the reopen, give or take this)
 RECOVERED_FOR_S = 600.0
 
 
@@ -109,6 +110,7 @@ class SlowDevice:
         self.said_at = float("-inf")  # when "started" was last said
         self.told = False  # this slow spell's start was said (so its end is too)
         self.reopened_share: float | None = None  # what it delivered when last opened again
+        self.recovered_at: float | None = None  # when it last came back to its rate
 
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
@@ -137,16 +139,17 @@ class SlowDevice:
         if not slow:
             if self.slow_since is not None and self.share >= limit:
                 self.slow_since = None
-                if now - self.reopened_at >= RECOVERED_FOR_S:
-                    self.reopens = 0
-                    self.reopened_share = None
-                    self.gave_up = False
+                self.recovered_at = now
                 told, self.told = self.told, False
                 return "recovered" if told else None
             return None
         said = None
         if self.slow_since is None:
             self.slow_since = now
+            if self.recovered_at is not None and now - self.recovered_at >= RECOVERED_FOR_S:
+                self.reopens = 0  # back at its rate a good while: a new spell, tried afresh
+                self.reopened_share = None
+                self.gave_up = False
             if now - self.said_at >= SAY_AGAIN_S:
                 self.said_at, self.told = now, True
                 said = "started"
@@ -155,8 +158,9 @@ class SlowDevice:
         if self.reopens >= SLOW_REOPENS:
             self.gave_up = True
             return "gave up"
-        if self.reopened_share is not None and self.share >= STEADY_FROM and \
-                abs(self.share - self.reopened_share) <= STEADY_WITHIN:
+        if self.reopened_share is not None and self.share >= STEADY_FROM and (
+                not os.environ.get("SPRIGCAST_SLOW_DEVICE_SAME_SHARE")
+                or abs(self.share - self.reopened_share) <= STEADY_WITHIN):
             self.gave_up = True
             return "steady"
         self.reopened_share = self.share
