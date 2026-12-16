@@ -54,7 +54,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 20, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 21, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
@@ -160,7 +160,8 @@ class Tracker:
         self.save()
 
 
-TRACK = Tracker(community.data_file("punishments.json"))
+TRACK = community.board("punishments.json",
+                        Tracker(community.account_file("punishments.json")), Tracker.__init__)
 REWARDS: dict[str, community.OwnReward] = {}  # reward title -> its reward
 _SETTINGS: dict[str, Any] = {}
 _OPEN: dict[str, bool] = {}  # reward title -> shown to viewers, as last told to Twitch

@@ -18,6 +18,8 @@ def clean(monkeypatch, tmp_path):
     for book in ("_READING", "_UNREADABLE"):
         monkeypatch.setattr(community, book, set())
     monkeypatch.setattr(community, "_ASKED_AT", {})
+    monkeypatch.setattr(community, "_BOARDS", [])
+    monkeypatch.setattr(community, "_BOARDS_FOR", [""])
     monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
     monkeypatch.setattr(community, "_account", lambda: ACCOUNT[0])
     monkeypatch.setattr(rewards, "LAST_FOR", {"twitch": "alpha"})
@@ -106,3 +108,33 @@ def test_rewards_follow_the_signed_in_twitch_account(monkeypatch):
         assert reward.id == "B1"
     finally:
         community._REWARDS.remove(reward)
+
+
+def test_boards_follow_the_signed_in_twitch_account(tmp_path):
+    """(user 2026-12-16 "yes") Plugin boards are per Twitch account: today's file moves to the account whose rewards
+    are in reward-ids.json (a backup kept); another account gets its own; signed out, the board is empty and paused."""
+    import json
+
+    (tmp_path / "reward-ids.json").write_text(json.dumps({"alpha": {"a": {"id": "A1"}}, "beta": {}}), "utf-8")
+    (tmp_path / "board.json").write_text(json.dumps({"rows": {"u1": 5}}), "utf-8")
+
+    class Board:
+        def __init__(self, path=None):
+            self.path = path
+            self.rows = dict(community.load_json(path).get("rows") or {})
+
+    ACCOUNT[0] = "beta"  # signed in as the other account: it doesn't take alpha's board
+    board = community.board("board.json", Board(community.account_file("board.json")), Board.__init__)
+    assert board.rows == {} and (tmp_path / "board.json").exists()
+    board.rows["u2"] = 1
+    community.save_json(board.path, {"rows": board.rows})
+    ACCOUNT[0] = "alpha"
+    community.follow_accounts()
+    assert board.rows == {"u1": 5} and not (tmp_path / "board.json").exists()
+    assert (tmp_path / "board.json.before-accounts").exists()
+    ACCOUNT[0] = ""
+    community.follow_accounts()
+    assert board.rows == {} and board.path is None  # paused: nothing written
+    ACCOUNT[0] = "beta"
+    community.follow_accounts()
+    assert board.rows == {"u2": 1}

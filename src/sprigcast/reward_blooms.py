@@ -133,6 +133,7 @@ def _tell(platform: str, reward_id: str, on: bool) -> None:
 
 
 def _look() -> None:
+    community.follow_accounts()  # plugin boards load the signed-in Twitch account's files
     if any(_picks().values()):  # nothing picked (most people): not even the window is looked for
         follow(community.window_api())
 

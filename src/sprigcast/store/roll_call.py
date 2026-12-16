@@ -37,7 +37,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 18, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 19, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
@@ -107,7 +107,7 @@ class Book:
         return next((i for i, (u, _) in enumerate(self.ranked(), 1) if u == uid), 0)
 
 
-BOOK = Book(community.data_file("roll_call.json"))
+BOOK = community.board("roll_call.json", Book(community.account_file("roll_call.json")), Book.__init__)
 REWARD = community.OwnReward(TITLE, 100, "Check in for today!")
 _SETTINGS: dict[str, Any] = {}
 

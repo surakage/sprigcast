@@ -67,7 +67,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 18, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 19, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
@@ -304,7 +304,8 @@ class State:
     next_call: float | None = None  # when the waiting critter calls out again
 
 
-JOURNAL = Journal(community.data_file("critter-catch.json"))
+JOURNAL = community.board("critter-catch.json",
+                          Journal(community.account_file("critter-catch.json")), Journal.__init__)
 STATE = State()
 REWARDS: dict[str, community.OwnReward] = {}  # jar -> its reward
 KICK_REWARDS: dict = {}  # jar -> its Kick reward (community.KickReward, Root PR 1367)

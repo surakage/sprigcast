@@ -217,8 +217,6 @@ class OwnReward:
 
     def change(self, title: str | None = None, cost: int | None = None, paused: bool | None = None,
                enabled: bool | None = None) -> None:
-        from sprigcast.output import twitch_auth
-
         if self.id:
             if cost is not None:  # (Fan Crown's price after a claim) the cost ensure() compares against
                 self._cost_given = self.live_cost = cost
@@ -274,6 +272,66 @@ def on_this_account(reward_id: str) -> bool:
 
         twitch_call(read)
     return False
+
+
+# Boards per Twitch account (user 2026-12-16 "yes": like rewards and Chat Bot points) ------------------------------
+
+def legacy_owner() -> str:
+    """The Twitch login today's (pre-accounts) plugin files belong to: the account with the most rewards in
+    plugins-data/reward-ids.json (only that account's rewards are there), "" when it holds none."""
+    data = load_json(_ids_file())
+    owners = [(len(v), k) for k, v in data.items() if k and k != "kick" and isinstance(v, dict) and v]
+    return max(owners)[1] if owners else ""
+
+
+def account_file(name: str) -> Path | None:
+    """plugins-data/accounts/twitch-<login>/<name> for the Twitch account signed in now; None signed out (the board
+    is paused: nothing read or written, nothing deleted). The old plugins-data/<name> moves to the account it
+    belongs to (legacy_owner, else the first account signed in), kept beside as <name>.before-accounts."""
+    base = data_file(name)
+    account = _account().strip().lower()
+    if base is None or not account:
+        return None
+    safe = "".join(c for c in account if c.isalnum() or c in "_-") or "account"
+    path = base.parent / "accounts" / f"twitch-{safe}" / name
+    try:
+        if base.exists() and not path.exists() and (legacy_owner().lower() or account) == account:
+            with _SAVING:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                raw = base.read_bytes()
+                path.write_bytes(raw)
+                base.with_name(name + ".before-accounts").write_bytes(raw)
+                base.unlink()
+            log.info("community: a plugin board moved to its Twitch account's folder (backup kept)")
+    except OSError as exc:
+        log.info("community: a plugin board couldn't move to its account's folder (%s)", exc)
+    return path
+
+
+_BOARDS: list[tuple[str, Any, Callable[[Any, Path | None], None]]] = []  # (file name, object, reload(obj, path))
+_BOARDS_FOR = [""]  # the Twitch account the boards were loaded for
+
+
+def board(name: str, obj: Any, reload: Callable[[Any, Path | None], None]) -> Any:
+    """A plugin's board object (made with its account's file), loaded again by reload(obj, path) when the signed-in
+    Twitch account changes (follow_accounts, on the window thread)."""
+    _BOARDS.append((name, obj, reload))
+    return obj
+
+
+def follow_accounts() -> None:
+    """Once a second on the window thread: another Twitch account signed in (or signed out), every board loads that
+    account's file (signed out: an empty, paused board). Each saved after every change, so nothing is lost."""
+    account = _account().strip().lower()
+    if account == _BOARDS_FOR[0]:
+        return
+    _BOARDS_FOR[0] = account
+    for name, obj, reload in list(_BOARDS):
+        try:
+            reload(obj, account_file(name))
+        except Exception:  # noqa: BLE001
+            log.info("community: a plugin board didn't load for the account", exc_info=True)
+    log.info("community: plugin boards follow the Twitch account now %s", "signed in" if account else "(signed out)")
 
 
 _PICKS_BY_ACCOUNT: dict | None = None  # plugins-data/reward-picks.json: {Twitch login: {plugin reward key: id}}
