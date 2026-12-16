@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 19, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 20, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "The Twitch extension also pairs in Tools → Twitch Extension, and works without a Chat Walkers leaf."}
+          "new": "The Twitch extension pairs in one place: Tools → Twitch Extension. It works without a Chat Walkers leaf."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -602,9 +602,11 @@ class ChatWalkersSource(Source):
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
              ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "chat_replies")),
-             ("Twitch Extension", ("extension_code",)))
-    placeholders = {"extension_code": "The 6-letter code from the extension's setup page",
-                    "hidden_accounts": "Names, split by commas"}
+             ("Twitch Extension", ()))  # Hide Chat Bots and Also Hide, and where it pairs
+    # (user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") the code box and
+    # Connect / Disconnect are gone from here: the extension pairs in Tools → Twitch Extension only
+    unshown = ("extension_code",)
+    placeholders = {"hidden_accounts": "Names, split by commas"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
               "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
               "bubble_letters": (5, 200, 5, "letters")}
@@ -1152,58 +1154,26 @@ def _off_air_words() -> str:
     extension_link.LINK.auth()  # the saved key (read once a run), so a paired extension says so after a restart
     if extension_link.LINK.status == "connected":
         return "Waiting: walkers come when you go live (Twitch extension paired)"
-    return "Waiting: walkers come when you go live. Twitch extension: paste its code in Twitch Extension, then Connect"
+    return "Waiting: walkers come when you go live. Twitch extension: pair it in Tools → Twitch Extension"
 
 
 # Twitch extension ----------------------------------------------------------------------------------------------
 
 
-def connect_extension(values: dict[str, Any], secrets: dict[str, str], dialog=None) -> None:
-    """Connect: swaps the setup page's code for this channel's key, then says how it went."""
-    link = extension_link.LINK
-    link.pair(str(values.get("extension_code") or ""))
-    _tell_when_done(dialog, time.monotonic() + 15.0)
-
-
-def disconnect_extension(values: dict[str, Any], secrets: dict[str, str], dialog=None) -> None:
-    extension_link.LINK.forget()
-    _tell(dialog, "Disconnected. The extension shows nothing new until you connect again.")
-
-
-def _tell_when_done(dialog, until: float) -> None:
-    from PySide6.QtCore import QTimer
-
-    status = extension_link.LINK.status
-    if status.startswith("connecting") and time.monotonic() < until:
-        QTimer.singleShot(300, lambda: _tell_when_done(dialog, until))
-        return
-    _tell(dialog, "Connected! While you're live, viewers see your walkers and boards in the extension."
-          if status == "connected" else status[:1].upper() + status[1:] + ".")
-
-
-def _tell(dialog, text: str) -> None:
-    from sprigcast.app import message
+def extension_card_status() -> tuple[bool, str]:
+    """(paired, words) for the Twitch Extension card's line: where it pairs, the one place (Tools → Twitch Extension)."""
     from sprigcast.core.lang import tr
 
-    message.information(dialog, tr("Twitch Extension"), tr(text))
-
-
-ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_extension),
-                                                       ("Disconnect", disconnect_extension))}
-
-
-def extension_card_status() -> tuple[bool, str]:
-    """(linked, words) for the Twitch Extension card: plain "Connected" when paired, else what the link says."""
-    extension_link.LINK.auth()  # the saved key, read once a run: paired shows as connected off air too (Dew, V1 b10)
-    status = extension_link.LINK.status
-    return status.startswith("connected"), "" if status == "connected" else status[:1].upper() + status[1:]
+    extension_link.LINK.auth()  # the saved key, read once a run: paired shows as paired off air too (Dew, V1 b10)
+    if extension_link.LINK.status.startswith("connected"):
+        return True, tr("Paired. Change it in Tools → Twitch Extension.")
+    return False, tr("Not paired. Pair it in Tools → Twitch Extension.")
 
 
 ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
-ChatWalkersSource.card_link_fields = {"Twitch Extension": ("extension_code",)}  # the code: only until paired
 
 # What's sent to the extension, and when, is SprigCast's own (extension_link.look, every 5 s while paired and live),
-# with or without this leaf: this card is one of two places to pair it (the other: Settings → Connections).
+# with or without this leaf: it pairs in Tools → Twitch Extension (the same card in Settings → Connections).
 
 
 # Apps ----------------------------------------------------------------------------------------------------------

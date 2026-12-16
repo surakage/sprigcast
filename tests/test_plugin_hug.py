@@ -2,6 +2,8 @@
 control of the movements and able to resize"), so it drags and resizes like any leaf, and the crop follows the
 card until the user crops it by hand."""
 
+import pytest
+
 from sprigcast.core.scene import HUG, HUG_PAD, Canvas, Scene, SceneCollection, SourceConfig
 
 
@@ -130,3 +132,69 @@ def test_a_plugin_sprig_placed_by_hand_hugs_its_card(monkeypatch):
     assert placed.crop != (0, 0, 0, 0) and config.settings[HUG] == list(placed.crop)
     w = 1920 - placed.crop[0] - placed.crop[2]
     assert abs(w - (400 * part.items[0].scale + 2 * HUG_PAD)) <= 2
+
+
+def test_a_corner_card_wider_than_its_shape_stays_on_the_canvas(monkeypatch):
+    # (sweep 2026-12-16) a Hydration card set bottom right is wider than its own_sprig shape: it ran off the right
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+
+    cls = SimpleNamespace(own_sprig=(400, 200), own_sprig_corner="bottom_right", own_sprig_height=None,
+                          own_sprig_band=None)
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="x_card", name="Card"))
+    part = col.own_sprig(col.scene("b"), "card", (400, 200), "Card", "bottom_right")
+    placed = col.scene("b").items[-1]
+    right = _on_canvas(col, part, placed, (400, 200))[2]
+    assert right <= 1920
+    sizes = {"card": (600, 200)}  # its words made it wider
+    col.keep_cards_put(sizes)
+    col.hug_cards(sizes)
+    assert _on_canvas(col, part, placed, (600, 200))[2] == pytest.approx(right)  # its right edge kept
+    assert col.keep_cards_put(sizes) == (False, [])
+
+
+def test_an_older_corner_card_is_only_noted(monkeypatch):
+    # one placed before its places followed its width may have been set right by hand since: never moved
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.scene import CARD_W, SceneItem
+
+    cls = SimpleNamespace(own_sprig=(400, 200), own_sprig_corner="bottom_right")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          sources=[SourceConfig(id="card", kind="x_card", name="Card")],
+                          scenes=[Scene(id="b", name="B", canvas="c", items=[SceneItem(source="card", x=1300)])],
+                          active_scenes={"c": "b"})
+    moved, touched = col.keep_cards_put({"card": (600, 200)})
+    assert not moved and col.scene("b").items[0].x == 1300 and col.source("card").settings[CARD_W] == 600
+
+
+def test_a_leaf_never_goes_into_a_plugins_own_sprig(monkeypatch):
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.scene import PART_KIND, SceneItem
+
+    card = SimpleNamespace(own_sprig=(400, 200), own_sprig_corner="top_left")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: card if kind == "break_guard" else None)
+
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          sources=[SourceConfig(id="g", kind="break_guard", name="Guard"),
+                                   SourceConfig(id="p", kind=PART_KIND, name="Guard", settings={"scene": "guard"})],
+                          scenes=[Scene(id="b", name="BRB", canvas="c", items=[SceneItem(source="p")]),
+                                  Scene(id="guard", name="Guard", canvas="c", kind="part",
+                                        items=[SceneItem(source="g")])],
+                          active_scenes={"c": "b"})
+    assert col.bloom_sprig(col.scene("b")).id == "guard"  # what the bloom shows
+    assert col.leaf_sprig(col.scene("b")) is None  # but a new camera gets a sprig of the bloom's own
+    col.scene("guard").folder = col.plugins_folder("c").id
+    col.sources.append(SourceConfig(id="cam", kind="color", name="Cam"))
+    col.scene("guard").items.append(SceneItem(source="cam"))
+    assert col.leaf_sprig(col.scene("b")) is None  # filed in Plugins: still the plugin's
+    col.scene("guard").name = "BRB"
+    assert col.leaf_sprig(col.scene("b")).id == "guard"  # named after the bloom: it's the bloom's

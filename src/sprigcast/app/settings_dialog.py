@@ -1767,7 +1767,7 @@ class SettingsDialog(CardDialog):
                                    else "")
                 self.card_button_rows.setdefault(title, []).append(button)
                 line.addWidget(button)
-            if title in statuses:  # linked: "✓ Connected" as a green chip, Disconnect beside it
+            if title in statuses and buttons.get(title):  # linked: "✓ Connected" as a green chip, Disconnect beside it
                 from sprigcast.app.stream_dialog import CONNECTED_CHIP
 
                 chip = QLabel()

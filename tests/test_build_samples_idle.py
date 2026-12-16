@@ -107,3 +107,30 @@ def test_samples_painted_after_a_garden_switch_are_spread_over_polls(monkeypatch
         _build_drawn_sources=lambda: set(ids))
     seen = [set(main_window.MainWindow._idle_samples(window)) for _ in ids]
     assert seen == [{"a"}, {"a", "b"}, {"a", "b", "c"}]  # one more each poll, the painted ones kept
+
+
+def test_a_plugin_never_painted_goes_before_one_painted_again(monkeypatch):
+    """Dew, build 15: Break & End Guard's sprig showed an empty sample box until the canvas was switched."""
+    import time as clock
+    from types import SimpleNamespace
+
+    from sprigcast.app import main_window
+
+    painted = []
+
+    def slow(kind, settings):
+        painted.append(kind)
+        clock.sleep(main_window.SAMPLE_BUDGET_MS / 1000 + 0.002)
+        return f"sample of {kind}"
+
+    monkeypatch.setattr(main_window, "sample_image", slow)
+    ticking = SimpleNamespace(id="t", kind="ticking", name="t", settings={"n": 0})
+    guard = SimpleNamespace(id="g", kind="guard", name="g", settings={})
+    window = SimpleNamespace(source_statuses={}, source_idle=frozenset({"t", "g"}),
+                             collection=SimpleNamespace(sources=[ticking, guard]),
+                             _build_drawn_sources=lambda: {"t", "g"})
+    assert set(main_window.MainWindow._idle_samples(window)) == {"t"}
+    ticking.settings = {"n": 1}  # its settings change every second
+    got = main_window.MainWindow._idle_samples(window)
+    assert painted == ["ticking", "guard"] and got["g"][0] == "sample of guard"
+    assert got["t"][0] == "sample of ticking"  # its last sample still shows until it's painted again

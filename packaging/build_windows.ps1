@@ -124,6 +124,9 @@ if (Test-Path $pagesDir) { Remove-Item -Recurse -Force $pagesDir }
 Copy-Item -Recurse (Join-Path $build "pages\out") $pagesDir
 Get-ChildItem (Join-Path $pagesDir "locales") -File | Where-Object { $_.Name -ne "en-US.pak" } | Remove-Item -Force
 Get-ChildItem $pagesDir -File | Where-Object { $_.Extension -in ".lib", ".pdb", ".exp", ".ilk" } | Remove-Item -Force
+# DirectX's newer shader compiler (dxcompiler.dll, dxil.dll, about 26 MB) is only for WebGPU on Direct3D 12; WebGPU falls
+# back to d3dcompiler_47.dll (kept) without it, and nothing else in a page uses it.
+Get-ChildItem $pagesDir -File | Where-Object { $_.Name -in "dxcompiler.dll", "dxil.dll" } | Remove-Item -Force
 "{0:N0} MB" -f ((Get-ChildItem -Recurse -File $pagesDir | Measure-Object Length -Sum).Sum / 1MB) | ForEach-Object { "Web page helper (CEF): $_" }
 
 # 2b3. Android Screen's phone sound helper (android/sound, SprigCast's own Java), compiled with the Android SDK the
