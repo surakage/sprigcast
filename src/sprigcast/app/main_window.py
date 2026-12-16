@@ -5406,6 +5406,15 @@ class MainWindow(QMainWindow):
         except StopIteration:
             return None
 
+    def _canvas_size_now(self) -> tuple[int, int] | None:
+        """The size of the canvas being built on: the selected bloom's, else the Build canvas's."""
+        try:
+            scene = self._scene()
+            canvas = self.collection.canvas(scene.canvas if scene is not None else self.build_canvas)
+            return int(canvas.width), int(canvas.height)
+        except Exception:  # noqa: BLE001  only a size for a pick list
+            return None
+
     def _item_index(self) -> int | None:
         """Index into scene.items of the selected row. The list shows the top-most item first."""
         scene, row = self._scene(), self.source_list.currentRow()
@@ -8113,8 +8122,9 @@ class MainWindow(QMainWindow):
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
         fills = getattr(cls, "fills_canvas", False)  # like a slide show: starts the size of the canvas, at 0, 0
-        if fills and {"width", "height"} <= set(defaults):
-            canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
+        canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
+        # (user 2026-12-16) a new web page starts at the canvas's size, not 800 x 600; its Resolution stays theirs
+        if (fills or kind == "browser") and {"width", "height"} <= set(defaults):
             defaults.update(width=canvas.width, height=canvas.height)
         elif kind == "browser" and not sprig:  # (user 2026-12-16) a new page is laid out for the canvas it fills
             _k, _vx, _vy, _left, _top, region_w, region_h = self.collection.view_region(self._scene())
@@ -8123,7 +8133,7 @@ class MainWindow(QMainWindow):
         if kind == "browser":
             from sprigcast.app.web_page_dialog import WebPageDialog
 
-            dialog = WebPageDialog("New Web Page", defaults, self, primary="Add")
+            dialog = WebPageDialog("New Web Page", defaults, self, primary="Add", canvas=(canvas.width, canvas.height))
         elif kind == "text":
             from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
@@ -9329,7 +9339,8 @@ class MainWindow(QMainWindow):
                 # (user 2026-12-09) Browser is Web Pages now: a leaf still on the old default name says Web Page
                 dialog = WebPageDialog("Web Page" if config.name == "Browser" else config.name, config.settings, self,
                                        on_reload=(lambda: host.reload(config.id)) if host else None,
-                                       on_interact=(lambda card: self._interact(config.id, card)) if host else None)
+                                       on_interact=(lambda card: self._interact(config.id, card)) if host else None,
+                                       canvas=self._canvas_size_now())
             elif config.kind == "media":
                 from sprigcast.app.media_dialog import MediaDialog
 

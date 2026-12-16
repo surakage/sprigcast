@@ -94,6 +94,26 @@ SIZES = (
     ("Bar across the bottom", 1920, 120),
 )
 
+
+
+def sizes_for(canvas: tuple[int, int] | None) -> tuple[tuple[str, int, int], ...]:
+    """SIZES, with Whole canvas at this canvas's own size (and Vertical canvas only for a landscape one)."""
+    if not canvas:
+        return SIZES
+    w, h = int(canvas[0]), int(canvas[1])
+    out = []
+    for name, sw, sh in SIZES:
+        if name == "Whole canvas":
+            out.append((name, w, h))
+        elif name == "Bar across the bottom":
+            out.append((name, w, sh))
+        elif name == "Vertical canvas" and h > w:
+            continue  # this canvas is the vertical one: Whole canvas says it
+        else:
+            out.append((name, sw, sh))
+    return tuple(out)
+
+
 # The Sound pick: (key, name, what it does).
 SOUND_CHOICES = (
     ("sprigcast", "In SprigCast", "Its own strip in Sound: set its volume, filters and where it's heard."),
@@ -118,7 +138,8 @@ class WebPageDialog(CardDialog):
 
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None,
                  on_reload: Callable[[], None] | None = None, primary: str = "Save",
-                 on_interact: Callable[[QWidget], Any] | None = None):
+                 on_interact: Callable[[QWidget], Any] | None = None, canvas: tuple[int, int] | None = None):
+        """canvas: the size of the canvas the page goes on (its Whole canvas size in Common sizes)."""
         # (user 2026-12-09 "organize this as well") two columns like the Camera pop-up when the screen has room:
         # where it comes from and its size on the left, how it behaves and its CSS on the right
         self.wide = _roomy(parent)  # (else one column, as before)
@@ -211,7 +232,8 @@ class WebPageDialog(CardDialog):
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
-        grid.addWidget(field_label("Size"), 0, 0)
+        # (user 2026-12-16) the resolution is the streamer's to set, as in OBS: a new page starts at the canvas's size
+        grid.addWidget(field_label("Resolution"), 0, 0)
         self.width_box, self.height_box = self._spin(int(s["width"]), 1, 7680), self._spin(int(s["height"]), 1, 7680)
         size = QHBoxLayout()
         size.setSpacing(10)
@@ -223,7 +245,7 @@ class WebPageDialog(CardDialog):
         # Common sizes in one pick (OBS asks for numbers only): fills the two boxes, which stay yours to change.
         self.size_pick = combo(6)
         self.size_pick.addItem(tr("Common sizes…"), None)
-        for name, w, h in SIZES:
+        for name, w, h in sizes_for(canvas):
             self.size_pick.addItem(tr("{name}: {w} × {h}", name=tt(name), w=w, h=h), (w, h))
         self.size_pick.setToolTip(tr("Pick a usual size for this kind of page. You can still type your own."))
         self.size_pick.setAccessibleName(tr("Common sizes"))

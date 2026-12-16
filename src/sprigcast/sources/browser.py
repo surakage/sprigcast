@@ -150,7 +150,7 @@ def page_name(settings: dict[str, Any]) -> str:
 # Statuses that come from the page itself (they change back to "ok" on their own).
 DESKTOP_SOUND = "Sound plays on desktop audio"
 _PAGE_NOTES = (DESKTOP_SOUND, "Video can't play: page uses H.264 (MP4)",
-               "Video can't play: format not supported")
+               "Video can't play: format not supported", "Page helper keeps stopping")
 
 
 def _phone_server():

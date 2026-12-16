@@ -200,3 +200,15 @@ def test_page_zoom_goes_in_as_css():
     assert page_css({"css": "body { color: red }"}) == "body { color: red }"
     assert "zoom: 1.5" in page_css({"css": "", "zoom": 1.5})
     assert page_css({"zoom": "bad"}) == ""
+
+
+def test_common_sizes_follow_the_canvas_the_page_goes_on():
+    """(user 2026-12-16) a new page starts at the canvas's size; Whole canvas means this canvas."""
+    from sprigcast.app.web_page_dialog import SIZES, sizes_for
+
+    assert sizes_for(None) == SIZES
+    wide = dict((name, (w, h)) for name, w, h in sizes_for((2560, 1440)))
+    assert wide["Whole canvas"] == (2560, 1440) and wide["Bar across the bottom"] == (2560, 120)
+    assert wide["Vertical canvas"] == (1080, 1920)
+    tall = dict((name, (w, h)) for name, w, h in sizes_for((720, 1280)))
+    assert tall["Whole canvas"] == (720, 1280) and "Vertical canvas" not in tall

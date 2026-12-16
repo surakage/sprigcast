@@ -64,3 +64,57 @@ def test_sampling_where_threads_run_is_windows_only():
 
     if sys.platform != "win32":
         assert sample_modules([1, 2]) == []
+
+
+def test_a_helper_that_ends_at_once_waits_longer_each_time():
+    """Maple, build 15: the Mac helper ended 0.2 s after each start and came back every 2 s with no end."""
+    from sprigcast.app import browser_helper
+
+    host = object.__new__(browser_helper.RemoteHost)  # only the restart count
+    host._quick_ends = 0
+    waits = [host._restart_wait(0.2) for _ in range(8)]
+    assert waits[:5] == [2.0, 4.0, 8.0, 16.0, 32.0] and waits[-1] == browser_helper.RESTART_MOST_S
+    assert host._restart_wait(600.0) == browser_helper.RESTART_AFTER_S  # one that ran a while: back to 2 s
+    assert host._restart_wait(0.2) == browser_helper.RESTART_AFTER_S
+
+
+def test_a_helper_that_keeps_ending_at_start_shows_on_its_pages():
+    """Maple, build 15: 146 helper crashes in 4 min, every page blank, and Garden check still said all is well."""
+    from sprigcast.app import browser_helper, doctor
+
+    host = object.__new__(browser_helper.RemoteHost)
+    host._quick_ends, host._notes, host.proc, host._started_at = 0, {}, None, 0.0
+    for _ in range(3):
+        host._restart_wait(0.2)
+    assert host.page_note("b") == browser_helper.HELPER_DOWN
+    host._restart_wait(600.0)
+    assert host.page_note("b") == ""
+    from pathlib import Path
+
+    assert f'"{browser_helper.HELPER_DOWN}"' in Path(doctor.__file__).read_text(encoding="utf-8")  # one line for all
+
+
+def test_a_helper_that_keeps_stopping_at_start_goes_on_without_the_sandbox(monkeypatch, tmp_path):
+    """(user 2026-12-16 "turn it on") pages run in Chromium's sandbox; one that can't start in it, after 2 tries,
+    starts with --no-sandbox, said once in the log, rather than leaving every page blank."""
+    from sprigcast.app import browser_helper, cef_pages
+
+    program = tmp_path / "SprigCastPages"
+    program.write_text("")
+    monkeypatch.setenv("SPRIGCAST_PAGES_HELPER", str(program))
+    started = []
+
+    def popen(command, **_kwargs):
+        started.append(command)
+        raise OSError("not really")
+
+    monkeypatch.setattr(browser_helper.subprocess, "Popen", popen)
+    host = browser_helper.RemoteHost()
+    try:
+        assert host.cef == cef_pages.helper_path()
+        host._ensure()
+        host._quick_ends = browser_helper.SANDBOX_OFF_AFTER
+        host._ensure()
+        assert "--no-sandbox" not in started[0] and started[1][-1] == "--no-sandbox"
+    finally:
+        host.shutdown()

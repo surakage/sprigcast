@@ -80,6 +80,8 @@ jobs:
             ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\SprigCastVst.exe
             ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\camera\sprigcast_camera.dll
             ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\camera\sprigcast_camera32.dll
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.exe
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.dll
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
