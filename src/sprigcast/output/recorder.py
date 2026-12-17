@@ -1134,6 +1134,7 @@ class Recorder:
     _stalled_since: float | None = None
     _stall_said = 0.0  # when check_flow last said this stall
     _stall_counted = 0  # frames of this stall already counted as dropped while it went on
+    _writer_held = 0  # pictures the engine's writer held at its last count (_writer_numbers)
 
     def check_flow(self, now: float) -> str | None:
         """Call about once a second (time.monotonic()). Says, once, when no frame has been written for
@@ -1182,6 +1183,11 @@ class Recorder:
         if self._video.qsize() == 0:
             if mark[1] == self._flow[2]:
                 return "no frames arrive"
+            held = self._writer_held
+            if self.writer is not None and held > 0:
+                # The engine's writer holds them: its encoder is behind (Mike's E2-7110, 2026-12-16, CPU 100% while
+                # Settings opened: three 4 s holes read "none are kept" and the numbering was put back for nothing).
+                return f"the encoder is behind ({held} frames waiting in the engine's writer)"
             self._flow = (*self._flow[:2], mark[1], *self._flow[3:])  # fed since: a repeat tells afresh
             self._last_queued = math.floor((time.perf_counter() - self.start_time) * self.fps) - 1
             return "frames arrive but none are kept (their numbering is back on the clock now)"
@@ -1560,6 +1566,11 @@ class Recorder:
                 self._writer_numbers(writer)
                 self._writer_after(writer)
             self._writer_audio(writer)
+            if packets and not self._wants_last_packets():
+                # Nobody takes them (a stream that ended): finishing would only encode its last frames for nothing.
+                # Mike's E2-7110 (2026-12-16) spent 30 s at 100% CPU on that and logged "the file wasn't finished".
+                log.info("%s: nothing takes its last packets; its encoder stops without finishing", self.path.stem)
+                return True
             writer.finish()
             deadline = time.monotonic() + WRITER_FINISH_S
             while not writer.wait(0.05 if packets else WRITER_FINISH_S):
@@ -1591,6 +1602,10 @@ class Recorder:
         if self._force_key:
             self._force_key = False
             writer.keyframe()
+
+    def _wants_last_packets(self) -> bool:
+        """Packets mode, at stop: whether anything still takes the packets the writer would finish with."""
+        return True
 
     def _writer_after(self, writer) -> None:
         """Hook, each turn of the writer loop: packets mode takes the encoded packets here (output/replay.py)."""
@@ -1731,7 +1746,8 @@ class Recorder:
         if not self.packets_mode:  # in packets mode, writing them out is timed here (ReplayBuffer._take)
             self.mux_seconds = float(stats.write_seconds)
             self.longest_stall = float(stats.longest_write)
-        self.peak_queue = max(self.peak_queue, int(stats.queued) + self._video.qsize())
+        self._writer_held = int(stats.queued)
+        self.peak_queue = max(self.peak_queue, self._writer_held + self._video.qsize())
         if stats.state_name == "failed":
             raise RuntimeError(stats.error_text or "the engine's writer failed")
         if getattr(writer, "on_card", False) and not getattr(stats, "on_card", 1):
