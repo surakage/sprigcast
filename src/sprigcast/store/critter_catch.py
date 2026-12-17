@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 19, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 20, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Show can be Chat Message Only: no stage and no sounds, catching goes on in chat (for when there's no room)."}
+          "new": "A caught critter leaves right away by default (Only the first catch counts is on); turn it off to let every viewer catch it once a visit."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1778,7 +1778,7 @@ class CritterCatchSource(Source):
     defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "jar_rewards": True,
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
-                "first_only": False, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
+                "first_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
                 "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
