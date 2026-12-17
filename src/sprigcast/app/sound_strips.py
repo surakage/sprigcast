@@ -46,6 +46,9 @@ from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
+# (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
+# a shorter fader and the where-it-plays line in the tooltip, so Sound stays open and the canvas gets the height
+SHORT_STRIP_H = 150
 STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden switch makes them all)
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
@@ -209,9 +212,10 @@ class Strip(QFrame):
         self.set_selected(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(lambda pos: self.on_menu(self.sound_id, self.mapToGlobal(pos)))
-        col = QVBoxLayout(self)
+        col = self.col = QVBoxLayout(self)
         col.setContentsMargins(8, 10, 8, 10)
         col.setSpacing(4)
+        self.compact = False
         self.name = _NameButton()
         self.name.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name.rename_wanted.connect(self.start_rename)
@@ -235,7 +239,7 @@ class Strip(QFrame):
         self.db = QLabel()
         self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.db.setStyleSheet(_db_chip(False))
-        chip_row = QHBoxLayout()
+        chip_row = self.chip_row = QHBoxLayout()
         chip_row.setContentsMargins(0, 2, 0, 0)
         chip_row.addStretch(1)
         chip_row.addWidget(self.db)
@@ -301,6 +305,23 @@ class Strip(QFrame):
         self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.RAISED};"
                            f" border: 1px solid {edge}; border-radius: 16px; }}")
 
+    def set_compact(self, on: bool) -> None:
+        """A short window's strip (SHORT_STRIP_H): the same parts, a shorter fader, the tag line's words in the name's
+        tooltip instead of a line of their own."""
+        if on == self.compact:
+            return
+        self.compact = on
+        self.setFixedSize(STRIP_W, SHORT_STRIP_H if on else STRIP_H)
+        self.col.setContentsMargins(8, 6, 8, 6) if on else self.col.setContentsMargins(8, 10, 8, 10)
+        self.col.setSpacing(2 if on else 4)
+        self.chip_row.setContentsMargins(0, 0 if on else 2, 0, 0)
+        self.tag.setVisible(not on)
+        self._name_tip()
+
+    def _name_tip(self) -> None:
+        where = self.tag.toolTip() if self.compact and self.tag_text else ""
+        self.name.setToolTip("\n".join(t for t in (getattr(self, "_tip", ""), where) if t))
+
     def set_tag(self, text: str) -> None:
         """Where it plays, when that isn't every bloom ("Gaming", "2 blooms")."""
         if getattr(self, "tag_text", None) == text:
@@ -309,6 +330,8 @@ class Strip(QFrame):
         metrics = QFontMetrics(self.tag.font())
         self.tag.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, STRIP_W - 20))
         self.tag.setToolTip((tr("Plays in {text}", text=text) if text else tr("Plays in every bloom")))
+        if self.compact:
+            self._name_tip()
 
     def _mute_clicked(self, on: bool) -> None:
         """Show it at once on this strip; the rest of the window catches up when changes settle."""
@@ -356,7 +379,8 @@ class Strip(QFrame):
         self.full_name = sound.name
         metrics = QFontMetrics(_bold(self.name.font()))
         self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))  # its button less the icon and padding
-        self.name.setToolTip(tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group))))  # the type in words too
+        self._tip = tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group)))  # the type in words too
+        self._name_tip()
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
@@ -461,6 +485,7 @@ class SoundStrips(QFrame):
         self.toggle.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
                                   " font-weight: 700; font-size: 16px; text-align: left; padding: 0 4px; }")
         self.toggle.clicked.connect(lambda: self.set_open(not self.is_open))
+        self.short = False  # (user 2026-12-16) a short window: shorter strips, tighter card (set_short)
         # (V1 mockup 10) One row: Sound, then the search, All | This Bloom, the type and the green Add. A narrow
         # card puts the search and its pills on a line of their own under it.
         self.head = head = QHBoxLayout()
@@ -673,13 +698,17 @@ class SoundStrips(QFrame):
         self.wrapped = on
         # (Lichen, build 16) two header lines take a row's height: closer rows give it back, so a short window
         # keeps the + whole without growing
-        self.layout().setSpacing(4 if on else 10)
+        self._spacing()
         if on:
             self.head.removeWidget(self.finder)
             self.second.addWidget(self.finder)
         else:
             self.second.removeWidget(self.finder)
             self.head.insertWidget(self.head.indexOf(self.add), self.finder)
+
+    def _spacing(self) -> None:
+        """Rows closer when the header wraps (4) or the window is short (6), else 10."""
+        self.layout().setSpacing(4 if self.wrapped else 6 if self.short else 10)
 
     def _place_fade(self) -> None:
         bar = self.scroller.horizontalScrollBar()
@@ -688,6 +717,21 @@ class SoundStrips(QFrame):
         self.none_found.setGeometry(self.scroller.rect())
         self.fade.setVisible(more)
         self.fade.raise_()
+
+    def set_short(self, on: bool) -> None:
+        """(user 2026-12-16 "why is this so small", then "scaled for smaller screen ... so that everything is
+        visible") a short window keeps Sound open with shorter strips and a tighter card, so the canvas gets the
+        height and every sound is still there."""
+        if on == self.short:
+            return
+        self.short = on
+        self.layout().setContentsMargins(*((13, 7, 11, 9) if on else (17, 11, 13, 13)))
+        self._spacing()
+        high = SHORT_STRIP_H if on else STRIP_H
+        self.scroller.setFixedHeight(high + 6 + theme.SCROLL_GAP + 3)
+        self.empty.setFixedHeight(high)
+        for strip in self.strips.values():
+            strip.set_compact(on)
 
     def set_open(self, on: bool) -> None:
         self.is_open = on
@@ -793,6 +837,7 @@ class SoundStrips(QFrame):
                     made += 1
                     strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
                                   self.on_rename, self.on_filters, self.on_select)
+                    strip.set_compact(self.short)
                 else:
                     self.row.removeWidget(strip)
                 self.row.insertWidget(len(self.strips), strip)

@@ -54,6 +54,7 @@ LEFT_WIDTH = 290
 # NARROW_RIGHT: the Place rows (snug X/Y/W/H boxes, 271) beside the scroll bar and the card's edges (Lichen, 0.6
 # test build 2: 284 cut "Only Here", "Look" and "Vertical" on Ubuntu, beside its dock); the blooms list gives 8 of it
 NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 208, 312, 12
+SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
@@ -178,8 +179,9 @@ class BuildStage(QWidget):
         self.rail.addWidget(library, 3)
         body.addWidget(self.rail_panel)
         # Middle: what you're editing, then the canvas.
-        middle = QVBoxLayout()
+        middle = self.middle = QVBoxLayout()
         middle.setSpacing(16)
+        self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
         # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
@@ -275,11 +277,26 @@ class BuildStage(QWidget):
         if narrow == self.narrow:
             return
         self.narrow = narrow
-        gap = NARROW_GAP if narrow else 20
-        self.body.setContentsMargins(gap, 6, gap, 16 if not narrow else gap)
-        self.body.setSpacing(NARROW_GAP if narrow else 22)
+        self._gaps()
         self.rail_panel.setFixedWidth(NARROW_LEFT if narrow else LEFT_WIDTH)
         self._right_width()
+
+    def set_short(self, short: bool) -> None:
+        """(user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window keeps the
+        same cards with tighter gaps round the canvas, so the canvas and Sound both fit."""
+        if short == self.short:
+            return
+        self.short = short
+        self.middle.setSpacing(SHORT_GAP if short else 16)
+        inner = 8 if short else 13  # with the card's 1 px edge
+        self.card_slot.setContentsMargins(inner, inner, inner, inner)
+        self._gaps()
+
+    def _gaps(self) -> None:
+        gap = NARROW_GAP if self.narrow else 20
+        bottom = SHORT_GAP if self.short else gap if self.narrow else 16
+        self.body.setContentsMargins(gap, 2 if self.short else 6, gap, bottom)
+        self.body.setSpacing(NARROW_GAP if self.narrow else 22)
 
     def _right_width(self) -> None:
         width = max(NARROW_RIGHT if self.narrow else RIGHT_WIDTH, self.right_need)
