@@ -2022,7 +2022,8 @@ class ChatBotWindow(CardDialog):
         from sprigcast import chat_extras
 
         taken, on_air = bot.plugin_words(), chat_extras.blooms_on_air()  # read here: the helper never reads the window
-        self.run(lambda: bot.try_line(text, place, who, taken=taken, on_air=on_air), back)
+        deaths = bot.deaths_now()
+        self.run(lambda: bot.try_line(text, place, who, taken=taken, on_air=on_air, deaths=deaths), back)
 
     def _reply_changed(self) -> None:
         if not hasattr(self, "places"):
