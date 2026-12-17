@@ -152,6 +152,7 @@ def examine(c: Checkup) -> list[Finding]:
     found += _audio(c)
     found += _sources(c)
     found += _oversized(c)
+    found += _undersized_cards(c)
     found += _busy(c)
     found += _slow_drawing(c)
     found += _slow_sources(c)
@@ -430,6 +431,46 @@ def _oversized(c: Checkup) -> list[Finding]:
             continue
         smaller = " or ".join(f"{p}p" for p in (1080, 720) if min(used) <= p < min(given)) or f"{min(used)}p"
         found.append(Finding("info", tr("Sources"), tr("{name} sends {value} x {value2} for a {value3} x {value4} source: set the device or console to output {smaller}.", name=s.name, value=given[0], value2=given[1], value3=used[0], value4=used[1], smaller=smaller)))
+    return found
+
+
+def _undersized_cards(c: Checkup) -> list[Finding]:
+    """A capture card asked for a smaller picture than it's drawn at in what's sent: blown up, soft and smeared
+    however high the bitrate (Mikedog151: "fifine Video Capture" read at 640x480 on a 1280x720 canvas, 2026-12-16
+    "not crystal clear compared to OBS"). Only capture cards, on a bloom on air: a small camera corner is fine."""
+    from sprigcast.output.picture_log import UPSCALED, flat_items
+    from sprigcast.sources.camera import is_capture_card
+
+    cards = {s.id: s for s in c.collection.sources
+             if s.kind == "camera" and is_capture_card(str((s.settings or {}).get("name") or s.name))}
+    if not cards:
+        return []
+    sizes = {}
+    for sid, s in cards.items():
+        used = (c.camera_sizes.get(sid) or (None, None))[1]
+        if not used:
+            used = (int((s.settings or {}).get("width", 1280)), int((s.settings or {}).get("height", 720)))
+        sizes[sid] = used
+    found, said = [], set()
+    for canvas in c.collection.canvases:
+        scene_id = c.collection.active_scenes.get(canvas.id)
+        if not canvas.enabled or not scene_id:
+            continue
+        try:
+            items = [(i, k) for i, k in flat_items(c.collection, c.collection.scene(scene_id)) if i.source in cards]
+        except KeyError:
+            continue
+        out = canvas.output_size()
+        for item, k in items:
+            sid = item.source
+            sx, sy = item.picture_scale(sizes[sid])
+            up = max(abs(sx), abs(sy)) * k * min(out[0] / max(1, canvas.width), out[1] / max(1, canvas.height))
+            if sid in said or up < UPSCALED:
+                continue
+            said.add(sid)
+            w, h = sizes[sid]
+            bigger = "1920 x 1080" if max(out) > 1280 else "1280 x 720 or 1920 x 1080"
+            found.append(Finding("warning", tr("Sources"), tr("{name} is read at {w} x {h} but filled into a {ow} x {oh} picture, so it looks soft and smeared: set its Size to {bigger}.", name=cards[sid].name, w=w, h=h, ow=out[0], oh=out[1], bigger=bigger)))
     return found
 
 

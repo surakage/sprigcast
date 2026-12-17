@@ -1274,6 +1274,33 @@ class Recorder:
             return direct_nvenc_ok()
         return self.codec == "hevc_nvenc" and direct_hevc_ok()
 
+    _picture_said = False
+
+    def _picture_options(self) -> dict[str, str]:
+        """The encoder's options, said in the log the first time (output/picture_log.py)."""
+        opts = self._video_options()
+        self._say_picture(opts)
+        return opts
+
+    def _say_picture(self, opts: dict[str, str]) -> None:
+        """Once per output: what size it sends from which canvas, on how many bits a pixel, with which encoder
+        options, and what OBS's defaults would keep that these leave out (Mikedog151, 2026-12-16: "not crystal
+        clear compared to OBS")."""
+        if self._picture_said:
+            return
+        self._picture_said = True
+        try:
+            from sprigcast.output.picture_log import encoder_line
+
+            label = getattr(self, "label", None) or getattr(self, "name", None) or getattr(self.path, "stem", "")
+            log.info(encoder_line(
+                str(label), self.codec, dict(opts or {}), (self.width, self.height),
+                (self.out_width, self.out_height), self.fps, self.bitrate_kbps,
+                max(0, min(4, self.encoder.b_frames)), self.encoder.keyint_sec or 2, self.encoder.rate_control,
+                getattr(self, "downscale", "")))
+        except Exception as exc:  # noqa: BLE001 - a log line never stops an output
+            log.debug("picture line: %s", exc)
+
     def _open(self):
         from av.video.reformatter import VideoReformatter
 
@@ -1322,6 +1349,7 @@ class Recorder:
         # Tag the colours so players read them as HD video (BT.709, limited range).
         ctx.colorspace, ctx.color_primaries, ctx.color_trc, ctx.color_range = 1, 1, 1, 1
         video.options = self._video_options()
+        self._say_picture(dict(video.options))
         return container, video, self._add_audio(container)
 
     def _add_audio(self, container):
@@ -1479,7 +1507,7 @@ class Recorder:
                 writer = sprigcore.Writer(
                     target, self.codec, self.out_width, self.out_height, fps=self.fps,
                     video_kbps=self.bitrate_kbps, keyframe_frames=self.fps * (self.encoder.keyint_sec or 2),
-                    video_options=self._video_options(), audio_tracks=len(self.tracks),
+                    video_options=self._picture_options(), audio_tracks=len(self.tracks),
                     audio_kbps=self.encoder.audio_kbps, container=CONTAINERS[self.container_kind],
                     queue_frames=WRITER_QUEUE, container_options=muxing, track_titles=titles,
                     b_frames=max(0, min(4, self.encoder.b_frames)), device=device.value if device else None,

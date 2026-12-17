@@ -5052,6 +5052,7 @@ class MainWindow(QMainWindow):
             elif isinstance(event, SourceInfo):
                 sized = set(event.sizes) != set(self.source_sizes)
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
+                self._say_picture_leaves()
                 if sized and self.mode != "live":  # a camera's first picture: Layouts can lay it out now
                     self._refresh_quick_layouts(self._scene())
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
@@ -8270,6 +8271,40 @@ class MainWindow(QMainWindow):
     # (a web page, a plugin that fills it) fills it instead, so it starts at its best size, ready to adjust
     START_SHARE = 2 / 3
     CANVAS_SIZED_KINDS = ("browser",)
+
+    PICTURE_LEAVES_EVERY_S = 30  # how often the leaves on air are looked at while streaming (said only on change)
+
+    def _say_picture_leaves(self) -> None:
+        """While streaming, the leaves drawn bigger than their source gives, or stretched, in the log once and again
+        whenever that changes (output/picture_log.py). Mikedog151's earlier log read a capture card at 640x480
+        onto a 1280x720 canvas: soft, smeared HUD text however high the bitrate."""
+        if self.streaming is None:
+            self._picture_leaves_said = {}
+            return
+        now = time.monotonic()
+        if now - getattr(self, "_picture_leaves_at", 0.0) < self.PICTURE_LEAVES_EVERY_S:
+            return
+        self._picture_leaves_at = now
+        from sprigcast.output.picture_log import flat_items, leaves_line, soft_leaves
+
+        said = getattr(self, "_picture_leaves_said", None) or {}
+        names = {s.id: s.name for s in self.collection.sources}
+        for canvas in self.collection.canvases:
+            scene_id = self.collection.active_scenes.get(canvas.id)
+            if not canvas.enabled or not scene_id:
+                continue
+            try:
+                scene = self.collection.scene(scene_id)
+                soft = soft_leaves(flat_items(self.collection, scene), self.source_sizes, names,
+                                   (canvas.width, canvas.height), canvas.output_size())
+                line = leaves_line(canvas.id, scene.name, soft)
+            except Exception as exc:  # noqa: BLE001 - a log line never gets in the way
+                log.debug("picture leaves: %s", exc)
+                continue
+            if said.get(canvas.id) != line:
+                said[canvas.id] = line
+                log.info(line)
+        self._picture_leaves_said = said
 
     def _say_share_question(self, statuses: dict) -> None:
         """Wayland: the desktop's "share your screen" question can open behind SprigCast's window (GNOME, Dew row
