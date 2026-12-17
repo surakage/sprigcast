@@ -1042,3 +1042,64 @@ def test_the_watch_reads_the_state_last_seen_not_the_player_again():
     source._state_seen = (time.monotonic() - 5, "playing")  # asleep since: nothing reads it for the watch
     assert source.recent_state() == "playing" and len(asked) == 2
     assert source.info()["position"] == 1.25 and len(asked) == 3
+
+
+def test_plays_says_when_a_sound_file_plays_and_old_setups_keep_theirs(tmp_path):
+    from sprigcast.sources.media import plays_mode
+
+    assert plays_mode({}) == "bloom" and plays_mode({"play_on_start": True}) == "open"
+    assert plays_mode({"plays": "hand", "play_on_start": True}) == "hand"
+    assert plays_mode({"plays": "nonsense"}) == "bloom"
+    wav = _sound(tmp_path / "m.wav", seconds=2.0)
+    with_bloom = MediaSource("a", {"path": wav})
+    by_hand = MediaSource("b", {"path": wav, "plays": "hand"})
+    at_open = MediaSource("c", {"path": wav, "plays": "open"})
+    video = MediaSource("v", {"path": _video(tmp_path / "v.mp4"), "plays": "bloom"})
+    try:
+        assert with_bloom.follows_air and not by_hand.follows_air and not at_open.follows_air
+        assert not video.follows_air  # a video goes by its eye, as always
+        at_open.start()
+        assert _play(at_open, 0.3) > 10
+        by_hand.start()
+        assert by_hand.state == "stopped" and _play(by_hand, 0.2) == 0
+        assert by_hand.info()["plays"] == "hand"
+    finally:
+        for source in (with_bloom, by_hand, at_open, video):
+            source.stop()
+
+
+def test_a_sound_fades_in_on_play_and_out_before_it_pauses(tmp_path):
+    source = MediaSource("s", {"path": _sound(tmp_path / "m.wav", seconds=3.0), "fade_s": 0.4, "plays": "hand"})
+    source.start()
+    try:
+        assert source.gain == 1.0  # not playing: nothing to fade
+        source.play()
+        assert source.gain < 0.5  # just started: still quiet
+        assert _until(lambda: source.gain == 1.0, 2.0)
+        assert source.state == "playing"
+        source.pause()
+        assert source.state == "playing" and source.info()["fading_out"]  # still heard, getting quieter
+        assert _until(lambda: source.gain < 0.5, 1.0)
+        assert _until(lambda: source.state == "paused", 2.0)
+        assert source.gain == 1.0 and not source.info()["fading_out"]
+        source.play()
+        source.pause()
+        source.play()  # pressed again while fading out: it carries on, the pause never lands
+        time.sleep(0.6)
+        assert source.state == "playing"
+        source.stop_playing()
+        assert _until(lambda: source.state == "stopped", 2.0)
+    finally:
+        source.stop()
+
+
+def test_without_a_fade_pause_is_straight_away(tmp_path):
+    source = MediaSource("s", {"path": _sound(tmp_path / "m.wav", seconds=2.0)})
+    source.start()
+    try:
+        source.play()
+        assert _until(lambda: source.state == "playing")
+        source.pause()
+        assert source.state == "paused" and source.gain == 1.0
+    finally:
+        source.stop()
