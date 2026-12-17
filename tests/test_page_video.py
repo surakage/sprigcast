@@ -146,6 +146,40 @@ def test_a_playable_file_on_a_local_server_goes_back_to_it(tmp_path):
         site.shutdown()
 
 
+def test_the_page_helper_asks_which_file_to_play(tmp_path):
+    """SprigCastPages answers a page's MP4 itself (build 17: a redirect to this server became https on an https page
+    and the clip failed), so it asks /p which file to play: the WebM made, or "as is"."""
+    import functools
+    import threading
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x20ftypisom" + b"\x00" * 100)
+    (tmp_path / "plays").write_bytes(b"\x1aE\xdf\xa3" + b"\x00" * 100)
+    site = ThreadingHTTPServer(("127.0.0.1", 0),
+                               functools.partial(SimpleHTTPRequestHandler, directory=str(tmp_path)))
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+
+    def run(src, out):
+        out.write_bytes(b"W" * 1000)
+        return pv.CONVERTED
+
+    videos = pv.PageVideos(tmp_path / "cache", run=run)
+    try:
+        def which(url):
+            status, headers, body = _get(videos.port, f"/{videos.secret}/p?u={urllib.parse.quote(url, safe='')}")
+            assert status == 200 and headers["Content-Type"].startswith("text/plain")
+            return body.decode()
+
+        kind, mime, path = which(clip.as_uri()).split("\n")
+        assert kind == "file" and mime == "video/webm" and Path(path).read_bytes() == b"W" * 1000
+        assert which(f"http://127.0.0.1:{site.server_address[1]}/plays") == "as is"
+        assert _get(videos.port, "/wrong/p?u=x")[0] == 404
+    finally:
+        videos.close()
+        site.shutdown()
+
+
 def test_a_dropped_request_leaves_no_traceback(tmp_path, caplog):
     import socket
 

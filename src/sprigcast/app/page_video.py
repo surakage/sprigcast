@@ -400,7 +400,7 @@ class PageVideos:
     def _answer(self, req: BaseHTTPRequestHandler, body: bool) -> None:
         try:
             parts = urllib.parse.urlsplit(req.path)
-            if parts.path != f"/{self.secret}/v":
+            if parts.path not in (f"/{self.secret}/v", f"/{self.secret}/p"):
                 req.send_error(404)
                 return
             url = urllib.parse.parse_qs(parts.query).get("u", [""])[0]
@@ -408,6 +408,9 @@ class PageVideos:
                 req.send_error(400)
                 return
             path = self.playable(url)
+            if parts.path.endswith("/p"):  # SprigCastPages asks which file, and plays it in the page itself
+                self._send_which(req, path, body)
+                return
             if path is None:
                 self._send_back(req, url)
             else:
@@ -512,6 +515,25 @@ class PageVideos:
                 p.unlink(missing_ok=True)
         except OSError:
             pass
+
+    @staticmethod
+    def _send_which(req: BaseHTTPRequestHandler, path: Path | None, body: bool) -> None:
+        """For SprigCastPages (native/pages VideoHandler): "file", the type and the path to play, or "as is" (the page
+        loads it from where it asked). Over a redirect to this server, an https page's request was turned into https
+        by Chromium's mixed content upgrade and failed (build 17, a Twitch clip in Break & End Guard's raid clip)."""
+        if path is not None:
+            mime = "video/webm" if path.suffix.lower() == ".webm" else mimetypes.guess_type(path.name)[0] or "video/mp4"
+            text = f"file\n{mime}\n{path}"
+        else:
+            text = "as is"
+        data = text.encode("utf-8")
+        req.send_response(200)
+        req.send_header("Content-Type", "text/plain; charset=utf-8")
+        req.send_header("Cache-Control", "no-store")
+        req.send_header("Content-Length", str(len(data)))
+        req.end_headers()
+        if body:
+            req.wfile.write(data)
 
     @staticmethod
     def _send_back(req: BaseHTTPRequestHandler, url: str) -> None:
