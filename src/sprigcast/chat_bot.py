@@ -386,6 +386,8 @@ def clean(data: dict) -> dict:
 
 _DATA: dict[str, Any] = {}
 _LOCK = threading.RLock()
+_TRYING = threading.local()  # .on: Test Chat is asking (nothing is changed or sent); .taken: plugin words given
+_TRYING.on = False
 
 
 def _path():
@@ -459,8 +461,13 @@ def _write() -> None:
 
 
 def plugin_words(api=None) -> dict[str, str]:
-    """{word: plugin name} for the store plugins' own chat commands in your blooms."""
+    """{word: plugin name} for the store plugins' own chat commands in your blooms. (Test Chat on a helper thread
+    gets what the window's thread read.)"""
     from sprigcast import community
+
+    given = getattr(_TRYING, "taken", None)
+    if api is None and given is not None:
+        return dict(given)
 
     if api is None:
         try:
@@ -1310,8 +1317,6 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
     return " ".join(filled.split())
 
 
-_TRYING = threading.local()  # .on: Test Chat is asking (nothing is changed or sent)
-_TRYING.on = False
 
 
 def fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
@@ -1863,11 +1868,22 @@ def test_command(name: str, user: str = "Moplet") -> str:
 TRY_BADGES = {"everyone": (), "subscribers": ("subscriber",), "vips": ("vip",), "moderators": ("moderator",)}
 
 
-def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: str = "Moplet") -> dict[str, Any]:
+def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: str = "Moplet",
+             taken: dict[str, str] | None = None, on_air: list | None = None) -> dict[str, Any]:
     """Test Chat: what the bot would answer if `user` typed `text` on `platform` as `who` (everyone, subscribers,
     vips, moderators). Sends nothing, does nothing, no cooldown, count not raised, raffle and quotes untouched.
-    A Sap in the reply reads the web, so call it on a worker. -> {"reply", "does": [what Also Does would do],
-    "why": why there's no reply ("")}."""
+    A Sap in the reply reads the web, so call it on a worker, with taken (plugin_words()) and on_air
+    (chat_extras.blooms_on_air()) read on the window's thread first: a helper thread never reads the window (Dew,
+    build 16: a 1.7 s window hold on the first Test Chat). -> {"reply", "does": [what Also Does would do], "why":
+    why there's no reply ("")}."""
+    _TRYING.taken, chat_extras._GIVEN.on_air = taken, on_air
+    try:
+        return _try_line(text, platform, who, user)
+    finally:
+        _TRYING.taken = chat_extras._GIVEN.on_air = None
+
+
+def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
     from sprigcast.chat import ChatMessage
 
     platform = platform if platform in SAY_PLACES else "twitch"

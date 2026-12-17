@@ -46,3 +46,23 @@ def test_bloom_and_sprig_rename(api):
         api.run("bloom.rename", {"bloom": "Talk", "name": "  "})
     assert caught.value.code == "bad_request"
     assert "bloom.rename" in FEATURES
+
+
+def test_a_connected_apps_try_runs_on_a_helper(api, monkeypatch):
+    """A Sap reads the web: an app's chatbot.try answers later, with the window things read on the window first."""
+    from concurrent.futures import Future
+
+    from sprigcast.control.native import Later
+
+    asked = []
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {"!catch": "Critter Catch"})
+    monkeypatch.setattr(chat_extras, "blooms_on_air", lambda: [("b1", "Main")])
+    monkeypatch.setattr(chat_bot, "try_line", lambda *a, **k: asked.append((a, k)) or {"reply": "hi"})
+    api.later_ok = True
+    later = api.run("chatbot.try", {"text": "!hi"})
+    assert isinstance(later, Later) and asked == []
+    future = Future()
+    future.set_result(later.job())
+    assert later.then(future) == {"reply": "hi"}
+    assert asked == [(("!hi", "twitch", "everyone", "Moplet"),
+                      {"taken": {"!catch": "Critter Catch"}, "on_air": [("b1", "Main")]})]

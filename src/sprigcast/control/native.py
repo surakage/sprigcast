@@ -2409,8 +2409,15 @@ class NativeApi:
         who = _get(data, "who", str, optional=True, default="everyone")
         if who not in chat_bot.TRY_BADGES:
             raise _bad("who must be everyone, subscribers, vips or moderators.", field="who")
-        return chat_bot.try_line(_get(data, "text", str)[:500], _get(data, "platform", str, True, "twitch"), who,
-                                 _get(data, "user", str, True, "Moplet")[:40] or "Moplet")
+        line = (_get(data, "text", str)[:500], _get(data, "platform", str, True, "twitch"), who,
+                _get(data, "user", str, True, "Moplet")[:40] or "Moplet")
+        if not self.later_ok:
+            return chat_bot.try_line(*line)
+        from sprigcast import chat_extras
+
+        # A Sap reads the web (up to 3 s), so a connected app's try runs on a helper, with the window things read here.
+        taken, on_air = chat_bot.plugin_words(), chat_extras.blooms_on_air()
+        return Later(lambda: chat_bot.try_line(*line, taken=taken, on_air=on_air), lambda future: future.result())
 
     @action("chatbot.raffle", "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a "
             "winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",

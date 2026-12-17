@@ -95,8 +95,15 @@ def went_live() -> None:
 
 # On air ------------------------------------------------------------------------------------------------------
 
+_GIVEN = threading.local()  # .on_air: what the window's thread read, for a helper thread (Test Chat)
+
+
 def blooms_on_air() -> list[tuple[str, str]]:
-    """(id, name) of each bloom on air now, the main shape first. [] without a window. The window's thread only."""
+    """(id, name) of each bloom on air now, the main shape first. [] without a window. The window's thread only
+    (a helper thread gets what the window's thread handed over, in _GIVEN)."""
+    given = getattr(_GIVEN, "on_air", None)
+    if given is not None:
+        return list(given)
     try:
         from sprigcast import community
 

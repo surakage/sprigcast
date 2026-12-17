@@ -2019,7 +2019,10 @@ class ChatBotWindow(CardDialog):
             self.test_does.setText(tr("Also does: {what}", what=" · ".join(does)))
             self.test_does.setVisible(bool(does))
 
-        self.run(lambda: bot.try_line(text, place, who), back)
+        from sprigcast import chat_extras
+
+        taken, on_air = bot.plugin_words(), chat_extras.blooms_on_air()  # read here: the helper never reads the window
+        self.run(lambda: bot.try_line(text, place, who, taken=taken, on_air=on_air), back)
 
     def _reply_changed(self) -> None:
         if not hasattr(self, "places"):
