@@ -5058,6 +5058,7 @@ class MainWindow(QMainWindow):
                 if self._start_sizes:
                     self._place_new_sources(event.sizes)
                 self._say_share_question(event.statuses)
+                self._say_sound_notes()
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
@@ -8264,6 +8265,30 @@ class MainWindow(QMainWindow):
     # (a web page, a plugin that fills it) fills it instead, so it starts at its best size, ready to adjust
     START_SHARE = 2 / 3
     CANVAS_SIZED_KINDS = ("browser",)
+
+    def _say_sound_notes(self) -> None:
+        """Heads-ups from the sound side (audio/notes.py): a split-off app nobody heard, a microphone with no room
+        left before it distorts."""
+        from sprigcast.audio import notes
+
+        for title, detail, mic in notes.take():
+            more = {}
+            if mic and any(s.id == mic for s in self.collection.sources):
+                more = {"link": tr("Clean up"), "on_click": lambda sid=mic: self._clean_up_mic(sid)}
+            self._saved_note(tr(title), detail=tr(detail) if detail else "", kind="warn", ms=20000, **more)
+
+    def _clean_up_mic(self, source_id: str) -> None:
+        """The sound note's Clean up: a Noise Gate, Noise Suppression and a Limiter, whichever the mic lacks."""
+        from sprigcast.audio.mic_fix import clean_up_mic
+
+        added = clean_up_mic(self.collection, source_id)
+        if not added:
+            self._say(tr("It already has a Noise Gate, Noise Suppression and a Limiter."))
+            return
+        log.info("sound %s: cleaned up with %s", source_id, ", ".join(added))
+        self._changed()
+        self._refresh_audio()
+        self._say(tr("Added {filters}. Open its filters to fine-tune.", filters=", ".join(added)))
 
     def _say_share_question(self, statuses: dict) -> None:
         """Wayland: the desktop's "share your screen" question can open behind SprigCast's window (GNOME, Dew row

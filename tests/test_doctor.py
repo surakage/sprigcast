@@ -334,3 +334,17 @@ def test_60_fps_on_a_weak_pc_encoding_on_its_cpu_asks_before_going_live():
     for cv in c.collection.canvases:
         cv.fps = 30
     assert not [f for f in examine(c) if f.area == "Frame rate"]
+
+
+def test_1080p60_on_2400_kbps_is_called_blurry_with_the_fix_the_upload_allows():
+    """Zoosie (build 15): Twitch 1080p60 on 2,400 kbps, viewers saw it fuzzy; his upload carried 17 Mbps."""
+    col = _collection(fps=60)
+    col.outputs[0].bitrate_kbps = 2400
+    found = [f for f in examine(_checkup(collection=col, upload_kbps=10000)) if f.area == "Bitrate"]
+    assert len(found) == 1 and "1080p at 60 fps on 2400 kbps" in found[0].text and "6000 kbps" in found[0].text
+    assert "your upload carries that" in found[0].text
+    slow = [f for f in examine(_checkup(collection=col, upload_kbps=3000)) if f.area == "Bitrate"]
+    assert "720p · 30 fps instead" in slow[0].text  # what 2400 carries cleanly
+    col.outputs[0].size = (1280, 720)
+    col.outputs[0].fps = 30
+    assert not [f for f in examine(_checkup(collection=col, upload_kbps=3000)) if f.area == "Bitrate"]

@@ -45,10 +45,10 @@ def test_desktop_sound_with_apps_split_off_hands_the_engine_programs(monkeypatch
     assert audio.DesktopAudioSource("d2", plain).engine_apps is None and not audio.DesktopAudioSource("d2", plain).rest
     monkeypatch.setattr(app_audio, "running_processes", lambda: [(1, 0, "x"), (7, 1, "Spotify.exe"),
                                                                (8, 1, "vlc.exe")])
-    monkeypatch.setattr(app_audio, "playing_processes", lambda: {7, 8})
+    monkeypatch.setattr(app_audio, "playing_peaks", lambda: {7: 0.0, 8: 0.0})
     assert source._rest_scan() == {8: "vlc.exe"}
     # Windows can't say what plays: every program but the split-off ones is caught, so nothing goes quiet
-    monkeypatch.setattr(app_audio, "playing_processes", lambda: None)
+    monkeypatch.setattr(app_audio, "playing_peaks", lambda: None)
     assert source._rest_scan() == {8: "vlc.exe"} and source._rest_blind
 
 
@@ -79,3 +79,44 @@ def test_games_are_known_by_their_launchers_folder():
     assert is_game_path(r"C:\Program Files\Epic Games\Fortnite\FortniteClient-Win64-Shipping.exe")
     assert not is_game_path(r"C:\Program Files (x86)\Steam\steam.exe")
     assert not is_game_path(r"C:\Program Files\Spotify\Spotify.exe")
+
+
+def test_a_split_off_app_nobody_hears_comes_back_to_desktop_sound(monkeypatch):
+    """Zoosie (build 15): Apex split off into Game, Game heard nothing, the game wasn't on the stream for 54 min."""
+    from sprigcast.audio import notes
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    from sprigcast import winver
+
+    monkeypatch.setattr(winver, "windows_build", lambda: 22631)
+    notes.forget()
+    monkeypatch.setattr(notes, "_STARTED", 0.0)  # SprigCast started long before these made-up times
+    settings = {"device": "default", "split_apps": ["r5apex_dx12", "spotify"], "split_pids": [], "split_game": False,
+                "split_by": {"r5apex_dx12": "game", "spotify": "music"}}
+    source = audio.DesktopAudioSource("desk", settings)
+    processes = [(1, 0, "x"), (7, 1, "r5apex_dx12.exe"), (8, 1, "Spotify.exe")]
+    loud = {7: 0.3, 8: 0.3}
+    t = 1000.0
+    notes.levels({"music": (-12.0, -20.0)}, now=t)  # Music hears Spotify; Game hears nothing
+    assert source.take_back(processes, loud, now=t) == set()
+    assert source.take_back(processes, loud, now=t + 59) == set()  # not a minute of it yet
+    notes.levels({"music": (-12.0, -20.0)}, now=t + 61)
+    assert source.take_back(processes, loud, now=t + 61) == {"r5apex_dx12"}
+    said = notes.take()
+    assert len(said) == 1 and "r5apex_dx12" in said[0][0]
+    monkeypatch.setattr(app_audio, "running_processes", lambda: processes)
+    monkeypatch.setattr(app_audio, "playing_peaks", lambda: loud)
+    assert 7 in source._rest_scan()  # desktop sound catches Apex again; Spotify stays in Music
+    notes.levels({"game": (-10.0, -18.0)}, now=t + 70)  # Game hears it again: given back
+    assert source.take_back(processes, loud, now=t + 71) == set()
+    # a muted channel isn't in split_by: its app stays silent, as asked
+    source.settings = {**settings, "split_by": {"spotify": "music"}}
+    assert source.take_back(processes, loud, now=t + 500) == set()
+    # an app that isn't playing is never taken back
+    source.settings = settings
+    source.taken_back.clear()
+    source._unheard_since.clear()
+    notes.levels({"music": (-12.0, -20.0)}, now=t + 1000)
+    assert source.take_back(processes, {7: 0.0, 8: 0.3}, now=t + 1000) == set()
+    assert source.take_back(processes, {7: 0.0, 8: 0.3}, now=t + 1100) == set()
+    notes.forget()
