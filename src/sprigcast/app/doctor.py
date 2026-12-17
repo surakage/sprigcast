@@ -630,6 +630,8 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
     History shows it (macOS keeps it on each IOAccelerator; no special rights needed). Garden Check showed "GPU,
     all apps" with no number on the Mac (Bramble, build 41, 2026-12-04): this was Windows and NVIDIA only."""
     if ioreg_text is None:
+        ioreg_text = _mac_cards_from_engine()
+    if ioreg_text is None:
         try:
             ioreg_text = subprocess.run(["/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"],
                                         capture_output=True, text=True, timeout=2).stdout
@@ -640,6 +642,33 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
     mac_cards = cards
     found = [pct for _name, pct in cards]
     return float(min(100, max(found))) if found else None
+
+
+def _mac_cards_from_engine() -> str | None:
+    """ioreg's IOAccelerator figures read by the engine library in this process (sc_mac_gpu_cards), or None to start
+    ioreg. Starting ioreg forks SprigCast's whole Python process, and each fork held the engine's frame thread up: 28
+    of 28 late frames in a minute came right after one, every few seconds, worse as memory grew (Maple, build 18,
+    2018 MacBook Pro). SPRIGCAST_GPU_LOAD_BY_IOREG=1 starts ioreg as before."""
+    import os
+
+    if sys.platform != "darwin" or os.environ.get("SPRIGCAST_GPU_LOAD_BY_IOREG"):
+        return None
+    try:
+        import ctypes
+
+        from sprigcast import sprigcore
+
+        lib = sprigcore._media_lib()
+        if lib is None or not hasattr(lib, "sc_mac_gpu_cards"):
+            return None
+        fn = lib.sc_mac_gpu_cards
+        fn.restype, fn.argtypes = ctypes.c_int, [ctypes.c_char_p, ctypes.c_int]
+        buf = ctypes.create_string_buffer(8192)
+        if fn(buf, len(buf)) <= 0:
+            return None  # nothing read: ioreg says what it can
+        return buf.value.decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001 (only a reading: ioreg as before)
+        return None
 
 
 mac_cards: list[tuple[str, int]] = []  # each graphics chip's load at the last read: the "by card" log lines
