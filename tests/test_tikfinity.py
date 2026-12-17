@@ -238,7 +238,7 @@ def test_lines_wait_for_tikfinity_then_go_two_every_15_seconds(sending):
     t = sending._QUEUE[0][1] + 1
     assert sender.drain(now=t) == 2 and client.got == ["line 0", "line 1"]
     assert sender.drain(now=t + 5) == 0  # TikFinity's spam limit
-    assert sender.drain(now=t + 15) == 2 and client.got[2:] == ["line 2", "line 3"]
+    assert sender.drain(now=t + 15.5) == 2 and client.got[2:] == ["line 2", "line 3"]  # (15 exactly can round under)
     assert sending.is_echo("line 0", now=t + 3) and not sending.is_echo("line 0", now=t + 3)  # counts once
 
 
