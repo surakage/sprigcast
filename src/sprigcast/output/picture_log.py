@@ -147,11 +147,16 @@ def leaves_line(canvas_name: str, bloom_name: str, soft: list[tuple[float, str]]
 def flat_items(collection, scene, extra: float = 1.0, depth: int = 0) -> list[tuple]:
     """The visible leaves of a bloom with any sprig inside it opened up (its own scale carried in)."""
     scenes = {s.id: s for s in collection.scenes}
+    sources = {c.id: c for c in getattr(collection, "sources", [])}
     out = []
     for item in scene.items:
         if not item.visible:
             continue
         inner = scenes.get(item.source)
+        source = sources.get(item.source)
+        if inner is None and source is not None and hasattr(collection, "part_of"):
+            part = collection.part_of(source)  # a placed sprig: its leaves, in the layout for this canvas
+            inner = collection.shape_for(part, scene.canvas) if part is not None else None
         if inner is not None and depth < 4:
             out += flat_items(collection, inner, extra * abs(item.scale), depth + 1)
         else:
