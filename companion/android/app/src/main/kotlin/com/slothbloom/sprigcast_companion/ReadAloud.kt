@@ -25,8 +25,10 @@ import java.io.File
  * phone's speaker would reach the mic, so speaking stops the moment the last headphones go away.
  *
  * - Headphones: wired, USB-C, Bluetooth (A2DP/SCO/LE) and hearing aids, watched with an AudioDeviceCallback.
- * - Speech: TextToSpeech with USAGE_ASSISTANT, which the stream's own sound capture (media, game, unknown) leaves out,
- *   so viewers never hear it. It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
+ * - Speech: TextToSpeech played as media ([voice]), so it follows the phone's volume buttons, and marked so no app may
+ *   capture it: the stream's own sound capture leaves it out and viewers never hear it. It was USAGE_ASSISTANT until
+ *   2026-12-17 ("The read aloud is still low"): Android 17 gives that its own volume, apart from the media volume.
+ *   It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
  * - Dart sends one line at a time ("say") and gets "done" when it ends; "headphones" {on} on every change.
  * - Route (user 2026-12-15, S26 + Bluetooth earbuds: the engine said it played at volume 100% yet nothing was
  *   heard): "direct" (default) has the engine write the line to a file and plays it on the headphones themselves
@@ -36,7 +38,7 @@ import java.io.File
  * - Loud enough over music (user 2026-12-17: "If listening to something n it starts i barely hear it"): while a line
  *   plays, other apps' sound is ducked (transient audio focus, may duck), held 1.5 s between lines so music doesn't
  *   bob up and down. Never while the phone's own sound goes into a stream or to SprigCast, so viewers never hear the
- *   game dip. A line played on the headphones also gets +[BOOST_MB] of loudness (LoudnessEnhancer, it limits peaks).
+ *   game dip. Every line also gets +[BOOST_MB] of loudness (LoudnessEnhancer, it limits peaks), on both routes.
  */
 object ReadAloud {
     private const val TAG = "ReadAloud"
@@ -85,7 +87,20 @@ object ReadAloud {
 
     private var last: Boolean? = null
 
-    /** The media volume in percent: speech with USAGE_ASSISTANT plays at it on phones (0 = silent, no other sign). */
+    /** How the voice plays: at the media volume, and never captured (capture only exists from Android 10 on). */
+    private fun voice(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .apply { if (Build.VERSION.SDK_INT >= 29) setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE) }
+        .build()
+
+    /** The separate assistant volume for the log, where the phone has one (11 = STREAM_ASSISTANT, not public). */
+    private fun assistantVolume(): String {
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "?"
+        return try { "${am.getStreamVolume(11)} of ${am.getStreamMaxVolume(11)}" } catch (_: Exception) { "none" }
+    }
+
+    /** The media volume in percent: the voice plays at it (0 = silent, no other sign). */
     fun volumePct(): Int? {
         val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
         val most = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -132,12 +147,7 @@ object ReadAloud {
         val got = try {
             if (Build.VERSION.SDK_INT >= 26) {
                 val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
+                    .setAudioAttributes(voice())
                     .setOnAudioFocusChangeListener {}
                     .build()
                 focus = r
@@ -185,9 +195,24 @@ object ReadAloud {
         return null
     }
 
-    private fun stopPlayer() {
+    /** +[BOOST_MB] on the sound session [id]'s line plays in. */
+    private fun boost(session: Int, id: String) {
+        unboost()
+        boost = try {
+            LoudnessEnhancer(session).apply { setTargetGain(BOOST_MB); enabled = true }
+        } catch (e: Exception) {
+            if (id == logging) AppLog.i(TAG, "no loudness boost: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun unboost() {
         boost?.let { try { it.release() } catch (_: Exception) {} }
         boost = null
+    }
+
+    private fun stopPlayer() {
+        unboost()
         val p = player ?: return
         player = null
         try { p.stop() } catch (_: Exception) {}
@@ -203,12 +228,7 @@ object ReadAloud {
         val p = MediaPlayer()
         player = p
         try {
-            p.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT) // left out of screen-share sound capture
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
+            p.setAudioAttributes(voice())
             p.setDataSource(f.path)
             p.setPreferredDevice(device)
             p.setOnCompletionListener {
@@ -223,12 +243,7 @@ object ReadAloud {
                 true
             }
             p.prepare()
-            boost = try {
-                LoudnessEnhancer(p.audioSessionId).apply { setTargetGain(BOOST_MB); enabled = true }
-            } catch (e: Exception) {
-                if (id == logging) AppLog.i(TAG, "no loudness boost: ${e.javaClass.simpleName}")
-                null
-            }
+            boost(p.audioSessionId, id)
             p.start()
             if (id == logging) {
                 started = true
@@ -311,12 +326,7 @@ object ReadAloud {
                         done()
                         return@post
                     }
-                    tts?.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
+                    tts?.setAudioAttributes(voice())
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {
                             if (id == logging && id !in files) {
@@ -349,7 +359,7 @@ object ReadAloud {
             logNext = false
             logging = id
             started = false
-            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, headphones ${outputs()}, phone sound shared ${soundShared()})")
+            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, assistant volume ${assistantVolume()}, headphones ${outputs()}, phone sound shared ${soundShared()})")
         }
         duck()
         val folder = app?.cacheDir
@@ -362,8 +372,16 @@ object ReadAloud {
             files.remove(id)
             AppLog.i(TAG, "couldn't write the line to play it on the headphones ($made); the engine plays it")
         }
-        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
+        // the engine plays it in a sound session of ours, so this route gets the boost too
+        val how = Bundle()
+        val session = (app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.generateAudioSessionId() ?: 0
+        if (session > 0) {
+            how.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session)
+            boost(session, id)
+        }
+        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, how, id) ?: TextToSpeech.ERROR
         if (r != TextToSpeech.SUCCESS) {
+            unboost()
             AppLog.i(TAG, "line not spoken ($r)")
             done()
         }
@@ -376,6 +394,7 @@ object ReadAloud {
         } else if (how.startsWith("error")) {
             AppLog.i(TAG, "line $how")
         }
+        if (player == null && id == "line$n") unboost() // not a stopped line before it, heard of late
         done()
     }
 
