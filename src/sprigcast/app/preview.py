@@ -1130,7 +1130,18 @@ class Preview(QWidget):
         if not width or self.height() < height + 8:
             return None
         corners = [self.to_widget(x, y) for x, y in box]
-        return quick_bar.place(corners, width, height, QRectF(self.rect())), words
+        area = QRectF(self.rect())
+        if not quick_bar.clear(corners, height, area):
+            # no room above or below (a leaf as tall as a short canvas): icons only if that clears it, else folded
+            # into two rows beside the leaf, so the picked leaf and its handles stay in sight (Lichen, build 16)
+            small_w, small_h = quick_bar.small_size()
+            if words and quick_bar.clear(corners, small_h, area) and small_w + 8 <= self.width():
+                return quick_bar.place(corners, small_w, small_h, area), False
+            for with_words in ((True, False) if words else (False,)):
+                side = quick_bar.beside(corners, *quick_bar.block_size(with_words), area)
+                if side is not None:
+                    return side, with_words
+        return quick_bar.place(corners, width, height, area), words
 
     def _quick_at(self, pos: QPointF) -> str | None:
         """The quick bar's cell under pos ("bar" for the pill's edge between cells), or None."""
