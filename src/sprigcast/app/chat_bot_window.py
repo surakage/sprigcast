@@ -60,13 +60,25 @@ def tiktok_waiting() -> bool:
     return tikfinity_send.STATUS[0] != "connected"
 
 
+_READY: list = [-1e9, False]  # (when read, the answer): read once per window build, not once per row of chips
+READY_KEPT_S = 2.0
+
+
 def tiktok_ready() -> bool:
+    """Send TikTok Chat is on. Two settings reads, kept READY_KEPT_S: each command and timed message builds its own
+    logos, and on Windows each settings read is a registry read (build 18: 471 ms opening the Chat Bot)."""
+    import time
+
     from sprigcast.chat import tikfinity_send
 
-    try:
-        return tikfinity_send.ready()
-    except Exception:  # noqa: BLE001 (no settings yet: locked)
-        return False
+    now = time.monotonic()
+    if now - _READY[0] >= READY_KEPT_S:
+        try:
+            _READY[1] = tikfinity_send.ready()
+        except Exception:  # noqa: BLE001 (no settings yet: locked)
+            _READY[1] = False
+        _READY[0] = now
+    return _READY[1]
 # What leaves ignored accounts out (the mockup's Used By card): plugin names as the store shows them, A-Z
 IGNORE_USERS = ("Alerts", "Chat Bot Points", "Chat on Stream", "Chat Walkers", "Critter Catch", "Emote Wall",
                 "Fan Crown", "First Five", "Punishments", "Roll Call", "Text to Speech", "Word Count")
