@@ -602,7 +602,7 @@ class GardenCheckPage(QWidget):
         service = name.strip().lower()
         if platform_logos.has_logo(service):  # (V1) a place wears its official logo; its state is the word at the end
             dot.setText("")
-            dot.setPixmap(platform_logos.mark(service, 18))
+            dot.setPixmap(platform_logos.tile(service, 18))
         title = Elided(name, row)
         title.setObjectName("healthTitle")
         # (V1) as wide as its words, so its canvas follows right after; a long name ends in "…"

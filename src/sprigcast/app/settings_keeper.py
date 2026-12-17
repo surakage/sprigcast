@@ -33,7 +33,8 @@ MARKER = "kept/at"
 PASSWORD, LOCAL_KEY = "control/password", "control/local_key"  # as app/control_server.py  # when the copy was last made; in both the settings and the copy
 stopped = False  # Clear all my data: nothing more is copied
 ENV_HERE = "SPRIGCAST_SETTINGS_COPY_HERE"  # =1: every copy is made in SprigCast itself, as before (the tests)
-ASIDE_S = 30.0  # a copying program still running after this long is ended
+ASIDE_S = 120.0  # a copying program still running after this long is ended
+# (30 s ended one on Mike's E2-7110 at 100% CPU, 2026-12-16: it runs below normal priority, so a busy PC starves it)
 _aside: list[subprocess.Popen] = []  # copying programs running now
 _aside_lock = threading.Lock()
 
@@ -151,15 +152,19 @@ def keep_aside_soon(config: Path, settings=None) -> None:
 
 
 def _await_aside(proc: subprocess.Popen) -> None:
+    late = False
     try:
         code = proc.wait(ASIDE_S)
     except subprocess.TimeoutExpired:
         proc.kill()
-        code = proc.wait()
+        code, late = proc.wait(), True
     with _aside_lock:
         if proc in _aside:
             _aside.remove(proc)
-    if code != 0 and not stopped:
+    if late and not stopped:
+        log.info("settings: the copying program was still waiting for the PC after %.0f s and was ended; the copy "
+                 "is made again at the next Save or when SprigCast closes", ASIDE_S)
+    elif code != 0 and not stopped:
         log.warning("settings: the copying program ended with code %s; the copy is made again at the next Save "
                     "or when SprigCast closes", code)
 

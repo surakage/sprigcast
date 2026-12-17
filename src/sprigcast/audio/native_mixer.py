@@ -446,8 +446,16 @@ class LevelLog:
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
                             "NVIDIA Broadcast sends silence while it hears no voice (that's normal)" if
                             "nvidia broadcast" in (device or "").lower() else
-                            "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
-                            f"is it muted on the device or in {SYSTEM_NAME}?")
+                            "Is the console sending sound over HDMI (stereo, PCM)?" if _card_sound(device) else
+                            f"Is it muted on the device or in {SYSTEM_NAME}?")
+
+
+def _card_sound(device: str | None) -> bool:
+    """A capture card's sound ("Digital Audio Interface (fifine Audio Capture)"): the hint names the console, not
+    a muted microphone (Mike's log 2026-12-16 gave both hints for both of his devices)."""
+    from sprigcast.sources.camera import is_capture_card
+
+    return bool(device) and is_capture_card(device)
 
 
 def microphone_blocked() -> bool:

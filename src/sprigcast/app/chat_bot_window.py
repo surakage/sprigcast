@@ -510,7 +510,9 @@ def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLa
 
 
 class PlaceChips(QWidget):
-    """Twitch, Kick and YouTube as small logo tiles, each on or off (a faded tile is off)."""
+    """Twitch, Kick, YouTube and TikTok as logo tiles, each on (its colour tile) or off (the same tile in grey).
+    (user 2026-12-17 "please go over everything that uses platform icons and fix them") one size and one on / off
+    look for all four, TikTok a real tile, never squashed by a narrow row."""
 
     def __init__(self, picked=("twitch",), on_change: Callable[[], None] | None = None, size: int = 24):
         super().__init__()
@@ -519,43 +521,43 @@ class PlaceChips(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         self.chips: dict[str, QPushButton] = {}
+        box = size + 4  # the content box: the tile with 2 px either side; the 2 px focus edge makes size + 8
         for place, name in SAY_PLACES:
             chip = QPushButton()
             chip.setCheckable(True)
-            chip.setIcon(QIcon(platform_logos.tile(place, size)))
+            chip.setIcon(platform_logos.toggle_icon(place, size))
             chip.setIconSize(QSize(size, size))
             chip.setFixedSize(size + 8, size + 8)
-            chip.setToolTip(tr(name))
             chip.setAccessibleName(tr(name))
             chip.setAutoDefault(False)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            # (user 2026-12-16 "show only the icon not the black box behind it") on is the logo alone, off is faded
+            # (user 2026-12-16 "show only the icon not the black box behind it") the tile alone. Its own min size
+            # in the sheet: min-*: 0 undid setFixedSize once polished, and a narrow row squashed the tiles (12-17).
             chip.setStyleSheet(
                 "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 8px;"
-                " padding: 0; min-height: 0; min-width: 0; }"
+                f" padding: 0; min-height: {box}px; min-width: {box}px; max-height: {box}px; max-width: {box}px; }}"
                 f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
-            chip.toggled.connect(lambda _on, c=chip: self._shade(c))
+            chip.toggled.connect(lambda _on, c=chip, n=name: self._shade(c, n))
             if on_change is not None:
                 chip.toggled.connect(lambda _on: on_change())
             row.addWidget(chip)
             self.chips[place] = chip
+            chip.setProperty("place_name", name)
             if place == "tiktok" and not tiktok_ready():  # locked until linked, but kept if it was picked before
-                chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
                 chip.setEnabled(False)
-            elif place == "tiktok" and tiktok_waiting():
-                chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
-                                   "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))
         self.set_places(picked)
+        self.setMinimumWidth(row.minimumSize().width())  # never narrower than its four tiles
 
-    def _shade(self, chip: QPushButton) -> None:
-        from PySide6.QtWidgets import QGraphicsOpacityEffect
-
-        if chip.isChecked():
-            chip.setGraphicsEffect(None)
+    def _shade(self, chip: QPushButton, name: str | None = None) -> None:
+        """The tooltip says on or off (the icon already shows it: colour on, grey off)."""
+        name = tr(name or chip.property("place_name") or "")
+        if not chip.isEnabled():
+            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
+        elif chip.property("place_name") == "TikTok" and tiktok_waiting():
+            chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
+                               "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))
         else:
-            faded = QGraphicsOpacityEffect(chip)
-            faded.setOpacity(0.3)
-            chip.setGraphicsEffect(faded)
+            chip.setToolTip(tr("{place}: on", place=name) if chip.isChecked() else tr("{place}: off", place=name))
 
     def set_places(self, places) -> None:
         for place, chip in self.chips.items():
@@ -603,7 +605,7 @@ class CommandRow(QFrame):
     """One command in the list: its name, places, who, wait and an on/off. A click picks it. Its look comes from
     the list's rows_style()."""
 
-    COLS = (112, 78, 98, 40)
+    COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
 
     def __init__(self, command: dict, window: "ChatBotWindow", parent: QWidget | None = None):
         super().__init__(parent)  # (in its list from the start: never a window of its own for a moment)
@@ -999,15 +1001,18 @@ class ChatBotWindow(CardDialog):
         top.addStretch(1)
         self.test_places = PlaceChips(size=20)
         for place, chip in self.test_places.chips.items():  # one place at a time
-            chip.setToolTip(tr("Test as if typed on {place}", place=chip.toolTip()))
             chip.clicked.connect(lambda _on=False, p=place: self.test_places.set_places([p]))
-        top.addWidget(self.test_places)
         self.test_who = combo(9)
         for value, words in WHO:
             self.test_who.addItem(tr(words), value)
         self.test_who.setToolTip(tr("Test as a viewer of this level"))
         top.addWidget(self.test_who)
         box.addLayout(top)
+        # (user 2026-12-17 "move these into their own line") the place tiles on a line of their own
+        tiles = QHBoxLayout()
+        tiles.addWidget(self.test_places)
+        tiles.addStretch(1)
+        box.addLayout(tiles)
         line = QHBoxLayout()
         line.setSpacing(8)
         self.test_line = _line("!discord")
@@ -1091,28 +1096,39 @@ class ChatBotWindow(CardDialog):
         # live in the Replies pop-up, one box per place; here, each place's count under its limit
         box.addWidget(field_label("Replies"))
         self.shared, self.own = "", {}
-        fills = QHBoxLayout()
-        fills.setSpacing(10)
+        # (user 2026-12-17 "these need to be fixed": TikTok's count cut at the right edge) each place's logo with
+        # its count as one piece, on their own line: pieces that don't fit wrap to the next line, never cut
+        from sprigcast.app.live_panel import FlowLayout
+
+        self.fills_box = QWidget()
+        self.fills_box.setStyleSheet("background: transparent;")
+        fills = FlowLayout(self.fills_box, spacing=10)
         self.write_button = _pill("Write Replies", theme.RESET_COLORS, "Each place's own message, under its own "
                                   "limit, with fill-ins and what viewers will see", small=True)
         self.write_button.clicked.connect(self._write_replies)
-        fills.addWidget(self.write_button)
+        # (user 2026-12-17 "move these into their own line") the button on its line, the counts on the next
+        button_line = QHBoxLayout()
+        button_line.addWidget(self.write_button)
+        button_line.addStretch(1)
+        box.addLayout(button_line)
         # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
         self.places = PlaceChips(on_change=self._reply_changed)
         self.places.hide()  # its logos sit in this row, each with its count
         self.place_counts: dict[str, QLabel] = {}
         for place, _name in SAY_PLACES:
             chip = self.places.chips[place]
-            if chip.isEnabled() and not (place == "tiktok" and tiktok_waiting()):
-                chip.setToolTip(tr("{place}: on or off", place=tr(_name)))
-            fills.addSpacing(4)
-            fills.addWidget(chip)
+            piece = QWidget()
+            piece.setStyleSheet("background: transparent;")
+            pair = QHBoxLayout(piece)
+            pair.setContentsMargins(0, 0, 0, 0)
+            pair.setSpacing(4)
+            pair.addWidget(chip)
             count = QLabel()
             count.setStyleSheet(QUIET)
-            fills.addWidget(count)
+            pair.addWidget(count)
+            fills.addWidget(piece)
             self.place_counts[place] = count
-        fills.addStretch(1)
-        box.addLayout(fills)
+        box.addWidget(self.fills_box)
         three = QHBoxLayout()
         three.setSpacing(10)
         self.who = combo(7)
@@ -1727,16 +1743,23 @@ class ChatBotWindow(CardDialog):
         row.setObjectName("timedRow")
         row.setStyleSheet(f"#timedRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
                           " border-radius: 10px; }")
-        line = QHBoxLayout(row)
-        line.setContentsMargins(8, 6, 8, 6)
+        # (user 2026-12-17 "check other areas") the message gets the whole first line; Edit, the place tiles, the
+        # switch and remove sit on the line under it, so neither the words nor the four tiles are squeezed
+        rows = QVBoxLayout(row)
+        rows.setContentsMargins(8, 6, 8, 6)
+        rows.setSpacing(6)
+        first = QHBoxLayout()
+        rows.addLayout(first)
+        line = QHBoxLayout()
         line.setSpacing(8)
+        rows.addLayout(line)
         text = QLineEdit(item["text"])
         text.setStyleSheet(FIELD_STYLE)
         text.setFixedHeight(34)
         text.setMaxLength(_bot().REPLY_MAX)
         text.setPlaceholderText(tr("Stay hydrated!"))
         text.setCursorPosition(0)
-        line.addWidget(text, 1)
+        first.addWidget(text, 1)
 
         # (user 2026-12-13) each place's own words in the Replies pop-up, as a command's
         edit = _pill("Edit", theme.RESET_COLORS, "Each place's own message, under its own limit, with fill-ins",
@@ -1745,6 +1768,7 @@ class ChatBotWindow(CardDialog):
         line.addWidget(edit)
         chips = PlaceChips(item["places"], size=20)
         line.addWidget(chips)
+        line.addStretch(1)
         on = Switch()
         on.setChecked(item["enabled"])
         on.setToolTip(tr("On: it's in the round"))

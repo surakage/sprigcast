@@ -542,7 +542,7 @@ class StreamDetailsDialog(CardDialog):
         for pid in order:
             place = self.places[pid]
             chip = QPushButton(tr(place.label) if shared.count(place.service) > 1 else "")
-            chip.setIcon(QIcon(platform_logos.mark(place.service, 20, 2.0)))
+            chip.setIcon(QIcon(platform_logos.tile(place.service, 20)))
             chip.setIconSize(QSize(20, 20))
             chip.setToolTip(tr(place.label))
             chip.setAccessibleName(tr(place.label))

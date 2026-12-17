@@ -79,3 +79,49 @@ def test_garden_check_names_the_soft_capture_card():
             "Size to 1280 x 720 or 1920 x 1080.")
     assert [f.text for f in found] == [said]
     assert _undersized_cards(Checkup(collection=_garden(1920, 1080), has_key=lambda ref: True)) == []
+
+
+def test_a_bigger_canvas_takes_its_small_capture_card_along():
+    from sprigcast.sources.camera import grow_small_cards, small_cards
+
+    garden = _garden()
+    canvas = garden.canvases[0]
+    assert [s.id for s in small_cards(garden, canvas)] == ["card"]  # the webcam isn't a capture card
+    assert grow_small_cards(garden, canvas) == ["card"]
+    card = garden.source("card")
+    assert (card.settings["width"], card.settings["height"]) == (1280, 720)
+    assert grow_small_cards(garden, canvas) == []
+    custom = _garden()
+    custom.source("card").settings["capture_mode"] = "custom"  # a device mode picked by hand stays
+    assert small_cards(custom, custom.canvases[0]) == []
+
+
+def test_garden_check_offers_the_size_in_one_click():
+    pytest.importorskip("PySide6.QtWidgets")
+    from sprigcast.app.doctor import Checkup, _undersized_cards
+
+    changed = []
+    found = _undersized_cards(Checkup(collection=_garden(), has_key=lambda ref: True,
+                                      set_source=lambda sid, changes: changed.append((sid, changes))))
+    words, run = found[0].act
+    assert words == "Use 1280 x 720"
+    run()
+    assert changed == [("card", {"width": 1280, "height": 720})]
+
+
+def test_a_new_card_size_keeps_each_leafs_box():
+    """Mike (12-16): 640x480 -> 1280x720 and the game, scaled 2x to fill, came out twice the canvas."""
+    from sprigcast.sources.camera import keep_leaf_boxes
+
+    garden = _garden()
+    scene = garden.scenes[0]
+    scene.items.append(SceneItem(source="card", scale=2.0, crop=(10, 0, 10, 0)))  # 2x of 640 wide: the canvas
+    stretched = SceneItem(source="card", scale=2.0, scale_y=1.5)  # pulled to 1280x720 by hand
+    scene.items.append(stretched)
+    assert keep_leaf_boxes(garden, "card", (640, 480), (1280, 720)) == 3
+    plain = scene.items[2]
+    assert plain.scale == 1.0 and plain.scale_y is None and plain.crop == (20, 0, 20, 0)
+    assert plain.drawn_size((1280, 720))[0] == 1240.0  # the same width as before: (640 - 20) x 2
+    assert stretched.drawn_size((1280, 720)) == (1280.0, 720.0)
+    assert scene.items[0].bounds_size == (1280.0, 720.0)  # a box with bounds keeps its own
+    assert keep_leaf_boxes(garden, "card", (1280, 720), (1280, 720)) == 0

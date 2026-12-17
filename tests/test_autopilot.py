@@ -181,3 +181,18 @@ def test_a_stream_held_back_by_the_pc_says_so_first_and_proves_nothing():
     assert pc_was_the_trouble([st]) and proven_kbps([st], 160, 990) is None
     st.dropped = 500  # frames lost on the way: that's the network
     assert not pc_was_the_trouble([st]) and proven_kbps([st], 160, 990) == 0
+
+
+def test_a_frozen_pc_holds_the_bitrate_for_a_while(monkeypatch):
+    """Mikedog151's E2 (12-16): the whole PC stood still 20.6 s at go-live; what built up meanwhile isn't the upload."""
+    from sprigcast.core import pacing
+    from sprigcast.output import autopilot
+
+    now = time.monotonic()
+    monkeypatch.setattr(pacing, "_last_stall", {"at": float("-inf"), "ms": 0.0})
+    assert not autopilot.pc_froze()
+    pacing.note_stall(20567.0, at=now - 3)
+    assert autopilot.pc_froze()
+    assert pacing.stalled_within(15.0, 1000.0, now=now + 13) is False  # 16 s after: the upload's again
+    pacing.note_stall(400.0, at=now)
+    assert not pacing.stalled_within(15.0, 1000.0, now=now)  # a short wait isn't a frozen PC

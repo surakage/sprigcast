@@ -333,11 +333,27 @@ def apply_pending_video(collection: SceneCollection) -> bool:
                                      int(change.get("height", canvas.height)))  # the blooms scale with it
             canvas.fps = int(change.get("fps", canvas.fps))
             canvas.enabled = bool(change.get("enabled", canvas.enabled))
+    _grow_cards(collection)
     QSettings().remove(PENDING_VIDEO)
     # Said each time: a queued 30 fps went missing on the PC (2026-11-19) and nothing told where.
     log.info("video: queued canvas changes applied at start: %s; canvases now %s", pending,
              ", ".join(f"{c.id} {c.width}×{c.height} {c.fps} fps" for c in collection.canvases))
     return True
+
+
+def _grow_cards(collection: SceneCollection) -> list[str]:
+    """A canvas made bigger takes its capture cards along: one left at 640x480 under a 1280x720 canvas was blown
+    up and looked soft whatever the bitrate (Mikedog151, 12-16)."""
+    from sprigcast.sources.camera import grow_small_cards
+
+    grown = []
+    for canvas in collection.canvases:
+        for sid in grow_small_cards(collection, canvas):
+            source = collection.source(sid)
+            log.info("video: capture card %s now read at %sx%s to cover the %s canvas", source.name,
+                     source.settings["width"], source.settings["height"], canvas.id)
+            grown.append(sid)
+    return grown
 
 
 def _hint(text: str) -> QLabel:
