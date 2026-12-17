@@ -202,7 +202,7 @@ def test_the_key_goes_where_the_sap_says_and_never_in_the_file(web, monkeypatch)
 
 def test_presets_fill_in_what_they_ask():
     sap = chat_sap.from_preset("apex", "apex", {"player": "Sura Ruisuh", "platform": "PC"})
-    assert sap["url"] == "https://api.mozambiquehe.re/bridge?player=Sura%20Ruisuh&platform=PC"
+    assert sap["url"] == "https://api.apexlegendsstatus.com/bridge?player=Sura%20Ruisuh&platform=PC"
     assert sap["key_in"] == "query:auth"
     assert {p["preset"] for p in chat_sap.PRESETS} >= {"apex", "valorant", "fortnite", "followers", "song", "weather"}
 
