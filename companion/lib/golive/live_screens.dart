@@ -860,9 +860,12 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
             // Chat and Hold to End below it.
             final form = FormOf.of(media);
             final fold = form.fold;
+            _viewSwitch = false; // only the strips layout swaps the picture for Chat
             if (fold != null) return _tabletop(fold);
-            // upright (any phone or tablet) or a roomy screen: every part in its own strip, nothing over the picture
-            if (form.roomy || !sideways) return _roomy(media);
+            // a tablet or an open foldable: every part in its own strip, nothing over the picture. A phone, upright
+            // or sideways: the picture fills the screen and Chat floats over it (user 2026-12-17 "It should overlay
+            // like normal"), shown or hidden by the Chat button.
+            if (form.roomy) return _roomy(media);
             return _stage(sideways, chatOverlay: true);
           },
         ),
