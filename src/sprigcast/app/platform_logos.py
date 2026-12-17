@@ -43,7 +43,7 @@ TILES = {
     "vimeo": ("Vm", "#1ab7ea", "#0b0f0d"), "whowatch": ("Ww", "#ffd43b", "#0b0f0d"),
 }
 LOGO_SHARE = 0.6  # of the tile's side
-DARK_EDGE = "#3a4440"  # a black tile gets a soft edge so it doesn't vanish on a dark panel
+DARK_EDGE = "#5d6e66"  # a black tile (TikTok, X) gets an edge so it reads as a tile on a dark panel, as the others do
 
 _made: dict[tuple, QPixmap] = {}
 
@@ -89,6 +89,49 @@ def tile(service: str | None, size: int = 32, letters: str = "", fill: str = "",
     p.end()
     _made[key] = pix
     return pix
+
+
+def off(service: str | None, size: int = 32, ratio: float = 2.0) -> QPixmap:
+    """The tile switched off: the same tile in grey, so every place's off looks alike (a faded colour tile left
+    YouTube's red looking half on and TikTok's black one looking like a bare glyph; user 2026-12-17)."""
+    key = ("off", service, size, ratio)
+    if key in _made:
+        return _made[key]
+    from PySide6.QtGui import QImage
+
+    image = tile(service, size, ratio=ratio).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    image.setDevicePixelRatio(1.0)  # drawn pixel for pixel below; the ratio goes back on the result
+    grey = image.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(QImage.Format.Format_ARGB32)
+    grey.setDevicePixelRatio(1.0)
+    out = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setOpacity(0.45)
+    p.drawImage(0, 0, grey)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    p.setOpacity(1.0)
+    p.drawImage(0, 0, image)  # keep the tile's own rounded shape
+    p.end()
+    pix = QPixmap.fromImage(out)
+    pix.setDevicePixelRatio(ratio)
+    _made[key] = pix
+    return pix
+
+
+def toggle_icon(service: str | None, size: int = 24) -> QIcon:
+    """A place you switch on or off: its colour tile when on (checked), the grey tile when off or locked."""
+    out = QIcon()
+    for ratio in (1.0, 2.0, 3.0):
+        on, grey = tile(service, size, ratio=ratio), off(service, size, ratio)
+        out.addPixmap(on, QIcon.Mode.Normal, QIcon.State.On)
+        out.addPixmap(grey, QIcon.Mode.Normal, QIcon.State.Off)
+        out.addPixmap(grey, QIcon.Mode.Disabled, QIcon.State.Off)
+        out.addPixmap(on, QIcon.Mode.Disabled, QIcon.State.On)
+        out.addPixmap(on, QIcon.Mode.Active, QIcon.State.On)
+        out.addPixmap(grey, QIcon.Mode.Active, QIcon.State.Off)
+        out.addPixmap(on, QIcon.Mode.Selected, QIcon.State.On)
+        out.addPixmap(grey, QIcon.Mode.Selected, QIcon.State.Off)
+    return out
 
 
 def icon(service: str | None, size: int = 20, letters: str = "") -> QIcon:

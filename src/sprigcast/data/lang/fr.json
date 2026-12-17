@@ -1,4 +1,7 @@
 {
+ "{place}: on": "{place} : activé",
+ "{place}: off": "{place} : désactivé",
+ "TikTok: turn on Send TikTok Chat in Tools → TikFinity first": "TikTok : activez d’abord Envoyer le chat TikTok dans Outils → TikFinity",
  "Making a link…": "Création d'un lien…",
  "\n\nYou can change any of it back in Settings.": "\n\nVous pouvez tout remettre dans Réglages.",
  "\nAlso switches: {names}": "\nChange aussi : {names}",
