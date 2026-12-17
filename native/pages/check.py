@@ -6,7 +6,8 @@
 
 basic: a page drawn red with a blue square, playing a 440 Hz tone: its pictures arrive the right colours, its sound
 reaches SprigCast, Silent quiets it without a reload and Silent off brings it back, its scripts ran
-(window.obsstudio), it answers an eval, and it closes cleanly.
+(window.obsstudio), it answers an eval, and it closes cleanly; pages closed or changed while being made don't
+take the helper down.
 
 youtube: plays a YouTube video for [seconds] (120) and asks the page every 5 s how far it played. Qt WebEngine's
 Chromium 140 stopped YouTube at about one minute on the PC (24 of 26 runs, 2026-12-15); this fails when the video
@@ -194,6 +195,22 @@ def basic(host: RemoteHost) -> list[str]:
     if wait_frame(host, "check-1", 10) is None:
         wrong.append("no picture after the page was hidden and shown")
     host.close("check-1")
+    # Pages closed or changed while Chromium is still making them (Dew, build 18: a garden switch that woke the
+    # helper did this, and libcef crashed in CreateInternal): the helper goes on and the changed page shows.
+    starts = host.starts
+    host.open("check-gone", settings)
+    host.close("check-gone")
+    host.open("check-new", {**settings, "url": "data:text/html,<body style='background:%2300ff00'>"})
+    host.open("check-new", settings)
+    time.sleep(3)
+    changed = wait_frame(host, "check-new", 20)
+    say(f"made and closed at once: helper starts {starts} -> {host.starts}, changed page "
+        f"{'shows' if changed is not None else 'missing'}")
+    if host.starts != starts:
+        wrong.append("the helper stopped when pages were closed or changed while being made")
+    elif changed is None:
+        wrong.append("a page changed while being made never showed")
+    host.close("check-new")
     return wrong
 
 
