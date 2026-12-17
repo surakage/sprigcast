@@ -25,8 +25,10 @@ import java.io.File
  * phone's speaker would reach the mic, so speaking stops the moment the last headphones go away.
  *
  * - Headphones: wired, USB-C, Bluetooth (A2DP/SCO/LE) and hearing aids, watched with an AudioDeviceCallback.
- * - Speech: TextToSpeech with USAGE_ASSISTANT, which the stream's own sound capture (media, game, unknown) leaves out,
- *   so viewers never hear it. It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
+ * - Speech: played as media ([voice]), so it follows the phone's volume buttons, and marked so no app may capture it:
+ *   the stream's own sound capture leaves it out and viewers never hear it. It was USAGE_ASSISTANT until 2026-12-17
+ *   ("The read aloud is still low"): newer Android gives the assistant its own volume, apart from media.
+ *   It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
  * - Dart sends one line at a time ("say") and gets "done" when it ends; "headphones" {on} on every change.
  * - Route (user 2026-12-15, S26 + Bluetooth earbuds: the engine said it played at volume 100% yet nothing was
  *   heard): "direct" (default) has the engine write the line to a file and plays it on the headphones themselves
@@ -37,10 +39,14 @@ import java.io.File
  *   plays, other apps' sound is ducked (transient audio focus, may duck), held 1.5 s between lines so music doesn't
  *   bob up and down. Never while the phone's own sound goes into a stream or to SprigCast, so viewers never hear the
  *   game dip. A line played on the headphones also gets +[BOOST_MB] of loudness (LoudnessEnhancer, it limits peaks).
+ * - Still low (user 2026-12-17, build 400): the written line is first raised so its loudest sound sits just under
+ *   full level (speech engines write well under it, up to +18 dB, peaks soft-limited), then boosted; the engine's own
+ *   playback ("engine" route) gets the boost too, on its own audio session.
  */
 object ReadAloud {
     private const val TAG = "ReadAloud"
-    private const val BOOST_MB = 900 // +9 dB: speech engines write their lines well under full level
+    private const val BOOST_MB = 1200 // +12 dB on top, limited: speech is quiet even at full level
+    private const val MOST_GAIN = 8.0 // +18 dB at most when raising a written line
     private var channel: MethodChannel? = null
     private var app: Context? = null
     private var tts: TextToSpeech? = null
@@ -85,7 +91,20 @@ object ReadAloud {
 
     private var last: Boolean? = null
 
-    /** The media volume in percent: speech with USAGE_ASSISTANT plays at it on phones (0 = silent, no other sign). */
+    /** How the voice plays: at the media volume, and never captured (capture only exists from Android 10 on). */
+    private fun voice(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .apply { if (Build.VERSION.SDK_INT >= 29) setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE) }
+        .build()
+
+    /** The separate assistant volume for the log, where the phone has one (11 = STREAM_ASSISTANT, not public). */
+    private fun assistantVolume(): String {
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "?"
+        return try { "${am.getStreamVolume(11)} of ${am.getStreamMaxVolume(11)}" } catch (_: Exception) { "none" }
+    }
+
+    /** The media volume in percent: the voice plays at it (0 = silent, no other sign). */
     fun volumePct(): Int? {
         val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
         val most = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -132,12 +151,7 @@ object ReadAloud {
         val got = try {
             if (Build.VERSION.SDK_INT >= 26) {
                 val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
+                    .setAudioAttributes(voice())
                     .setOnAudioFocusChangeListener {}
                     .build()
                 focus = r
@@ -185,6 +199,78 @@ object ReadAloud {
         return null
     }
 
+    /** The engine's own playback: one audio session for all its lines, with the same loudness boost. */
+    private var engineSession = 0
+    private var engineEnhancer: LoudnessEnhancer? = null
+    private fun engineBoost(): Int? {
+        if (engineSession != 0) return engineSession
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+        return try {
+            val id = am.generateAudioSessionId()
+            engineEnhancer = LoudnessEnhancer(id).apply { setTargetGain(BOOST_MB); enabled = true }
+            engineSession = id
+            id
+        } catch (e: Exception) {
+            AppLog.i(TAG, "no loudness boost for the engine: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /** Raises a written 16-bit WAV line so its loudest sound sits just under full level (at most [MOST_GAIN]), soft
+     *  limiting anything that would clip. Returns the dB raised (0 when it can't read the file). */
+    internal fun louder(f: File): Double {
+        try {
+            val b = f.readBytes()
+            if (b.size < 44 || String(b, 0, 4, Charsets.US_ASCII) != "RIFF" || String(b, 8, 4, Charsets.US_ASCII) != "WAVE") return 0.0
+            fun le16(i: Int) = (b[i].toInt() and 0xff) or (b[i + 1].toInt() shl 8)
+            fun le32(i: Int) = (b[i].toInt() and 0xff) or ((b[i + 1].toInt() and 0xff) shl 8) or
+                ((b[i + 2].toInt() and 0xff) shl 16) or ((b[i + 3].toInt() and 0xff) shl 24)
+            var at = 12
+            var bits = 0
+            var start = -1
+            var length = 0
+            while (at + 8 <= b.size) {
+                val id = String(b, at, 4, Charsets.US_ASCII)
+                val size = le32(at + 4)
+                if (id == "fmt " && at + 8 + 16 <= b.size) {
+                    if (le16(at + 8) != 1) return 0.0 // not plain PCM
+                    bits = le16(at + 8 + 14)
+                } else if (id == "data") {
+                    start = at + 8
+                    length = minOf(if (size < 0) Int.MAX_VALUE else size, b.size - start)
+                    break
+                }
+                if (size < 0) return 0.0
+                at += 8 + size + (size and 1)
+            }
+            if (bits != 16 || start < 0 || length < 2) return 0.0
+            val n = length / 2
+            var peak = 1
+            for (k in 0 until n) {
+                val v = (b[start + 2 * k].toInt() and 0xff) or (b[start + 2 * k + 1].toInt() shl 8)
+                val a = if (v < 0) -v else v
+                if (a > peak) peak = a
+            }
+            val gain = minOf(MOST_GAIN, 29_000.0 / peak)
+            if (gain <= 1.05) return 0.0
+            for (k in 0 until n) {
+                val i = start + 2 * k
+                val v = ((b[i].toInt() and 0xff) or (b[i + 1].toInt() shl 8)) * gain
+                // soft knee above ~0.8 of full level, so a raised peak never cracks
+                val knee = 26_000.0
+                val a = kotlin.math.abs(v)
+                val out = if (a <= knee) v else Math.signum(v) * (knee + (32_000.0 - knee) * kotlin.math.tanh((a - knee) / (32_000.0 - knee)))
+                val o = out.toInt().coerceIn(-32768, 32767)
+                b[i] = o.toByte()
+                b[i + 1] = (o shr 8).toByte()
+            }
+            f.writeBytes(b)
+            return 20 * kotlin.math.log10(gain)
+        } catch (_: Exception) {
+            return 0.0
+        }
+    }
+
     private fun stopPlayer() {
         boost?.let { try { it.release() } catch (_: Exception) {} }
         boost = null
@@ -203,12 +289,9 @@ object ReadAloud {
         val p = MediaPlayer()
         player = p
         try {
-            p.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT) // left out of screen-share sound capture
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
+            p.setAudioAttributes(voice())
+            val raised = louder(f)
+            if (id == logging) AppLog.i(TAG, "line raised ${"%.1f".format(raised)} dB before playing")
             p.setDataSource(f.path)
             p.setPreferredDevice(device)
             p.setOnCompletionListener {
@@ -311,12 +394,7 @@ object ReadAloud {
                         done()
                         return@post
                     }
-                    tts?.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
+                    tts?.setAudioAttributes(voice())
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {
                             if (id == logging && id !in files) {
@@ -349,7 +427,7 @@ object ReadAloud {
             logNext = false
             logging = id
             started = false
-            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, headphones ${outputs()}, phone sound shared ${soundShared()})")
+            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, assistant volume ${assistantVolume()}, headphones ${outputs()}, phone sound shared ${soundShared()})")
         }
         duck()
         val folder = app?.cacheDir
@@ -362,7 +440,9 @@ object ReadAloud {
             files.remove(id)
             AppLog.i(TAG, "couldn't write the line to play it on the headphones ($made); the engine plays it")
         }
-        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
+        val params = Bundle()
+        engineBoost()?.let { params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, it) }
+        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) ?: TextToSpeech.ERROR
         if (r != TextToSpeech.SUCCESS) {
             AppLog.i(TAG, "line not spoken ($r)")
             done()
