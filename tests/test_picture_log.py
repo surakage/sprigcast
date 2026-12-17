@@ -107,3 +107,21 @@ def test_garden_check_offers_the_size_in_one_click():
     assert words == "Use 1280 x 720"
     run()
     assert changed == [("card", {"width": 1280, "height": 720})]
+
+
+def test_a_new_card_size_keeps_each_leafs_box():
+    """Mike (12-16): 640x480 -> 1280x720 and the game, scaled 2x to fill, came out twice the canvas."""
+    from sprigcast.sources.camera import keep_leaf_boxes
+
+    garden = _garden()
+    scene = garden.scenes[0]
+    scene.items.append(SceneItem(source="card", scale=2.0, crop=(10, 0, 10, 0)))  # 2x of 640 wide: the canvas
+    stretched = SceneItem(source="card", scale=2.0, scale_y=1.5)  # pulled to 1280x720 by hand
+    scene.items.append(stretched)
+    assert keep_leaf_boxes(garden, "card", (640, 480), (1280, 720)) == 3
+    plain = scene.items[2]
+    assert plain.scale == 1.0 and plain.scale_y is None and plain.crop == (20, 0, 20, 0)
+    assert plain.drawn_size((1280, 720))[0] == 1240.0  # the same width as before: (640 - 20) x 2
+    assert stretched.drawn_size((1280, 720)) == (1280.0, 720.0)
+    assert scene.items[0].bounds_size == (1280.0, 720.0)  # a box with bounds keeps its own
+    assert keep_leaf_boxes(garden, "card", (1280, 720), (1280, 720)) == 0

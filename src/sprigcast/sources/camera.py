@@ -229,14 +229,40 @@ def small_cards(collection, canvas) -> list:
     return found
 
 
+def keep_leaf_boxes(collection, source_id: str, old: tuple[int, int], new: tuple[int, int]) -> int:
+    """A source now gives a picture of another size: every leaf showing it keeps its box on the canvas (scale and
+    crop follow the new pixels). Mikedog151 (12-16) set his capture card from 640x480 to 1280x720 and the game,
+    scaled 2x to fill at 640x480, came out twice the canvas. Returns the leaves changed."""
+    if not (old and new and old[0] and old[1] and new[0] and new[1]) or tuple(old) == tuple(new):
+        return 0
+    kx, ky = new[0] / old[0], new[1] / old[1]
+    changed = 0
+    for scene in collection.scenes:
+        for item in scene.items:
+            if item.source != source_id:
+                continue
+            left, top, right, bottom = item.crop
+            item.crop = (round(left * kx), round(top * ky), round(right * kx), round(bottom * ky))
+            if not item.bounded:  # (a box with bounds keeps its size by itself)
+                if item.scale_y is None:  # its own shape: the same width, as Swap With keeps it
+                    item.scale = item.scale / kx
+                else:  # stretched by hand: the same width and height
+                    item.scale, item.scale_y = item.scale / kx, item.scale_y / ky
+            changed += 1
+    return changed
+
+
 def grow_small_cards(collection, canvas) -> list[str]:
-    """Capture cards read smaller than the canvas sends are set to the size that covers it. Returns their ids."""
+    """Capture cards read smaller than the canvas sends are set to the size that covers it, each leaf keeping its
+    box. Returns their ids."""
     want = card_cover_size(canvas.output_size())
     grown = []
     for source in small_cards(collection, canvas):
-        if (int(source.settings.get("width", 0)), int(source.settings.get("height", 0))) == want:
+        was = (int(source.settings.get("width", 1280)), int(source.settings.get("height", 720)))
+        if was == want:
             continue
         source.settings = {**source.settings, "width": want[0], "height": want[1]}
+        keep_leaf_boxes(collection, source.id, was, want)
         grown.append(source.id)
     return grown
 

@@ -7064,7 +7064,13 @@ class MainWindow(QMainWindow):
             source = self.collection.source(source_id)
         except KeyError:
             return
+        was = self.source_sizes.get(source_id) or (int(source.settings.get("width", 1280)),
+                                                   int(source.settings.get("height", 720)))
         source.settings = {**(source.settings or {}), **changes}
+        if "width" in changes and "height" in changes:
+            from sprigcast.sources.camera import keep_leaf_boxes
+
+            keep_leaf_boxes(self.collection, source_id, was, (int(changes["width"]), int(changes["height"])))
         log.info("garden check: %s set to %s", source.name, changes)
         self._changed()
 
@@ -10131,7 +10137,14 @@ class MainWindow(QMainWindow):
             if settings is None:
                 return False
             old = str(config.settings.get("name", ""))
+            was = self.source_sizes.get(config.id) or (int(config.settings.get("width", 1280)),
+                                                       int(config.settings.get("height", 720)))
             config.settings = settings
+            if "width" in settings and "height" in settings and settings.get("capture_mode") != "custom":
+                from sprigcast.sources.camera import keep_leaf_boxes
+
+                # a new Size keeps each leaf's box: the game no longer comes out twice the canvas (Mike, 12-16)
+                keep_leaf_boxes(self.collection, config.id, was, (int(settings["width"]), int(settings["height"])))
             if config.name in (old, short_name(old, "Camera")):  # a name you chose stays
                 config.name = short_name(settings["name"], "Camera")
         elif config.kind == "game_capture":
