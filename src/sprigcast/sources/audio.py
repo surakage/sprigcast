@@ -706,6 +706,8 @@ class DesktopAudioSource(_WasapiSource):
         self._rest_reader = None  # Python's catch of them (an AppAudioSource by pids) when the engine doesn't
         self._game: tuple[int, str] | None = None  # the game in front, kept while you alt-tab (as App sound does)
         self._rest_blind = False  # Windows couldn't list the programs playing sound (every program is caught)
+        self._unheard_since: dict[str, float] = {}  # split-off app -> when it began playing unheard (take_back)
+        self.taken_back: set[str] = set()  # split-off apps this desktop sound catches again (take_back)
 
     @property
     def engine_apps(self) -> tuple[int, ...] | None:
@@ -760,7 +762,8 @@ class DesktopAudioSource(_WasapiSource):
         from sprigcast.sources import app_audio
 
         processes = app_audio.running_processes()
-        playing = app_audio.playing_processes()
+        peaks = app_audio.playing_peaks()
+        playing = set(peaks) if peaks is not None else None
         if playing is None:  # Windows couldn't say what plays: every program counts, so nothing goes quiet
             if not self._rest_blind:
                 log.info("audio %s: the programs playing sound can't be listed; catching every program", self.id)
@@ -778,8 +781,46 @@ class DesktopAudioSource(_WasapiSource):
                 leave.add(self._game[0])
             else:
                 self._game = None
-        return app_audio.rest_targets(processes, playing, set(self.settings.get("split_apps") or []), leave,
-                                      os.getpid())
+        apps = {app_audio.plain_app(a) for a in self.settings.get("split_apps") or []}
+        if peaks is not None:
+            apps -= self.take_back(processes, peaks)
+        return app_audio.rest_targets(processes, playing, apps, leave, os.getpid())
+
+    TAKE_BACK_S = 60.0  # a split-off app playing while the sound catching it hears nothing this long comes back here
+    PLAYS = 10 ** (-50 / 20)  # Windows' meter of an app's sound above this (-50 dB): it's playing
+
+    def take_back(self, processes: list[tuple[int, int, str]], peaks: dict[int, float],
+                  now: float | None = None) -> set[str]:
+        """The apps split off that this desktop sound catches again: each one Windows says is playing while the
+        sound it was put in (unmuted) has heard nothing for TAKE_BACK_S. Said once, with a note for the streamer;
+        given back as soon as that sound is heard. Zoosie (build 15): Apex split off into Game, Game heard nothing
+        and the game wasn't on the stream for 54 minutes, with nothing said."""
+        from sprigcast.audio import notes
+        from sprigcast.sources.app_audio import plain_app
+
+        now = time.monotonic() if now is None else now
+        by = {plain_app(app): str(sid) for app, sid in (self.settings.get("split_by") or {}).items()}
+        loud = {plain_app(name) for pid, _up, name in processes if peaks.get(pid, 0.0) > self.PLAYS}
+        for app in sorted(set(self.taken_back) - set(by)):
+            self.taken_back.discard(app)  # no longer split off (or its sound muted): as Audio Split says now
+        for app, sid in by.items():
+            if app in self.taken_back:
+                if notes.heard_within(sid, 5.0, now):
+                    self.taken_back.discard(app)
+                    log.info("audio split: %s hears %s again; desktop sound leaves it out again", sid, app)
+                continue
+            if app not in loud or notes.silent_for(sid, now) < self.TAKE_BACK_S:
+                self._unheard_since.pop(app, None)
+                continue
+            since = self._unheard_since.setdefault(app, now)
+            if now - since >= self.TAKE_BACK_S:
+                self._unheard_since.pop(app, None)
+                self.taken_back.add(app)
+                log.warning("audio split: %s is playing, but %s has heard nothing of it for %.0f s; desktop sound "
+                            "catches it again so it stays on the stream", app, sid, now - since)
+                notes.say(f"{app} wasn't heard in its Audio Split channel",
+                          "Desktop sound plays it for now. Check the app's sound in Tools > Audio Split.")
+        return set(self.taken_back)
 
     def _run_rest(self) -> None:
         """Everything else on Windows: scanned every couple of seconds; the engine reads the programs (APPS), or

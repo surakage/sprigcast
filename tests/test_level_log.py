@@ -43,6 +43,7 @@ def test_an_open_input_that_gives_only_silence_is_said_once(caplog):
     with caplog.at_level("WARNING"):
         for minute in range(1, 7):
             log.feed({"sound-1": (-60.0, -60.0), "mic": (-20.0, -30.0)}, now=minute * 60.0 - 1)
+            log.feed({"mic": (-70.0, -80.0)}, now=minute * 60.0 - 0.5)  # quiet between words
             log.feed({}, now=minute * 60.0 + 1)
     said = [r.getMessage() for r in caplog.records]
     assert len(said) == 1 and said[0].startswith(
@@ -74,3 +75,71 @@ def test_a_muted_input_is_not_an_open_input_giving_silence():
     open_mic = types.SimpleNamespace(id="mic-2", gain=1.0, settings={})
     fake = types.SimpleNamespace(_sounds=[(muted, sound("Mic A")), (open_mic, sound("Mic B"))])
     assert NativeMixer._open_inputs(fake) == {"mic-2": "Mic B"}
+
+
+def test_a_microphone_peaking_just_under_0_db_minute_after_minute_is_said(caplog):
+    """Zoosie (build 15): the mic peaked at -2 dB most of a stream, the master with it, and nothing said so."""
+    from sprigcast.audio import notes
+
+    notes.forget()
+    log = LevelLog(now=0.0, inputs=lambda: {"sound-2": "Microphone (fifine Microphone)"})
+    t = 0.0
+    for peak in (-2.0, -2.5, -12.0):  # two hot minutes, then a quiet one: not yet
+        log.feed({"sound-2": (peak, -20.0)}, now=t + 1)
+        log.feed({"sound-2": (-70.0, -80.0)}, now=t + 2)
+        t += 61
+        log.feed({}, now=t)
+    assert notes.take() == []
+    for peak in (-2.0, -2.0, -2.0):
+        log.feed({"sound-2": (peak, -20.0)}, now=t + 1)
+        log.feed({"sound-2": (-70.0, -80.0)}, now=t + 2)
+        t += 61
+        log.feed({}, now=t)
+    said = notes.take()
+    assert len(said) == 1 and "very loud" in said[0][0] and "7 dB" in said[0][1] and said[0][2] == "sound-2"
+    assert any("almost no room" in r.getMessage() for r in caplog.records)
+    for _ in range(5):  # said again only after HOT_AGAIN_S
+        log.feed({"sound-2": (-2.0, -20.0)}, now=t + 1)
+        log.feed({"sound-2": (-70.0, -80.0)}, now=t + 2)
+        t += 61
+        log.feed({}, now=t)
+    assert notes.take() == []
+    notes.forget()
+
+
+def test_a_microphone_that_lets_the_room_through_is_said_with_clean_up():
+    """Zoosie (build 15): viewers heard the door and cars outside; the mic never got quiet between words."""
+    from sprigcast.audio import notes
+
+    notes.forget()
+    log = LevelLog(now=0.0, inputs=lambda: {"mic": "Microphone (fifine Microphone)"})
+    t = 0.0
+    for _ in range(3):
+        log.feed({"mic": (-20.0, -38.0)}, now=t + 1)
+        log.feed({"mic": (-25.0, -41.0)}, now=t + 2)  # its quietest this minute: still loud
+        t += 61
+        log.feed({}, now=t)
+    said = notes.take()
+    assert len(said) == 1 and "picks up the room" in said[0][0] and said[0][2] == "mic"
+    quiet = LevelLog(now=0.0, inputs=lambda: {"mic": "Mic"})
+    for n in range(4):  # a gate closing between words: never said
+        quiet.feed({"mic": (-20.0, -30.0)}, now=n * 61 + 1)
+        quiet.feed({"mic": (-96.0, -96.0)}, now=n * 61 + 2)
+        quiet.feed({}, now=(n + 1) * 61)
+    assert notes.take() == []
+    notes.forget()
+
+
+def test_clean_up_adds_only_what_the_mic_lacks():
+    from sprigcast.audio.mic_fix import clean_up_mic
+    from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080)], sources=[
+        SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "default"},
+                     filters=[Filter(id="f1", kind="noise_suppression", name="Noise Suppression")])])
+    assert clean_up_mic(col, "mic") == ["Noise Gate", "Limiter"]
+    kinds = [f.kind for f in col.source("mic").filters]
+    assert kinds == ["noise_gate", "noise_suppression", "limiter"]
+    assert col.source("mic").filters[-1].settings["threshold_db"] == -3.0
+    assert len({f.id for f in col.source("mic").filters}) == 3
+    assert clean_up_mic(col, "mic") == []

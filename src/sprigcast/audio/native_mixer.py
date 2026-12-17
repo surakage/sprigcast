@@ -51,6 +51,7 @@ from sprigcast.audio.mixer import (
     source_tracks,
     to_db,
 )
+from sprigcast.audio import notes
 from sprigcast.core.filters import SOUND_LEVELS
 
 SYSTEM_NAME = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")  # log words per system (Lichen)
@@ -303,6 +304,10 @@ class LevelLog:
     EVERY_S = 60.0
     SILENT_MINUTES = 3  # an open microphone or capture card that gives nothing this long is said, once
     CLIP_AGAIN_S = 600.0  # a sound that keeps going over 0 dB is said this often
+    HOT_DB = -3.0  # a microphone or card peaking above this most minutes has no room left before it distorts
+    HOT_MINUTES = 3
+    HOT_AGAIN_S = 1800.0
+    NOISY_DB = -45.0  # a microphone whose quietest moment in a minute stays above this lets the room through
 
     def __init__(self, now: float | None = None, inputs: Callable[[], dict[str, str]] | None = None):
         self.loudest: dict[str, float] = {}
@@ -311,6 +316,11 @@ class LevelLog:
         self._silent: dict[str, int] = {}  # minutes in a row an input gave nothing (-1 once said)
         self.off_air: Callable[[], frozenset] = frozenset  # sounds left out of the mix in this bloom (bloom_out)
         self._clipped: dict[str, float] = {}  # when a sound going over 0 dB was last said
+        self._hot: dict[str, int] = {}  # an input's hot minutes (up one each hot minute, down one each other)
+        self._hot_said: dict[str, float] = {}
+        self.quietest: dict[str, float] = {}  # each sound's quietest moment (rms dB) this minute: its noise floor
+        self._noisy: dict[str, int] = {}
+        self._noisy_said: dict[str, float] = {}
 
     @staticmethod
     def name(sid: str) -> str:
@@ -322,9 +332,11 @@ class LevelLog:
 
     def feed(self, meters: dict[str, tuple[float, float]], now: float | None = None) -> str | None:
         """The line logged (None when it isn't time yet)."""
-        for sid, (peak, _rms) in meters.items():
+        for sid, (peak, rms) in meters.items():
             if sid != "duck" and peak > self.loudest.get(sid, FLOOR_DB - 1):
                 self.loudest[sid] = peak
+            if sid != "duck" and rms < self.quietest.get(sid, 1.0):
+                self.quietest[sid] = rms
         now = time.monotonic() if now is None else now
         if now - self.since < self.EVERY_S:
             return None
@@ -332,7 +344,9 @@ class LevelLog:
         silent = len(self.loudest) - len(heard)
         self._say_clipping(heard, now)
         self._say_silent_inputs(heard)
-        self.loudest, self.since = {}, now
+        self._say_hot_inputs(heard, now)
+        self._say_noisy_inputs(now)
+        self.loudest, self.quietest, self.since = {}, {}, now
         if not heard:  # all silent: nothing to say ("10 silent" every minute, 2,408 lines; Dew 2026-12-12)
             return None
         # Only the sounds heard are named (~70 silent ones a minute filled the log, PC 2026-11-21), and a stinger
@@ -353,6 +367,55 @@ class LevelLog:
                 self._clipped[sid] = now
                 log.warning("sound %s peaked at +%.0f dB. Above 0 dB it distorts: lower it by about %.0f dB",
                             self.name(sid), db, db + 3)
+
+    def _say_hot_inputs(self, heard: dict[str, float], now: float) -> None:
+        """A microphone or capture card peaking just under 0 dB minute after minute: one louder word distorts, and
+        the mix (master follows it) has no room. Said with how far to lower it (Zoosie, build 15: the mic peaked at
+        -2 dB most of a stream and the master with it)."""
+        try:
+            inputs = dict(self.inputs()) if self.inputs is not None else {}
+        except Exception:  # noqa: BLE001 - a log line is never worth a mixer step
+            return
+        self._hot = {sid: n for sid, n in self._hot.items() if sid in inputs}
+        for sid, device in inputs.items():
+            db = heard.get(sid, FLOOR_DB)
+            hot = self.HOT_DB < db <= 0.5  # over 0 dB is said as clipping instead
+            self._hot[sid] = self._hot.get(sid, 0) + 1 if hot else max(0, self._hot.get(sid, 0) - 1)
+            if not hot or self._hot[sid] < self.HOT_MINUTES or \
+                    now - self._hot_said.get(sid, float("-inf")) < self.HOT_AGAIN_S:
+                continue
+            self._hot_said[sid] = now
+            lower = max(3, round(db + 9))  # peaks near -9 dB leave room for a shout
+            name = device or "the microphone"
+            log.warning("sound %s (%s) peaks at %.0f dB minute after minute: almost no room before it distorts. "
+                        "Lower it by about %d dB", sid, name, db, lower)
+            notes.say(f"{name} is very loud",
+                      f"It peaks at {db:.0f} dB, close to distorting. Lower it by about {lower} dB in Sound, or "
+                      "clean it up (adds a Limiter, and a Noise Gate and Noise Suppression if it has none).", mic=sid)
+
+    def _say_noisy_inputs(self, now: float) -> None:
+        """A microphone that never gets quiet, even between words: the room (a door, cars outside, a fan) is on the
+        stream. Said with one-click Clean up (Zoosie, build 15). A sound with a gate or suppression that works
+        reads quiet between words, so it isn't said."""
+        try:
+            inputs = dict(self.inputs()) if self.inputs is not None else {}
+        except Exception:  # noqa: BLE001
+            return
+        self._noisy = {sid: n for sid, n in self._noisy.items() if sid in inputs}
+        for sid, device in inputs.items():
+            floor = self.quietest.get(sid, FLOOR_DB)
+            noisy = floor > self.NOISY_DB
+            self._noisy[sid] = self._noisy.get(sid, 0) + 1 if noisy else max(0, self._noisy.get(sid, 0) - 1)
+            if not noisy or self._noisy[sid] < self.HOT_MINUTES or \
+                    now - self._noisy_said.get(sid, float("-inf")) < self.HOT_AGAIN_S:
+                continue
+            self._noisy_said[sid] = now
+            name = device or "the microphone"
+            log.warning("sound %s (%s) never gets quieter than %.0f dB, even between words: the room is on the "
+                        "stream", sid, name, floor)
+            notes.say(f"{name} picks up the room",
+                      "Background noise comes through even when you're quiet. Clean up adds a Noise Gate, Noise "
+                      "Suppression and a Limiter.", mic=sid)
 
     def _say_silent_inputs(self, heard: dict[str, float]) -> None:
         """An open microphone or capture card that gives only silence: said once, with what usually causes it. A
@@ -1261,6 +1324,7 @@ class NativeMixer:
         duck_db = to_db(duck)
         meters["duck"] = (duck_db, duck_db)
         self._meters = meters
+        notes.levels(meters)
         self._level_log.feed(meters)
         self._note_short(short, loud=loud, bursts=bursts)
         try:

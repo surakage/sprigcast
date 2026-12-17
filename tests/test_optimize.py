@@ -982,3 +982,34 @@ def test_a_light_stream_proves_only_what_it_carried():
     assert optimize.proven_kbps([st(bytes_out=204 * 1000 // 8 * 210)], 160, 210) == 204
     # close to what was set: it proves the set bitrate
     assert optimize.proven_kbps([st(bytes_out=5900 * 1000 // 8 * 210)], 160, 210) == 6160
+
+
+def test_a_place_optimize_lowered_for_many_places_comes_back_when_fewer_are_on():
+    """Zoosie (build 15): Optimize cut Twitch from 1080p60 6000 to 720p30 2400 for four places, then he streamed to
+    two and it was never given back (viewers saw 1080p60 at 2400: fuzzy)."""
+    c = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080, fps=60)],
+        outputs=[Output(id=f"o{n}", type="stream", service=s, canvas="horizontal", bitrate_kbps=6000, enabled=True,
+                        fps=60) for n, s in enumerate(("twitch", "kick", "youtube", "custom"))])
+    p = optimize.PcProfile(**STRONG, upload_kbps=17287)
+    optimize.plan(p, c).apply()
+    tw = c.outputs[0]
+    assert tw.bitrate_kbps < 3000 and tw.optimize_cut["was"] == [1920, 1080, 60, 6000]
+    for o in c.outputs[2:]:
+        o.enabled = False
+    p = optimize.PcProfile(**STRONG, upload_kbps=17287)
+    optimize.plan(p, c).apply()
+    assert tw.bitrate_kbps >= 4500 and min(tw.size or (1920, 1080)) >= 720  # given back, as far as the upload goes
+    c.outputs[1].enabled = False  # alone: all the way back to what you had, never past it
+    optimize.plan(optimize.PcProfile(**STRONG, upload_kbps=50000), c).apply()
+    assert (tw.size, tw.fps, tw.bitrate_kbps) == (None, 60, 6000) and tw.optimize_cut is None
+
+
+def test_a_place_changed_by_hand_after_optimize_is_yours():
+    c = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080, fps=60)],
+        outputs=[Output(id="tw", type="stream", service="twitch", canvas="horizontal", bitrate_kbps=3000,
+                        enabled=True, fps=60, optimize_cut={"was": [1920, 1080, 60, 6000],
+                                                            "set": [1280, 720, 30, 2400]})])
+    optimize.plan(optimize.PcProfile(**STRONG, upload_kbps=50000), c).apply()
+    assert c.outputs[0].bitrate_kbps <= 3000  # set by hand since Optimize: never raised past it

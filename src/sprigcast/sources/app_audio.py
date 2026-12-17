@@ -385,6 +385,16 @@ def rest_targets(processes: list[tuple[int, int, str]], playing: set[int], leave
     return out
 
 
+def playing_peaks() -> dict[int, float] | None:
+    """The processes with a sound session on any output, with how loud each plays now (0 to 1, Windows' meter),
+    or None where that can't be asked."""
+    if sys.platform != "win32":
+        return None
+    from sprigcast.audio.default_device import session_peaks
+
+    return session_peaks()
+
+
 def playing_processes() -> set[int] | None:
     """The processes with a sound session on any output now (Windows' audio sessions: what the volume mixer
     lists), or None where that can't be asked."""
