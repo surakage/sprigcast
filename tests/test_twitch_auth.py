@@ -14,6 +14,8 @@ def store(monkeypatch):
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: data.get((svc, ref)))
     monkeypatch.setattr(keyring, "set_password", lambda svc, ref, v: data.__setitem__((svc, ref), v))
     monkeypatch.setattr(keyring, "delete_password", lambda svc, ref: data.pop((svc, ref), None))
+    # the login is remembered in QSettings, which outlives the test: a later Settings → Stream test saw "surakage"
+    monkeypatch.setattr(t, "_announce", lambda login: None)
     return data
 
 
