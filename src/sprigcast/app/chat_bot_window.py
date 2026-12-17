@@ -48,6 +48,18 @@ PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
 IGNORE_PLACES = (("", "All"), *PLACES)
+# (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity: its logo is offered
+# always, and only takes a click while Tools → TikFinity sends TikTok chat (tiktok_ready). Points stay PLACES.
+SAY_PLACES = (*PLACES, ("tiktok", "TikTok"))
+
+
+def tiktok_ready() -> bool:
+    from sprigcast.chat import tikfinity_send
+
+    try:
+        return tikfinity_send.ready()
+    except Exception:  # noqa: BLE001 (no settings yet: locked)
+        return False
 # What leaves ignored accounts out (the mockup's Used By card): plugin names as the store shows them, A-Z
 IGNORE_USERS = ("Alerts", "Chat Bot Points", "Chat on Stream", "Chat Walkers", "Critter Catch", "Emote Wall",
                 "Fan Crown", "First Five", "Punishments", "Roll Call", "Text to Speech", "Word Count")
@@ -153,7 +165,7 @@ class RepliesDialog(CardDialog):
         super().__init__(heading, parent, width=640)
         self.add_close()
         self.name, self.timed = name or "command", timed
-        on = [p for p, _ in PLACES if p in (places or ())] or ["twitch"]
+        on = [p for p, _ in SAY_PLACES if p in (places or ())] or ["twitch"]
         self.places = on
         hint = QLabel(tr("Each place gets its own message, under its own limit. A longer one goes out in pieces. "
                          "Leave a box empty to send the first place's words there."))
@@ -187,7 +199,7 @@ class RepliesDialog(CardDialog):
         logo.setPixmap(platform_logos.tile(place, 22))
         logo.setStyleSheet("background: transparent;")
         head.addWidget(logo)
-        name = QLabel(tr(dict(PLACES)[place]))
+        name = QLabel(tr(dict(SAY_PLACES)[place]))
         name.setStyleSheet(NAME_CSS)
         head.addWidget(name)
         head.addStretch(1)
@@ -197,7 +209,7 @@ class RepliesDialog(CardDialog):
         edit = QPlainTextEdit(text)
         edit.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
         edit.setFixedHeight(self.BOX_H)
-        edit.setAccessibleName(tr("{place} reply", place=tr(dict(PLACES)[place])))
+        edit.setAccessibleName(tr("{place} reply", place=tr(dict(SAY_PLACES)[place])))
         edit.textChanged.connect(self._refresh)
         box.addWidget(edit)
         tools = QHBoxLayout()
@@ -250,7 +262,7 @@ class RepliesDialog(CardDialog):
         first_place = next(iter(typed), "")
         for place, edit in self.boxes.items():
             own = edit.toPlainText().strip()
-            edit.setPlaceholderText(tr("Empty: sends the same as {place}", place=tr(dict(PLACES)[first_place]))
+            edit.setPlaceholderText(tr("Empty: sends the same as {place}", place=tr(dict(SAY_PLACES)[first_place]))
                                     if first and not own else tr("Join us on Discord: …"))
             words = own or first
             note, over = place_note(words, place)
@@ -274,7 +286,7 @@ class RepliesDialog(CardDialog):
 
 def split_texts(texts: dict[str, str], places) -> tuple[str, dict[str, str]]:
     """The pop-up's boxes as kept: (the shared words, each place's own where they differ)."""
-    on = [p for p, _ in PLACES if p in (places or ())] or ["twitch"]
+    on = [p for p, _ in SAY_PLACES if p in (places or ())] or ["twitch"]
     first = next((texts[p] for p in on if texts.get(p)), "")
     own = {p: texts[p] for p in on if texts.get(p) and texts[p] != first}
     return first, own
@@ -282,7 +294,7 @@ def split_texts(texts: dict[str, str], places) -> tuple[str, dict[str, str]]:
 
 def summary_text(shared: str, own: dict[str, str], places) -> list[tuple[str, str, bool]]:
     """(place, its count, over) for the page's line under Replies."""
-    return [(p, *place_note(own.get(p) or shared, p)) for p, _ in PLACES if p in (places or ())]
+    return [(p, *place_note(own.get(p) or shared, p)) for p, _ in SAY_PLACES if p in (places or ())]
 
 
 FOLDED_KEY = "chat_bot/folded_{what}"  # QSettings: the groups you folded shut, per list (commands / timed)
@@ -500,7 +512,7 @@ class PlaceChips(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         self.chips: dict[str, QPushButton] = {}
-        for place, name in PLACES:
+        for place, name in SAY_PLACES:
             chip = QPushButton()
             chip.setCheckable(True)
             chip.setIcon(QIcon(platform_logos.tile(place, size)))
@@ -520,6 +532,9 @@ class PlaceChips(QWidget):
                 chip.toggled.connect(lambda _on: on_change())
             row.addWidget(chip)
             self.chips[place] = chip
+            if place == "tiktok" and not tiktok_ready():  # locked until linked, but kept if it was picked before
+                chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
+                chip.setEnabled(False)
         self.set_places(picked)
 
     def _shade(self, chip: QPushButton) -> None:
@@ -552,7 +567,7 @@ def _badges(places, styled: bool = True) -> QWidget:
     row = QHBoxLayout(holder)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(4)
-    for place, name in PLACES:
+    for place, name in SAY_PLACES:
         if place in places:
             mark = QLabel()
             mark.setPixmap(platform_logos.tile(place, 18))
@@ -1076,9 +1091,10 @@ class ChatBotWindow(CardDialog):
         self.places = PlaceChips(on_change=self._reply_changed)
         self.places.hide()  # its logos sit in this row, each with its count
         self.place_counts: dict[str, QLabel] = {}
-        for place, _name in PLACES:
+        for place, _name in SAY_PLACES:
             chip = self.places.chips[place]
-            chip.setToolTip(tr("{place}: on or off", place=tr(_name)))
+            if chip.isEnabled():
+                chip.setToolTip(tr("{place}: on or off", place=tr(_name)))
             fills.addSpacing(4)
             fills.addWidget(chip)
             count = QLabel()
@@ -1738,7 +1754,7 @@ class ChatBotWindow(CardDialog):
             own = bool(entry.get("texts"))
             text.setReadOnly(own)  # different on each place: changed in the pop-up only
             places = chips.places() or ["twitch"]
-            notes = [f"{dict(PLACES)[p]} {n}" for p, n, _over in summary_text(text.text().strip(),
+            notes = [f"{dict(SAY_PLACES)[p]} {n}" for p, n, _over in summary_text(text.text().strip(),
                                                                                 entry.get("texts") or {}, places)]
             text.setToolTip((tr("Different on each place: press Edit.") + "\n" if own else "") + "\n".join(notes))
 
@@ -2021,7 +2037,7 @@ class ChatBotWindow(CardDialog):
 
     def _write_replies(self) -> None:
         places = self.places.places() or ["twitch"]
-        texts = {p: self.own.get(p) or self.shared for p, _ in PLACES if p in places and (self.own.get(p) or self.shared)}
+        texts = {p: self.own.get(p) or self.shared for p, _ in SAY_PLACES if p in places and (self.own.get(p) or self.shared)}
         pop = RepliesDialog(self, texts, places, self.name.text().strip().lstrip("!").lower())
         if pop.exec():
             self.shared, self.own = split_texts(pop.texts(), places)

@@ -56,13 +56,18 @@ log = logging.getLogger(__name__)
 
 FILE = "chat-bot.json"
 PLACES = ("twitch", "youtube", "kick")
+# (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity
+# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Points and bot accounts stay PLACES.
+SAY_PLACES = (*PLACES, "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
 REPLY_MAX = 800  # what a reply or timed message can hold; each place gets it in pieces of its own limit
 # (user 2026-12-13 "each platform as a character limit ... if it passes the character limit it sends it in different
 # messages") Twitch's chat takes 500 characters, YouTube's live chat 200, Kick's 500
 TWITCH_TEXT_MAX = 500
-CHAT_LIMITS = {"twitch": TWITCH_TEXT_MAX, "youtube": _moderation.YOUTUBE_TEXT_MAX, "kick": _moderation.KICK_TEXT_MAX}
+CHAT_LIMITS = {"twitch": TWITCH_TEXT_MAX, "youtube": _moderation.YOUTUBE_TEXT_MAX, "kick": _moderation.KICK_TEXT_MAX,
+               "tiktok": _moderation.TIKTOK_TEXT_MAX}  # (user 2026-12-16 "makes sure they follow the character limit")
+MOST_PARTS_ON = {"tiktok": 2}  # TikFinity posts 2 lines every 15 s: a reply there is at most 2 of them
 MOST_PARTS = 4  # one reply never floods chat with more lines than this
 PART_GAP_S = 1.2  # between the pieces of one reply, so they arrive in order and inside each place's rate limit
 # The fill-ins as the window lists them (Add a Fill-in): the text to put in, and what it becomes
@@ -233,7 +238,7 @@ def _word(name: Any) -> str:
 
 
 def _places(value: Any) -> list[str]:
-    picked = [p for p in (value or []) if p in PLACES]
+    picked = [p for p in (value or []) if p in SAY_PLACES]
     return list(dict.fromkeys(picked)) or ["twitch"]
 
 
@@ -247,7 +252,7 @@ def _int(value: Any, default: int, low: int, high: int) -> int:
 def _own_texts(raw: Any) -> dict[str, str]:
     """(user 2026-12-13) each place's own words: {place: text}, only places with some."""
     raw = raw if isinstance(raw, dict) else {}
-    return {p: str(raw[p]).strip()[:REPLY_MAX] for p in PLACES if str(raw.get(p) or "").strip()}
+    return {p: str(raw[p]).strip()[:REPLY_MAX] for p in SAY_PLACES if str(raw.get(p) or "").strip()}
 
 
 def words_for(entry: dict, platform: str, key: str = "reply") -> str:
@@ -725,6 +730,10 @@ _HUB: list = [None]  # the Chat panel's hub: which channel each place reads, You
 
 
 def _channel(platform: str) -> str:
+    if platform == "tiktok":  # no channel to name: TikFinity knows it; only while SprigCast can write there
+        from sprigcast.chat import tikfinity, tikfinity_send
+
+        return tikfinity.CHANNEL if tikfinity_send.ready() else ""
     if platform == "twitch":
         from sprigcast.output import twitch_auth
 
@@ -762,7 +771,7 @@ def split_message(text: str, limit: int, most: int = MOST_PARTS) -> list[str]:
 
 def parts_for(text: str, platform: str) -> list[str]:
     """The messages a line becomes on a place (the window counts them too)."""
-    return split_message(text, CHAT_LIMITS.get(platform, 500))
+    return split_message(text, CHAT_LIMITS.get(platform, 500), MOST_PARTS_ON.get(platform, MOST_PARTS))
 
 
 def _send_now(text: str, places, as_bot: bool = True) -> None:
@@ -795,7 +804,7 @@ def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
         return
     from sprigcast.core import workers
 
-    workers.run(_send_now, text, tuple(p for p in places if p in PLACES), as_bot, name="chat-bot")
+    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, name="chat-bot")
 
 
 # Points and leaderboards ------------------------------------------------------------------------------------
@@ -1547,7 +1556,7 @@ def timed(now: float | None = None) -> str:
     # Only places you're live on now (Dew 2026-12-16, build 16: Kick refused a timed message while the stream went to
     # Twitch and YouTube only)
     live = chat_extras.live_places()
-    places = [p for p in item["places"] if live is None or p in live]
+    places = [p for p in item["places"] if live is None or p in live or (p == "tiktok" and _tiktok_live())]
     for platform in sorted(set(item["places"]) - set(places)):
         log.info("chat bot: timed message not sent on %s (not live there)", platform)
     for platform in places:  # each place its own fill-ins ({commands}, {channel}) and its own limit
@@ -1565,6 +1574,13 @@ def timed(now: float | None = None) -> str:
             continue
         say(said, (platform,), as_bot=as_bot)
     return said
+
+
+def _tiktok_live() -> bool:
+    """TikFinity is reading a TikTok LIVE now (you may go live there from TikTok LIVE Studio, not SprigCast)."""
+    from sprigcast.chat import tikfinity
+
+    return tikfinity.STATUS[0] == "live"
 
 
 def _info(platform: str, key: str) -> str:
@@ -1613,8 +1629,8 @@ def _info_lookup(platforms: tuple[str, ...], video: str) -> None:
 
 
 def _uses(data: dict, words) -> bool:
-    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
-    texts += [words_for(t, p, "text") for t in data["timed"]["items"] for p in PLACES]
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in SAY_PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] for p in SAY_PLACES]
     return any(word in text.lower() for text in texts for word in words)
 
 
@@ -1768,8 +1784,8 @@ def _went_live() -> None:
     data = load()
     if not data["enabled"] or not data.get("saps"):
         return
-    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
-    texts += [words_for(t, p, "text") for t in data["timed"]["items"] if t["enabled"] for p in PLACES]
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in SAY_PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] if t["enabled"] for p in SAY_PLACES]
     texts = [t for t in texts if chat_sap.uses(t)]
     if texts:
         from sprigcast.core import workers
@@ -1854,7 +1870,7 @@ def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: s
     "why": why there's no reply ("")}."""
     from sprigcast.chat import ChatMessage
 
-    platform = platform if platform in PLACES else "twitch"
+    platform = platform if platform in SAY_PLACES else "twitch"
     message = ChatMessage(platform=platform, user=user or "Moplet", text=str(text or ""),
                           badges=TRY_BADGES.get(who, ()), user_id="try")
     data = load()

@@ -1287,6 +1287,7 @@ class MainWindow(QMainWindow):
             from sprigcast.chat import tikfinity
 
             tikfinity.on_changed(self._tikfinity_changed)
+            self._tikfinity_send()
             EVENTS.listen(self._event_to_apps)
             from sprigcast.events import register_actions
 
@@ -12151,6 +12152,17 @@ class MainWindow(QMainWindow):
         if panel is not None:
             panel.hub.refresh()
         self._events_wanted()
+        self._tikfinity_send()
+
+    @staticmethod
+    def _tikfinity_send() -> None:
+        """TikTok chat writing (chat/tikfinity_send.py) runs only while both TikFinity switches are on."""
+        from sprigcast.chat import tikfinity_send
+
+        try:
+            tikfinity_send.sync()
+        except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
+            log.exception("tiktok send: couldn't start")
 
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
