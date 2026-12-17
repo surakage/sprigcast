@@ -152,6 +152,7 @@ class _MenuSheetState extends State<MenuSheet> {
       Link.connected => 'My PC · Connected',
       Link.connecting => 'My PC · Connecting…',
       Link.reconnecting => 'My PC · Trying Again…',
+      Link.needsWifi => 'My PC · Needs Wi-Fi',
       _ => 'No PC Paired',
     };
     final disc = tight ? 50.0 : 56.0;
