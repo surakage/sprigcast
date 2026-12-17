@@ -41,6 +41,9 @@ def test_a_bloom_an_app_puts_on_air_is_picked_with_its_linked_shape(app, tmp_pat
         NativeApi(WindowHost(w)).run("bloom.show", {"bloom": brb.name})
         assert col.active_scenes[brb.canvas] == brb.id and col.active_scenes[twin.canvas] == twin.id
         assert w.selected_scene_id == brb.id  # as a click in Live: Sound card and previews follow it
+        # (Lichen, build 18) and Build's ← Back and the Sound card's This Bloom too, not the earlier bloom
+        assert w.last_bloom_id == brb.id
+        assert w.sound_strips.here == (set(col.sounds_in(brb.id)) if col.sounds_in(brb.id) is not None else None)
         assert w.previews[twin.canvas].subtitle == "" or twin.name in w.previews[twin.canvas].subtitle
     finally:
         w.close()
