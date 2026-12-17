@@ -101,13 +101,23 @@ def _header_in(tree) -> dict | None:
     return None
 
 
+_shipped: list[tuple[Path, dict]] | None = None  # SprigCast's own store folder's headers, read once a run (catalog)
+
+
 def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
+    """The store's plugins, A-Z. SprigCast's own store folder ships with the app and doesn't change while it runs,
+    so its files are read once a run: reading them again (a stat of every file) held the window 1,345 ms when a
+    leaf's settings opened mid-stream on the PC (build 17, 2026-12-17)."""
+    global _shipped
+    if store_dir == STORE_DIR:
+        if _shipped is None:
+            _shipped = _headers_in(store_dir)
+        found = _shipped
+    else:
+        found = _headers_in(store_dir)
     out = []
-    for path in sorted(store_dir.glob("*.py")):
-        if path.name.startswith("_"):
-            continue
-        head = read_header(path)
-        if head is None or head["id"] in RETIRED:  # a retired plugin's file left by an older install
+    for path, head in found:
+        if head["id"] in RETIRED:  # a retired plugin's file left by an older install
             continue
         if not _systems.runs_here(head.get("systems")):
             continue  # made for other systems: not offered here (user 2026-11-29)
@@ -116,6 +126,14 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
                                adds=str(head.get("adds", "")), file=path, new=str(head.get("new", "")),
                                works_with=works_with(head), platforms=platforms_of(head)))
     return sorted(out, key=lambda p: p.name.lower())
+
+
+def _headers_in(store_dir: Path) -> list[tuple[Path, dict]]:
+    found = []
+    for path in sorted(store_dir.glob("*.py")):
+        if not path.name.startswith("_") and (head := read_header(path)) is not None:
+            found.append((path, head))
+    return found
 
 
 PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
