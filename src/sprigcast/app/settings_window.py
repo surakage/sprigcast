@@ -674,6 +674,14 @@ class SettingsWindow(QDialog):
     back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
     go_back_requested = Signal()  # (S3) Go Back to the version kept by the last update: the window closes SprigCast
 
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        from sprigcast.app.card import takes_enter
+
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and takes_enter(self.focusWidget()):
+            event.accept()  # (user 2026-12-17) Enter stays in a box that takes it, the window stays open
+            return
+        super().keyPressEvent(event)
+
     def __init__(
         self,
         collection: SceneCollection,

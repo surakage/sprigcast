@@ -193,6 +193,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `leaf.record` | `leafRecord.list`, `leafRecord.set` {`leaf`, `on`}, `leafRecord.sendSound` {`sound`, `leaf`, `on`} |
 | `build.quick` | `bloom.quickLayout` {`layout`, `bloom`, `sprig`, `shape`}, `bloom.startFromCanvas` {`shape`, `bloom`, `sprig`}, `sprig.addToBlooms` {`sprig`, `blooms`}, `sprig.copyForBloom` {`sprig`, `bloom`}, `item.swap` {`item`, `source`} |
 | `bloom.rename` | `bloom.rename` {`bloom`, `name`}, `sprig.rename` {`sprig`, `name`} |
+| `chatbot.unfollows` | `chatbot.unfollows` {`track`, `checkNow`, `forget`}; event `chatbot.unfollows.changed` (group `chat`; read `chatbot.unfollows` again). Twitch only |
 | `chatbot.extras` | `chatbot.stats`, `chatbot.try` {`text`, `platform`, `who`, `user`}, `chatbot.raffle` {`draw`} |
 | `chatbot.saps` | `chatbot.saps`, `chatbot.sap` {`sap`, `field`} |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |

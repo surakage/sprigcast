@@ -18,7 +18,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
-  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry)
+  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
@@ -714,8 +714,8 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `commands` | array | {name, about?, level, alsoDoes?, on, group?, asks?} |
-| `timers` | array | {id, name, everyMin, on} |
+| `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?} |
+| `timers` | array | {id, name, everyMin, on, places} |
 | `timersPaused` | boolean | timed messages paused |
 | `automod` | object | {on} |
 
@@ -824,6 +824,29 @@ Test Chat: what the Chat Bot would answer if someone typed this line. Sends noth
 
 ```json
 {"id": "1", "do": "chatbot.try", "text": "Name"}
+```
+
+#### `chatbot.unfollows`
+
+Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `track` | no | boolean | true to track, false to stop |
+| `checkNow` | no | boolean | true to look again now |
+| `forget` | no | string | a viewer id from unfollows, or all |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | tracking unfollows |
+| `login` | string | the Twitch account |
+| `checked` | integer | last look, Unix seconds (0: not yet) |
+| `followers` | integer | followers at the last look |
+| `problem` | string | why the last look didn't work (empty when it did) |
+| `unfollows` | array | {id, name, left, back} newest first; left/back Unix seconds, back 0 until they follow again |
+
+```json
+{"id": "1", "do": "chatbot.unfollows"}
 ```
 
 ### clip
@@ -4088,6 +4111,7 @@ High volume: only when asked for by name.
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
+| `chatbot.unfollows.changed` | none | The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again. |
 
 ### phone events
 

@@ -122,6 +122,9 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "field": {"type": "string"},
     "who": {"type": "string", "values": ["everyone", "subscribers", "vips", "moderators"]},
     "draw": {"type": "boolean"},
+    "track": {"type": "boolean"},
+    "checkNow": {"type": "boolean"},
+    "forget": {"type": "string", "accepts": "a viewer id from unfollows, or all"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -302,6 +305,8 @@ EVENTS: dict[str, dict[str, Any]] = {
     "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
                         "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
                         "again).", "fields": ["timersPaused", "automod"]},
+    "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
+                                  "or came back): read chatbot.unfollows again.", "fields": []},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
                            "fields": ["places"]},
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
@@ -474,8 +479,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"),
                     ("ducking", "boolean", "Ducking is on"),
                     ("soundTypes", "array", "your Sound types in order: {name, color}")],
-    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, group?, asks?}"),
-                     ("timers", "array", "{id, name, everyMin, on}"), ("timersPaused", "boolean", "timed messages paused"),
+    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?}"),
+                     ("timers", "array", "{id, name, everyMin, on, places}"), ("timersPaused", "boolean", "timed messages paused"),
                      ("automod", "object", "{on}")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
@@ -490,6 +495,12 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("does", "array", "what Also Does would do"), ("why", "string", "why there's no reply")],
     "chatbot.raffle": [("entries", "integer", "how many joined"),
                        ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
+    "chatbot.unfollows": [("on", "boolean", "tracking unfollows"), ("login", "string", "the Twitch account"),
+                          ("checked", "integer", "last look, Unix seconds (0: not yet)"),
+                          ("followers", "integer", "followers at the last look"),
+                          ("problem", "string", "why the last look didn't work (empty when it did)"),
+                          ("unfollows", "array", "{id, name, left, back} newest first; left/back Unix seconds, back 0 "
+                           "until they follow again")],
     "chatbot.saps": [("saps", "array", "{name, site, style, cacheS, hasKey, preset}; never keys or links")],
     "leafRecord.list": [("leaves", "array", "{leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own"),
                         ("most", "integer", "how many can at once here (3, or 1 on the CPU)"),
