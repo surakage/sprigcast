@@ -11371,17 +11371,18 @@ class MainWindow(QMainWindow):
         self.gardens.chip_brief = max(0, tight - 1)
         self.gardens.refresh_chip()
 
-    def _tools_step(self, step: int) -> None:
+    def _tools_step(self, step: int, wrap: bool | None = None) -> None:
         """Build's row over the canvas on a narrow canvas, a step at a time: the tabs without their sizes, the
         zoom's − and + resting and Safe zones without its choice (1); the tabs on a line of their own over the
         tools, sizes back (2); Link and Safe zones show their marks alone (3); the tabs without sizes and with less
         padding, the tools closer (4); the tabs' names alone (5). Both tab names always stay whole."""
-        if step == getattr(self, "_tools_level", 0):
+        wrap = step >= 2 if wrap is None else wrap
+        if (step, wrap) == (getattr(self, "_tools_level", 0), getattr(self, "_tools_wrap", False)):
             return
-        self._tools_level = step
+        self._tools_level, self._tools_wrap = step, wrap
         short = step >= 1
         tabs_short = step == 1 or step >= 4
-        self.build_stage.tools_bar.wrap(step >= 2)
+        self.build_stage.tools_bar.wrap(wrap)
         layouts = getattr(self, "quick_layouts", None)
         if layouts is not None:  # the layout pills fold into one Layouts pill first (_fit_tools)
             layouts.set_short(step >= 2)
@@ -11420,6 +11421,14 @@ class MainWindow(QMainWindow):
             layouts = getattr(self, "quick_layouts", None)
             if layouts is not None:
                 layouts.set_short(False)  # every pill again if there's room now
+            if self.height() < SHORT_CANVAS:
+                # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) height is what's
+                # short: the tabs stay beside the tools, with their marks alone and tighter, before they take a line
+                # of their own over them (nothing is hidden: the zoom's − and + stay)
+                for step in (0, 3, 4):
+                    self._tools_step(step, wrap=False)
+                    if bar.needs() <= bar.width():
+                        return
             for step in range(6):
                 self._tools_step(step)
                 if bar.needs() <= bar.width():

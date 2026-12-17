@@ -368,3 +368,48 @@ def test_folding_in_a_narrow_card_keeps_the_search_on_its_own_line():
     for chip in strips.chips.values():
         assert chip.width() >= chip.sizeHint().width()
     strips.deleteLater()
+
+
+def test_a_short_window_keeps_the_search_on_the_title_line_when_a_snug_row_fits():
+    """(user 2026-12-17, build 19: the Vertical canvas still small in a short window) a short window's Sound card keeps
+    its search on the title's line, a little narrower with closer gaps, so the canvas gets that line's height; a
+    card too narrow even so still wraps, and a tall window brings the roomy row back."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastSnugTest")
+    QSettings().clear()
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="desk", name="Desktop")],
+                      {"mic": "audio_input", "desk": "audio_output"})
+    strips.set_where("Starting soon (vertical)")
+    strips.show()
+    need = None
+    for width in range(700, 300, -4):  # the narrowest card the roomy row fits
+        strips.setFixedSize(width, 300)
+        app.processEvents()
+        if strips.wrapped:
+            need = width + 4
+            break
+    assert need is not None
+    strips.setFixedSize(need - 24, 300)  # a little narrower than the roomy row needs
+    app.processEvents()
+    assert strips.wrapped
+    strips.set_short(True)
+    app.processEvents()
+    assert not strips.wrapped and strips.search.width() >= 110  # one line, "Find a sound" whole
+    assert strips.finder.geometry().right() <= strips.add.geometry().left()
+    for chip in strips.chips.values():
+        assert chip.width() >= chip.sizeHint().width()
+    strips.setFixedSize(300, 300)
+    app.processEvents()
+    assert strips.wrapped  # too narrow even snug
+    strips.set_short(False)
+    strips.setFixedSize(need + 40, 300)
+    app.processEvents()
+    assert not strips.wrapped and strips.search.maximumWidth() == 172
+    strips.deleteLater()

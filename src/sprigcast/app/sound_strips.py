@@ -51,6 +51,7 @@ MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
 # a shorter fader and the where-it-plays line in the tooltip, so Sound stays open and the canvas gets the height
 SHORT_STRIP_H = 150
+SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
 STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden switch makes them all)
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
@@ -810,18 +811,39 @@ class SoundStrips(QFrame):
 
         self._kind_up(False)
         self._wrap(False)
+        self._snug(False)
         self.where.setVisible(bool(words))
         if needs() <= room:
             return
         self.where.hide()
         if needs() <= room:
             return
+        if self.short:
+            # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) one line is a line of
+            # height for the canvas: a narrower search and closer gaps before the search takes a line of its own
+            self._snug(True)
+            edge = self.layout().contentsMargins()
+            if needs() <= self.width() - edge.left() - edge.right():  # (the short card's margins: 24 px, not 32)
+                return
+            self._snug(False)
         self._wrap(True)
         if second() > room:
             self._kind_up(True)
         self.where.setVisible(bool(words))
         if needs() > room:
             self.where.hide()
+
+    def _snug(self, on: bool) -> None:
+        """The title's row a little tighter: the search down to SNUG_SEARCH wide (its words still whole) and closer
+        gaps, so a short window keeps Sound's search on the title's line."""
+        if on == getattr(self, "_snugged", False):
+            return
+        self._snugged = on
+        self.search.setMaximumWidth(SNUG_SEARCH if on else 172)
+        self.head.setSpacing(6 if on else 8)
+        self.finder.layout().setSpacing(6 if on else 8)
+        for widget in (self.search, self.finder):  # measured as they are now, not as remembered
+            widget.updateGeometry()
 
     def _kind_up(self, on: bool) -> None:
         find = self.finder.layout()
@@ -875,6 +897,7 @@ class SoundStrips(QFrame):
         self.empty.setFixedHeight(high)
         for strip in self.strips.values():
             strip.set_compact(on)
+        self._fit_head()  # short or not, the title's row may fit on one line now (_snug)
 
     def set_open(self, on: bool) -> None:
         self.is_open = on

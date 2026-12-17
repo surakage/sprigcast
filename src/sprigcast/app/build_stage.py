@@ -126,6 +126,12 @@ class ToolsBar(QWidget):
         self.layout().invalidate()
         self.setFixedHeight(self.layout().sizeHint().height())  # one line high or two
 
+    def set_short(self, short: bool) -> None:
+        """A short window: its two lines closer (the canvas gets the height)."""
+        self.layout().setSpacing(4 if short else 10)
+        self.layout().invalidate()
+        self.setFixedHeight(self.layout().sizeHint().height())
+
     def needs(self) -> int:
         """The width the parts take as they say now."""
         # Every part's remembered size, nested ones too: Qt otherwise answers with the size from before a word
@@ -288,6 +294,7 @@ class BuildStage(QWidget):
             return
         self.short = short
         self.middle.setSpacing(SHORT_GAP if short else 16)
+        self.tools_bar.set_short(short)
         inner = 8 if short else 13  # with the card's 1 px edge
         self.card_slot.setContentsMargins(inner, inner, inner, inner)
         self._gaps()
