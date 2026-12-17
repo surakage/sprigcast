@@ -326,7 +326,20 @@ def _reason(raw: bytes) -> str:
     if isinstance(error, dict):  # Google: {"error": {"message", "errors": [{"reason"}]}}
         reasons = [e.get("reason", "") for e in error.get("errors") or [] if isinstance(e, dict)]
         return " ".join(filter(None, [str(error.get("message", "")), *reasons]))
-    return str(body.get("message") or body.get("error_description") or error or "")
+    said = str(body.get("message") or body.get("error_description") or error or "")
+    # Kick puts what was wrong beside a bare "Bad Request": {"message", "errors": {field: [why]}} or "data"
+    # (build 17: every timed message refused with only "Bad Request" in the log)
+    details = []
+    for key in ("errors", "data", "details"):
+        extra = body.get(key)
+        if isinstance(extra, dict):
+            details += [f"{k}: {' '.join(map(str, v)) if isinstance(v, list) else v}" for k, v in extra.items()
+                        if not isinstance(v, dict)]
+        elif isinstance(extra, list):
+            details += [str(e.get("message") or e) if isinstance(e, dict) else str(e) for e in extra]
+        elif isinstance(extra, str) and extra:
+            details.append(extra)
+    return " ".join(filter(None, [said, "(" + "; ".join(details)[:300] + ")" if details else ""]))
 
 
 def _call(method: str, url: str, token: str, body: dict | None = None, *, headers: dict | None = None,
@@ -348,7 +361,7 @@ def _call(method: str, url: str, token: str, body: dict | None = None, *, header
             raise PermissionError("token rejected") from exc
         reason = _reason(exc.read() or b"")
         log.info("stream details: %s answered %d to %s %s: %s", who, exc.code, method,
-                 url.split("?")[0], reason[:200])
+                 url.split("?")[0], reason[:400])
         raise _worded(who, exc.code, reason) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise DetailsError(f"Couldn't reach {who}. Check your internet and try again.") from exc

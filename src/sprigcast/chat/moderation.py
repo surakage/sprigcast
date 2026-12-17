@@ -230,6 +230,7 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
 
         if not tikfinity_send.say(text):
             raise ModerationError("Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
+        log.info("tiktok chat: message queued for TikFinity (%d characters)", len(text))  # no words
         return
     if platform == "youtube":
         _youtube_say(channel, text, "youtube-bot" if as_bot else "youtube")
@@ -237,6 +238,7 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
         return
     if platform == "kick":
         _kick_say(channel, text, "kick-bot" if as_bot else "kick")
+        log.info("kick chat: message sent%s (%d characters)", " as the bot" if as_bot else "", len(text))  # no words
         return
     from sprigcast.output import twitch_auth
 
