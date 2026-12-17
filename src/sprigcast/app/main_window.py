@@ -8937,10 +8937,13 @@ class MainWindow(QMainWindow):
         return source if getattr(source, "kind", "") == "media" else None
 
     def media_control(self, source_id: str, what: str, seconds: float | None = None) -> dict | None:
-        """play, pause, toggle, restart, stop or seek a video or sound file. Returns where it is now."""
+        """play, pause, toggle, restart, stop or seek a video or sound file, or "info" to only look. Returns where it is
+        now (state, position, duration, plays, fade_s, fading_out: see MediaSource.info)."""
         source = self.media_source(source_id)
         if source is None:
             return None
+        if what == "info":
+            return source.info()
         if what == "seek":
             source.seek(float(seconds or 0.0))
         else:
