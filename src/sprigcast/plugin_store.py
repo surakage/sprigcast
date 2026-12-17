@@ -118,7 +118,7 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
     return sorted(out, key=lambda p: p.name.lower())
 
 
-PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
 def platforms_of(head: dict) -> tuple[str, ...]:
@@ -135,10 +135,17 @@ def needs_sign_in(platforms: tuple[str, ...]) -> str:
         return ""
     from sprigcast.app.accounts_page import signed_in_as
 
-    if any(signed_in_as(p) for p in platforms):
+    if any(signed_in_as(p) for p in platforms if p != "tiktok"):
         return ""
-    names = [PLATFORM_NAMES[p] for p in platforms]
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    if "tiktok" in platforms:  # TikTok has no sign-in: it's read through the TikFinity app once turned on
+        from sprigcast.chat import tikfinity
+
+        if tikfinity.enabled():
+            return ""
+    names = [PLATFORM_NAMES[p] for p in platforms if p != "tiktok"]
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1] if names else ""
+    if "tiktok" in platforms:
+        return f"Sign in to {said} or turn on TikTok (TikFinity)" if said else "Turn on TikTok (TikFinity) in Chat from"
     return f"Sign in to {said}"
 
 

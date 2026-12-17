@@ -113,7 +113,7 @@
     {
       "name": "alert.cheer",
       "group": "alert",
-      "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was paid, as the platform shows it).",
+      "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward).",
       "fields": [
         "platform",
         "kind",
@@ -188,6 +188,43 @@
       "name": "alert.gift",
       "group": "alert",
       "about": "Someone gifted subs; amount says how many (user empty: anonymous).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.likes",
+      "group": "alert",
+      "about": "Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it.",
       "fields": [
         "platform",
         "kind",
@@ -407,6 +444,43 @@
       }
     },
     {
+      "name": "alert.share",
+      "group": "alert",
+      "about": "Someone shared your TikTok LIVE (once a viewer a session).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
       "name": "alert.sub",
       "group": "alert",
       "about": "Someone subscribed (tier says which; YouTube: a new member).",
@@ -581,7 +655,7 @@
     {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
       "fields": [
         "platform",
         "id",
@@ -3732,13 +3806,13 @@
         {
           "name": "kind",
           "required": false,
-          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, online or offline",
+          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
           "type": "string"
         },
         {
           "name": "platform",
           "required": false,
-          "about": "twitch (default), youtube or kick",
+          "about": "twitch (default), youtube, kick or tiktok",
           "type": "string"
         }
       ],

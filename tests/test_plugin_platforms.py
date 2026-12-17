@@ -7,7 +7,7 @@ def test_store_plugins_name_their_platforms():
     plugins = {p.id: p for p in plugin_store.catalog()}
     assert plugins["fan_crown"].platforms == ("twitch",)
     assert plugins["critter_catch"].platforms == ("twitch", "youtube", "kick")  # (user 2026-12-08) jars on all three
-    assert plugins["alerts"].platforms == ("twitch", "youtube", "kick")
+    assert plugins["alerts"].platforms == ("twitch", "youtube", "kick", "tiktok")  # TikTok through TikFinity
     assert plugins["cover_art"].platforms == ("twitch", "kick")
     assert plugins["countdown"].platforms == ()
 

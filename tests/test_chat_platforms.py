@@ -81,11 +81,17 @@ def test_youtube_messages_super_chats_and_deletes():
     assert [m.id for m in got] == ["m1"] and deleted == ["m1"]
 
 
-def test_tiktok_chat_is_gone_until_it_is_built_properly():
-    """TikTok chat was unofficial and suspected in an idle crash (2026-11-16): removed until built anew."""
+def test_tiktok_chat_is_only_read_through_tikfinity():
+    """The old unofficial TikTok reader (suspected in an idle crash, 2026-11-16) stays gone: TikTok chat now comes only
+    from the TikFinity app on the PC (user 2026-12-16), with no channel name to type and no TikTokLive."""
+    import sys
+    from pathlib import Path
+
     from sprigcast.chat import PLATFORMS, name_for
 
-    assert "tiktok" not in PLATFORMS and name_for("tiktok", "@moss") is None
+    assert "tiktok" in PLATFORMS and name_for("tiktok", "@moss") is None
+    source = Path(sys.modules["sprigcast.chat"].__file__).with_name("tikfinity.py").read_text(encoding="utf-8")
+    assert "TikTokLive" not in source and "tiktok.com" not in source
 
 
 def test_kick_names_events_and_emotes():

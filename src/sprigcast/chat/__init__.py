@@ -1,7 +1,8 @@
 """Chat from the places you stream to, as one list of plain messages.
 
 Each platform has a reader that turns its own public chat into `ChatMessage`s: chat/twitch.py,
-chat/youtube.py and chat/kick.py (through SprigCast's relay for Kick's official API). Every reader needs only a channel name: no sign-in, no API key,
+chat/youtube.py and chat/kick.py (through SprigCast's relay for Kick's official API), and TikTok through the
+TikFinity app on your PC (chat/tikfinity.py; off until you turn it on, read only). Every reader needs only a channel name: no sign-in, no API key,
 nothing tied to one person's account, so it works the same for anyone who installs SprigCast.
 The Chat panel (app/chat_panel.py) only ever sees `ChatMessage`, and mixes every reader into one list.
 
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 
 @dataclass
 class ChatMessage:
-    platform: str  # "twitch", "youtube" or "kick"
+    platform: str  # "twitch", "youtube", "kick" or "tiktok" (through TikFinity)
     user: str  # the name to show
     text: str
     color: str = ""  # the chatter's own name colour, "#rrggbb", if the platform has one
@@ -45,6 +46,7 @@ PLATFORMS = {  # key -> (label, colour of its mark in the mixed list)
     "twitch": ("Twitch", "#a970ff"),
     "youtube": ("YouTube", "#ff5a52"),
     "kick": ("Kick", "#53fc18"),
+    "tiktok": ("TikTok", "#25f4ee"),  # read through the TikFinity app (chat/tikfinity.py), never written to
 }
 
 
@@ -62,6 +64,10 @@ def make_reader(platform: str, parent=None):
         from sprigcast.chat.kick import KickChat
 
         return KickChat(parent)
+    if platform == "tiktok":
+        from sprigcast.chat.tikfinity import TikFinityChat
+
+        return TikFinityChat(parent)
     raise KeyError(platform)
 
 
