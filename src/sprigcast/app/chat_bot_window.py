@@ -53,6 +53,13 @@ IGNORE_PLACES = (("", "All"), *PLACES)
 SAY_PLACES = (*PLACES, ("tiktok", "TikTok"))
 
 
+def tiktok_waiting() -> bool:
+    """Sending is on, but TikFinity hasn't linked yet (it does with the first chat or alert of a LIVE)."""
+    from sprigcast.chat import tikfinity_send
+
+    return tikfinity_send.STATUS[0] != "connected"
+
+
 def tiktok_ready() -> bool:
     from sprigcast.chat import tikfinity_send
 
@@ -546,6 +553,9 @@ class PlaceChips(QWidget):
         name = tr(name or chip.property("place_name") or "")
         if not chip.isEnabled():
             chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
+        elif chip.property("place_name") == "TikTok" and tiktok_waiting():
+            chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
+                               "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))
         else:
             chip.setToolTip(tr("{place}: on", place=name) if chip.isChecked() else tr("{place}: off", place=name))
 
