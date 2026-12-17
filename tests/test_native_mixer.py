@@ -366,6 +366,28 @@ def test_a_device_wandering_just_under_its_rate_is_opened_again_once_only():
     assert said.count("reopen") == 1 and said.count("steady") == 1, [w for w in said if w]
 
 
+def test_a_device_far_under_its_rate_and_no_better_after_a_reopen_is_left(monkeypatch):
+    """Lichen, build 18 under soak load: a VM's mic at 71%, then 61%, 59%, 52% over three reopens, each a gap.
+    Opened again once and no better: left as it is. One a reopen helps is tried again (up to SLOW_REOPENS)."""
+    from sprigcast.audio.native_mixer import SLOW_REOPENS, SlowDevice
+
+    def run(shares):
+        watch, said, frames, t = SlowDevice(), [], 0, 0.0
+        for share in shares:  # a minute each, polled 10 times a second
+            for _ in range(600):
+                t += 0.1
+                frames += int(4800 * share)
+                said.append(watch.feed(t, frames, 48000))
+        return [w for w in said if w]
+
+    worse = run((0.71, 0.61, 0.59, 0.52, 0.52))
+    assert worse.count("reopen") == 1 and worse.count("no better") == 1, worse
+    better = run((0.40, 0.55, 0.70, 0.75, 0.75, 0.75))  # each reopen helps a little: tried every time
+    assert better.count("reopen") == SLOW_REOPENS and "no better" not in better, better
+    monkeypatch.setenv("SPRIGCAST_SLOW_DEVICE_TRY_ALL", "1")
+    assert run((0.71, 0.61, 0.59, 0.52, 0.52)).count("reopen") == SLOW_REOPENS
+
+
 def test_a_device_back_at_its_rate_a_good_while_is_tried_afresh():
     from sprigcast.audio.native_mixer import RECOVERED_FOR_S, SlowDevice
 
