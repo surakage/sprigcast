@@ -1077,12 +1077,10 @@ class MainWindow(QMainWindow):
         self.scene_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.scene_tree.dot_clicked.connect(self._pick_folder_colour)
         self.scene_tree.customContextMenuRequested.connect(self._scene_context_menu)
-        # (user 2026-12-09) Delete on a picked bloom or sprig opens the same Remove pop-up as right-click Remove
-        from PySide6.QtGui import QShortcut
-
-        remove_key = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.scene_tree)
-        remove_key.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        remove_key.activated.connect(self._delete_key_in_list)
+        # (user 2026-12-09) Delete on a picked bloom or sprig opens the same Remove pop-up as right-click Remove.
+        # Build's own Remove action takes the key and hands it here when the list has focus (_delete_key): a
+        # second shortcut on the list, inside Build, made Qt see two and do neither ("Ambiguous shortcut overload:
+        # Del", Mike's log 2026-12-16).
         self.scene_tree.itemExpanded.connect(lambda item: self._folder_expanded(item, True))
         self.scene_tree.itemCollapsed.connect(lambda item: self._folder_expanded(item, False))
         add_menu = V1Menu("", self)
@@ -8235,6 +8233,16 @@ class MainWindow(QMainWindow):
             self._changed()
             self._refresh_all()
 
+    def _delete_key(self) -> None:
+        """Build's Delete: in the Blooms / Sprigs list it's the list's (a bloom or sprig), elsewhere the leaf's."""
+        from PySide6.QtWidgets import QApplication
+
+        focus = QApplication.focusWidget()
+        if focus is not None and (focus is self.scene_tree or self.scene_tree.isAncestorOf(focus)):
+            self._delete_key_in_list()
+            return
+        self._remove_item(ask=True)
+
     def _delete_key_in_list(self) -> None:
         """The Delete key in the Blooms / Sprigs list: a picked bloom or sprig asks to be removed (a folder, a
         heading or a sound row is left alone; a rename box open in the list keeps its own Delete)."""
@@ -9702,7 +9710,7 @@ class MainWindow(QMainWindow):
             ("duplicate", "Duplicate", "Ctrl+D", self._duplicate_leaves),
             ("copy_filters", "Copy filters", "Ctrl+Alt+C", self._copy_leaf_filters),
             ("paste_filters", "Paste filters", "Ctrl+Alt+V", self._paste_leaf_filters),
-            ("remove", "Remove", "Delete", lambda: self._remove_item(ask=True)),
+            ("remove", "Remove", "Delete", self._delete_key),
         )
         for key, text, shortcut, slot in table:
             action = QAction(tt(text), self)
