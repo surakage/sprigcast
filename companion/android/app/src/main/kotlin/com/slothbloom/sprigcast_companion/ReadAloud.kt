@@ -25,8 +25,10 @@ import java.io.File
  * phone's speaker would reach the mic, so speaking stops the moment the last headphones go away.
  *
  * - Headphones: wired, USB-C, Bluetooth (A2DP/SCO/LE) and hearing aids, watched with an AudioDeviceCallback.
- * - Speech: TextToSpeech with USAGE_ASSISTANT, which the stream's own sound capture (media, game, unknown) leaves out,
- *   so viewers never hear it. It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
+ * - Speech: played as media ([voice]), so it follows the phone's volume buttons, and marked so no app may capture it:
+ *   the stream's own sound capture leaves it out and viewers never hear it. It was USAGE_ASSISTANT until 2026-12-17
+ *   ("The read aloud is still low"): newer Android gives the assistant its own volume, apart from media.
+ *   It never asks for call mode, so a Bluetooth headset's mic is not pulled in.
  * - Dart sends one line at a time ("say") and gets "done" when it ends; "headphones" {on} on every change.
  * - Route (user 2026-12-15, S26 + Bluetooth earbuds: the engine said it played at volume 100% yet nothing was
  *   heard): "direct" (default) has the engine write the line to a file and plays it on the headphones themselves
@@ -89,7 +91,20 @@ object ReadAloud {
 
     private var last: Boolean? = null
 
-    /** The media volume in percent: speech with USAGE_ASSISTANT plays at it on phones (0 = silent, no other sign). */
+    /** How the voice plays: at the media volume, and never captured (capture only exists from Android 10 on). */
+    private fun voice(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .apply { if (Build.VERSION.SDK_INT >= 29) setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE) }
+        .build()
+
+    /** The separate assistant volume for the log, where the phone has one (11 = STREAM_ASSISTANT, not public). */
+    private fun assistantVolume(): String {
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "?"
+        return try { "${am.getStreamVolume(11)} of ${am.getStreamMaxVolume(11)}" } catch (_: Exception) { "none" }
+    }
+
+    /** The media volume in percent: the voice plays at it (0 = silent, no other sign). */
     fun volumePct(): Int? {
         val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
         val most = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -136,12 +151,7 @@ object ReadAloud {
         val got = try {
             if (Build.VERSION.SDK_INT >= 26) {
                 val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
+                    .setAudioAttributes(voice())
                     .setOnAudioFocusChangeListener {}
                     .build()
                 focus = r
@@ -279,12 +289,7 @@ object ReadAloud {
         val p = MediaPlayer()
         player = p
         try {
-            p.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT) // left out of screen-share sound capture
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
+            p.setAudioAttributes(voice())
             val raised = louder(f)
             if (id == logging) AppLog.i(TAG, "line raised ${"%.1f".format(raised)} dB before playing")
             p.setDataSource(f.path)
@@ -389,12 +394,7 @@ object ReadAloud {
                         done()
                         return@post
                     }
-                    tts?.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
+                    tts?.setAudioAttributes(voice())
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(id: String?) {
                             if (id == logging && id !in files) {
@@ -427,7 +427,7 @@ object ReadAloud {
             logNext = false
             logging = id
             started = false
-            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, headphones ${outputs()}, phone sound shared ${soundShared()})")
+            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, assistant volume ${assistantVolume()}, headphones ${outputs()}, phone sound shared ${soundShared()})")
         }
         duck()
         val folder = app?.cacheDir
