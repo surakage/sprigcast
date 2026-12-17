@@ -782,7 +782,9 @@ class SoundStrips(QFrame):
         then the search and its pills on a line of their own, "Plays in…" back beside the title; and in a
         half-screen window (Mac, 840 wide) the type pill moves up beside +, so nothing is squashed or cut."""
         room = self.width() - 32
-        if room <= 0 or getattr(self, "_fitting", False):
+        if room <= 0 or getattr(self, "_fitting", False) or not self.is_open:
+            # (Lichen, build 18) folded, the search and its pills are hidden and measure nothing: fitting then put
+            # them back on the title's row, and opening Sound again in a narrow Vertical window showed them cut
             return
         self._fitting = True
         try:
@@ -883,6 +885,8 @@ class SoundStrips(QFrame):
         self.finder.setVisible(on and bool(self.strips))
         self.kind.setVisible(on and bool(self.strips))
         self._filter()
+        if on:
+            self._fit_head()  # what fits now that the search and its pills show again
         if on and self._media_strips():
             self._media_soon()
 

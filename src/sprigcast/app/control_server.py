@@ -227,6 +227,9 @@ class WindowHost:
             if now is not None:
                 w.selected_scene_id = now  # (never _switch_to_scene: it puts the linked shapes on air too, and the
                 # app may have asked for one shape only)
+                # ...and ← Back and the Sound card's This Bloom follow it: they kept the earlier bloom's sounds when
+                # the API switched before Build was opened (Lichen, build 18)
+                w.last_bloom_id = now
         w._refresh_scenes()
         w._refresh_sources()
         w._refresh_previews()
