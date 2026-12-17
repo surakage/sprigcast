@@ -732,6 +732,32 @@ def _settings_size(kind: str, settings: dict) -> tuple[int, int] | None:
     return (w, h) if kind in ("browser", "color") and w > 0 and h > 0 else None
 
 
+def _hugged_edge(at: float, scale: float, canvas_len: int, sprig_len: int, lo0: int, hi0: int, lo1: int,
+                 hi1: int) -> float:
+    """Where a hugged plugin sprig's place goes along one side (x or y) when its crop changes from (lo0, hi0) to
+    (lo1, hi1), in sprig pixels. A card that only moved in its sprig moves on the canvas too. A card that grew or
+    shrank keeps the edge nearest where it shows on the canvas: one on the left keeps its left edge, one on the right
+    its right edge, one in the middle its centre (and stays on the canvas). Before, the place followed where the card
+    sat in its sprig: Chat Word Counter sits in the top right of its own sprig, so when T Plugins first drew it 56 px
+    wider, a card the user had put on the left moved from x 320 to 198 (Maple, builds 16 and 18)."""
+    old_len, new_len = sprig_len - lo0 - hi0, sprig_len - lo1 - hi1
+    if old_len == new_len or canvas_len <= 0:
+        return at + (lo1 - lo0) * scale
+    grow = (new_len - old_len) * scale
+    middle = at + old_len * scale / 2
+    if middle < canvas_len / 3:
+        moved = at
+    elif middle > canvas_len * 2 / 3:
+        moved = at - grow
+    else:
+        moved = at - grow / 2
+    if moved + new_len * scale > canvas_len and moved > 0:  # never past the canvas's right (or bottom) edge...
+        moved = max(0.0, canvas_len - new_len * scale)
+    if moved < 0 <= at:  # ...nor past its left (or top) one, if it wasn't already
+        moved = 0.0
+    return moved
+
+
 def _keeps_card_put(cls) -> bool:
     """A plugin card whose places keep it put as its width changes (keep_cards_put): clock cards (card_box) and
     every card in a sprig of its own set in a corner. A Hydration card set bottom right is wider than its
@@ -1797,8 +1823,11 @@ class SceneCollection(BaseModel):
                     crop = self.hug_crop(part, scene.canvas, sizes)
                     if crop is None or crop == last or item.rotation or item.bounded:
                         continue
-                    item.x += (crop[0] - last[0]) * item.scale
-                    item.y += (crop[1] - last[1]) * item.sy
+                    canvas, inside = self.canvas(scene.canvas), self.canvas(self.shape_for(part, scene.canvas).canvas)
+                    item.x = _hugged_edge(item.x, item.scale, canvas.width, inside.width, last[0], last[2], crop[0],
+                                          crop[2])
+                    item.y = _hugged_edge(item.y, item.sy, canvas.height, inside.height, last[1], last[3], crop[1],
+                                          crop[3])
                     item.crop = crop
                     config.settings = {**config.settings, HUG: list(crop)}
                     changed = True

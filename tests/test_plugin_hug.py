@@ -219,3 +219,43 @@ def test_a_saved_card_with_room_is_not_moved_when_it_is_measured_again(monkeypat
     assert not moved and col.scene("b").items[0].x == 320
     moved, _ = col.keep_cards_put({"card": (1700, 200)})  # would run off the right: pulled in just enough
     assert moved and col.scene("b").items[0].x == pytest.approx(220)
+
+
+@pytest.mark.parametrize("where, keeps", [(320, "left"), (760, "center"), (1500, "right")])
+def test_a_card_in_its_own_corner_sprig_keeps_the_edge_nearest_where_it_shows(monkeypatch, where, keeps):
+    # (Maple, build 18) Chat Word Counter sits top right in its own sprig; once T Plugins drew it, it measured
+    # 576 wide (was 520) and the card the user had set on the left moved from x 320 to 198
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+
+    cls = SimpleNamespace(own_sprig=(520, 120), own_sprig_corner="top_right")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="x_card", name="Card"))
+    part = col.own_sprig(col.scene("b"), "card", (520, 120), "Card", "top_right")
+    placed = col.scene("b").items[-1]
+    col._mark_card_box("card", (520, 120))
+    placed.scale = 0.5  # set smaller by the user, then dragged
+    shift = where - _on_canvas(col, part, placed, (520, 120))[0]
+    placed.x += shift
+    before = _on_canvas(col, part, placed, (520, 120))
+
+    moved, _ = col.keep_cards_put({"card": (576, 120)})
+    col.hug_cards({"card": (576, 120)})
+    after = _on_canvas(col, part, placed, (576, 120))
+    assert after[1] == pytest.approx(before[1], abs=0.01)
+    assert after[2] - after[0] == pytest.approx((576 * part.items[0].scale) * placed.scale, abs=0.5)
+    edge = {"left": (after[0], before[0]), "right": (after[2], before[2]),
+            "center": ((after[0] + after[2]) / 2, (before[0] + before[2]) / 2)}[keeps]
+    assert edge[0] == pytest.approx(edge[1], abs=0.6)
+
+
+def test_a_card_moved_in_its_sprig_still_moves_on_the_canvas():
+    col, part, placed = _world()
+    before = _on_canvas(col, part, placed, (400, 200))
+    part.items[0].x += 100  # moved in the sprig editor: same size
+    assert col.hug_cards({"card": (400, 200)})
+    after = _on_canvas(col, part, placed, (400, 200))
+    assert after[0] == pytest.approx(before[0] + 100, abs=0.01)
