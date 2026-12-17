@@ -7,7 +7,104 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.6 (not released yet)
 
-The Version 1 look, and everything merged after Beta 0.5. Goes to testers as 0.6 test builds.
+The Version 1 look on every window, your phone as a full companion (camera, screen, chat, a Stream Deck and its
+own Go Live), a native engine on Mac and Linux, web pages on a newer Chromium, a Chat Bot with Auto Mod, and a long
+list of fixes from testers' streams. Everything here was merged after Beta 0.5 and went to testers as 0.6 test
+builds 1 to 19 from 2026-12-06 on.
+
+### Added
+
+- The Version 1 look everywhere: a new top bar, Live and Build screens, Settings with a side panel, pop-ups in
+  titled cards, the Nunito font, switches instead of tick boxes, one colour per button job, and Dark and Light
+  themes that apply at once with no restart (#1342 and the V1 patches before it, #1124 to #1135).
+- Companion app for Android and iPhone (App Store): pair by QR code, then use the phone as a camera, share its
+  screen with sound, read and answer chat, use it as a Stream Deck (Deck tab), mark moments, run a Chat Bot tab,
+  and see Live, a tally and leaf pictures (#1416, #1419, #1421, #1437, #1439, #1636, #1640, #1655, #1913).
+- Go Live On Phone: stream straight from the phone to Twitch, YouTube and Kick with Stream Details, a network test,
+  camera, screen or both with a face bubble, Two Cams, the phone's own chat, Read Chat Aloud, Privacy Lock and a
+  Stand By card, no PC needed (#1691, #1693, #1696, #1703 to #1716, #1731, #1748, #1782, #1784, #1865).
+- Phones reach SprigCast's engine directly (H.264 or HEVC), over Wi-Fi or a USB cable, find the PC again by
+  themselves, show their battery and a health line, and say when Windows Firewall keeps them out, with one-click
+  Allow (#1459, #1466, #1590, #1597, #1601, #1605, #1617, #1632, #1648).
+- Guest Link: a free direct guest camera and mic, a QR code, guests who ask to join, guest PNGtubers, and a guest on
+  the same Wi-Fi as the PC (#1537, #1838, #1842, #1937).
+- Co-Stream: a two-person bloom with two cameras, two mics and two screens (#1738, #1739).
+- Stand By: a "Please Stand By" card in place of a camera, from a hotkey, the right-click menu or the phone, with
+  privacy cover pictures and Surprise Me (#1735, #1736, #1740, #1933).
+- Chat Bot (Tools → Chat Bot): commands, timed messages, a bot account on Twitch, Kick and YouTube, points and
+  leaderboards, ready-made commands, Also Does actions (shoutout, clip, marker, timeout or ban everywhere), Works
+  In, Test Chat, raffles, streaks, typo help and Sap live data (#1365, #1377, #1827, #1830, #1831, #1914, #1915, #1918, #1929).
+- Auto Mod: spam bots banned from default lists, blocked words and sites, caps, repeats and first-link checks on
+  Twitch, YouTube and Kick, with Recent Bans and Undo (#1821, #1822, #1853, #1854).
+- Unfollows (Twitch only): a private list of who stopped following and who came back (#1981, #1982).
+- TikTok chat and events through TikFinity, off by default, and chat sent back through it (#1966, #1968, #1980).
+- Plugin Store as a real store: search, categories, featured plugins, a card grid and plugin pages (#1550).
+- New store plugins: Text to Speech, Emote Wall, Sponsors, Goal Tracker, Video Requests, News ticker drawn by the
+  engine, Critter Catch moves, Chat Walkers duels and Battle Royale, and seasonal card looks (#1350, #1352, #1373,
+  #1385, #1438, #1600, #1721).
+- Plugins added like sprigs, each in the Plugins folder, with Preview samples, Simulate, Looks with a glass card,
+  a Brand Kit, Show/Hide transitions and an Ignore List shared by every plugin (#1348, #1351, #1381, #1542, #1564).
+- Rewards (Tools → Rewards): your Twitch and Kick channel point rewards in one window, picked by plugins, with
+  queues, Wait for Other Redeems and Show In blooms (#1360, #1364, #1367, #1383, #1387, #1790).
+- Instant Replay: Save This Replay, vertical replays, more angles, a chat command and a Glass Drop intro (#1575, #1576).
+- Trim and Export (File → Trim and Export): copy part of a recording or replay to MP4, or crop it to vertical with
+  a round or square facecam (#1525, #1672, #1673).
+- Sound: Audio Split (Tools → Audio Split) for headphone mixes per app, Music Mode, Low Delay for instruments,
+  sound-only recordings (WAV, FLAC, MP3), each mic as its own WAV, a Loudness Meter in LUFS, sound files with Play,
+  Pause and fades, and tracks you pick for clips and recordings (#1520, #1521, #1523, #1522, #1548, #1670, #1840,
+  #1848, #1962, #1965).
+- Leaf Record: a file of its own for each leaf you pick (#1877, #1878).
+- Record My Screen in the File menu and the tray (#1554, #1557).
+- Build: rename in place, pick several items and remove them together, snapping to even spacing and thirds, a leaf
+  quick bar, Quick Layouts (Cam in the Corner, Game and Cam, Just Chatting) and Split Vertical Into Its Own Sprig
+  (#1567, #1910, #1911, #1916, #1917, #1919, #1922, #1976).
+- Search Help (F1) finds help pages offline, and Go There opens the place (#1687).
+- Safer updates: staged releases reach testers first, Stable or Test builds in Settings → Updates, and Go Back a
+  version or Go Back to Stable (#1515, #1517, #1519, #1668).
+- Gardens: list and restore an earlier version of the open garden (#1508, #1534).
+- You're Muted: a muted mic that hears you talking on air says so (#1502).
+- Linux as one AppImage file too, and global hotkeys on Wayland (#1513, #1533).
+- Break & End Guard: Goodbyes, a Just Chatting bloom a few minutes before the ending (#2003).
+- Control API: chat, rewards, stream details, phone, Audio Split, Leaf Record, Chat Bot and Build calls (#1407,
+  #1654, #1705, #1892, #1930, #1935).
+
+### Changed
+
+- Native engine on Mac and Linux too: cameras, screens, sound devices, Move and Prism are read and drawn by the
+  engine, with a frame budget, resting off-screen sources, previews that slow down on battery, and a software
+  renderer fallback (#1391, #1393, #1394, #1401, #1404, #1587, #1593, #1607, #1637).
+- Web pages run on CEF (SprigCastPages, a newer Chromium) instead of Qt WebEngine, with page settings for sound,
+  size and zoom, smart links and a live preview (#1861, #1896, #1900, #1912).
+- Smaller downloads: no OpenCV on Mac, headless OpenCV on Linux, and trims to Chromium and Qt parts (#1389, #1903,
+  #1925).
+- Faster cold starts: one file read per module and no source reads at start-up (#1492, #1749).
+- Optimize uses the engine's own drawing speed test, and a weak PC at 60 fps is asked about it before going live
+  (#1633, #1664, #1826).
+- Clearer words: Stream doctor, Garden check, the last-stream rating and the status word say only what really
+  happened (#1516, #1759, #1799, #2008).
+- Spanish and French are complete again (#1398).
+
+### Fixed
+
+- Garden and bloom switches: no freeze, memory given back afterwards, hotkeys handed over, cameras reuse their
+  mode list (#1496, #1558, #1585, #1887).
+- Drag crashes in the Build list and Leaves list (#1353, #1560, #1563).
+- Phone screens turn once, cleanly, and keep their last picture until the leaf turns too (#1473, #1530, #1598,
+  #1679, #1697).
+- Mac: menu says SprigCast, desktop sound leaves SprigCast out (no echo), no helper restart loop, a page helper
+  crash at quit, and a software renderer that falls back to the Python engine (#1423, #1485, #1745, #1803, #2011).
+- Linux: Wayland screen shares that stay picked or canceled, no keyring question at the first page, and a short
+  window keeps a full Vertical canvas (#1433, #1447, #1743, #1907, #2012).
+- Windows: a sign-out or shutdown is not a crash, and keys are saved for this computer only (#1541, #1860, #1939).
+- Mikedog151's and Zoosie's reports: memory map crash, soft capture card picture, frozen-PC bitrate, mic hints
+  (#1777, #1970, #1972, #1974, #1978).
+- Raid clips play on https pages, and a page closed while it opens no longer crashes the helper (#1997, #2001, #2010).
+- Twitch sign-ins that can't be renewed say why (#1998).
+
+### Removed
+
+- Qt WebEngine (web pages run on CEF) (#1900).
+- The TikTok tab in Break & End Guard (#1719).
 
 ## Beta 0.5 (2026-12-06)
 
