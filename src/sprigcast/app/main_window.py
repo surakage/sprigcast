@@ -1603,7 +1603,7 @@ class MainWindow(QMainWindow):
 
         # (V1 mockup 13) bold rows with 24 px tiles; Plugins and the other submenus open on a click too
         self.add_source_menu = click_list(self)
-        self.add_source_menu.aboutToShow.connect(self._fill_add_source_menu)
+        self.add_source_menu.aboutToShow.connect(self._fill_add_if_stale)
         # Build's left column: "Inside" with + Add, the list, then a quiet row of tools.
         self.source_list.setObjectName("insideList")
         self.source_list.setStyleSheet(
@@ -1618,6 +1618,10 @@ class MainWindow(QMainWindow):
         add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
+        # (Dew b19) fill the menu BEFORE Qt places it: QPushButton measures the menu as it opens, and an
+        # empty menu was placed as if tiny, so the first open ran off the right edge. Connected before
+        # setMenu so this runs ahead of Qt's own pressed -> popup slot.
+        add.pressed.connect(self._fill_add_source_menu)
         add.setMenu(self.add_source_menu)
         self.build_stage.add_slot.addWidget(add)
         from sprigcast.app import leaf_find
@@ -1723,10 +1727,16 @@ class MainWindow(QMainWindow):
                 sub.addAction(sprig, literal(part.name)).triggered.connect(
                     lambda _=False, pid=part.id: self._add_part_source(pid))
 
+    def _fill_add_if_stale(self) -> None:
+        """aboutToShow: skip the refill when the + Add button press just filled it."""
+        if time.monotonic() - getattr(self, "_add_filled_at", -10.0) > 0.5:
+            self._fill_add_source_menu()
+
     def _fill_add_source_menu(self) -> None:
         """+ Add: your real cameras, screens and windows by name (one click adds them), then the rest.
         The device lists are read when their submenu opens, so opening + Add stays instant."""
         menu = self.add_source_menu
+        self._add_filled_at = time.monotonic()
         menu.clear()
         if systems.is_mac():  # screens listed on a worker now, not when the Display capture card opens (row 189)
             from sprigcast.sources import mac_screen

@@ -797,6 +797,8 @@ class ChatBotWindow(CardDialog):
         self.tabs.group.button(index).setChecked(True)
         if PAGES[index][0] == "automod":
             self.automod  # noqa: B018 (made now, the first time)
+        if PAGES[index][0] == "timed" and getattr(self, "_timed_due", False):
+            self.fill_timed()
         self.pages.setCurrentIndex(index)
         if PAGES[index][0] == "leaders":
             self.fill_leaders()
@@ -1574,7 +1576,12 @@ class ChatBotWindow(CardDialog):
             self._show_account()
             self.fill_commands(self.picked)
             self.fill_stats()
-            self.fill_timed()
+            # (Dew, build 19) the timed rows are made when Timed Actions shows: making them at once held the window
+            # 400+ ms each time Chat Bot opened, mostly on another page
+            if PAGES[self.pages.currentIndex()][0] == "timed":
+                self.fill_timed()
+            else:
+                self._timed_due = True
             timed = self.data["timed"]
             self.timed_on.setChecked(timed["enabled"])
             self.every.setValue(timed["every_min"])
@@ -1737,6 +1744,7 @@ class ChatBotWindow(CardDialog):
                       else tr("Added !{name}.", name=added[0]))
 
     def fill_timed(self) -> None:
+        self._timed_due = False
         self._clear(self.timed_rows)
         folded = _folded("timed")
         self.timed_groups: dict[str, GroupHeader] = {}

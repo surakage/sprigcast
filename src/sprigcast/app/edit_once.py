@@ -51,8 +51,10 @@ class EditOnceLine(QFrame):
             text = tr("\"{name}\" also shows in {n} other blooms. A change here changes them too.",
                       name=name, n=len(others)) if len(others) > 1 else tr(
                 "\"{name}\" also shows in {bloom}. A change here changes it too.", name=name, bloom=others[0])
-        else:
+        elif len(others) > 1:
             text = tr("\"{name}\" shows in {n} blooms. A change here changes all of them.", name=name, n=len(others))
+        else:  # (Dew, build 19) not "shows in 1 blooms": the bloom by name
+            text = tr("\"{name}\" shows in {bloom}. A change here changes it there too.", name=name, bloom=others[0])
         self.words.setText(text)
         names = ", ".join(others[:NAMES_SHOWN])
         if len(others) > NAMES_SHOWN:
