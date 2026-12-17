@@ -197,7 +197,7 @@ class HealthPage(QWidget):
                 from sprigcast.app import platform_logos
 
                 logo = QLabel()
-                logo.setPixmap(platform_logos.mark(service, 18, max(2.0, self.devicePixelRatioF())))
+                logo.setPixmap(platform_logos.tile(service, 18, ratio=max(2.0, self.devicePixelRatioF())))
                 logo.setToolTip(p.name)
                 logo.setAccessibleName(p.name)
                 row.addWidget(logo)

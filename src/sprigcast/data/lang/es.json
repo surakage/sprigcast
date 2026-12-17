@@ -1,4 +1,7 @@
 {
+ "{place}: on": "{place}: activado",
+ "{place}: off": "{place}: desactivado",
+ "TikTok: turn on Send TikTok Chat in Tools → TikFinity first": "TikTok: primero activa Enviar chat de TikTok en Herramientas → TikFinity",
  "Remove these {count} {kind}?": "¿Quitar estos {count} {kind}?",
  "Remove {count} {kind}": "Quitar {count} {kind}",
  "Sprigs": "Sprigs",
