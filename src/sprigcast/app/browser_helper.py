@@ -504,6 +504,10 @@ class RemoteHost:
                 return
             proc, self.proc = self.proc, None
             self._empty_since = None
+            if proc is not None and time.monotonic() - self._started_at >= QUICK_END_S:
+                # It ran well and ends because no page is open: an earlier quick end no longer counts toward
+                # turning the sandbox off (Dew, build 18: two crashes 15 min apart, with good runs between, did).
+                self._quick_ends = 0
         if proc is not None:
             log.info("browser helper ended (no pages for %.0f s)", LINGER_S)
             self._quit(proc)
