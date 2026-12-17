@@ -1893,6 +1893,13 @@ class SceneCollection(BaseModel):
                             where = "left" if middle < canvas.width / 3 else "right" if middle > canvas.width * 2 / 3 \
                                 else "center"
                         shift = grow if where == "right" else grow / 2 if where == "center" else 0.0
+                        if box is None:
+                            # a card in a corner sprig (no card_box) moves only when its new width would take it
+                            # past the canvas's right edge: showing T Plugins re-measured Chat Word Counter and moved
+                            # a saved card from x 320 to 198 (Maple, build 16)
+                            over = item.x + new_w * item.scale - canvas.width
+                            shift = max(shift, over) if over > 0.5 else 0.0
+                            shift = min(shift, max(0.0, item.x))  # never past its left edge
                         if shift:
                             item.x -= shift
                             moved = True
@@ -2076,6 +2083,12 @@ class SceneCollection(BaseModel):
             spot = self.readable_place(tuple(size), corner, getattr(cls, "own_sprig_height", None),
                                        getattr(cls, "own_sprig_band", None), layout, item.source, taken)
             item.x, item.y, item.scale, item.scale_y = spot.x, spot.y, spot.scale, None
+        elif kind == "chat":  # (Maple, build 16: item.add chat sat at 0, 0) in the corner + Add gives it
+            k, vx, vy, left, top, width, height = self.view_region(layout)
+            k = max(k, 0.01)
+            tall = canvas.height > canvas.width
+            item.x = round((left + width * (0.1 if tall else 0.72) - vx) / k, 2)
+            item.y = round((top + height * (0.55 if tall else 0.3) - vy) / k, 2)
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
             k, vx, vy, left, top, width, height = self.view_region(layout)
             k = max(k, 0.01)

@@ -423,3 +423,18 @@ def test_a_card_keeps_its_box_at_any_detail(kind, qt, tmp_path):
             assert source.size == box, (kind, detail, frame.shape if frame is not None else None)
     finally:
         plugin_store.remove(tmp_path / "plugins", kind)
+
+
+def test_chat_added_another_way_starts_where_add_puts_it():
+    # (Maple, build 16) item.add / CreateInput chat sat at 0, 0
+    import sprigcast.sources  # noqa: F401
+
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
+                          sources=[SourceConfig(id="c", kind="chat", name="Chat")],
+                          scenes=[Scene(id="a", name="A", canvas="h"), Scene(id="b", name="B", canvas="v")],
+                          active_scenes={"h": "a", "v": "b"})
+    wide, tall = SceneItem(source="c"), SceneItem(source="c")
+    col.starting_place(wide, "chat", col.scene("a"))
+    col.starting_place(tall, "chat", col.scene("b"))
+    assert (wide.x, wide.y) == (round(1920 * 0.72, 2), round(1080 * 0.3, 2))
+    assert (tall.x, tall.y) == (108, 1056)
