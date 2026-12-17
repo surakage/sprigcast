@@ -1182,18 +1182,8 @@ void Quit(const std::string& why) {
 
 // ---- What SprigCast asks ----------------------------------------------------------------------------------------
 
-// What SprigCast asked before Chromium was ready (OnContextInitialized). A helper SprigCast starts gets its pages at
-// once; making a browser or setting a preference before then crashed in libcef (Dew, build 18: a garden switch woke
-// the sleeping helper, which crashed about 1 s after its start, twice).
-bool g_ready = false;
-std::vector<std::string> g_early;
-
 void Handle(std::string line) {
   CEF_REQUIRE_UI_THREAD();
-  if (!g_ready) {
-    g_early.push_back(std::move(line));
-    return;
-  }
   CefRefPtr<CefValue> value = CefParseJSON(line, JSON_PARSER_RFC);
   if (!value || value->GetType() != VTYPE_DICTIONARY) return;
   CefRefPtr<CefDictionaryValue> message = value->GetDictionary();
@@ -1288,17 +1278,6 @@ void Listen() {
 class App : public CefApp, public CefBrowserProcessHandler {
  public:
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
-
-  // Chromium is ready for browsers: what SprigCast asked meanwhile is done now, in its order.
-  void OnContextInitialized() override {
-    CEF_REQUIRE_UI_THREAD();
-    g_ready = true;
-    std::vector<std::string> early;
-    early.swap(g_early);
-    if (!early.empty()) Log(20, "page helper: Chromium is ready; doing the " + std::to_string(early.size()) +
-                                    " things SprigCast asked while it started");
-    for (std::string& each : early) Handle(std::move(each));
-  }
 
   void OnBeforeCommandLineProcessing(const CefString& process_type, CefRefPtr<CefCommandLine> line) override {
     if (!process_type.empty()) return;
