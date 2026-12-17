@@ -655,7 +655,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
-| `platform` | no | string | twitch, youtube, kick or all (default all) |
+| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → TikFinity sends TikTok chat) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 
 ```json

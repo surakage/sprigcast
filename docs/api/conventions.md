@@ -181,6 +181,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `actions.chat` | `chat.send` says something on Twitch, YouTube, Kick or all of them, as you or the Chat bot |
 | `actions.rewards` | `rewards.list`, and `reward.pause`, `reward.resume`, `reward.toggle` for rewards SprigCast made; `rewardId` |
 | `events.alert` | Event groups `alert` (follows, subs, cheers, raids, redemptions from plugins) and `chat` (chat lines, only when asked for by name) |
+| `chat.send.tiktok` | `chat.send` takes `platform` `tiktok` (posted by TikFinity, while Tools → TikFinity → Send TikTok Chat is on; 150 characters) and `all` includes TikTok then |
 | `phone.log` | `phone.log` {`lines`, `all`} keeps the companion app's log lines with the PC's logs (reports, log sharing) |
 | `phone.streamKeys` | `phone.streamKeys`: a paired phone gets the saved stream keys after Send on the PC |
 | `details.edit` | `details.get`, `details.set`, `details.categories`: title, category and tags on Twitch, YouTube and Kick, as the Stream Details card |

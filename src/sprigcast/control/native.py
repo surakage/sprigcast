@@ -137,6 +137,7 @@ FEATURES = (
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
     "events.alert",        # event groups "alert" (follows, subs, cheers, raids, redemptions) and "chat" (by name)
+    "chat.send.tiktok",    # chat.send platform tiktok (through TikFinity, Tools → TikFinity → Send TikTok Chat), in "all"
 )
 
 
@@ -2039,7 +2040,8 @@ class NativeApi:
     # waits for them off the window's thread (Later); a web link or a step list gets what SprigCast knows already.
 
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
-            text="what to say", platform="?twitch, youtube, kick or all (default all)",
+            text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
+            "Tools → TikFinity sends TikTok chat)",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
         from sprigcast import chat_bot
@@ -2047,14 +2049,19 @@ class NativeApi:
         text = _get(data, "text", str).strip()
         if not text:
             raise _bad("text is empty.")
+        from sprigcast.chat import tikfinity_send
+
         platform = _get(data, "platform", str, optional=True, default="all")
-        if platform not in ("all", *chat_bot.PLACES):
-            raise _bad("platform must be one of all, twitch, youtube, kick.")
+        if platform not in ("all", *chat_bot.SAY_PLACES):
+            raise _bad("platform must be one of all, twitch, youtube, kick, tiktok.")
+        tiktok = tikfinity_send.ready()
+        if platform == "tiktok" and not tiktok:
+            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
         who = _get(data, "as", str, optional=True, default="me")
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
-        places = chat_bot.PLACES if platform == "all" else (platform,)
-        chat_bot.say(text, places, as_bot=who == "bot")
+        places = (*chat_bot.PLACES, *(("tiktok",) if tiktok else ())) if platform == "all" else (platform,)
+        chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
         return {"sent": list(places)}
 
     def _phone_cameras(self) -> list[SourceConfig]:
