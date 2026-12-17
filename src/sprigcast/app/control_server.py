@@ -191,10 +191,10 @@ class WindowHost:
 
     def commit(self, what: str) -> None:
         w = self.w
+        before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
         w._changed()
         if what == "program":
-            w._refresh_scenes()
-            w._refresh_previews()
+            self._follow_program(before)
         elif what == "items":
             w._refresh_sources()
         elif what == "sound":
@@ -211,6 +211,25 @@ class WindowHost:
             w._refresh_scenes()
             w._refresh_sources()
             w._refresh_previews()
+
+    def _follow_program(self, before: dict[str, str]) -> None:
+        """A bloom an app put on air (a Stream Deck key) is handled as a click on it in Live: the picked bloom
+        follows it, so Live's Sound card, its "Plays in" and Build's canvases show the bloom on air and its linked
+        shapes, not the one picked before (user 2026-12-17: Stream Deck switches left the vertical canvas and the
+        sounds on the previous bloom). In Build, a bloom being edited that wasn't on air stays picked."""
+        w = self.w
+        col = w.collection
+        picked = w._scene()
+        on_air = col.active_scenes
+        if picked is not None and picked.kind == "show" and picked.id not in on_air.values() and (
+                getattr(w, "mode", "build") == "live" or picked.id in before.values()):
+            now = on_air.get(picked.canvas) or next(iter(on_air.values()), None)
+            if now is not None:
+                w.selected_scene_id = now  # (never _switch_to_scene: it puts the linked shapes on air too, and the
+                # app may have asked for one shape only)
+        w._refresh_scenes()
+        w._refresh_sources()
+        w._refresh_previews()
 
     def stream_key(self) -> int:
         """Which stream this is (0 offline): a stop and a new start between two looks still say stream.changed
