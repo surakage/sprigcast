@@ -155,6 +155,16 @@ def hello() -> str:
                        "authentication": None})
 
 
+def _alive(obj) -> bool:
+    """The Qt object behind a Python wrapper still exists."""
+    try:
+        import shiboken6
+
+        return shiboken6.isValid(obj)
+    except Exception:  # noqa: BLE001
+        return True
+
+
 class TikFinitySender(QObject):
     """The Streamer.bot-like server TikFinity connects to (the window's thread)."""
 
@@ -187,10 +197,16 @@ class TikFinitySender(QObject):
 
     def stop(self) -> None:
         self.tick.stop()
-        for client in list(self.clients):
+        clients, self.clients = list(self.clients), []
+        for client in clients:
+            if not _alive(client):
+                continue
+            try:
+                client.disconnected.disconnect()
+            except (RuntimeError, TypeError):
+                pass
             client.abort()
             client.deleteLater()
-        self.clients.clear()
         if self.server is not None:
             self.server.close()
             self.server.deleteLater()
@@ -217,8 +233,9 @@ class TikFinitySender(QObject):
     def _gone(self, client) -> None:
         if client in self.clients:
             self.clients.remove(client)
-            client.deleteLater()
-        if not self.clients and self.server is not None:
+            if _alive(client):  # on quit Qt has already deleted it with the server (build 17, 2026-12-16)
+                client.deleteLater()
+        if not self.clients and self.server is not None and _alive(self.server):
             STATUS[0] = "waiting"
 
     def drain(self, now: float | None = None) -> int:
