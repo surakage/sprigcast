@@ -57,6 +57,7 @@ def test_a_connected_apps_try_runs_on_a_helper(api, monkeypatch):
     asked = []
     monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {"!catch": "Critter Catch"})
     monkeypatch.setattr(chat_extras, "blooms_on_air", lambda: [("b1", "Main")])
+    monkeypatch.setattr(chat_bot, "deaths_now", lambda api=None: "7")
     monkeypatch.setattr(chat_bot, "try_line", lambda *a, **k: asked.append((a, k)) or {"reply": "hi"})
     api.later_ok = True
     later = api.run("chatbot.try", {"text": "!hi"})
@@ -65,4 +66,4 @@ def test_a_connected_apps_try_runs_on_a_helper(api, monkeypatch):
     future.set_result(later.job())
     assert later.then(future) == {"reply": "hi"}
     assert asked == [(("!hi", "twitch", "everyone", "Moplet"),
-                      {"taken": {"!catch": "Critter Catch"}, "on_air": [("b1", "Main")]})]
+                      {"taken": {"!catch": "Critter Catch"}, "on_air": [("b1", "Main")], "deaths": "7"})]

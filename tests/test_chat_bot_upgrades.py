@@ -281,3 +281,21 @@ def test_test_chat_never_reads_the_window_from_its_helper(monkeypatch):
     chat_bot.save(data, taken={})
     assert chat_bot.try_line("!join", user="Ivy", taken={}, on_air=[])["reply"].startswith("Ivy is in")
     assert chat_bot._TRYING.taken is None and chat_extras._GIVEN.on_air is None
+
+
+def test_deaths_reads_the_death_count_plugin(monkeypatch):
+    """The ready-made !deaths said how often !deaths was used (Mike's guide, build 16): now the plugin's number."""
+    from types import SimpleNamespace
+
+    from sprigcast import community
+
+    counter = SimpleNamespace(kind="death_count", settings={"count": 1234})
+    monkeypatch.setattr(community, "window_api", lambda: SimpleNamespace(col=SimpleNamespace(sources=[counter])))
+    data, _ = chat_bot.add_presets(chat_bot.defaults(), ["deaths"])
+    chat_bot.save(data, taken={})
+    assert chat_bot.try_line("!deaths", deaths=chat_bot.deaths_now())["reply"] == "Deaths this game: 1,234 💀"
+    monkeypatch.setattr(community, "window_api", lambda: SimpleNamespace(col=SimpleNamespace(sources=[])))
+    assert chat_bot.deaths_now() == "0"
+    # a !deaths saved before keeps working, now with the plugin's number
+    old = dict(chat_bot.load()["commands"][0], reply="Deaths this game: {count} 💀")
+    assert chat_bot._command(old)["reply"] == "Deaths this game: {deaths} 💀"
