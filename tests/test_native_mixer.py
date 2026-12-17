@@ -415,3 +415,11 @@ def test_a_sounds_filters_rest_through_long_silence_and_its_sound_comes_back_who
     play(mixer, {s: 0.2}, 2)
     blocks = take_all(mixer, tap, 1)
     assert np.allclose(blocks[0][1][0], 0.4, atol=1e-3)  # no easing after silence: the first sound comes whole
+
+
+def test_silence_hint_names_the_console_only_for_a_capture_cards_sound():
+    """Mike's log (2026-12-16) gave the capture-card and the microphone hint together for both his devices."""
+    from sprigcast.audio.native_mixer import _card_sound
+
+    assert _card_sound("Digital Audio Interface (fifine Audio Capture)")
+    assert not _card_sound("Microphone (fifine Microphone)") and not _card_sound(None)

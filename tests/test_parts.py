@@ -726,6 +726,14 @@ def test_delete_key_asks_before_removing_a_bloom_sprig_or_leaf(app, tmp_path, mo
         w.scene_tree.setCurrentItem(next(it for it in _rows(w.scene_tree) if it.data(0, _role()) == "bloom"))
         w._delete_key_in_list()
         assert asked and len(col.scenes) == blooms  # asked, said No: still there
+        # The key itself, in the list: Build's one Delete action hands it to the list (two shortcuts did neither)
+        from PySide6.QtWidgets import QApplication
+
+        monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: w.scene_tree))
+        w.item_actions["remove"].trigger()
+        assert len(asked) == 2 and len(col.scenes) == blooms
+        monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: w.source_list))
+        del asked[1:]
         scene = w._scene()
         if scene is not None and scene.items:
             w.source_list.setCurrentRow(0)
