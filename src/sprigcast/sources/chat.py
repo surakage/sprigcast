@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 import urllib.request
@@ -226,12 +227,16 @@ class _Emotes:
                     return
                 url = self._queue.pop(0)
             try:
+                if url.startswith(EMOJI_URL):  # a plain emoji: drawn from the emoji font here, nothing fetched
+                    raise _Emoji(url[len(EMOJI_URL):])
                 with urllib.request.urlopen(url, timeout=10) as reply:  # noqa: S310 (https emote CDNs only)
                     image = Image.open(BytesIO(reply.read(6_000_000)))
                     picture = moving_from(image)
                     if picture is None:
                         image.seek(0)
                         picture = image.convert("RGBA")
+            except _Emoji as emoji:
+                picture = emoji_picture(emoji.text)
             except Exception as exc:  # unreachable, not a picture...
                 log.debug("emote %s: %s", url, exc)
                 picture = None
@@ -246,6 +251,50 @@ class _Emotes:
 
 
 EMOTES = _Emotes()
+EMOJI_URL = "sprigcast-emoji:"  # = store.emote_wall.EMOJI_URL: a plain emoji, drawn from the system's emoji font
+
+
+class _Emoji(Exception):
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.text = text
+
+
+_MOD = "(?:\uFE0F|[\U0001F3FB-\U0001F3FF])*"  # colour variant and skin tones
+_ONE = "(?:[\U0001F300-\U0001FAFF]|[\u2600-\u27BF\u2B05-\u2B07\u2934\u2935]\uFE0F|[\u2B50\u2B55\u2764])"
+EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|{_ONE}{_MOD}(?:\u200D{_ONE}{_MOD})*")  # flags, or one emoji
+EMOJI_FONTS = ["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Twemoji", "EmojiOne Color"]
+EMOJI_PX = 112
+
+
+def emoji_picture(text: str):
+    """One plain emoji as an RGBA picture from the system's emoji font (Segoe UI Emoji, Apple Color Emoji, Noto
+    Color Emoji), or None when this computer has none for it (then it's left out rather than a box)."""
+    from PIL import Image
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFont, QFontMetrics, QImage, QPainter
+
+    try:
+        font = QFont()
+        font.setFamilies(EMOJI_FONTS)
+        font.setPixelSize(int(EMOJI_PX * 0.8))
+        if not QFontMetrics(font).inFontUcs4(ord(text[0])):
+            return None
+        image = QImage(EMOJI_PX, EMOJI_PX, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        p = QPainter(image)
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setFont(font)
+            p.drawText(QRectF(0, 0, EMOJI_PX, EMOJI_PX), Qt.AlignmentFlag.AlignCenter, text)
+        finally:
+            p.end()
+    except Exception as exc:  # noqa: BLE001 (no Qt font system here)
+        log.debug("emoji %r: %s", text, exc)
+        return None
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    data = bytes(image.constBits())[: image.sizeInBytes()]
+    return Image.frombuffer("RGBA", (image.width(), image.height()), data, "raw", "RGBA", image.bytesPerLine(), 1)
 
 
 def emote_url(message: ChatMessage, key: str) -> str | None:
@@ -272,8 +321,17 @@ def _pieces(message: ChatMessage) -> list[tuple[str, str]]:
             pieces.append((kind, value))
             continue
         for word in value.split(" "):
-            if word:
-                pieces.append(("text", word))
+            # (user 2026-12-17 "chat does not show emoji anymore") a plain emoji typed in chat is a picture from
+            # the system's emoji font, as an emote is: the card's own fonts (Nunito, the pixel font) have none, and
+            # Pillow has no fallback, so it drew a box
+            at = 0
+            for found in EMOJI.finditer(word):
+                if found.start() > at:
+                    pieces.append(("text", word[at:found.start()]))
+                pieces.append(("emote", EMOJI_URL + found.group()))
+                at = found.end()
+            if word[at:]:
+                pieces.append(("text", word[at:]))
     return pieces
 
 
