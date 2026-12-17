@@ -845,6 +845,7 @@ class MainWindow(QMainWindow):
         self.sound_strips = SoundStrips(self._on_sound_changed, self._open_sound_pop, self._sound_strip_menu,
                                         self._edit_sound_type, self._set_sound_name,
                                         lambda sid: self._open_filters(sid, "audio"), self._open_build_sound)
+        self.sound_strips.on_media = self.media_control  # sound files' Play / Pause, time left, Start Over
         self.build_stage.below_card.addWidget(self.sound_strips)
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
@@ -6878,11 +6879,12 @@ class MainWindow(QMainWindow):
             from sprigcast.app.media_dialog import MediaDialog
 
             only = config.settings.get("only") or ("sound" if is_sound_file(str(config.settings.get("path", ""))) else None)
-            dialog = MediaDialog(config.name, config.settings, self, only=only)
+            dialog = MediaDialog(config.name, config.settings, self, only=only, hotkey=self._media_key(config.id))
             if not modal(dialog):
                 return
             old_stem = Path(str(config.settings.get("path", "") or "")).stem
             config.settings = {**config.settings, **dialog.values()}
+            self._keep_media_key(config.id, dialog)
             new_stem = Path(str(config.settings.get("path", "") or "")).stem
             if new_stem and config.name in (old_stem, old_stem.replace("_", " ")):  # named after its file: follows it
                 config.name = new_stem.replace("_", " ")
@@ -8982,6 +8984,22 @@ class MainWindow(QMainWindow):
         loop.setChecked(bool(config.settings.get("loop")))
         loop.toggled.connect(lambda on: self._set_media_loop(source_id, on))
 
+    def _media_key(self, source_id: str) -> str:
+        """A sound file's Play / Pause key (the Hotkeys page's media:<id>:toggle), "" for none."""
+        return self.collection.hotkeys.get(f"{MEDIA_KEY_PREFIX}{source_id}:toggle", "")
+
+    def _keep_media_key(self, source_id: str, dialog) -> None:
+        """Save the key set in a sound file's card (none: the one it had goes)."""
+        combo = dialog.key_combo() if hasattr(dialog, "key_combo") else None
+        if combo is None or combo == self._media_key(source_id):
+            return
+        action = f"{MEDIA_KEY_PREFIX}{source_id}:toggle"
+        hotkeys = {a: c for a, c in self.collection.hotkeys.items() if a != action}
+        if combo:
+            hotkeys[action] = combo
+        self.collection.hotkeys = hotkeys
+        self._apply_hotkeys()
+
     def _set_media_loop(self, source_id: str, on: bool) -> None:
         config = self.collection.source(source_id)
         config.settings = {**config.settings, "loop": on}
@@ -10050,7 +10068,7 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.by_bloom import bloom_list
 
                 dialog = MediaDialog(config.name, config.settings, self, only=config.settings.get("only"),
-                                     blooms=bloom_list(self.collection))
+                                     blooms=bloom_list(self.collection), hotkey=self._media_key(config.id))
             elif config.kind == "text":
                 from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
@@ -10085,6 +10103,7 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            self._keep_media_key(config.id, dialog)
             if getattr(dialog, "transitions", None) is not None:
                 dialog.transitions.apply()  # on the placements; saved with the garden below
             if config.kind == "chat":
