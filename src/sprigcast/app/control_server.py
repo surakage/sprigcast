@@ -529,6 +529,16 @@ class WindowHost:
             try:  # the native engine's own counts: frames, and canvases really drawn (a still bloom isn't redrawn)
                 counts = native.engine.stats()
                 out["engineTicks"], out["canvasDraws"] = int(counts["ticks"]), int(counts["canvas_draws"])
+                # What a stuck "frames late" reading needs (Maple, build 16 Mac: about 2 of 60 frames late every second
+                # until a restart): late frames since start, the slowest frame, the preview step, and how many
+                # sources the engine holds next to how many the garden has (more in the engine: some left behind).
+                out["engineLate"] = int(counts.get("late", 0))
+                out["renderMsMax"] = round(float(counts.get("render_ms_max", 0.0)), 1)
+                out["previewCapFps"] = int(counts.get("preview_cap_fps", 0))
+                out["engineSources"] = int(counts.get("sources", 0))
+                collection = getattr(self.w, "collection", None)
+                in_use = getattr(collection, "sources_in_use", None)  # what the engine is meant to hold
+                out["gardenSources"] = len(in_use() if in_use else getattr(collection, "sources", None) or [])
                 take = getattr(native.engine, "redraws_take", None)
                 if take is not None:  # which sources kept a bloom being redrawn since the last ask, by name
                     from sprigcast import sprigcore
@@ -567,7 +577,7 @@ class WindowHost:
         names = {sprigcore.key(s.id): s.name for s in getattr(self.w.collection, "sources", [])}
         by: dict[str, float] = {}
         for k, ms in taken.items():
-            name = names.get(k, "Other")
+            name = names.get(k, "Not in the garden")  # a source removed but still drawn (or one Python made itself)
             by[name] = by.get(name, 0.0) + float(ms) / (now - was)
         return {name: round(ms, 2) for name, ms in sorted(by.items(), key=lambda kv: -kv[1]) if ms >= 0.01}
 
