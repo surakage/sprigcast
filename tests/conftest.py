@@ -199,6 +199,10 @@ def _chat_bot_fresh(monkeypatch):
     # A window left by an earlier test streams nowhere: timed messages would go nowhere (tests that care set it)
     monkeypatch.setattr(chat_extras, "live_places", lambda: None)
     chat_extras.reset()
+    from sprigcast import chat_unfollows
+
+    monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
+    chat_unfollows.reset()
 
 
 @pytest.fixture(autouse=True)

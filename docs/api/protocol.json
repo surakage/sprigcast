@@ -729,6 +729,13 @@
       }
     },
     {
+      "name": "chatbot.unfollows.changed",
+      "group": "chat",
+      "about": "The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again.",
+      "fields": [],
+      "fieldTypes": {}
+    },
+    {
       "name": "clip.saved",
       "group": "output",
       "about": "A clip's files are written.",
@@ -1631,6 +1638,7 @@
     "build.quick",
     "chatbot.saps",
     "chatbot.extras",
+    "chatbot.unfollows",
     "bloom.rename",
     "details.edit",
     "phone.streamKeys",
@@ -3139,6 +3147,66 @@
           "name": "why",
           "type": "string",
           "about": "why there's no reply"
+        }
+      ]
+    },
+    {
+      "name": "chatbot.unfollows",
+      "group": "chatbot",
+      "about": "Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.",
+      "fields": [
+        {
+          "name": "track",
+          "required": false,
+          "about": "true to track, false to stop",
+          "type": "boolean"
+        },
+        {
+          "name": "checkNow",
+          "required": false,
+          "about": "true to look again now",
+          "type": "boolean"
+        },
+        {
+          "name": "forget",
+          "required": false,
+          "about": "a viewer id from unfollows, or all",
+          "type": "string",
+          "accepts": "a viewer id from unfollows, or all"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "tracking unfollows"
+        },
+        {
+          "name": "login",
+          "type": "string",
+          "about": "the Twitch account"
+        },
+        {
+          "name": "checked",
+          "type": "integer",
+          "about": "last look, Unix seconds (0: not yet)"
+        },
+        {
+          "name": "followers",
+          "type": "integer",
+          "about": "followers at the last look"
+        },
+        {
+          "name": "problem",
+          "type": "string",
+          "about": "why the last look didn't work (empty when it did)"
+        },
+        {
+          "name": "unfollows",
+          "type": "array",
+          "about": "{id, name, left, back} newest first; left/back Unix seconds, back 0 until they follow again"
         }
       ]
     },
