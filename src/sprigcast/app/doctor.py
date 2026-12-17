@@ -746,7 +746,9 @@ def gpu_load() -> float | None:
     if exe is None:
         return None
     try:
-        out = subprocess.run([exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+        from sprigcast.core.processes import run_light
+
+        out = run_light([exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=2,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
         return max(float(v) for v in out.stdout.split() if v.strip())
