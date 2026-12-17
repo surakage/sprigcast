@@ -536,7 +536,11 @@ class Streamer(LiveClock, Recorder):
         # From the first time it went live: since the last reconnect only, a stream that reconnected 8 minutes
         # before the end read 2127 kbps where it had carried about 390 (Mikedog151, 2026-11-24)
         live_s = max(1e-6, time.monotonic() - (self._first_live_at or self.started_at))
-        average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps (set {self.bitrate_kbps})"
+        # Bytes sent hold the sound and the FLV wrapping too: Zoosie (build 15) read "averaged 2861 kbps (set
+        # 2400)" as the encoder overshooting, where 2400 picture + 320 sound + wrapping is about that
+        sound = int(getattr(getattr(self, "encoder", None), "audio_kbps", 0) or 0)
+        set_text = f"set {self.bitrate_kbps} + {sound} sound" if sound else f"set {self.bitrate_kbps}"
+        average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps ({set_text})"
         line = (
             f"{self.name}: {self.dropped} of {total} frames dropped ({loss:.1%}), {average}. "
             f"Encoding took {encode_ms:.1f} ms per frame (budget {budget_ms:.1f} ms); "
