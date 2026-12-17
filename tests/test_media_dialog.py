@@ -30,12 +30,14 @@ def test_a_video_keeps_and_returns_its_settings(app):
     assert d.values()["speed"] == 2.0 and d.values()["monitor"] is True
 
 
-def test_a_sound_file_shows_play_at_launch_not_picture_rows(app):
+def test_a_sound_file_shows_its_plays_choice_not_picture_rows(app):
+    """(user 2026-12-16) a sound file's Play at launch is the Plays choice's "When SprigCast Opens" now."""
     from sprigcast.app.media_dialog import MediaDialog
 
     d = MediaDialog("Ding", {"path": "C:/s/ding.mp3", "play_on_start": True})
     d.show()
-    assert d.rows["play_on_start"][1].isVisible() and d.values()["play_on_start"]
+    assert d.rows["plays"][1].isVisible() and not d.rows["play_on_start"][1].isVisible()
+    assert d.values()["plays"] == "open" and d.values()["play_on_start"]
     assert not d.rows["ends"][1].isVisible() and not d.rows["hw_decode"][1].isVisible()
 
 

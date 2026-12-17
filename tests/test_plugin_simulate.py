@@ -46,7 +46,7 @@ def test_the_made_up_events_cover_each_platform():
 def test_each_simulation_paints_and_shows_on_the_leaf(name):
     cls = _cls(name)
     offered = cls.simulations(dict(cls.defaults))
-    assert offered and all(p in ("twitch", "youtube", "kick") for _, _, p in offered)
+    assert offered and all(p in ("twitch", "youtube", "kick", "tiktok") for _, _, p in offered)
     for sid, label, _ in offered:
         assert label and cls.sample(dict(cls.defaults), simulation=sid) is not None, sid
     source = cls(f"{name}-sim", dict(cls.defaults))

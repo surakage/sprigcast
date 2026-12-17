@@ -143,7 +143,11 @@ class ActivityPanel(QWidget):
         top.addWidget(self.more)
         root.addWidget(strip)
         self._pill("", tt("All"))
+        from sprigcast.chat import tikfinity
+
         for platform in PLATFORMS:
+            if platform == "tiktok" and not tikfinity.enabled():
+                continue  # (TikFinity off) no TikTok pill to pick
             self._pill(platform, "")
         self.pills.buttons()[0].setChecked(True)
 

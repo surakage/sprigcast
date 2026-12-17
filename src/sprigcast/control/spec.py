@@ -269,19 +269,21 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["plugins", "added", "removed"]},
     "meters": {"group": "meters", "about": "Sound levels, about 15 a second; only when asked for by name.",
                "fields": ["levels"]},
-    # Stream events from Twitch, Kick and YouTube (group "alert"; events.test sends made-up ones with test true).
+    # Stream events from Twitch, Kick, YouTube and TikTok through TikFinity (group "alert"; events.test sends made-up ones with test true).
     **{f"alert.{kind}": {"group": "alert", "about": about, "fields": _ALERT_FIELDS} for kind, about in (
         ("follow", "Someone followed."), ("sub", "Someone subscribed (tier says which; YouTube: a new member)."),
         ("resub", "Someone subscribed again; amount is their months in all, text their message."),
         ("gift", "Someone gifted subs; amount says how many (user empty: anonymous)."),
-        ("cheer", "Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was "
-                  "paid, as the platform shows it)."),
+        ("cheer", "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift "
+                  "(money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward)."),
         ("raid", "Someone raided in; amount is how many viewers came."),
         ("redeem", "A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they "
                    "typed); ref is the redemption's id."),
+        ("share", "Someone shared your TikTok LIVE (once a viewer a session)."),
+        ("likes", "Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it."),
         ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
     # Chat lines (group "chat": high volume, only for apps that ask for it by name).
-    "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it "
+    "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it "
                       "(parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). "
                       "badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). "
                       "first: their first line in this channel (Twitch). notice: an event the platform announced "

@@ -123,7 +123,7 @@ def connected_apps(server) -> list[tuple[str, str]]:
     """(name, how it's connected) for each app connected now, A-Z. An app made for OBS never says who it is; one
     that paired is known by the name it gave then."""
     if server is None:
-        return []
+        return linked_apps()
     sessions = getattr(server, "sessions", None) or []
     sessions = list(sessions.values()) if isinstance(sessions, dict) else list(sessions)
     pairing = getattr(server, "pairing", None)
@@ -135,7 +135,14 @@ def connected_apps(server) -> list[tuple[str, str]]:
         else:
             key = getattr(session, "key", "")
             apps.append((names[key], "Paired device") if key in names else ("SprigCast app", "On this PC"))
-    return sorted(apps, key=lambda a: a[0].lower())
+    return sorted(apps + linked_apps(), key=lambda a: a[0].lower())
+
+
+def linked_apps() -> list[tuple[str, str]]:
+    """Apps SprigCast reads from itself, while linked now: TikFinity (Tools → TikFinity)."""
+    from sprigcast.chat import tikfinity
+
+    return [("TikFinity", "TikTok chat and events")] if tikfinity.linked() else []
 
 
 def _app_row(name: str, note: str, *right: QWidget, dot: bool = False) -> QWidget:
@@ -572,6 +579,7 @@ class ConnectionsPage(QWidget):
 
     def _seen_tick(self) -> None:
         """"Last seen 2 min ago" moves on (the server keeps each device's last_seen current, and tells nobody)."""
+        self._fill_connected()  # TikFinity linking or dropping tells nobody either
         pairing = self._pairing
         for device in (pairing.devices if pairing else []):
             label = self._seen_labels.get(device.id)
