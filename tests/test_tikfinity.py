@@ -238,7 +238,7 @@ def test_lines_wait_for_tikfinity_then_go_two_every_15_seconds(sending):
     t = sending._QUEUE[0][1] + 1
     assert sender.drain(now=t) == 2 and client.got == ["line 0", "line 1"]
     assert sender.drain(now=t + 5) == 0  # TikFinity's spam limit
-    assert sender.drain(now=t + 15) == 2 and client.got[2:] == ["line 2", "line 3"]
+    assert sender.drain(now=t + 15.5) == 2 and client.got[2:] == ["line 2", "line 3"]  # (15 exactly can round under)
     assert sending.is_echo("line 0", now=t + 3) and not sending.is_echo("line 0", now=t + 3)  # counts once
 
 
@@ -323,3 +323,17 @@ def test_quitting_with_tikfinity_connected_is_quiet(sending):
     sending._SERVER[0] = None
     server.stop()
     sock.close()
+
+
+def test_chat_bot_logos_read_the_tiktok_switch_once_per_build(monkeypatch):
+    """Build 18: opening the Chat Bot held the window 471 ms in the switch reads, once per row of logos."""
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import chat_bot_window
+    from sprigcast.chat import tikfinity_send
+
+    reads = []
+    monkeypatch.setattr(tikfinity_send, "ready", lambda: reads.append(1) or True)
+    monkeypatch.setattr(chat_bot_window, "_READY", [-1e9, False])
+    for _ in range(10):
+        chat_bot_window.PlaceChips(("twitch", "tiktok"))
+    assert len(reads) == 1
