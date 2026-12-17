@@ -2416,8 +2416,9 @@ class NativeApi:
         from sprigcast import chat_extras
 
         # A Sap reads the web (up to 3 s), so a connected app's try runs on a helper, with the window things read here.
-        taken, on_air = chat_bot.plugin_words(), chat_extras.blooms_on_air()
-        return Later(lambda: chat_bot.try_line(*line, taken=taken, on_air=on_air), lambda future: future.result())
+        taken, on_air, deaths = chat_bot.plugin_words(), chat_extras.blooms_on_air(), chat_bot.deaths_now()
+        return Later(lambda: chat_bot.try_line(*line, taken=taken, on_air=on_air, deaths=deaths),
+                     lambda future: future.result())
 
     @action("chatbot.raffle", "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a "
             "winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",

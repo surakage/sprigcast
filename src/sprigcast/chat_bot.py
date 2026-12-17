@@ -84,6 +84,7 @@ FILLS = (
     ("{sap:https://...}", "The text a web link sends back (like customapi / urlfetch)"),
     ("{pick:yes|no|maybe}", "One of the choices, at random"),
     ("{count}", "How many times the command was used"),
+    ("{deaths}", "The Death count plugin's number (0 without one)"),
     ("{points}", "The viewer's points ({pointsname}: what points are called)"),
     ("{uptime}", "How long you've been live"),
     ("{game}", "Your category on that place (YouTube uses Twitch's, else Kick's)"),
@@ -168,7 +169,7 @@ PRESETS = (
     ("title", "Stream title: {title}", "everyone", "Chat Basics", None, ""),
     ("commands", "Here's what you can type, {user}: {commands}", "everyone", "Chat Basics", None, ""),
     ("followage", "{user} has been following for {followage} 💚", "everyone", "Chat Basics", ("twitch",), ""),
-    ("deaths", "Deaths this game: {count} 💀", "everyone", "Chat Basics", None, ""),
+    ("deaths", "Deaths this game: {deaths} 💀", "everyone", "Chat Basics", None, ""),
     ("so", "Go check out {target}! They were last playing {targetgame} 💚", "moderators", "Mod Tools", None,
      "shoutout"),
     ("clip", "Clip saved! Thanks, {user} 🎬", "moderators", "Mod Tools", None, "clip"),
@@ -268,6 +269,8 @@ def _command(raw: dict) -> dict:
         raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
     replies = {p: chat_sap.convert(t) for p, t in _own_texts(raw.get("replies")).items()}
     reply = chat_sap.convert(str(raw.get("reply") or "").strip()) or next(iter(replies.values()), "")
+    if reply == OLD_DEATHS:  # the ready-made !deaths said how often !deaths was used, not the Death count's number
+        reply = OLD_DEATHS.replace("{count}", "{deaths}")
     if not reply:
         raise ValueError(f"!{name} needs a reply.")
     aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
@@ -388,6 +391,7 @@ _DATA: dict[str, Any] = {}
 _LOCK = threading.RLock()
 _TRYING = threading.local()  # .on: Test Chat is asking (nothing is changed or sent); .taken: plugin words given
 _TRYING.on = False
+OLD_DEATHS = "Deaths this game: {count} 💀"
 
 
 def _path():
@@ -484,6 +488,28 @@ def plugin_words(api=None) -> dict[str, str]:
         for word in PLUGIN_FIXED.get(kind, ()):
             words[word] = name
     return words
+
+
+def deaths_now(api=None) -> str:
+    """The Death count plugin's number (the first one in your blooms), "0" without one. The window's thread only
+    (Test Chat on a helper gets what the window's thread read)."""
+    from sprigcast import community
+
+    given = getattr(_TRYING, "deaths", None)
+    if api is None and given is not None:
+        return str(given)
+    if api is None:
+        try:
+            api = community.window_api()
+        except Exception:  # noqa: BLE001 (no window yet: no Death count)
+            api = None
+    for source in getattr(getattr(api, "col", None), "sources", None) or []:
+        if getattr(source, "kind", "") == "death_count":
+            try:
+                return f"{max(0, int((source.settings or {}).get('count', 0) or 0)):,}"
+            except (TypeError, ValueError):
+                return "0"
+    return "0"
 
 
 def import_streambridge(path) -> dict[str, Any]:
@@ -1278,6 +1304,8 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             return _asked(key, platform, message, args) if slow else ""
         if key == "count":
             return f"{count:,}"
+        if key == "deaths":
+            return deaths_now()
         if key == "commands":
             return ", ".join("!" + w for w in commands_for(platform, data))
         if key == "points":
@@ -1869,18 +1897,19 @@ TRY_BADGES = {"everyone": (), "subscribers": ("subscriber",), "vips": ("vip",), 
 
 
 def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: str = "Moplet",
-             taken: dict[str, str] | None = None, on_air: list | None = None) -> dict[str, Any]:
+             taken: dict[str, str] | None = None, on_air: list | None = None,
+             deaths: str | None = None) -> dict[str, Any]:
     """Test Chat: what the bot would answer if `user` typed `text` on `platform` as `who` (everyone, subscribers,
     vips, moderators). Sends nothing, does nothing, no cooldown, count not raised, raffle and quotes untouched.
     A Sap in the reply reads the web, so call it on a worker, with taken (plugin_words()) and on_air
     (chat_extras.blooms_on_air()) read on the window's thread first: a helper thread never reads the window (Dew,
     build 16: a 1.7 s window hold on the first Test Chat). -> {"reply", "does": [what Also Does would do], "why":
     why there's no reply ("")}."""
-    _TRYING.taken, chat_extras._GIVEN.on_air = taken, on_air
+    _TRYING.taken, _TRYING.deaths, chat_extras._GIVEN.on_air = taken, deaths, on_air
     try:
         return _try_line(text, platform, who, user)
     finally:
-        _TRYING.taken = chat_extras._GIVEN.on_air = None
+        _TRYING.taken = _TRYING.deaths = chat_extras._GIVEN.on_air = None
 
 
 def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
