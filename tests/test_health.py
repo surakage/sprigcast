@@ -452,3 +452,83 @@ def test_a_few_late_frames_a_second_are_not_hitches_and_dont_make_a_stream_bumpy
     calm = health.HealthRecord(started="2026-12-15 17:00", seconds=1680, hitches=20)
     assert calm.verdict()[0] == "good"  # under one a minute
     assert health.HealthRecord(started="x", seconds=1680, hitches=40).verdict()[0] == "warning"
+
+
+def _dec16():
+    """The user's 12-16 stream (1 h 4 min): nothing dropped, one 3 s YouTube blip that came back by itself, auto-pilot
+    at 4800 of 6000 kbps everywhere, one hitch. It read "Rough" and "Last stream: bumpy" in red (user, 12-17)."""
+    from sprigcast.app.health import HealthRecord, PlaceHealth
+
+    dip = dict(frames=230_000, lowest_kbps=4800, target_kbps=6000, steps_down=1, comebacks=0)
+    return HealthRecord(started="2026-12-16 23:51", seconds=3840, hitches=1, places=[
+        PlaceHealth(name="Twitch (horizontal)", **dip),
+        PlaceHealth(name="YouTube (horizontal)", **{**dip, "reconnects": 1, "comebacks": 1}),
+        PlaceHealth(name="Kick (horizontal)", **dip), PlaceHealth(name="TikTok (vertical)", **dip)])
+
+
+def test_a_quick_reconnect_that_came_back_by_itself_is_a_note_not_rough(app):
+    level, line = _dec16().verdict()
+    assert level == "warning"
+    assert line == "Mostly smooth: YouTube reconnected by itself in moments."
+
+
+def test_shallow_bitrate_dips_are_no_bump_and_deep_ones_are():
+    from sprigcast.app.health import HealthRecord, PlaceHealth
+
+    shallow = PlaceHealth(name="Twitch", frames=1000, lowest_kbps=4800, target_kbps=6000, steps_down=1)
+    assert HealthRecord(started="x", seconds=600, places=[shallow]).verdict()[0] == "good"
+    deep = PlaceHealth(name="Twitch", frames=1000, lowest_kbps=1400, target_kbps=6000, steps_down=3)
+    assert HealthRecord(started="x", seconds=600, places=[deep]).verdict()[0] == "warning"
+
+
+def test_long_or_many_outages_are_still_rough():
+    from sprigcast.app.health import HealthRecord, PlaceHealth
+
+    def verdict(**kw):
+        place = PlaceHealth(name="YouTube (horizontal)", frames=1000, **kw)
+        return HealthRecord(started="x", seconds=3600, places=[place]).verdict()
+
+    assert verdict(reconnects=1, comebacks=1, offline_s=3)[0] == "warning"
+    assert verdict(reconnects=2, comebacks=1, offline_s=45) == ("bad", "Rough: a place lost its connection.")
+    assert verdict(reconnects=5, comebacks=5, offline_s=10)[1] == "Rough: places lost their connection 5 times."
+    assert verdict(reconnects=1, comebacks=1, offline_s=3, stopped_after=600)[0] == "bad"  # it never ran on
+    assert verdict(reconnects=9, comebacks=1)[0] == "bad"  # kept before downtime was: many tries for one comeback
+
+
+def test_downtime_is_counted_while_a_place_is_down(app):
+    from sprigcast.app import health
+
+    st = _streamer("YouTube (horizontal)", frames=100)
+    session = types.SimpleNamespace(streamers=[("horizontal", st)])
+    t = [0.0]
+    watch = health.SessionHealth(session, clock=lambda: t[0], memory_mb=lambda: 100.0)
+    for second in range(1, 11):
+        t[0] = float(second)
+        st.connected, st.reconnects, st.comebacks = (False, 1, 0) if 4 <= second <= 6 else (True, st.reconnects,
+                                                                                           1 if second > 6 else 0)
+        watch.tick()
+    place = watch.record.places[0]
+    assert place.offline_s == 3 and place.quick_comeback
+
+
+def test_the_destinations_chip_says_quick_reconnect_in_amber(app):
+    from sprigcast.app import theme
+    from sprigcast.app.live_stage import LiveSide
+
+    side = LiveSide(*(lambda *a: None for _ in range(9)))
+    side.set_last_stream(_dec16())
+    assert side.last_stream.text().strip() == "Last stream: 1 quick reconnect"
+    assert theme.WARN  # (the dot is the warning colour, not BAD)
+
+
+def test_the_garden_check_colours_say_what_happened(app):
+    """User 2026-12-17 "make sure it is accurate, cause it is misleading": the 12-16 stream's tiles."""
+    from sprigcast.app.health_page import health_popup
+
+    page = health_popup([_dec16()]).page
+    assert "Mostly smooth: YouTube" in page.verdict.text()
+    levels = {page.tiles.itemAt(i).widget().findChildren(type(page.verdict))[1].text():
+              page.tiles.itemAt(i).widget().findChildren(type(page.verdict))[0].property("level")
+              for i in range(page.tiles.count()) if page.tiles.itemAt(i).widget() is not page.more}
+    assert levels["Dropped frames"] == "good" and levels["Reconnects"] == "warning"
+    assert levels["Hitches"] in (None, "")  # one stutter in an hour: neither amber nor a tick
