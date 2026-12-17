@@ -48,11 +48,15 @@ WINDOWS = {
     "main-live-editing": "w._set_mode('live'); w.live_side.set_editing(True)",
     "main-live-sounds": "live_sounds(w, col)",
     "main-build": "w._set_mode('build')",
+    "main-build-sprig-vertical": ("w._set_mode('build'); w.selected_scene_id = next((x.id for x in col.scenes "
+                                  "if x.kind == 'part'), w.selected_scene_id); w.canvas_tabs.setCurrentIndex(1)"),
     "main-build-leaf": "w._set_mode('build'); pick_leaf(w, col)",
+    "main-build-names": "w._set_mode('build'); long_names(w, col)",
     "settings-general": "w._open_settings('General')",
     "settings-appearance": "w._open_settings('Appearance')",
     "settings-stream": "w._open_settings('Stream')",
     "settings-audio": "w._open_settings('Audio')",
+    "settings-tracks": "w._open_settings('Audio/Tracks')",
     "settings-video": "w._open_settings('Video')",
     "settings-recording": "w._open_settings('Recording')",
     "settings-advanced": "w._open_settings('Advanced')",
@@ -339,6 +343,10 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     QScreen.availableGeometry = lambda self: _free(screen_name, self.geometry())  # the bars taken off
     from sprigcast.app import theme
 
+    if os.environ.get("SIZECHECK_BASE_PT"):  # the system's own text size: GNOME gives Qt 11 pt (Lichen's Ubuntu)
+        base = app.font()
+        base.setPointSizeF(float(os.environ["SIZECHECK_BASE_PT"]))
+        app.setFont(base)
     theme.apply_theme(app)
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
@@ -415,6 +423,20 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         win._refresh_sources()
         win.source_list.setCurrentRow(0)
 
+    def long_names(win, collection) -> None:
+        """Lichen, build 19 Ubuntu: "Night backg…" beside a lone lock, "Bloom pa…" beside Also in, "Starting soon (v…"."""
+        show = collection.active_scene("horizontal")
+        show.name = "Starting soon (vertical)"
+        for sid, name, locked in (("sizecheck-night", "Night background", True), ("sizecheck-panel", "Bloom panel", False)):
+            collection.sources.append(SourceConfig(id=sid, kind="color", name=name, settings={"width": 640, "height": 360}))
+            item = SceneItem(source=sid)
+            item.locked = locked
+            show.items.append(item)
+        win.selected_scene_id = show.id
+        win._refresh_scenes()
+        win._refresh_sources()
+        win.source_list.setCurrentRow(len(show.items) - 1)
+
     def live_sounds(win, collection) -> None:
         """Live with a sound in each group, Web Pages among them (Lichen, build 19: its last letter was cut)."""
         show = collection.active_scene("horizontal")
@@ -464,7 +486,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds,
+            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
         except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)

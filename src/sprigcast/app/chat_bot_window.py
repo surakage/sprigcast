@@ -1405,7 +1405,7 @@ class ChatBotWindow(CardDialog):
         self.viewer = combo(14)
         self.viewer.setFixedWidth(260)
         self.viewer.setEditable(True)
-        self.viewer.lineEdit().setPlaceholderText(tr("Pick from the list or type a name"))
+        self.viewer.lineEdit().setPlaceholderText(tr("Pick or type a name"))  # (shorter: cut on Ubuntu, Lichen b19)
         box.addLayout(_column("Viewer", self.viewer))
         self.change = _number(100, 1, 100000)
         self.change_unit = _unit("points")

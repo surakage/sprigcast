@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.fit import draw_name
 from sprigcast.core.lang import tr, tt
 
 ROLE_ID = Qt.ItemDataRole.UserRole  # a bloom's or sprig's scene id
@@ -210,11 +211,8 @@ class LibraryDelegate(QStyledItemDelegate):
             right -= width + 10
         if index.data(ROLE_UNUSED) and not selected:
             text_colour = QColor(theme.MUTED)
-        p.setFont(font)
         p.setPen(text_colour)
-        metrics = QFontMetrics(font)
-        p.drawText(QRectF(x, r.y(), right - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                   metrics.elidedText(name, Qt.TextElideMode.ElideRight, int(right - x)))
+        draw_name(p, QRectF(x, r.y(), right - x, r.height()), name, font)  # smaller, then two lines, before "…"
         p.restore()
 
     @staticmethod
