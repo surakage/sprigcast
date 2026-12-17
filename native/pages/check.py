@@ -297,6 +297,8 @@ def video(host: RemoteHost) -> list[str]:
             out.mux(packet)
     (folder / "index.html").write_text(VIDEO_PAGE, encoding="utf-8")
     site, port = _https_site(folder)
+    # SprigCast's converter reads the clip from the page's server too: it trusts this check's certificate
+    os.environ["SSL_CERT_FILE"] = str(folder / "cert.pem")
     try:
         host.open("check-video", {"url": f"https://localhost:{port}/index.html", "width": 320, "height": 240,
                                   "audio_to_mixer": False, "mute": True})
