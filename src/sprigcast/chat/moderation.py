@@ -33,6 +33,7 @@ KICK_SAY_SCOPE = "chat:write"
 KICK_BAN_SCOPE = "moderation:ban"
 KICK_TEXT_MAX = 500
 YOUTUBE_TEXT_MAX = 200  # liveChatMessages.insert takes up to 200 characters
+TIKTOK_TEXT_MAX = 150  # a TikTok LIVE comment (sent through TikFinity, chat/tikfinity_send.py)
 KICK_LONGEST_MINUTES = 10080  # a week
 
 _kick_ids: dict[str, int] = {}  # channel name -> broadcaster user id (it never changes)
@@ -224,6 +225,12 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
     """Say `text` in `channel`'s chat as the signed-in account. Raises ModerationError worded for the person.
     YouTube: `channel` is the live video's id, as for act(). as_bot (YouTube, Kick): as the Chat Bot's own
     account (chat_bot.sign_in_bot), not yours."""
+    if platform == "tiktok":  # TikFinity's chatbot posts it, as your TikTok account (no bot account there)
+        from sprigcast.chat import tikfinity_send
+
+        if not tikfinity_send.say(text):
+            raise ModerationError("Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
+        return
     if platform == "youtube":
         _youtube_say(channel, text, "youtube-bot" if as_bot else "youtube")
         log.info("youtube chat: message sent%s", " as the bot" if as_bot else "")  # no words or names

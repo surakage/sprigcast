@@ -17,7 +17,7 @@ from sprigcast.app import theme
 from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.card import CardDialog
 from sprigcast.app.live_stage import Switch
-from sprigcast.chat import tikfinity
+from sprigcast.chat import tikfinity, tikfinity_send
 from sprigcast.core.lang import tr, tt
 
 LOOK_MS = 1000  # while the window is open, the badge looks at the link this often (one string compare)
@@ -43,6 +43,29 @@ def status_words() -> tuple[str, str]:
     if state == "connecting":
         return "Connecting", ""
     return "On", tr("Links once the Chat panel or a TikTok plugin is in use.")
+
+
+SEND_STEPS = (
+    "In TikFinity's Chatbot page, turn on Enable the Chatbot and Allow Streamer.bot to push messages to TikFinity.",
+    "In TikFinity's Setup, leave the Streamer.bot Connection on 127.0.0.1 and the port below (8080 unless changed).",
+    "Close Streamer.bot if it's open: SprigCast answers TikFinity in its place.",
+)
+
+
+def send_words() -> str:
+    """One line on writing in TikTok chat, as it is now."""
+    if not tikfinity_send.wanted():
+        return tr("Off: commands and timed messages skip TikTok.")
+    state = tikfinity_send.STATUS[0]
+    if state == "connected":
+        return tr("TikFinity is linked. Commands and timed messages can answer in TikTok chat.")
+    if state == "waiting":
+        return tr("Waiting for TikFinity. It links the first time one of its alerts runs, or with Test Connection "
+                  "in its Streamer.bot setup.")
+    if state.startswith("error"):
+        return tr("Port {port} is taken, so SprigCast can't answer TikFinity. Close Streamer.bot or pick another port "
+                  "here and in TikFinity.", port=tikfinity_send.port())
+    return ""
 
 
 _UNLOCKED: list[str] = []
@@ -133,6 +156,57 @@ class TikFinityCard(BadgedGroup):
         form.setContentsMargins(0, 0, 0, 0)
         box.addWidget(self.options)
 
+        # On: writing in TikTok chat (its own switch: it takes Streamer.bot's port)
+        self.send = QWidget()
+        send = QVBoxLayout(self.send)
+        send.setContentsMargins(0, 4, 0, 0)
+        send.setSpacing(8)
+        top = QHBoxLayout()
+        title = QLabel(tt("Send TikTok Chat"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600;")
+        top.addWidget(title)
+        top.addStretch(1)
+        self.send_switch = Switch()
+        self.send_switch.setAccessibleName(tr("Send TikTok chat through TikFinity"))
+        self.send_switch.setChecked(tikfinity_send.wanted())
+        self.send_switch.toggled.connect(self._send_switched)
+        top.addWidget(self.send_switch)
+        send.addLayout(top)
+        about = QLabel(tr("Lets the Chat Bot's commands and timed messages answer in TikTok chat, posted by TikFinity's "
+                          "chatbot. Each line fits TikTok's {limit} characters, at most {count} every {secs} seconds.",
+                          limit=tikfinity_send.TEXT_MAX, count=tikfinity_send.RATE_COUNT,
+                          secs=int(tikfinity_send.RATE_S)))
+        about.setWordWrap(True)
+        about.setStyleSheet(f"color: {theme.TEXT}")
+        send.addWidget(about)
+        self.send_steps = QWidget()
+        lines = QVBoxLayout(self.send_steps)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(6)
+        for n, step in enumerate(SEND_STEPS, 1):
+            line = QLabel(f"<b>{n}.</b>&nbsp; {tr(step)}")
+            line.setWordWrap(True)
+            line.setStyleSheet(f"color: {theme.TEXT_BRIGHT}")
+            lines.addWidget(line)
+        send.addWidget(self.send_steps)
+        self.send_line = QLabel()
+        self.send_line.setWordWrap(True)
+        self.send_line.setStyleSheet(f"color: {theme.MUTED}")
+        send.addWidget(self.send_line)
+        port_row = QHBoxLayout()
+        label = QLabel(tt("Streamer.bot Port"))
+        label.setStyleSheet(f"color: {theme.TEXT}")
+        port_row.addWidget(label)
+        self.send_port = QSpinBox()
+        self.send_port.setRange(1024, 65535)
+        self.send_port.setValue(tikfinity_send.port())
+        self.send_port.setToolTip(tr("The port in TikFinity's Streamer.bot Connection (8080 unless you changed it)"))
+        self.send_port.editingFinished.connect(lambda: tikfinity_send.set_port(self.send_port.value()))
+        port_row.addWidget(self.send_port)
+        port_row.addStretch(1)
+        send.addLayout(port_row)
+        box.addWidget(self.send)
+
         self._look = QTimer(self, interval=LOOK_MS)
         self._look.timeout.connect(self.refresh)
         self.refresh()
@@ -147,7 +221,7 @@ class TikFinityCard(BadgedGroup):
         self.set_badge(badge)
         self.about.setText(tr(
             "SprigCast reads your TikTok LIVE chat, gifts, follows, subs, shares and likes from TikFinity on this PC."
-            " Read only: nothing is sent to TikTok." if on else
+            if on else
             "Get TikTok chat, gifts, follows, subs, shares and likes in SprigCast through the free TikFinity app."
             " TikTok plugins unlock once this is on."))
         self.setup.setVisible(not on)
@@ -157,6 +231,18 @@ class TikFinityCard(BadgedGroup):
         self.line.setText(line)
         self.line.setVisible(bool(line))
         self.options.setVisible(on)
+        self.send.setVisible(on)
+        sending = tikfinity_send.wanted()
+        if self.send_switch.isChecked() != sending:
+            self.send_switch.blockSignals(True)
+            self.send_switch.setChecked(sending)
+            self.send_switch.blockSignals(False)
+        self.send_steps.setVisible(on and sending and tikfinity_send.STATUS[0] != "connected")
+        self.send_line.setText(send_words())
+
+    def _send_switched(self, on: bool) -> None:
+        tikfinity_send.set_wanted(on)
+        self.refresh()
 
     def _switched(self, on: bool) -> None:
         tikfinity.set_enabled(on)

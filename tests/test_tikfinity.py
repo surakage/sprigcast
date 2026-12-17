@@ -152,3 +152,151 @@ def test_tools_card_shows_setup_when_off_and_unlocks_when_on(monkeypatch):
     finally:
         tikfinity.STATUS[0] = "off"
         settings.setValue(tikfinity.ON_SETTING, old if old is not None else False)
+
+
+# Writing in TikTok chat: SprigCast answers TikFinity's "Streamer.bot Connection" (checked live 2026-12-16) ------
+
+
+@pytest.fixture
+def sending():
+    """Both switches on, on a free port; everything put back after."""
+    from sprigcast.chat import tikfinity_send
+
+    QApplication.instance() or QApplication([])
+    settings = QSettings()
+    old = {k: settings.value(k) for k in (tikfinity.ON_SETTING, tikfinity_send.SEND_SETTING,
+                                          tikfinity_send.PORT_SETTING)}
+    settings.setValue(tikfinity_send.PORT_SETTING, 0)
+    tikfinity_send._QUEUE.clear()
+    tikfinity_send._SENT.clear()
+    tikfinity.set_enabled(True)
+    settings.setValue(tikfinity_send.SEND_SETTING, True)
+    yield tikfinity_send
+    if tikfinity_send._SERVER[0] is not None:
+        tikfinity_send._SERVER[0].stop()
+        tikfinity_send._SERVER[0] = None
+    tikfinity_send._QUEUE.clear()
+    tikfinity_send._SENT.clear()
+    for k, v in old.items():
+        if v is None:
+            settings.remove(k)
+        else:
+            settings.setValue(k, v)
+
+
+def test_send_is_off_unless_both_switches_are_on(sending):
+    QSettings().setValue(sending.SEND_SETTING, False)
+    assert not sending.ready() and not sending.say("hi")
+    QSettings().setValue(sending.SEND_SETTING, True)
+    tikfinity.set_enabled(False)
+    assert not sending.ready() and not sending.say("hi")
+    tikfinity.set_enabled(True)
+    assert sending.ready() and sending.say("hi")
+
+
+def test_a_line_goes_out_as_streamer_bot_wraps_it_and_within_tiktoks_limit():
+    from sprigcast.chat import tikfinity_send
+
+    frame = json.loads(tikfinity_send.wrap("x" * 400))
+    assert frame["event"] == {"source": "General", "type": "Custom"}
+    assert frame["data"]["action"] == "sendChatbotMessage"
+    assert len(frame["data"]["args"]["message"]) == tikfinity_send.TEXT_MAX == 150
+    assert frame["timeStamp"].endswith("Z")
+
+
+def test_answers_what_tikfinity_asks_like_streamer_bot():
+    from sprigcast.chat import tikfinity_send
+
+    info = json.loads(tikfinity_send.answer(json.dumps({"request": "GetInfo", "id": "a1"})))
+    assert info["id"] == "a1" and info["status"] == "ok" and info["info"]["name"] == "Streamer.bot"
+    events = json.loads(tikfinity_send.answer(json.dumps({"request": "GetEvents", "id": "a2"})))
+    assert events["events"] == {"General": ["Custom"]}
+    sub = json.loads(tikfinity_send.answer(json.dumps({"request": "Subscribe", "id": "a3",
+                                                        "events": {"General": ["Custom"], "Twitch": ["Follow"]}})))
+    assert sub["events"] == {"General": ["Custom"]}
+    action = json.loads(tikfinity_send.answer(json.dumps({"request": "DoAction", "id": "a4", "args": {}})))
+    assert action == {"id": "a4", "status": "ok"}  # TikFinity's own alerts: nothing done (the feed has them)
+    assert tikfinity_send.answer("not json") is None
+    hello = json.loads(tikfinity_send.hello())
+    assert hello["request"] == "Hello" and hello["info"]["name"] == "Streamer.bot"
+
+
+def test_lines_wait_for_tikfinity_then_go_two_every_15_seconds(sending):
+    class Client:
+        def __init__(self):
+            self.got = []
+
+        def sendTextMessage(self, text):  # noqa: N802
+            self.got.append(json.loads(text)["data"]["args"]["message"])
+
+    sender = sending.TikFinitySender()
+    for n in range(4):
+        assert sending.say(f"line {n}")
+    assert sender.drain(now=sending._QUEUE[0][1]) == 0  # TikFinity not connected yet: they wait
+    client = Client()
+    sender.clients.append(client)
+    t = sending._QUEUE[0][1] + 1
+    assert sender.drain(now=t) == 2 and client.got == ["line 0", "line 1"]
+    assert sender.drain(now=t + 5) == 0  # TikFinity's spam limit
+    assert sender.drain(now=t + 15) == 2 and client.got[2:] == ["line 2", "line 3"]
+    assert sending.is_echo("line 0", now=t + 3) and not sending.is_echo("line 0", now=t + 3)  # counts once
+
+
+def test_lines_that_wait_too_long_are_dropped(sending):
+    sender = sending.TikFinitySender()
+    sending.say("old")
+    assert sender.drain(now=sending._QUEUE[0][1] + sending.WAIT_S + 1) == 0 and not sending._QUEUE
+
+
+def test_the_echo_of_a_posted_line_is_left_out_of_chat(reader, sending):
+    import time
+
+    r, _got, lines = reader
+    sending._SENT.append(("!discord is in my bio", time.monotonic()))
+    _send(r, "chat", comment="!discord is in my bio", msgId="m1", userIdentity={"isAnchor": True})
+    assert lines == []
+    _send(r, "chat", comment="!discord is in my bio", msgId="m2", userIdentity={"isAnchor": True})
+    assert len(lines) == 1  # you typed it yourself after: shown
+
+
+def test_tiktok_badges_from_user_identity(reader):
+    r, _got, lines = reader
+    _send(r, "chat", comment="hi", msgId="b1",
+          userIdentity={"isAnchor": False, "isModeratorOfAnchor": True, "isSubscriberOfAnchor": True})
+    _send(r, "chat", comment="hello", msgId="b2", userIdentity={"isAnchor": True})
+    assert set(lines[0].badges) == {"moderator", "subscriber"} and lines[1].badges == ("broadcaster",)
+
+
+def test_the_server_listens_and_greets_tikfinity(sending):
+    from PySide6.QtCore import QEventLoop, QTimer, QUrl
+    from PySide6.QtWebSockets import QWebSocket
+
+    sending.sync()
+    server = sending._SERVER[0]
+    assert server is not None and sending.STATUS[0] == "waiting"
+    got = []
+    sock = QWebSocket()
+    sock.textMessageReceived.connect(got.append)
+    sock.open(QUrl(f"ws://127.0.0.1:{server.server.serverPort()}/"))
+    loop = QEventLoop()
+    QTimer.singleShot(3000, loop.quit)
+    sock.textMessageReceived.connect(lambda _t: loop.quit())
+    loop.exec()
+    assert got and json.loads(got[0])["request"] == "Hello"
+    assert sending.STATUS[0] == "connected"
+    sock.close()
+    QSettings().setValue(sending.SEND_SETTING, False)
+    sending.sync()
+    assert sending._SERVER[0] is None and sending.STATUS[0] == "off"
+
+
+def test_chat_bot_offers_tiktok_with_its_own_limit(sending):
+    from sprigcast import chat_bot
+
+    assert chat_bot.CHAT_LIMITS["tiktok"] == 150
+    parts = chat_bot.parts_for("word " * 100, "tiktok")
+    assert len(parts) == 2 and all(len(p) <= 150 for p in parts)
+    assert chat_bot._places(["tiktok", "nowhere"]) == ["tiktok"]
+    assert chat_bot._channel("tiktok") == tikfinity.CHANNEL
+    QSettings().setValue(sending.SEND_SETTING, False)
+    assert chat_bot._channel("tiktok") == ""  # locked until it can write there

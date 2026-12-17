@@ -3,8 +3,8 @@
 SprigCast has no TikTok chat of its own (TikTok has no public LIVE API, #431). TikFinity's desktop app reads your
 TikTok LIVE and shares every event on a small WebSocket on the same PC (ws://127.0.0.1:21213 by default). This
 reader listens to it, so TikTok chat shows in the Chat panel and chat sources, and follows, subs, gifts, shares and
-like milestones go out as stream events (Alerts, Goal tracker, apps). It only reads: TikTok chat can't be written to
-from here. No sign-in, no key, nothing sent to TikTok.
+like milestones go out as stream events (Alerts, Goal tracker, apps). It only reads; writing in TikTok chat is
+chat/tikfinity_send.py (its own switch). No sign-in, no key.
 
 Off unless you turn it on in Tools → TikFinity (app/tikfinity_card.py; user 2026-12-16: "connection for it should
 be in tools like the rest"). While it's off, plugins for TikTok stay locked and that window shows how to get
@@ -120,12 +120,27 @@ def _id(person: dict) -> str:
 
 
 def _badges(person: dict) -> tuple[str, ...]:
+    """Badges as the other places name them, from TikTok's userIdentity (seen live 2026-12-16) or the flat flags."""
+    who = person.get("userIdentity") if isinstance(person.get("userIdentity"), dict) else {}
     out = []
-    if person.get("isModerator"):
+    if who.get("isAnchor"):
+        out.append("broadcaster")
+    if person.get("isModerator") or who.get("isModeratorOfAnchor"):
         out.append("moderator")
-    if person.get("isSubscriber"):
+    if person.get("isSubscriber") or who.get("isSubscriberOfAnchor"):
         out.append("subscriber")
     return tuple(out)
+
+
+def _is_own_echo(data: dict) -> bool:
+    """A chat line from your own account that SprigCast just posted (TikFinity sends each one back)."""
+    person = _person(data)
+    who = person.get("userIdentity") or data.get("userIdentity") or {}
+    if isinstance(who, dict) and who.get("isAnchor") is False:
+        return False
+    from sprigcast.chat import tikfinity_send
+
+    return tikfinity_send.is_echo(str(data.get("comment") or ""))
 
 
 def gift_done(data: dict) -> bool:
@@ -330,6 +345,8 @@ class TikFinityChat(QObject):
         if self._ended and event not in ("config", ""):
             self._ended = False  # a new LIVE: reading again
             self.status.emit("live")
+        if event == "chat" and _is_own_echo(data):
+            return  # a line SprigCast just posted through TikFinity (chat/tikfinity_send.py), coming back
         msg = str(data.get("msgId") or "")
         if msg:
             key = f"{event}:{msg}"
