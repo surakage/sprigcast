@@ -2,7 +2,8 @@
 // maximize and still allow u to use the stream deck"). Off by default; the Deck's top bar button turns it on.
 // Mini: a round chat button in a corner with how many new lines came in.
 // Small: the last few lines in a see-through strip that lets taps through to the keys under it.
-// Big: the chat beside the keys, which shrink to make room, so every key stays reachable (never covered).
+// Big: a taller chat window floating down one side over the keys (they keep their size; user 2026-12-17 "i prefer
+// it this way than sharing the screen"); taps outside it still press keys, and it moves to the other side in a tap.
 // One tap goes bigger or smaller; the size and side are kept on the phone.
 // Only on this phone's screen: nothing here goes to the stream.
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -102,51 +103,68 @@ class DeckChat extends StatelessWidget {
           right: deckChat.left ? null : 8,
           bottom: 8,
           width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            textDirection: deckChat.left ? TextDirection.ltr : TextDirection.rtl,
+          // the bigger / minimize buttons sit inside the strip's edge, so the overlay covers no more of the keys
+          // than the strip itself (on a full Deck they sat on a key); the lines and the strip let taps through
+          child: Stack(
             children: [
-              Expanded(
-                // the lines let taps through to the keys under them
+              Positioned.fill(
                 child: IgnorePointer(
-                  child: Container(
-                    key: const Key('deckChatSmall'),
-                    padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.62),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: lines.isEmpty
-                        ? const Text(
-                            'Chat shows here',
-                            style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [for (final l in lines) DeckChatLine(line: l, maxLines: 1, onDark: true)],
-                          ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: DeckChatLine.strip, borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _Round(
-                    key: const Key('deckChatBigger'),
-                    icon: Icons.open_in_full_rounded,
-                    tip: 'Bigger Chat',
-                    onTap: () => deckChat.set(DeckChatSize.big),
-                  ),
-                  const SizedBox(height: 6),
-                  _Round(
-                    key: const Key('deckChatMinimize'),
-                    icon: Icons.remove_rounded,
-                    tip: 'Minimize Chat',
-                    onTap: () => deckChat.set(DeckChatSize.mini, chat: model.chat),
-                  ),
-                ],
+              Padding(
+                padding: const EdgeInsets.all(6),
+                child: Row(
+                  textDirection: deckChat.left ? TextDirection.ltr : TextDirection.rtl,
+                  children: [
+                    Expanded(
+                      child: IgnorePointer(
+                        child: Padding(
+                          key: const Key('deckChatSmall'),
+                          padding: const EdgeInsets.fromLTRB(5, 2, 5, 2),
+                          child: lines.isEmpty
+                              ? const Text(
+                                  'Chat shows here',
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700),
+                                )
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final l in lines)
+                                      Directionality(
+                                        textDirection: TextDirection.ltr,
+                                        child: DeckChatLine(line: l, maxLines: 1, onDark: true),
+                                      ),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Round(
+                          key: const Key('deckChatBigger'),
+                          icon: Icons.open_in_full_rounded,
+                          tip: 'Bigger Chat',
+                          onTap: () => deckChat.set(DeckChatSize.big),
+                        ),
+                        const SizedBox(height: 5),
+                        _Round(
+                          key: const Key('deckChatMinimize'),
+                          icon: Icons.remove_rounded,
+                          tip: 'Minimize Chat',
+                          onTap: () => deckChat.set(DeckChatSize.mini, chat: model.chat),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -199,7 +217,7 @@ class DeckChat extends StatelessWidget {
   }
 }
 
-/// Big chat: a column beside the keys (the Deck gives it its width and shrinks the keys).
+/// Big chat: a window floating down one side of the Deck, over the keys (they keep their size).
 class DeckChatPanel extends StatelessWidget {
   const DeckChatPanel({super.key, required this.model});
   final CompanionModel model;
@@ -216,7 +234,7 @@ class DeckChatPanel extends StatelessWidget {
         key: const Key('deckChatBig'),
         margin: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: Canopy.panel,
+          color: Canopy.panel.withValues(alpha: 0.97),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Canopy.sectionEdge, width: 1.5),
         ),
@@ -282,9 +300,13 @@ class DeckChatLine extends StatelessWidget {
   /// On the see-through dark strip (white words) rather than the panel.
   final bool onDark;
 
+  /// The Small strip: dark enough that empty slots' "+" don't show through the words.
+  static final strip = Colors.black.withValues(alpha: 0.8);
+
   @override
   Widget build(BuildContext context) {
-    final back = onDark ? Colors.black : Canopy.panel;
+    // names and events judged against what the eye sees: the strip over the page, or the panel
+    final back = onDark ? Color.alphaBlend(strip, Canopy.bg) : Canopy.panel;
     final words = onDark ? Colors.white : Canopy.text;
     final mark = PlatformMark.known.contains(line.platform)
         ? WidgetSpan(
@@ -350,8 +372,8 @@ class _Round extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(9),
-          child: Icon(icon, size: 20, color: Canopy.chat.ink),
+          padding: const EdgeInsets.all(6),
+          child: Icon(icon, size: 18, color: Canopy.chat.ink),
         ),
       ),
     ),
