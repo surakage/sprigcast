@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import '../deck/deck.dart';
+import 'deck_chat.dart';
 import 'form.dart';
 import 'theme.dart';
 import '../log.dart';
@@ -57,6 +58,7 @@ class _DeckTabState extends State<DeckTab> {
         SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
       }
     }
+    deckChat.load();
     widget.keeper.load().then((saved) async {
       var deck = saved;
       if (deck == null) {
@@ -384,13 +386,13 @@ class _DeckTabState extends State<DeckTab> {
   Widget build(BuildContext context) {
     if (!loaded) return const SizedBox.shrink();
     return ListenableBuilder(
-      listenable: m,
+      listenable: Listenable.merge([m, deckChat]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, box) {
           // beside the grid when there's room; over it on small phones (Petal: 360 tall or less)
           final beside = box.maxWidth >= 700 && box.maxHeight > 300;
           final grid = _grid();
-          if (panel == null) return grid;
+          if (panel == null) return _withChat(grid, box);
           if (beside) {
             return Row(
               children: [
@@ -409,6 +411,29 @@ class _DeckTabState extends State<DeckTab> {
       ),
     );
   }
+
+  /// Chat over the keys (Mini, Small) or beside them (Big: the keys shrink, none is covered). The Add / key panel
+  /// takes its place while it's open.
+  Widget _withChat(Widget grid, BoxConstraints box) => switch (deckChat.size) {
+    DeckChatSize.off => grid,
+    DeckChatSize.big => Row(
+      textDirection: deckChat.left ? TextDirection.rtl : TextDirection.ltr,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: grid),
+        SizedBox(
+          width: DeckChatPanel.widthIn(box.maxWidth),
+          child: DeckChatPanel(model: m),
+        ),
+      ],
+    ),
+    _ => Stack(
+      children: [
+        grid,
+        Positioned.fill(child: DeckChat(model: m)),
+      ],
+    ),
+  };
 
   Widget _grid() => NotificationListener<ScrollEndNotification>(
     onNotification: (_) {
