@@ -157,3 +157,30 @@ def test_a_plugin_the_engine_has_not_opened_shows_its_sample(monkeypatch):
                              source_statuses={}, source_idle=frozenset())
     window._build_drawn_sources = lambda: main_window.MainWindow._build_drawn_sources(window)
     assert main_window.MainWindow._idle_samples(window) == {"g": ("break_guard", "Guard")}
+
+
+def test_an_open_but_asleep_plugin_shows_its_sample(monkeypatch):
+    """Dew, build 19: on Horizontal, Break & End Guard's sprig still showed an empty box. The engine had it open
+    ("ok") but asleep, so it never drew and wasn't idle; viewing Vertical woke it. A camera asleep gets nothing."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import main_window
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+    import sprigcast.store.break_guard  # noqa: F401 (registers its kind)
+
+    monkeypatch.setattr(main_window, "sample_image", lambda kind, settings: kind)
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=64, height=36)],
+        sources=[SourceConfig(id="g", kind="break_guard", name="Guard"),
+                 SourceConfig(id="c", kind="camera", name="Cam")],
+        scenes=[Scene(id="sg", name="Guard", canvas="h", kind="part",
+                      items=[SceneItem(source="g"), SceneItem(source="c")])])
+    shown = SimpleNamespace(scene=col.scene("sg"), isVisible=lambda: True)
+    window = SimpleNamespace(mode="build", collection=col, previews={}, part_preview=shown,
+                             source_statuses={"g": "ok", "c": "ok"}, source_idle=frozenset(),
+                             source_asleep=frozenset({"g", "c"}))
+    window._build_drawn_sources = lambda: main_window.MainWindow._build_drawn_sources(window)
+    assert main_window.MainWindow._idle_samples(window) == {"g": ("break_guard", "Guard")}
+    assert window.source_idle == {"g"}  # so the previews paint it
+    window.source_asleep, window.source_idle = frozenset(), frozenset()  # awake and drawing: its own picture
+    assert main_window.MainWindow._idle_samples(window) == {}

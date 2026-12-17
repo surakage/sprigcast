@@ -5118,6 +5118,7 @@ class MainWindow(QMainWindow):
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
                 self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
                     sid for sid, st in event.statuses.items() if st == "waiting for chat")
+                self.source_asleep = frozenset(getattr(event, "asleep", frozenset()))
                 desk = frozenset(sid for sid, st in event.statuses.items() if st == DESKTOP_SOUND)
                 if desk != getattr(self, "_desktop_sounds", frozenset()):
                     self._desktop_sounds = desk  # a page's sound went to desktop audio: the Sound card says so
@@ -5226,6 +5227,14 @@ class MainWindow(QMainWindow):
         # it has no status at all, and Break & End Guard's box stayed empty until the canvas changed (Dew, build
         # 16). One that shows nothing yet shows its sample too (only kinds that have one).
         idle |= {sid for sid in drawn - set(self.source_statuses) if _has_sample(self.collection, sid)}
+        # One the engine has open but asleep (no bloom on view uses its sprig) isn't drawing anything, whatever its
+        # idle said when it last drew: Break & End Guard's sprig on Horizontal stayed an empty box until Vertical was
+        # viewed, which woke it (Dew, build 19). Marked idle for the previews too, so they paint its sample.
+        sleepy = {sid for sid in set(getattr(self, "source_asleep", ())) & drawn - idle
+                  if _has_sample(self.collection, sid)}
+        if sleepy:
+            idle |= sleepy
+            self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | sleepy
         # (user 2026-12-17) Video Requests' player is a web page that draws nothing until a request plays: while its
         # Now Playing card is idle, its own box shows the green template (Dew: the sprig's outline was all you saw)
         players = _idle_players(self.collection, idle) & drawn
