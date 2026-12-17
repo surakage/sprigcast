@@ -2066,7 +2066,7 @@ class SceneCollection(BaseModel):
         if whole:
             return spot
         gx, gy = left + spot.x, top + spot.y  # on the canvas, then in the sprig's own units
-        return SceneItem(source=source_id, scale=spot.scale / k, x=(gx - vx) / k, y=(gy - vy) / k)
+        return SceneItem(source=source_id, scale=spot.scale / k, x=(gx - vx) / k, y=(gy - vy) / k, crop=spot.crop)
 
     def starting_place(self, item: SceneItem, kind: str, layout: Scene) -> None:
         """Give an item that's about to go into this layout the place and size the + menu gives it, for things
@@ -2087,7 +2087,7 @@ class SceneCollection(BaseModel):
             taken = self.overlay_boxes(layout, layout.canvas) + self.plugin_boxes(layout) if corner else []
             spot = self.readable_place(tuple(size), corner, getattr(cls, "own_sprig_height", None),
                                        getattr(cls, "own_sprig_band", None), layout, item.source, taken)
-            item.x, item.y, item.scale, item.scale_y = spot.x, spot.y, spot.scale, None
+            item.x, item.y, item.scale, item.scale_y, item.crop = spot.x, spot.y, spot.scale, None, spot.crop
         elif kind == "chat":  # (Maple, build 16: item.add chat sat at 0, 0) in the corner + Add gives it
             k, vx, vy, left, top, width, height = self.view_region(layout)
             k = max(k, 0.01)
@@ -2600,6 +2600,15 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
         if part:
             scale = min(scale, PART_CORNER_H * canvas.height / size[1])
         under = canvas.height * PORTRAIT_BOTTOM if portrait else 0.0  # above a phone app's buttons
+        if portrait:
+            # As tall as on a landscape canvas with the same short side, its right end cut off at the canvas edge
+            # (it scrolls in from there): squeezed into the width, a 1920-wide bar was 32 px tall on a 1080x1920
+            # canvas, its words half the size they are on the horizontal one (user 2026-12-17 vertical sweep).
+            scale = room * 16 / 9 / size[0]
+            cut = max(0, math.floor(size[0] - canvas.width / scale))
+            spot = placed(scale, 0.0, canvas.height - under - size[1] * scale)
+            spot.crop = (0, 0, cut, 0)
+            return spot
         return placed(scale, (canvas.width - size[0] * scale) / 2, canvas.height - under - size[1] * scale)
 
     if "center" in corner:  # a wide band across the middle (captions): most of the width

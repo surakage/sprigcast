@@ -170,7 +170,10 @@ def test_starts_along_the_bottom_edge(tk):
     wide = _free_spot(Canvas(id="h", width=1920, height=1080), (tk.W, 56), "bottom_edge", None, None, [], "t")
     assert (wide.x, wide.y, wide.scale) == (0, 1080 - 56, 1.0)
     tall = _free_spot(Canvas(id="v", width=1080, height=1920), (tk.W, 56), "bottom_edge", None, None, [], "t")
-    assert tall.scale == 1080 / tk.W and tall.y + 56 * tall.scale < 1920  # above a phone app's buttons
+    # (user 2026-12-17 vertical sweep) as tall as on the horizontal canvas, its right end cut at the canvas edge,
+    # not squeezed into the width (32 px tall, words half size)
+    assert tall.scale == 1.0 and tall.x == 0 and tall.crop == (0, 0, tk.W - 1080, 0)
+    assert tall.y + 56 * tall.scale < 1920  # above a phone app's buttons
 
 
 def test_an_engine_that_slides_gets_the_words_once(tk, monkeypatch):
