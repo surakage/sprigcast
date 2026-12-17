@@ -1982,13 +1982,15 @@ _ASKS_USER = re.compile(r"\{(?:target|touser)\}", re.IGNORECASE)
 
 
 def phone_list() -> dict[str, Any]:
-    """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, group?, asks?}],
-    timers: [{id, name, everyMin, on}], timersPaused, automod: {on}}. asks: "user" when the reply names someone
+    """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, places, group?, asks?}],
+    timers: [{id, name, everyMin, on, places}], timersPaused, automod: {on}}. places: where it's said (twitch,
+    youtube, kick, tiktok). asks: "user" when the reply names someone
     ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
     data = load()
     commands = []
     for c in data["commands"]:
-        row: dict[str, Any] = {"name": "!" + c["name"], "level": LEVELS.get(c["who"], "everyone"), "on": c["enabled"]}
+        row: dict[str, Any] = {"name": "!" + c["name"], "level": LEVELS.get(c["who"], "everyone"), "on": c["enabled"],
+                               "places": list(c["places"])}
         about = " ".join(str(c["reply"]).split())
         if about:
             row["about"] = about[:80] + ("…" if len(about) > 80 else "")
@@ -2004,7 +2006,7 @@ def phone_list() -> dict[str, Any]:
             row["asks"] = "words"
         commands.append(row)
     timers = [{"id": t["id"], "name": " ".join(t["text"].split())[:40], "everyMin": data["timed"]["every_min"],
-               "on": t["enabled"]} for t in data["timed"]["items"]]
+               "on": t["enabled"], "places": list(t["places"])} for t in data["timed"]["items"]]
     try:
         from sprigcast.chat import automod
 

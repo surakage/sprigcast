@@ -2942,12 +2942,12 @@
         {
           "name": "commands",
           "type": "array",
-          "about": "{name, about?, level, alsoDoes?, on, group?, asks?}"
+          "about": "{name, about?, level, alsoDoes?, on, places, group?, asks?}"
         },
         {
           "name": "timers",
           "type": "array",
-          "about": "{id, name, everyMin, on}"
+          "about": "{id, name, everyMin, on, places}"
         },
         {
           "name": "timersPaused",

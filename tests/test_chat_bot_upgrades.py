@@ -193,10 +193,10 @@ def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
           [{"id": "t1", "text": "Stay   hydrated"}])
     got = chat_bot.phone_list()
     assert got["commands"][2] == {"name": "!hug", "level": "everyone", "on": True, "about": "{user} hugs {target}",
-                                  "group": "Fun", "asks": "user"}
+                                  "group": "Fun", "asks": "user", "places": ["twitch"]}
     assert got["commands"][0]["asks"] == "words" and got["commands"][0]["level"] == "mods"
     assert got["commands"][1]["alsoDoes"] == "Saves a clip" and got["commands"][1]["level"] == "subs"
-    assert got["timers"] == [{"id": "t1", "name": "Stay hydrated", "everyMin": 15, "on": True}]
+    assert got["timers"] == [{"id": "t1", "name": "Stay hydrated", "everyMin": 15, "on": True, "places": ["twitch"]}]
     assert got["timersPaused"] is False
     assert chat_bot.phone_run("!hug", "Moss") == {"sent": True}
     assert sent[-1] == "me hugs Moss"
