@@ -125,6 +125,11 @@ object PhoneLive {
     private var hottest = 0.0
     private var lastMinuteLog = 0
 
+    /** Bytes sent and pictures made at the last minute line: that line gives the minute's averages, not one second's. */
+    private var minuteSent = 0L
+    private var minuteFrames = 0L
+    private var minuteNs = 0L
+
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
      * need the "Start now" yes first: DirectScreen.consentData). Answers the preview's Flutter texture id (camera
@@ -187,6 +192,9 @@ object PhoneLive {
         kbpsSamples = 0
         lastSent = 0
         lastFrames = 0
+        minuteSent = 0
+        minuteFrames = 0
+        minuteNs = 0
         hottest = 0.0
         running = true
         try {
@@ -1209,7 +1217,15 @@ object PhoneLive {
                 val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
                 if (secs > 0 && secs % 60 == 0 && secs != lastMinuteLog) {
                     lastMinuteLog = secs
-                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $shownFps fps, sending $placeKbps of $kbps kbps, dropped $dropped")
+                    // the minute's averages (one second's swung 200-950 with keyframes and pauses), and the target
+                    // is the picture's alone: the sound's 128 kbps and the stream's wrapping go on top of it
+                    val spanS = if (minuteNs > 0) (now - minuteNs) / 1e9 else 60.0
+                    val avgFps = if (spanS > 0) ((frames - minuteFrames) / spanS).roundToInt() else shownFps
+                    val avgKbps = if (spanS > 0 && outs.isNotEmpty()) ((sent - minuteSent) * 8 / 1000 / outs.size / spanS).roundToInt() else placeKbps
+                    minuteSent = sent
+                    minuteFrames = frames
+                    minuteNs = now
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound 128), dropped $dropped${if (gl?.paused == true) ", camera paused" else ""}")
                 }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
