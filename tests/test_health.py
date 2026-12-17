@@ -459,7 +459,7 @@ def _dec16():
     at 4800 of 6000 kbps everywhere, one hitch. It read "Rough" and "Last stream: bumpy" in red (user, 12-17)."""
     from sprigcast.app.health import HealthRecord, PlaceHealth
 
-    dip = dict(frames=230_000, lowest_kbps=4800, target_kbps=6000, steps_down=1, comebacks=0)
+    dip = {"frames": 230_000, "lowest_kbps": 4800, "target_kbps": 6000, "steps_down": 1, "comebacks": 0}
     return HealthRecord(started="2026-12-16 23:51", seconds=3840, hitches=1, places=[
         PlaceHealth(name="Twitch (horizontal)", **dip),
         PlaceHealth(name="YouTube (horizontal)", **{**dip, "reconnects": 1, "comebacks": 1}),
