@@ -636,3 +636,25 @@ def test_music_mode_and_leaf_transitions_can_be_set(tmp_path):
         api.run("item.transition", {"item": "Cam", "bloom": "Chatting", "onShow": {"kind": "spin"}})
     with pytest.raises(ApiError):
         api.run("item.transition", {"item": "Cam", "bloom": "Chatting"})
+
+
+def test_an_event_sent_from_another_thread_goes_out_on_the_window_thread():
+    """The user's build 17 log (2026-12-17): Break & End Guard's ad timer sent from a worker thread ("QSocketNotifier
+    ... from another thread") and the Stream Deck dropped about 20 s after each ad."""
+    import threading
+
+    from PySide6.QtCore import QThread
+
+    app = _qt()
+    from sprigcast.app.control_server import ControlServer
+    from sprigcast.control.api import ControlApi
+
+    host = FakeHost(_collection())
+    server = ControlServer(ControlApi(host), native=NativeApi(host))
+    heard = []
+    server.listen(lambda name, data: heard.append((name, QThread.currentThread() is app.thread())))
+    worker = threading.Thread(target=server.native_broadcast, args=("ad.ended", {"seconds": 30}))
+    worker.start()
+    worker.join()
+    assert _wait(app, lambda: heard)
+    assert heard == [("ad.ended", True)]

@@ -1421,7 +1421,16 @@ class ControlServer(QObject):
                 socket.sendTextMessage(message)
 
     def native_broadcast(self, name: str, data: dict[str, Any]) -> None:
-        """A SprigCast API event to the apps that asked for its group."""
+        """A SprigCast API event to the apps that asked for its group. From another thread it's handed to the
+        window's thread first: the apps' sockets live there. Break & End Guard's ad timer sent from a worker (the
+        user's build 17 log, 2026-12-17): "QSocketNotifier ... from another thread", and the Stream Deck dropped
+        about 20 s after each ad."""
+        from PySide6.QtCore import QCoreApplication, QThread
+
+        app = QCoreApplication.instance()
+        if app is not None and QThread.currentThread() is not app.thread():
+            QTimer.singleShot(0, app, lambda: self.native_broadcast(name, data))
+            return
         for socket, session in self._natives():
             message = session.event(name, data)
             if message is not None:
