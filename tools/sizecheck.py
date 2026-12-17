@@ -106,7 +106,7 @@ def _config(name: str) -> Path:
     width, height, ratio, _bars = SCREENS[name]
     data = {"synchronousWindowSystemEvents": True, "windowFrameMargins": False,
             "screens": [{"name": name, "x": 0, "y": 0, "width": int(width / ratio), "height": int(height / ratio),
-                         "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": ratio}]}
+                         "logicalDpi": int(os.environ.get("SIZECHECK_DPI", "96")), "logicalBaseDpi": 96, "dpr": ratio}]}
     path = Path(tempfile.mkdtemp(prefix="sizecheck-")) / "screen.json"
     path.write_text(json.dumps(data))
     return path
@@ -252,6 +252,30 @@ def _text_cut(widget) -> str | None:
     return None
 
 
+def _cut_early(widget) -> str | None:
+    """(Lichen, build 19) "…" where the whole words fit: a label that cuts its own words, fitted before it had its
+    style or its width, and not fitted again."""
+    full = getattr(widget, "_full", None)
+    if full is None:
+        full = getattr(widget, "full", None)
+    if not isinstance(full, str) or not full:
+        return None
+    try:
+        shown = getattr(widget, "_shown") if hasattr(widget, "_shown") else widget.text()
+    except Exception:  # noqa: BLE001 (no words of its own)
+        return None
+    if not isinstance(full, str) or not full or not isinstance(shown, str) or shown == full or "…" not in shown:
+        return None
+    room = widget.contentsRect().width()
+    icon = getattr(widget, "icon", None)
+    if callable(icon) and hasattr(widget, "iconSize") and not icon().isNull():
+        room -= widget.iconSize().width() + 8
+    need = widget.fontMetrics().horizontalAdvance(full)
+    if need <= room:
+        return f"cut early: {_label(widget)} shows {shown!r} with room for {full!r} ({need} of {room} px)"
+    return None
+
+
 def check(window, screen_name: str) -> list[str]:
     """What's cut or off the screen in this window right now."""
     from PySide6.QtCore import QRect
@@ -288,7 +312,7 @@ def check(window, screen_name: str) -> list[str]:
                     g = widget.geometry()
                     problems.append(f"outside: {_label(widget)} at {g.x()},{g.y()} {g.width()}x{g.height()} in "
                                     f"{_label(parent)} {parent.width()}x{parent.height()}")
-        cut = _text_cut(widget)
+        cut = _text_cut(widget) or _cut_early(widget)
         if cut and widget.visibleRegion().boundingRect().width() > 0:
             problems.append(cut)
     return problems
@@ -321,6 +345,10 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     from sprigcast.core.scene import SceneItem, SourceConfig
 
     folder = Path(tempfile.mkdtemp(prefix="sizecheck-garden-"))
+    if os.environ.get("SIZECHECK_GARDEN"):  # a fuller garden than the starter one (long names, many sounds)
+        import shutil
+
+        shutil.copy(os.environ["SIZECHECK_GARDEN"], folder / "scenes.json")
     col = load_collection(folder / "scenes.json")
     def startup_exec(dialog) -> int:  # a CI runner has no graphics driver: the "can't start its graphics"
         print(f"start {screen_name}: answered {dialog.windowTitle()!r} at start", file=sys.stderr, flush=True)
