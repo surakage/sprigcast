@@ -4971,5 +4971,7 @@
  "Plays": "Joue",
  "{value} s": "{value} s",
  "Click, press a key, then Enter. The same key is on the Hotkeys page.": "Cliquez, appuyez sur une touche, puis Entrée. La même touche est sur la page Raccourcis.",
- "Click to jump there": "Cliquez pour y aller"
+ "Click to jump there": "Cliquez pour y aller",
+ "Video Requests Player": "Lecteur des demandes de vidéos",
+ "Requested videos play here": "Les vidéos demandées jouent ici"
 }

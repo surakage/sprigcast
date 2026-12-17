@@ -295,6 +295,62 @@ def _has_sample(collection, source_id: str) -> bool:
     return getattr(cls, "canvas_sample", None) is not None or own
 
 
+def player_template(name: str, size: tuple[int, int], words: str):
+    """(user 2026-12-17 "show a sample of the clips and video request actual box maybe the green template") a
+    player's box in Build while nothing plays: soft green, a play mark, its name. Build only; never on stream."""
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QFont, QPainterPath
+
+    w, h = max(160, int(size[0] or 1280)), max(90, int(size[1] or 720))
+    k = 640 / max(w, h)  # painted at most 640 across: Build shows it small, and it's kept per settings
+    w, h = max(64, round(w * k)), max(36, round(h * k))
+    image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QColor(79, 216, 143, 56))
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    side = min(w, h)
+    r = side * 0.11
+    cx, cy = w / 2, h / 2 - r * 0.6
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(theme.ACCENT))
+    p.drawEllipse(QPointF(cx, cy), r, r)
+    t = r * 0.45
+    mark = QPainterPath()
+    mark.moveTo(cx - t * 0.7, cy - t)
+    mark.lineTo(cx - t * 0.7, cy + t)
+    mark.lineTo(cx + t, cy)
+    mark.closeSubpath()
+    p.setBrush(QColor("#14241c"))
+    p.drawPath(mark)
+    font = QFont(QGuiApplication.font())  # the app's own font (Nunito)
+    font.setPixelSize(max(11, round(side * 0.075)))
+    font.setWeight(QFont.Weight.Bold)
+    p.setFont(font)
+    p.setPen(QColor(theme.TEXT_BRIGHT))
+    line = QRectF(0, cy + r * 1.25, w, font.pixelSize() * 1.4)
+    p.drawText(line, Qt.AlignmentFlag.AlignCenter, name)
+    font.setPixelSize(max(9, round(side * 0.048)))
+    font.setWeight(QFont.Weight.DemiBold)
+    p.setFont(font)
+    p.setPen(QColor(theme.MUTED))
+    p.drawText(QRectF(0, line.bottom(), w, font.pixelSize() * 1.5), Qt.AlignmentFlag.AlignCenter, words)
+    p.end()
+    return image
+
+
+def _idle_players(collection, idle: set[str]) -> set[str]:
+    """Video Requests players whose Now Playing card shows nothing (so neither does the player)."""
+    return {str(s.settings.get("player")) for s in collection.sources
+            if s.kind == "video_requests" and s.id in idle and s.settings.get("player")}
+
+
+def _player_size(settings: dict) -> tuple[int, int]:
+    try:
+        return int(settings.get("width") or 1280), int(settings.get("height") or 720)
+    except (TypeError, ValueError):
+        return 1280, 720
+
+
 def sample_image(kind: str, settings: dict):
     """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
     try:
@@ -5166,6 +5222,10 @@ class MainWindow(QMainWindow):
         # it has no status at all, and Break & End Guard's box stayed empty until the canvas changed (Dew, build
         # 16). One that shows nothing yet shows its sample too (only kinds that have one).
         idle |= {sid for sid in drawn - set(self.source_statuses) if _has_sample(self.collection, sid)}
+        # (user 2026-12-17) Video Requests' player is a web page that draws nothing until a request plays: while its
+        # Now Playing card is idle, its own box shows the green template (Dew: the sprig's outline was all you saw)
+        players = _idle_players(self.collection, idle) & drawn
+        idle |= players
         kept = getattr(self, "_samples_kept", None)
         if kept is None:
             kept = self._samples_kept = {}
@@ -5192,7 +5252,10 @@ class MainWindow(QMainWindow):
         for _stale, source, key in due:
             if 1000 * (time.perf_counter() - began) >= SAMPLE_BUDGET_MS:
                 break
-            got = kept[source.id] = (key, sample_image(source.kind, source.settings))
+            picture = (player_template(tr("Video Requests Player"), _player_size(source.settings),
+                                       tr("Requested videos play here")) if source.id in players
+                       else sample_image(source.kind, source.settings))
+            got = kept[source.id] = (key, picture)
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
