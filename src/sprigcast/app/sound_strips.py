@@ -478,7 +478,9 @@ class SoundStrips(QFrame):
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setAccessibleName(tr("Add a sound"))
-        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        # (Lichen, build 16: cut to 30x18 in a short Vertical window) the bare style's "min-height: 0" undid the
+        # fixed size once the look was applied, so a squeezed row squashed it: the style keeps it 30x30 too
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton { min-width: 26px; min-height: 26px; }")  # (+ 2 px edge)
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)
@@ -669,6 +671,9 @@ class SoundStrips(QFrame):
         if on == self.wrapped:
             return
         self.wrapped = on
+        # (Lichen, build 16) two header lines take a row's height: closer rows give it back, so a short window
+        # keeps the + whole without growing
+        self.layout().setSpacing(4 if on else 10)
         if on:
             self.head.removeWidget(self.finder)
             self.second.addWidget(self.finder)
