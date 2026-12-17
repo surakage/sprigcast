@@ -503,3 +503,10 @@ def test_a_break_running_holds_the_goodbye_until_its_over(bg):
     assert "goodbye" not in kinds(g.tick(s, 0.0, 57 * M))
     assert kinds(g.tick(s, 0.0, 59 * M)) == ["break_end", "goodbye"]
     assert bg.goodbye_s({"goodbye_minutes": 0}) == 0 and bg.goodbye_s({}) == 180
+
+
+def test_a_short_stream_limit_is_kept_as_set(bg):
+    # (Dew, build 19) the field took 10 minutes, but the guard quietly used 30
+    assert bg.limit_s({"limit": 10}) == 600
+    assert bg.limit_s({"limit": 0}) == 0
+    assert bg.limit_s({"limit": 5000}) == 1440 * 60

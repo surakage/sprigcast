@@ -1131,6 +1131,8 @@ class Engine:
                                 statuses={sid: "idle" if src.idle and src.status == "ok" else src.status
                                           for sid, src in self._sources.items()},
                                 idle=frozenset(sid for sid, src in self._sources.items() if src.idle),
+                                asleep=frozenset(sid for sid, src in self._sources.items()
+                                                 if getattr(src, "asleep", False)),
                             )
                         )
                     except Exception:  # the once-a-second report must never end the drawing thread

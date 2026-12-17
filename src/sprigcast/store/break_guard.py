@@ -85,11 +85,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 20, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 21, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Goodbyes: a few minutes before your stream limit, your Just Chatting bloom goes on air, then the "
-                 "ending."}
+          "new": "A stream limit under 30 minutes is kept as set (it was quietly made 30)."}
 
 KIND = "break_guard"
 H = cards.H
@@ -171,7 +170,8 @@ def break_s(s):
 
 
 def limit_s(s):
-    return _minutes(s, "limit", 240, 30, 1440) if float(s.get("limit", 240) or 0) > 0 else 0.0
+    # From 1 minute, as the field takes: a 10-minute limit quietly became 30 with no word of it (Dew, build 19)
+    return _minutes(s, "limit", 240, 1, 1440) if float(s.get("limit", 240) or 0) > 0 else 0.0
 
 
 def end_warn_s(s):
