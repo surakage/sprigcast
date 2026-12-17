@@ -283,10 +283,11 @@ def _refresh(tokens: dict, cid: str) -> dict:
         latest = _load() or tokens
         if latest.get("refresh_token") != tokens.get("refresh_token") and latest.get("access_token"):
             return latest  # another refresh finished while this one waited: its token is the fresh one
+        global _turned_down
         if not latest.get("refresh_token"):
             _say_refused("no refresh token is saved")
+            _turned_down = "(none saved)"  # expired as well: Settings → Stream says so (renew_refused)
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
-        global _turned_down
         if _turned_down and _turned_down == latest["refresh_token"]:  # already refused: Twitch isn't asked again
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         reply = _post(
