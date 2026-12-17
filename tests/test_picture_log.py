@@ -79,3 +79,31 @@ def test_garden_check_names_the_soft_capture_card():
             "Size to 1280 x 720 or 1920 x 1080.")
     assert [f.text for f in found] == [said]
     assert _undersized_cards(Checkup(collection=_garden(1920, 1080), has_key=lambda ref: True)) == []
+
+
+def test_a_bigger_canvas_takes_its_small_capture_card_along():
+    from sprigcast.sources.camera import grow_small_cards, small_cards
+
+    garden = _garden()
+    canvas = garden.canvases[0]
+    assert [s.id for s in small_cards(garden, canvas)] == ["card"]  # the webcam isn't a capture card
+    assert grow_small_cards(garden, canvas) == ["card"]
+    card = garden.source("card")
+    assert (card.settings["width"], card.settings["height"]) == (1280, 720)
+    assert grow_small_cards(garden, canvas) == []
+    custom = _garden()
+    custom.source("card").settings["capture_mode"] = "custom"  # a device mode picked by hand stays
+    assert small_cards(custom, custom.canvases[0]) == []
+
+
+def test_garden_check_offers_the_size_in_one_click():
+    pytest.importorskip("PySide6.QtWidgets")
+    from sprigcast.app.doctor import Checkup, _undersized_cards
+
+    changed = []
+    found = _undersized_cards(Checkup(collection=_garden(), has_key=lambda ref: True,
+                                      set_source=lambda sid, changes: changed.append((sid, changes))))
+    words, run = found[0].act
+    assert words == "Use 1280 x 720"
+    run()
+    assert changed == [("card", {"width": 1280, "height": 720})]

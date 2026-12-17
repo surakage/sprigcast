@@ -37,6 +37,18 @@ BUSY_SENDING = 0.3
 # ... and only while the whole PC is this busy: a single network write that blocks for seconds adds nothing to the
 # sending time until it returns, so a stalled upload on a quiet PC would read as "not sending" too.
 BUSY_CPU = 0.9
+# Behind within this long of SprigCast standing still for PC_STALL_MS (pacing's stall watch): the sending stood still
+# too, so the bitrate stays. Mikedog151's E2 (4 GB, 12-16): the whole PC froze 20.6 s at go-live, the backlog that
+# built read as a slow upload and the bitrate went 5000 -> 4000 -> 2400 -> 1750 in 4 s.
+AFTER_STALL_S = 15.0
+PC_STALL_MS = 1000.0
+
+
+def pc_froze() -> bool:
+    """SprigCast stood still for PC_STALL_MS within AFTER_STALL_S (core/pacing.py's stall watch)."""
+    from sprigcast.core import pacing
+
+    return pacing.stalled_within(AFTER_STALL_S, PC_STALL_MS)
 
 
 class CpuWatch:

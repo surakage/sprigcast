@@ -200,6 +200,47 @@ def is_virtual(name: str) -> bool:
 _CAPTURE = ("capture", "hd60", "4k60", "4k x", "4k s", "live gamer", "avermedia", "magewell")
 
 
+def card_cover_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
+    """The size a capture card is read at for a canvas: full HD, or the smallest size in SIZES that still covers the
+    canvas when that is smaller (app/camera_dialog.py card_size)."""
+    if canvas_size:
+        covering = [s for s in SIZES if s[0] >= canvas_size[0] and s[1] >= canvas_size[1] and s <= (1920, 1080)]
+        if covering:
+            return min(covering, key=lambda s: s[0] * s[1])
+    return (1920, 1080)
+
+
+def small_cards(collection, canvas) -> list:
+    """The capture cards on this canvas's blooms read at a size smaller than the canvas sends (not set to a device
+    mode by hand): blown up, they look soft whatever the bitrate (Mikedog151, 12-16: a 640x480 card on a 1280x720
+    canvas)."""
+    on = {item.source for scene in collection.scenes if scene.canvas == canvas.id for item in scene.items}
+    out_w, out_h = canvas.output_size()
+    found = []
+    for source in collection.sources:
+        settings = source.settings or {}
+        if source.kind != "camera" or source.id not in on or settings.get("capture_mode") == "custom":
+            continue
+        if not is_capture_card(str(settings.get("name") or source.name)):
+            continue
+        w, h = int(settings.get("width", 1280)), int(settings.get("height", 720))
+        if w < out_w or h < out_h:
+            found.append(source)
+    return found
+
+
+def grow_small_cards(collection, canvas) -> list[str]:
+    """Capture cards read smaller than the canvas sends are set to the size that covers it. Returns their ids."""
+    want = card_cover_size(canvas.output_size())
+    grown = []
+    for source in small_cards(collection, canvas):
+        if (int(source.settings.get("width", 0)), int(source.settings.get("height", 0))) == want:
+            continue
+        source.settings = {**source.settings, "width": want[0], "height": want[1]}
+        grown.append(source.id)
+    return grown
+
+
 def is_capture_card(name: str) -> bool:
     """A capture card (Elgato HD60 X, AVerMedia Live Gamer...): a console or second PC, not a face."""
     plain = _plain(name)
