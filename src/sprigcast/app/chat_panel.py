@@ -1706,6 +1706,8 @@ class ChatPanel(QWidget):
 
         self.name_fields: dict[str, QLineEdit] = {}
         for platform, (title, _colour) in PLATFORMS.items():
+            if platform == "tiktok":
+                continue  # no name to type: Tools → TikFinity turns it on
             row = QHBoxLayout()
             row.setSpacing(8)
             tag = QLabel()  # (Dew's sweep 43) the place's own logo, not a coloured dot
@@ -1990,7 +1992,11 @@ class ChatPanel(QWidget):
 
     def reading(self) -> dict[str, str]:
         """Platform -> name for every chat to read (Twitch falls back to your connected account)."""
-        names = {p: n for p, n in saved_names().items() if n}
+        names = {p: n for p, n in saved_names().items() if n and p != "tiktok"}
+        from sprigcast.chat import tikfinity
+
+        if tikfinity.enabled():  # (user 2026-12-16) TikTok through the TikFinity app, turned on in Tools → TikFinity
+            names["tiktok"] = tikfinity.CHANNEL
         if "twitch" not in names:
             mine = self._account()
             if mine:

@@ -3891,8 +3891,8 @@ Send a made-up stream event to every plugin and app, to try alerts without waiti
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, online or offline |
-| `platform` | no | string | twitch (default), youtube or kick |
+| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline |
+| `platform` | no | string | twitch (default), youtube, kick or tiktok |
 
 ```json
 {"id": "1", "do": "events.test"}
@@ -4054,14 +4054,16 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was paid, as the platform shows it). |
+| `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward). |
 | `alert.follow` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone followed. |
 | `alert.gift` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone gifted subs; amount says how many (user empty: anonymous). |
+| `alert.likes` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it. |
 | `alert.offline` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went offline there. |
 | `alert.online` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went live on that platform. |
 | `alert.raid` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone raided in; amount is how many viewers came. |
 | `alert.redeem` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they typed); ref is the redemption's id. |
 | `alert.resub` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone subscribed again; amount is their months in all, text their message. |
+| `alert.share` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone shared your TikTok LIVE (once a viewer a session). |
 | `alert.sub` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone subscribed (tier says which; YouTube: a new member). |
 
 ### meters events
@@ -4082,7 +4084,7 @@ High volume: only when asked for by name.
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |

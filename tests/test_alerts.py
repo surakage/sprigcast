@@ -168,7 +168,7 @@ def test_each_place_has_its_own_alerts():
     host = StreamEvent(kind="cheer", platform="kick", user="Pal", amount=100)
     assert alerts.words(host, s)[0] == "Pal sent 100!"  # Kicks (the money line comes with #1286)
     assert alerts.wanted(host, {**s, "min_bits": 500})  # Fewest Bits is Twitch's alone
-    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "All Alerts"]
+    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "TikTok", "All Alerts"]
     s["kick_cheer_own_look"], s["kick_cheer_card_color"] = True, "#123456"
     assert alerts.event_settings(s, host)["card_color"] == "#123456"  # its Own Look
     assert alerts.event_settings(s, member)["card_color"] == s["card_color"]  # All Alerts' look

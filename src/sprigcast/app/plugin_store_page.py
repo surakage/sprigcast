@@ -409,7 +409,7 @@ class StoreDetails(QFrame):
         works = plugin.works_with.strip()
         self.works.setText(tr(works) if works else tr("Works on its own."))
         if plugin.platforms:
-            names = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+            names = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok (through TikFinity)"}
             self.works.setText(self.works.text() + "\n" + tr("Needs a sign-in to {places}.", places=" or ".join(
                 names.get(p, p.title()) for p in plugin.platforms)))
         self.new_title.setText(tr("What's New in Version {n}", n=plugin.version))

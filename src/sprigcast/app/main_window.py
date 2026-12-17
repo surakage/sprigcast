@@ -1284,6 +1284,9 @@ class MainWindow(QMainWindow):
 
         if EVENTS.on_want_changed is None:
             EVENTS.on_want_changed = self._events_wanted
+            from sprigcast.chat import tikfinity
+
+            tikfinity.on_changed(self._tikfinity_changed)
             EVENTS.listen(self._event_to_apps)
             from sprigcast.events import register_actions
 
@@ -4416,6 +4419,8 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "link", tt("Guest Link…")).triggered.connect(lambda: self.open_guest_link())
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": pairing lives here too
         entry(tools_menu, "people", tt("Twitch Extension…")).triggered.connect(lambda: self.open_twitch_extension())
+        # (user 2026-12-16) TikTok chat and events through the TikFinity app: its connection lives here like the rest
+        entry(tools_menu, "plug", tt("TikFinity…")).triggered.connect(lambda: self.open_tikfinity())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -12133,6 +12138,19 @@ class MainWindow(QMainWindow):
         from sprigcast.app.extension_card import open_twitch_extension
 
         return open_twitch_extension(self)
+
+    def open_tikfinity(self):
+        """Tools → TikFinity: TikTok chat and events through the TikFinity app (app/tikfinity_card.py)."""
+        from sprigcast.app.tikfinity_card import open_tikfinity
+
+        return open_tikfinity(self)
+
+    def _tikfinity_changed(self) -> None:
+        """The TikFinity switch moved: chats are read again (TikTok joins or leaves) and plugin locks look again."""
+        panel = getattr(self, "chat_panel", None)
+        if panel is not None:
+            panel.hub.refresh()
+        self._events_wanted()
 
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""

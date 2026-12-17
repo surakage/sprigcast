@@ -1,0 +1,367 @@
+"""TikTok LIVE chat and events through TikFinity (user 2026-12-16: "a simple way to integrate it within sprigcast").
+
+SprigCast has no TikTok chat of its own (TikTok has no public LIVE API, #431). TikFinity's desktop app reads your
+TikTok LIVE and shares every event on a small WebSocket on the same PC (ws://127.0.0.1:21213 by default). This
+reader listens to it, so TikTok chat shows in the Chat panel and chat sources, and follows, subs, gifts, shares and
+like milestones go out as stream events (Alerts, Goal tracker, apps). It only reads: TikTok chat can't be written to
+from here. No sign-in, no key, nothing sent to TikTok.
+
+Off unless you turn it on in Tools → TikFinity (app/tikfinity_card.py; user 2026-12-16: "connection for it should
+be in tools like the rest"). While it's off, plugins for TikTok stay locked and that window shows how to get
+TikFinity. Once it's linked, Settings → Connections lists it under Connected now. Light, like the other readers:
+* it runs only while the hub wants chat (the Chat panel on screen, a chat source, a plugin that wants events);
+* one WebSocket on Qt's event loop, no thread;
+* TikFinity closed is a quiet status ("offline: TikFinity isn't open") and a slow retry, never a dialog.
+
+TikFinity's frames are JSON {"event": "<name>", "data": {...}} with TikTok-Live-Connector's fields (uniqueId,
+nickname, userId, profilePictureUrl; comment; giftName, giftType, repeatCount, repeatEnd, diamondCount; likeCount,
+totalLikeCount; subMonth). Newer ones put the viewer under data["user"]; both are read.
+
+Accurate on purpose: a gift streak (giftType 1) is sent again and again while it grows, then once more with
+repeatEnd: it counts once, at its end. Likes come in floods of small taps: only each LIKE_STEP-th like of the stream
+becomes an event ("likes", amount = the milestone). A viewer's follow or share counts once a session.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+
+from PySide6.QtCore import QObject, QSettings, QTimer, QUrl, Signal
+
+from sprigcast.chat import ChatMessage
+
+log = logging.getLogger(__name__)
+
+PORT = 21213
+ON_SETTING = "tikfinity/on"
+PORT_SETTING = "tikfinity/port"
+DOWNLOAD = "https://tikfinity.zerody.one/"
+LIKE_STEP_SETTING = "tikfinity/like_step"
+LIKE_STEP = 100  # an event at every 100th like of the stream
+CHANNEL = "TikFinity"  # the hub's name for TikTok: there's no channel to type, TikFinity knows it
+BACKOFF = (2, 5, 10, 20, 30)  # seconds between tries while TikFinity is closed
+QUICK_RETRY = 1
+SEEN_KEPT = 500
+
+
+def url() -> str:
+    """Where TikFinity listens: SPRIGCAST_TIKFINITY_URL (tests), else 127.0.0.1 on the saved port."""
+    found = os.environ.get("SPRIGCAST_TIKFINITY_URL")
+    if found:
+        return found
+    try:
+        port = int(QSettings().value(PORT_SETTING, PORT) or PORT)
+    except (TypeError, ValueError):
+        port = PORT
+    return f"ws://127.0.0.1:{port if 0 < port < 65536 else PORT}/"
+
+
+def like_step() -> int:
+    try:
+        return max(10, int(QSettings().value(LIKE_STEP_SETTING, LIKE_STEP) or LIKE_STEP))
+    except (TypeError, ValueError):
+        return LIKE_STEP
+
+
+STATUS = ["off"]  # the reader's last word: "off", "connecting", "live", "waiting: ...", "offline: ..."
+_CHANGED: list = []  # called after the switch moves (the app reads chats again)
+
+
+def enabled() -> bool:
+    """Is the TikFinity link turned on (Tools → TikFinity)? Cheap: QSettings only (the plugin lists ask)."""
+    value = QSettings().value(ON_SETTING, False)
+    return value in (True, "true", "1", 1)
+
+
+def set_enabled(on: bool) -> None:
+    QSettings().setValue(ON_SETTING, bool(on))
+    if not on:
+        STATUS[0] = "off"
+    for fn in list(_CHANGED):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 (one listener's mistake doesn't stop the others)
+            log.exception("tikfinity switch listener failed")
+
+
+def on_changed(fn) -> None:
+    if fn not in _CHANGED:
+        _CHANGED.append(fn)
+
+
+def linked() -> bool:
+    """Reading TikFinity right now (Settings → Connections' Connected now)."""
+    return enabled() and (STATUS[0] == "live" or STATUS[0].startswith("waiting"))
+
+
+# TikFinity frames -> SprigCast -------------------------------------------------------------------------------
+
+def _person(data: dict) -> dict:
+    """The viewer's fields, flat (older frames) or under "user" (newer)."""
+    user = data.get("user")
+    return {**data, **user} if isinstance(user, dict) else data
+
+
+def _name(person: dict) -> str:
+    return str(person.get("nickname") or person.get("uniqueId") or "someone").strip()[:60] or "someone"
+
+
+def _int(value, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _id(person: dict) -> str:
+    return str(person.get("userId") or person.get("uniqueId") or "")
+
+
+def _badges(person: dict) -> tuple[str, ...]:
+    out = []
+    if person.get("isModerator"):
+        out.append("moderator")
+    if person.get("isSubscriber"):
+        out.append("subscriber")
+    return tuple(out)
+
+
+def gift_done(data: dict) -> bool:
+    """A streak gift counts at its end (repeatEnd); any other gift as it comes."""
+    return _int(data.get("giftType"), 0) != 1 or bool(data.get("repeatEnd"))
+
+
+def gift_coins(data: dict) -> tuple[int, int]:
+    """(how many, coins in all) of one finished gift."""
+    count = max(1, _int(data.get("repeatCount"), 1))
+    return count, max(0, _int(data.get("diamondCount"), 0)) * count
+
+
+def _kind_of_social(event: str, data: dict) -> str:
+    """"follow", "share" or "" (TikTok's "social" frames say which in displayType)."""
+    if event in ("follow", "share"):
+        return event
+    if event == "social":
+        shown = str(data.get("displayType") or data.get("label") or "").lower()
+        return "follow" if "follow" in shown else "share" if "share" in shown else ""
+    return ""
+
+
+def message_from(event: str, data: dict) -> ChatMessage | None:
+    """One TikFinity frame -> a ChatMessage for the Chat panel (chat lines, and gift/follow/sub/share notices for
+    the Activity tab), or None. Gifts in the middle of a streak and likes are left out."""
+    person = _person(data)
+    name, uid = _name(person), _id(person)
+    if event == "chat":
+        text = str(data.get("comment") or "").strip()
+        if not text:
+            return None
+        return ChatMessage(platform="tiktok", user=name, text=text[:500], id=str(data.get("msgId") or ""),
+                           user_id=uid, badges=_badges(person),
+                           picture=str(person.get("profilePictureUrl") or ""))
+    social = _kind_of_social(event, data)
+    if social == "follow":
+        return ChatMessage(platform="tiktok", user="", text=f"{name} followed", notice=True, kind="Follow", count=1,
+                           user_id=uid)
+    if social == "share":
+        return ChatMessage(platform="tiktok", user="", text=f"{name} shared the LIVE", notice=True, kind="Share",
+                           user_id=uid)
+    if event == "subscribe":
+        months = _int(data.get("subMonth"), 1)
+        text = f"{name} subscribed" + (f" for {months} months" if months > 1 else "")
+        return ChatMessage(platform="tiktok", user="", text=text, notice=True, kind="Sub", count=1, user_id=uid)
+    if event == "gift" and gift_done(data):
+        count, coins = gift_coins(data)
+        gift = str(data.get("giftName") or "a gift")
+        text = f"{name} sent {gift}" + (f" ×{count}" if count > 1 else "")
+        return ChatMessage(platform="tiktok", user="", text=text, notice=True, kind="Gift", user_id=uid,
+                           amount=f"{coins:,} coins" if coins else "")
+    return None
+
+
+def event_from(event: str, data: dict):
+    """One TikFinity frame that is a stream event -> StreamEvent; None for the rest (chat, likes, joins...).
+    Likes go through Likes (milestones) instead."""
+    from sprigcast.events import StreamEvent
+
+    person = _person(data)
+    name, uid = _name(person), _id(person)
+    common = {"platform": "tiktok", "picture": str(person.get("profilePictureUrl") or "")}
+    msg = str(data.get("msgId") or "")
+    social = _kind_of_social(event, data)
+    if social:
+        return StreamEvent(kind=social, user=name, user_id=uid, id=f"tiktok-{social}-{msg}" if msg else "", **common)
+    if event == "subscribe":
+        months = _int(data.get("subMonth"), 1)
+        if months > 1:
+            return StreamEvent(kind="resub", user=name, user_id=uid, tier="1", amount=months,
+                               id=f"tiktok-sub-{msg}" if msg else "", **common)
+        return StreamEvent(kind="sub", user=name, user_id=uid, tier="1", id=f"tiktok-sub-{msg}" if msg else "",
+                           **common)
+    if event == "gift":
+        if not gift_done(data):
+            return None
+        count, coins = gift_coins(data)
+        gift = str(data.get("giftName") or "Gift")
+        # Like Kick's Kicks and YouTube's Super Chats: a "cheer" whose money says what it was worth
+        return StreamEvent(kind="cheer", user=name, user_id=uid, amount=coins,
+                           money=f"{coins:,} coin{'s' if coins != 1 else ''}",
+                           reward=f"{gift} ×{count}" if count > 1 else gift,
+                           id=f"tiktok-gift-{msg}" if msg else "", **common)
+    return None
+
+
+class Likes:
+    """Each like_step-th like of the stream -> one "likes" event (amount = the milestone, user = who reached it).
+    A flood of taps costs one comparison each; a jump over several milestones is one event, at the highest."""
+
+    def __init__(self, step: int = LIKE_STEP):
+        self.step = max(1, step)
+        self.total = 0
+        self.reached = 0
+
+    def heard(self, data: dict):
+        from sprigcast.events import StreamEvent
+
+        total = _int(data.get("totalLikeCount"), 0)
+        self.total = total if total > 0 else self.total + max(0, _int(data.get("likeCount"), 0))
+        milestone = self.total // self.step * self.step
+        if milestone <= self.reached or milestone <= 0:
+            return None
+        first = self.reached == 0 and self.total > self.step * 2  # joined a LIVE already running: no event for the past
+        self.reached = milestone
+        if first:
+            return None
+        person = _person(data)
+        return StreamEvent(kind="likes", platform="tiktok", user=_name(person), user_id=_id(person), amount=milestone,
+                           id=f"tiktok-likes-{milestone}", picture=str(person.get("profilePictureUrl") or ""))
+
+
+class TikFinityChat(QObject):
+    """The hub's reader for TikTok (see chat/__init__.py): start(name) opens TikFinity's WebSocket."""
+
+    message = Signal(object)
+    deleted = Signal(str)
+    cleared = Signal(str)
+    status = Signal(str)
+    platform = "tiktok"
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.status.connect(lambda state: STATUS.__setitem__(0, state))
+        self.channel = ""
+        self.room = ""
+        self.socket = None
+        self._wanted = False
+        self._tries = 0
+        self._why = ""
+        self._reading = False
+        self._ended = False
+        self._seen: list[str] = []
+        self._once: set[tuple[str, str]] = set()  # (follow|share, viewer): once a session
+        self.likes = Likes(like_step())
+        self._retry = QTimer(self)
+        self._retry.setSingleShot(True)
+        self._retry.timeout.connect(self._open)
+
+    def start(self, name: str) -> None:
+        if self._wanted and name == self.channel:
+            return
+        self.stop()
+        self.channel, self._wanted, self._tries, self._why = name or CHANNEL, True, 0, ""
+        self._open()
+
+    def stop(self) -> None:
+        self._wanted = False
+        self._retry.stop()
+        self._close()
+        STATUS[0] = "off"
+
+    def _close(self) -> None:
+        self._reading = False
+        if self.socket is not None:
+            socket, self.socket = self.socket, None
+            for signal in (socket.connected, socket.disconnected, socket.textMessageReceived):
+                try:
+                    signal.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
+            socket.abort()
+            socket.deleteLater()
+
+    def _open(self) -> None:
+        from PySide6.QtWebSockets import QWebSocket
+
+        if not self._wanted:
+            return
+        self.status.emit("connecting")
+        self.socket = QWebSocket()
+        self.socket.connected.connect(self._connected)
+        self.socket.disconnected.connect(self._disconnected)
+        self.socket.textMessageReceived.connect(self.handle_text)
+        self.socket.open(QUrl(url()))
+
+    def _connected(self) -> None:
+        self._reading, self._tries, self._why = True, 0, ""
+        log.info("tiktok chat: connected to TikFinity")
+        self.status.emit("live")
+
+    def _disconnected(self) -> None:
+        was_reading = self._reading
+        self._failed("TikFinity closed the link" if was_reading else "TikFinity isn't open",
+                     QUICK_RETRY if was_reading else 0)
+
+    def handle_text(self, payload: str) -> None:
+        try:
+            frame = json.loads(payload)
+        except ValueError:
+            return
+        if not isinstance(frame, dict):
+            return
+        event = str(frame.get("event") or "")
+        data = frame.get("data") if isinstance(frame.get("data"), dict) else {}
+        if event == "streamEnd":
+            self.likes = Likes(like_step())
+            self._ended = True
+            self.status.emit("waiting: your TikTok LIVE ended")
+            return
+        if self._ended and event not in ("config", ""):
+            self._ended = False  # a new LIVE: reading again
+            self.status.emit("live")
+        msg = str(data.get("msgId") or "")
+        if msg:
+            key = f"{event}:{msg}"
+            if key in self._seen:
+                return
+            self._seen = (self._seen + [key])[-SEEN_KEPT:]
+        social = _kind_of_social(event, data)
+        if social:
+            who = (social, _id(_person(data)) or _name(_person(data)))
+            if who in self._once:
+                return
+            if len(self._once) > 5000:
+                self._once.clear()
+            self._once.add(who)
+        from sprigcast.events import EVENTS
+
+        stream_event = self.likes.heard(data) if event == "like" else event_from(event, data)
+        if stream_event is not None:
+            EVENTS.push(stream_event)
+        message = message_from(event, data)
+        if message is not None:
+            self.message.emit(message)
+
+    def _failed(self, why: str, wait: int = 0) -> None:
+        self._close()
+        if not self._wanted or self._retry.isActive():
+            return
+        if not wait:
+            wait = BACKOFF[min(self._tries, len(BACKOFF) - 1)]
+            self._tries += 1
+        if why != self._why:
+            log.info("tiktok chat: %s; trying again in %d s", why, wait)
+            self._why = why
+        self.status.emit(f"offline: {why}")
+        self._retry.start(wait * 1000)
