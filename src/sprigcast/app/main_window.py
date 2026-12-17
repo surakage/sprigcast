@@ -8920,10 +8920,19 @@ class MainWindow(QMainWindow):
         config = SourceConfig(id=self.collection.new_id("media"), kind="media",
                               name=ask_name(self, short_name(stem.replace("_", " "), fallback), stem),
                               settings=settings)
-        if is_sound_file(path):
+        if is_sound_file(path) and (only != "sound" or self._scene() is None):
             self.collection.sources.append(config)
             self._changed()
             self._say(tr("{name} is in Sound. Right-click it to play.", name=repr(config.name)))
+        elif is_sound_file(path):
+            # Sound's + Audio File (user 2026-12-16: "added an audio file but it does not play"): it went into Sound
+            # alone and waited for a right-click Play. Now it's a leaf of the bloom in view, like + Add's Audio File:
+            # it plays while that bloom is on air.
+            config.settings["only"] = "sound"
+            self._add_item(config)
+            bloom = self._scene()
+            self._say(tr("{name} plays while {bloom} is on air.", name=repr(config.name),
+                         bloom=repr(bloom.name) if bloom is not None else tr("its bloom")))
         else:
             self._add_item(config)
         # The Sound strip and Build's list catch up on the next turns, so the click that added it answers at once:
