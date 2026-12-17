@@ -27,6 +27,7 @@ import 'live_tab.dart';
 import '../whats_new.dart';
 import 'menu_sheet.dart';
 import '../golive/live_screens.dart' show goForget;
+import '../golive/phone_live.dart' show GoSetup, goSetup;
 import 'form.dart';
 import 'bot_tab.dart';
 import 'theme.dart';
@@ -372,8 +373,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final tablet = shape.form.tablet;
     final rail = tablet || (!wide && at == 4 && media.size.width > media.size.height);
     return ListenableBuilder(
-      listenable: m,
+      listenable: Listenable.merge([m, if (GoSetup.supported) goSetup]),
       builder: (context, _) {
+        // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
+        // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
+        final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1);
         final header = Container(
           padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
           decoration: BoxDecoration(
@@ -456,7 +460,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: Column(
               children: [
                 header,
-                if (m.link != Link.connected) _LinkBar(m.link),
+                if (m.link != Link.connected && !phoneOnly) _LinkBar(m.link),
                 Expanded(
                   child: tablet
                       ? Row(
@@ -700,15 +704,30 @@ class _LinkBar extends StatelessWidget {
     final text = switch (link) {
       Link.connecting => 'Connecting to SprigCast…',
       Link.reconnecting => "Can't reach SprigCast. Trying again… (same Wi-Fi? SprigCast open?)",
+      Link.needsWifi => 'PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.',
       _ => 'Not paired',
     };
+    // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text
+    final calm = link == Link.needsWifi;
     return Container(
+      key: const Key('linkBar'),
       width: double.infinity,
-      color: Canopy.selectSoft,
+      color: calm ? Canopy.chrome : Canopy.selectSoft,
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(
-        text,
-        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14.5),
+      child: Row(
+        children: [
+          if (calm) ...[Icon(Icons.wifi_off_rounded, size: 18, color: Canopy.muted), const SizedBox(width: 10)],
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: calm ? Canopy.muted : Canopy.bright,
+                fontWeight: calm ? FontWeight.w600 : FontWeight.w700,
+                fontSize: 14.5,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

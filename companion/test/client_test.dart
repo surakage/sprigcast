@@ -34,8 +34,41 @@ void main() {
     await Future.delayed(const Duration(milliseconds: 1300));
     expect(tries, 1);
     expect(notes.single, contains('not on Wi-Fi'));
+    expect(client.state, Link.needsWifi);
     client.close();
   });
+
+  test(
+    'a lost link off Wi-Fi says needsWifi at once (never "reconnecting"), and links up when Wi-Fi is back',
+    () async {
+      final pc = FakeSprigCast();
+      var tries = 0;
+      var home = true;
+      final seen = <Link>[];
+      final client = SprigCastClient(
+        host: 'pc',
+        port: 4455,
+        key: 'k',
+        events: const [],
+        socket: (uri) {
+          tries++;
+          return pc.connect(uri);
+        },
+      )..homeNetwork = (() async => home);
+      client.links.listen(seen.add);
+      client.connect();
+      await settle();
+      expect(client.state, Link.connected);
+      home = false;
+      pc.last!.hangUp(1001);
+      await settle();
+      expect(client.state, Link.needsWifi);
+      expect(seen.last, Link.needsWifi);
+      expect(seen.where((l) => l == Link.reconnecting), isEmpty);
+      expect(tries, 1);
+      client.close();
+    },
+  );
 
   test('a link lost while the app is out of sight waits for it to come back, unless a share runs', () async {
     final pc = FakeSprigCast();
