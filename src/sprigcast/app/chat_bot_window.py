@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
          ("points", "Points"),
-         ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("automod", "Auto Mod"))
+         ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
@@ -701,8 +701,11 @@ class ChatBotWindow(CardDialog):
         for chip in self.tabs.group.buttons():
             chip.setMinimumHeight(30)
         title = self.body.itemAt(0).layout()
-        title.insertSpacing(2, 14)
-        title.insertWidget(3, self.tabs)
+        if self.list_w == SNUG_W:  # (2026-12-17: nine tabs with Unfollows) a narrow screen: the tabs get their own line
+            self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            title.insertSpacing(2, 14)
+            title.insertWidget(3, self.tabs)
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
@@ -716,6 +719,10 @@ class ChatBotWindow(CardDialog):
         self.pages.addWidget(self._points_page())
         self.pages.addWidget(self._leaders_page())
         self.pages.addWidget(self._ignore_page())
+        from sprigcast.app.unfollows_page import UnfollowsPage
+
+        self.unfollows_page = UnfollowsPage()  # (user 2026-12-17) Twitch only, private, never on stream
+        self.pages.addWidget(self.unfollows_page)
         # Auto Mod, the biggest page, is made the first time it's opened (Dew build 14: Chat Bot took 1.1 s to open)
         self._automod = None
         self._automod_spot = QWidget()
