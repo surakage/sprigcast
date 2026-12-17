@@ -6,8 +6,9 @@ reader listens to it, so TikTok chat shows in the Chat panel and chat sources, a
 like milestones go out as stream events (Alerts, Goal tracker, apps). It only reads: TikTok chat can't be written to
 from here. No sign-in, no key, nothing sent to TikTok.
 
-Off unless you turn on TikTok in the Chat panel's "Chat from" (it's saved with the other chats as "tiktok"). Light,
-like the other readers:
+Off unless you turn it on in Tools → TikFinity (app/tikfinity_card.py; user 2026-12-16: "connection for it should
+be in tools like the rest"). While it's off, plugins for TikTok stay locked and that window shows how to get
+TikFinity. Once it's linked, Settings → Connections lists it under Connected now. Light, like the other readers:
 * it runs only while the hub wants chat (the Chat panel on screen, a chat source, a plugin that wants events);
 * one WebSocket on Qt's event loop, no thread;
 * TikFinity closed is a quiet status ("offline: TikFinity isn't open") and a slow retry, never a dialog.
@@ -34,10 +35,12 @@ from sprigcast.chat import ChatMessage
 log = logging.getLogger(__name__)
 
 PORT = 21213
+ON_SETTING = "tikfinity/on"
 PORT_SETTING = "tikfinity/port"
+DOWNLOAD = "https://tikfinity.zerody.one/"
 LIKE_STEP_SETTING = "tikfinity/like_step"
 LIKE_STEP = 100  # an event at every 100th like of the stream
-CHANNEL = "TikFinity"  # the name saved for TikTok in "Chat from": there's no channel to type, TikFinity knows it
+CHANNEL = "TikFinity"  # the hub's name for TikTok: there's no channel to type, TikFinity knows it
 BACKOFF = (2, 5, 10, 20, 30)  # seconds between tries while TikFinity is closed
 QUICK_RETRY = 1
 SEEN_KEPT = 500
@@ -62,13 +65,35 @@ def like_step() -> int:
         return LIKE_STEP
 
 
+STATUS = ["off"]  # the reader's last word: "off", "connecting", "live", "waiting: ...", "offline: ..."
+_CHANGED: list = []  # called after the switch moves (the app reads chats again)
+
+
 def enabled() -> bool:
-    """Is TikTok turned on in "Chat from"? Cheap: QSettings only (the plugin lists ask)."""
-    try:
-        names = json.loads(str(QSettings().value("chat/names", "") or "{}"))
-    except ValueError:
-        return False
-    return isinstance(names, dict) and bool(names.get("tiktok"))
+    """Is the TikFinity link turned on (Tools → TikFinity)? Cheap: QSettings only (the plugin lists ask)."""
+    value = QSettings().value(ON_SETTING, False)
+    return value in (True, "true", "1", 1)
+
+
+def set_enabled(on: bool) -> None:
+    QSettings().setValue(ON_SETTING, bool(on))
+    if not on:
+        STATUS[0] = "off"
+    for fn in list(_CHANGED):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 (one listener's mistake doesn't stop the others)
+            log.exception("tikfinity switch listener failed")
+
+
+def on_changed(fn) -> None:
+    if fn not in _CHANGED:
+        _CHANGED.append(fn)
+
+
+def linked() -> bool:
+    """Reading TikFinity right now (Settings → Connections' Connected now)."""
+    return enabled() and (STATUS[0] == "live" or STATUS[0].startswith("waiting"))
 
 
 # TikFinity frames -> SprigCast -------------------------------------------------------------------------------
@@ -225,6 +250,7 @@ class TikFinityChat(QObject):
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
+        self.status.connect(lambda state: STATUS.__setitem__(0, state))
         self.channel = ""
         self.room = ""
         self.socket = None
@@ -251,6 +277,7 @@ class TikFinityChat(QObject):
         self._wanted = False
         self._retry.stop()
         self._close()
+        STATUS[0] = "off"
 
     def _close(self) -> None:
         self._reading = False

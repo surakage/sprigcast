@@ -102,18 +102,6 @@ def test_newer_frames_with_the_viewer_under_user(reader):
 
 def test_switch_and_port():
     QApplication.instance() or QApplication([])
-    settings = QSettings()
-    old = settings.value("chat/names")
-    try:
-        settings.setValue("chat/names", json.dumps({"twitch": "pal"}))
-        assert not tikfinity.enabled()
-        settings.setValue("chat/names", json.dumps({"tiktok": tikfinity.CHANNEL}))
-        assert tikfinity.enabled()
-        from sprigcast import plugin_store
-
-        assert plugin_store.needs_sign_in(("tiktok",)) == ""
-    finally:
-        settings.setValue("chat/names", old or "")
     assert tikfinity.url().startswith("ws://127.0.0.1:")
 
 
@@ -138,3 +126,29 @@ def test_alerts_have_a_tiktok_tab():
     assert not alerts.wanted(StreamEvent(kind="raid", platform="tiktok", user="Pal", amount=5), s)
     sims = [sim[0] for sim in alerts.AlertsSource.simulations({})]
     assert "tiktok:cheer" in sims and "tiktok:likes" in sims
+
+
+def test_tools_card_shows_setup_when_off_and_unlocks_when_on(monkeypatch):
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import connections_page, tikfinity_card
+    from sprigcast import plugin_store
+
+    settings = QSettings()
+    old = settings.value(tikfinity.ON_SETTING)
+    try:
+        tikfinity.set_enabled(False)
+        card = tikfinity_card.TikFinityCard()
+        assert card.badge.text() == "Off" and not card.setup.isHidden() and card.options.isHidden()
+        assert "TikFinity" in plugin_store.needs_sign_in(("tiktok",))
+        card.switch.setChecked(True)
+        assert tikfinity.enabled() and card.setup.isHidden() and not card.options.isHidden()
+        assert plugin_store.needs_sign_in(("tiktok",)) == ""
+        assert {"Alerts", "Chat Walkers"} <= set(tikfinity_card.unlocked())
+        assert connections_page.linked_apps() == []  # on, but not reading TikFinity yet
+        tikfinity.STATUS[0] = "live"
+        card.refresh()
+        assert card.badge.text() == "Connected"
+        assert ("TikFinity", "TikTok chat and events") in connections_page.connected_apps(None)
+    finally:
+        tikfinity.STATUS[0] = "off"
+        settings.setValue(tikfinity.ON_SETTING, old if old is not None else False)

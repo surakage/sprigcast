@@ -1707,7 +1707,7 @@ class ChatPanel(QWidget):
         self.name_fields: dict[str, QLineEdit] = {}
         for platform, (title, _colour) in PLATFORMS.items():
             if platform == "tiktok":
-                continue  # no name to type: its own switch below
+                continue  # no name to type: Tools → TikFinity turns it on
             row = QHBoxLayout()
             row.setSpacing(8)
             tag = QLabel()  # (Dew's sweep 43) the place's own logo, not a coloured dot
@@ -1724,25 +1724,6 @@ class ChatPanel(QWidget):
             row.addWidget(field, 1)
             self.name_fields[platform] = field
             layout.addLayout(row)
-        # (user 2026-12-16) TikTok through the TikFinity app on this PC: chat, gifts, follows, shares and likes, read
-        # only. Off by default; nothing connects while it's off (chat/tikfinity.py).
-        from sprigcast.app.live_stage import LabeledSwitch
-
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        tag = QLabel()
-        tag.setPixmap(platform_logos.mark("tiktok", 20, max(2.0, self.devicePixelRatioF())))
-        tag.setToolTip("TikTok")
-        tag.setAccessibleName("TikTok")
-        tag.setFixedWidth(28)
-        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(tag)
-        self.tiktok_switch = LabeledSwitch(tr("TikTok Through TikFinity"))
-        self.tiktok_switch.setToolTip(tr("Reads your TikTok LIVE chat, gifts, follows, shares and likes from the "
-                                         "TikFinity app. TikFinity must be open on this PC. Read only."))
-        row.addWidget(self.tiktok_switch)
-        row.addStretch(1)
-        layout.addLayout(row)
         hint = QLabel(tr("Just names: SprigCast reads public chat, no sign-in. Leave any empty."))
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {theme.MUTED}")
@@ -1926,7 +1907,6 @@ class ChatPanel(QWidget):
         mine = self._account()
         for platform, field in self.name_fields.items():
             field.setText(names.get(platform, ""))
-        self.tiktok_switch.setChecked(bool(names.get("tiktok")))
         if mine:
             self.name_fields["twitch"].setPlaceholderText(tr("{mine} (connected)", mine=mine))
         self.pages.setCurrentWidget(self.names_page)
@@ -1948,10 +1928,6 @@ class ChatPanel(QWidget):
             names[platform] = name
         if names.get("twitch") == self._account():
             names["twitch"] = ""  # follow the connected account, even if it's renamed
-        if self.tiktok_switch.isChecked():
-            from sprigcast.chat.tikfinity import CHANNEL
-
-            names["tiktok"] = CHANNEL
         save_names(names)
         QSettings().setValue(SOURCE, "chat")
         self.refresh()
@@ -2016,7 +1992,11 @@ class ChatPanel(QWidget):
 
     def reading(self) -> dict[str, str]:
         """Platform -> name for every chat to read (Twitch falls back to your connected account)."""
-        names = {p: n for p, n in saved_names().items() if n}
+        names = {p: n for p, n in saved_names().items() if n and p != "tiktok"}
+        from sprigcast.chat import tikfinity
+
+        if tikfinity.enabled():  # (user 2026-12-16) TikTok through the TikFinity app, turned on in Tools → TikFinity
+            names["tiktok"] = tikfinity.CHANNEL
         if "twitch" not in names:
             mine = self._account()
             if mine:
