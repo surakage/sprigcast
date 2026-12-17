@@ -37,11 +37,9 @@ def card_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
     """The size a new capture card starts at: full HD, or the smallest size that still covers the canvas when
     that is smaller. Every card started at 1920x1080 at 60, so a 4 GB PC with an 854x480 canvas at 30 took in
     4.5 times the picture it could show and shrank each one (Mikedog151, 2026-11-27)."""
-    if canvas_size:
-        covering = [s for s in SIZES if s[0] >= canvas_size[0] and s[1] >= canvas_size[1] and s <= (1920, 1080)]
-        if covering:
-            return min(covering, key=lambda s: s[0] * s[1])
-    return (1920, 1080)
+    from sprigcast.sources.camera import card_cover_size
+
+    return card_cover_size(canvas_size)
 TITLES = {"camera": "Camera", "card": "Capture Card"}  # + Add's entries (0.6: Video Capture split in two)
 NONE_FOUND = {"camera": "No cameras found, so every device is listed.",
               "card": "No capture cards found, so every device is listed."}

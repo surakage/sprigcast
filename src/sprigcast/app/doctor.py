@@ -118,6 +118,8 @@ class Checkup:
     slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
     # (source id, changes): a mixer change made for you (a one-click fix), saved like the mixer's own
     set_sound: Callable[[str, dict], None] | None = None
+    # (source id, settings changes): a source's settings changed for you (a one-click fix), saved and reopened
+    set_source: Callable[[str, dict], None] | None = None
     weak: list[str] = field(default_factory=list)  # why this is a weak or older PC (lowend.weak_now), [] when not
 
 
@@ -508,7 +510,14 @@ def _undersized_cards(c: Checkup) -> list[Finding]:
             said.add(sid)
             w, h = sizes[sid]
             bigger = "1920 x 1080" if max(out) > 1280 else "1280 x 720 or 1920 x 1080"
-            found.append(Finding("warning", tr("Sources"), tr("{name} is read at {w} x {h} but filled into a {ow} x {oh} picture, so it looks soft and smeared: set its Size to {bigger}.", name=cards[sid].name, w=w, h=h, ow=out[0], oh=out[1], bigger=bigger)))
+            act = None
+            if c.set_source is not None:
+                from sprigcast.sources.camera import card_cover_size
+
+                want = card_cover_size(out)
+                act = (tr("Use {w} x {h}", w=want[0], h=want[1]),
+                       lambda sid=sid, want=want: c.set_source(sid, {"width": want[0], "height": want[1]}))
+            found.append(Finding("warning", tr("Sources"), tr("{name} is read at {w} x {h} but filled into a {ow} x {oh} picture, so it looks soft and smeared: set its Size to {bigger}.", name=cards[sid].name, w=w, h=h, ow=out[0], oh=out[1], bigger=bigger), act=act))
     return found
 
 

@@ -7068,6 +7068,23 @@ class MainWindow(QMainWindow):
         if changes.get("hidden"):
             self.statusBar().showMessage(tr("Hid {name} from the mixer. It still plays.", name=repr(config.name)), 5000)
 
+    def _set_source_now(self, source_id: str, changes: dict) -> None:
+        """A source's settings changed for you (Garden Check's Use 1280 x 720 on a capture card): saved, and the
+        engine opens it again with them."""
+        try:
+            source = self.collection.source(source_id)
+        except KeyError:
+            return
+        was = self.source_sizes.get(source_id) or (int(source.settings.get("width", 1280)),
+                                                   int(source.settings.get("height", 720)))
+        source.settings = {**(source.settings or {}), **changes}
+        if "width" in changes and "height" in changes:
+            from sprigcast.sources.camera import keep_leaf_boxes
+
+            keep_leaf_boxes(self.collection, source_id, was, (int(changes["width"]), int(changes["height"])))
+        log.info("garden check: %s set to %s", source.name, changes)
+        self._changed()
+
     def _on_audio_changed_now(self, source_id: str, changes: dict) -> None:
         """A mixer change made for you (Stream doctor's Fix Level): saved, and the mixer shows it at once."""
         self._on_audio_changed(source_id, changes)
@@ -9453,7 +9470,8 @@ class MainWindow(QMainWindow):
             for preview in (*self.previews.values(), self.part_preview):
                 preview.update()
             return
-        if item.locked:
+        if item.locked:  # said, not silent: Fit and Fill on a locked leaf looked broken (Mike, 12-16)
+            self.statusBar().showMessage(tr("This leaf is locked. Unlock it (the lock in the quick bar) to move it."), 5000)
             return
         if action == "fit":
             self._fit_item()
@@ -10232,7 +10250,14 @@ class MainWindow(QMainWindow):
             if settings is None:
                 return False
             old = str(config.settings.get("name", ""))
+            was = self.source_sizes.get(config.id) or (int(config.settings.get("width", 1280)),
+                                                       int(config.settings.get("height", 720)))
             config.settings = settings
+            if "width" in settings and "height" in settings and settings.get("capture_mode") != "custom":
+                from sprigcast.sources.camera import keep_leaf_boxes
+
+                # a new Size keeps each leaf's box: the game no longer comes out twice the canvas (Mike, 12-16)
+                keep_leaf_boxes(self.collection, config.id, was, (int(settings["width"]), int(settings["height"])))
             if config.name in (old, short_name(old, "Camera")):  # a name you chose stays
                 config.name = short_name(settings["name"], "Camera")
         elif config.kind == "game_capture":
@@ -13441,8 +13466,16 @@ class MainWindow(QMainWindow):
             if not why:
                 continue
             name = getattr(getattr(enc, "path", None), "name", kind)
-            log.error("%s %s is writing no frames while SprigCast runs (%.0f s or more): %s", kind, name,
-                      FLOW_STALL_S, why)
+            from sprigcast.core import pacing
+
+            if pacing.stalled_within(FLOW_STALL_S + 30.0) and "still, after" not in why:
+                # The whole PC stood still just before (Mikedog151's E2, 12-16: 20.6 s at go-live): the frames
+                # come back by themselves, so not an error (the stall watch's line says what held it up)
+                log.warning("%s %s wrote no frames for %.0f s or more after the PC stood still %.1f s: %s", kind,
+                            name, FLOW_STALL_S, pacing._last_stall["ms"] / 1000, why)
+            else:
+                log.error("%s %s is writing no frames while SprigCast runs (%.0f s or more): %s", kind, name,
+                          FLOW_STALL_S, why)
             if why.startswith("no frames arrive") and self.engine is not None:
                 refresh = getattr(self.engine, "refresh_outputs", None)
                 if refresh is not None:
@@ -14101,6 +14134,7 @@ class MainWindow(QMainWindow):
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
             set_sound=self._on_audio_changed_now,
+            set_source=self._set_source_now,
             weak=self._weak_pc(),
         )
 

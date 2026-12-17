@@ -334,19 +334,68 @@ def download(url: str, dest: Path, progress: Callable[[int, int], None] | None =
     return digest.hexdigest()
 
 
+SIGNATURE_UNCHECKED = "Unknown"  # Windows couldn't say in time: never run, and "try again", not "untrusted"
+POWERSHELL_TIMEOUT_S = 180  # the fallback check; Mikedog151's E2 (4 GB) took over 60 s to start PowerShell
+# WinVerifyTrust's answers (winerror.h) in the words Get-AuthenticodeSignature uses for them
+_TRUST_WORDS = {0: "Valid", 0x800B0100: "NotSigned", 0x80096010: "HashMismatch", 0x800B0109: "NotTrusted",
+                0x800B010C: "Revoked", 0x800B0101: "Expired", 0x80096019: "NotSupportedFileFormat",
+                0x800B0004: "NotTrusted", 0x80092026: "NotTrusted"}
+
+
+def _win_verify_trust(path: Path) -> str:
+    """Windows' own check (WinVerifyTrust, as Get-AuthenticodeSignature uses), in this process: no PowerShell to
+    start, which on Mikedog151's E2 took longer than the 60 s it was given (12-16: an update refused as "untrusted
+    (Unknown)"). Offline: revocation isn't looked up."""
+    import ctypes
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8)]
+
+    class FileInfo(ctypes.Structure):
+        _fields_ = [("cbStruct", wintypes.DWORD), ("pcwszFilePath", wintypes.LPCWSTR), ("hFile", wintypes.HANDLE),
+                    ("pgKnownSubject", ctypes.c_void_p)]
+
+    class TrustData(ctypes.Structure):
+        _fields_ = [("cbStruct", wintypes.DWORD), ("pPolicyCallbackData", ctypes.c_void_p),
+                    ("pSIPClientData", ctypes.c_void_p), ("dwUIChoice", wintypes.DWORD),
+                    ("fdwRevocationChecks", wintypes.DWORD), ("dwUnionChoice", wintypes.DWORD),
+                    ("pFile", ctypes.POINTER(FileInfo)), ("dwStateAction", wintypes.DWORD),
+                    ("hWVTStateData", wintypes.HANDLE), ("pwszURLReference", wintypes.LPCWSTR),
+                    ("dwProvFlags", wintypes.DWORD), ("dwUIContext", wintypes.DWORD),
+                    ("pSignatureSettings", ctypes.c_void_p)]
+
+    action = GUID(0x00AAC56B, 0xCD44, 0x11D0, (ctypes.c_ubyte * 8)(0x8C, 0xC2, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE))
+    info = FileInfo(ctypes.sizeof(FileInfo), str(path), None, None)
+    # WTD_UI_NONE, WTD_REVOKE_NONE, WTD_CHOICE_FILE, WTD_STATEACTION_IGNORE, WTD_REVOCATION_CHECK_NONE
+    data = TrustData(ctypes.sizeof(TrustData), None, None, 2, 0, 1, ctypes.pointer(info), 0, None, None, 0x10, 0,
+                     None)
+    verify = ctypes.WinDLL("wintrust").WinVerifyTrust
+    verify.restype = ctypes.c_long
+    verify.argtypes = [wintypes.HWND, ctypes.POINTER(GUID), ctypes.c_void_p]
+    code = verify(None, ctypes.byref(action), ctypes.byref(data)) & 0xFFFFFFFF  # no window: WTD_UI_NONE
+    return _TRUST_WORDS.get(code, f"NotTrusted (0x{code:08X})")
+
+
 def signature_state(path: Path) -> str:
-    """Windows' verdict on the file's signature ("Valid", "NotSigned", "HashMismatch", ...)."""
+    """Windows' verdict on the file's signature ("Valid", "NotSigned", "HashMismatch", ...), or
+    SIGNATURE_UNCHECKED when it couldn't be asked."""
     if sys.platform != "win32":
         return "NotSigned"
+    try:
+        return _win_verify_trust(path)
+    except Exception as exc:  # noqa: BLE001 - PowerShell asks Windows the same way
+        log.info("asking Windows for the installer's signature directly failed (%s); asking PowerShell", exc)
     script = f"(Get-AuthenticodeSignature -LiteralPath '{_ps_quote(str(path))}').Status.ToString()"
     try:
         result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                                capture_output=True, text=True, timeout=60,
+                                capture_output=True, text=True, timeout=POWERSHELL_TIMEOUT_S,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired) as exc:
-        log.warning("could not check the installer's signature: %s", exc)
-        return "Unknown"
-    return result.stdout.strip() or "Unknown"
+        log.warning("could not check the installer's signature: %s", type(exc).__name__)
+        return SIGNATURE_UNCHECKED
+    return result.stdout.strip() or SIGNATURE_UNCHECKED
 
 
 def verify(path: Path, actual_hash: str, expected_hash: str | None,
@@ -357,6 +406,8 @@ def verify(path: Path, actual_hash: str, expected_hash: str | None,
     if actual_hash.lower() != expected_hash.lower():
         return "The download doesn't match the release's fingerprint."
     state = signature(path)
+    if state == SIGNATURE_UNCHECKED:
+        return "Windows couldn't check the installer's signature in time (the PC was busy). Try Update again."
     if state not in SIGNATURE_OK:
         return f"Windows doesn't trust the installer's signature ({state})."
     return None
