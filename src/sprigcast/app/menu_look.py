@@ -200,6 +200,17 @@ class V1Menu(QMenu):
         if box.bottom() > room.bottom() or box.top() < room.top():
             self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
 
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        """Grown after it showed (rows filled or re-measured late): kept inside the screen's right edge, as on show
+        (Dew, build 18: the Leaves + menu ran off the right edge once)."""
+        super().resizeEvent(event)
+        screen = self.screen() if self.isVisible() else None
+        if screen is None:
+            return
+        room, box = screen.availableGeometry(), self.geometry()
+        if box.right() > room.right():
+            self.move(max(room.left(), room.right() - box.width() + 1), box.y())
+
     def paintEvent(self, event) -> None:  # noqa: N802
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words
         under.setRenderHint(QPainter.RenderHint.Antialiasing)

@@ -86,6 +86,9 @@ def _heading(text: str, size: int) -> QLabel:
 # A place's account (user 2026-12-02): connected is a green chip with the name, not connected the red button.
 CONNECTED_CHIP = ("QLabel { background: " + theme.pearl_fill("#5fdd97") + ";"  # (user 2026-12-04: no glow)
                   " color: #0c2b1a; border: 1px solid #2a9a5c; border-radius: 15px; padding: 5px 14px; }")
+# (Dew, build 18) connected once, but Twitch turned down renewing it: an amber chip and Reconnect, never a green tick
+EXPIRED_CHIP = ("QLabel { background: " + theme.pearl_fill(theme.WARN) + ";"
+                " color: #2b2209; border: 1px solid #a8892c; border-radius: 15px; padding: 5px 14px; }")
 _GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
             + theme.SAVE_COLORS)
 
@@ -1089,9 +1092,18 @@ class StreamPage(QWidget):
             # V1: a green dot and the account, or "Not connected"
             # (user 2026-12-02: "red for not connected and green when connected ... so it's a visual": the red
             # Connect button alone when not connected; a green chip with the account when it is.)
-            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(_short_name(account))}</b>" if account else "")
-            self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
-            self.twitch_label.setStyleSheet(CONNECTED_CHIP if account else "")
+            from sprigcast.output import twitch_auth
+
+            expired = bool(account) and twitch_auth.renew_refused()
+            if expired:
+                self.twitch_label.setText(f"⚠&nbsp; <b>{html.escape(_short_name(account))}</b>&nbsp; "
+                                          + html.escape(tr("Sign-in expired")))
+                self.twitch_label.setToolTip(tr("Twitch turned down renewing the sign-in for {account}. Press "
+                                                "Reconnect to sign in again.", account=account))
+            else:
+                self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(_short_name(account))}</b>" if account else "")
+                self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
+            self.twitch_label.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP if account else "")
             self.twitch_label.setVisible(bool(account))
             self.twitch_button.setText(tr("Connect Account (recommended)"))
             self.twitch_button.setToolTip(tr("Not connected"))

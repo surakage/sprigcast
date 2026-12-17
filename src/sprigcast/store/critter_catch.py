@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 20, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 21, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A caught critter leaves right away by default (Only the first catch counts is on); turn it off to let every viewer catch it once a visit."}
+          "new": "Only the first catch counts is now on in every Critter Catch leaf, older ones too: a caught critter leaves right away. Turn it off to let every viewer catch it once a visit."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -453,7 +453,8 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
             visit.entry_said = True
             say(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
         _queue("throw", jar, "caught", name, now=now)
-        if settings.get("first_only", False):
+        # (Dew, build 18) a new key for build 18's new default: "first_only" was saved off in every older leaf
+        if settings.get("first_catch_only", True):
             end(settings, now, "caught")
         return "caught"
     if rng.randrange(100) < FLEE[critter.rarity]:
@@ -1778,7 +1779,7 @@ class CritterCatchSource(Source):
     defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "jar_rewards": True,
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
-                "first_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
+                "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
                 "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
@@ -1796,7 +1797,7 @@ class CritterCatchSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
-        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_only", "catch_again")),
+        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only", "catch_again")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",

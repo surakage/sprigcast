@@ -247,7 +247,7 @@ LABELS = {
     "moon_title": "Moon Jar reward name",
     "wait_min": "Shortest wait between visits",
     "wait_max": "Longest wait between visits",
-    "first_only": "Only the first catch counts",
+    "first_catch_only": "Only the first catch counts",
     "catch_cap": "Highest catch chance",
     "guardian_cap": "Highest catch chance for Guardians",
     "glimmer_odds": "Glimmer odds (1 in)",
