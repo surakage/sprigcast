@@ -76,7 +76,9 @@ SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left a
 # wandering 85-90% was still opened again 4 times and the mic twice (Lichen build 16). It's left as it is: the
 # engine evens a steady rate out. Only a recovery that has held RECOVERED_FOR_S starts the count over.
 STEADY_FROM = 0.8  # (only close to its rate: one far under it is still tried SLOW_REOPENS times)
-STEADY_WITHIN = 0.03  # SPRIGCAST_SLOW_DEVICE_SAME_SHARE=1: build 16's test (the share at the reopen, give or take this)
+# SPRIGCAST_SLOW_DEVICE_SAME_SHARE=1: build 16's steady test (the share at the reopen, give or take this). Under
+# STEADY_FROM, a device no better than this after a reopen isn't tried again (SPRIGCAST_SLOW_DEVICE_TRY_ALL=1: is).
+STEADY_WITHIN = 0.03
 RECOVERED_FOR_S = 600.0
 
 
@@ -164,6 +166,12 @@ class SlowDevice:
                 or abs(self.share - self.reopened_share) <= STEADY_WITHIN):
             self.gave_up = True
             return "steady"
+        if self.reopened_share is not None and self.share <= self.reopened_share + STEADY_WITHIN and \
+                not os.environ.get("SPRIGCAST_SLOW_DEVICE_TRY_ALL"):
+            # Opened again and no better (or worse): a VM's mic under load went 71%, 61%, 59%, 52% over three
+            # reopens, each a gap (Lichen, build 18). The cause isn't the device's open state: left as it is.
+            self.gave_up = True
+            return "no better"
         self.reopened_share = self.share
         self.reopened_at = now
         self.reopens += 1
@@ -1152,6 +1160,9 @@ class NativeMixer:
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)
+        elif said == "no better":
+            log.warning("sound %s: %s still delivers only %s after opening it again %d time%s, no better than "
+                        "before; left as it is", sid, device, delivered, watch.reopens, "" if watch.reopens == 1 else "s")
         elif said == "reopen":
             log.warning("sound %s: %s delivers only %s: opening it again (try %d of %d)", sid, device, delivered,
                         watch.reopens, SLOW_REOPENS)
