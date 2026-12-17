@@ -107,7 +107,7 @@ final class PhoneLiveStream {
   private var ended = false
   // pictures (on [work] unless said)
   private var busyEncoding = false  // set on the caller's thread
-  private var lastFrameTime: Double = 0  // caller's thread
+  private var nextDue: Double = 0  // caller's thread: when the next picture is due (stream pace)
   private var lastVideo: Double = 0  // uptime of the last picture handed to the encoder
   private var lastTime: Double = 0  // its time
   // numbers (on [work]; summary under [lock])
@@ -226,9 +226,13 @@ final class PhoneLiveStream {
 
   /// A picture (camera upright already, or a screen frame with ReplayKit's orientation tag).
   func picture(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
-    if time - lastFrameTime < 1.0 / Double(plan.fps) - 0.002 || busyEncoding { return }
+    // Paced on a clock, not "time since the last kept frame" (Briar PR 2020, 2026-12-17): with a 30 fps camera and
+    // a 24 fps aim that rule kept only every other frame (15 fps). A frame is kept once it is within a quarter gap
+    // of when the next one is due; the due time then moves on by one gap (or restarts if it fell a gap behind).
+    let gap = 1.0 / Double(plan.fps)
+    if busyEncoding || time < nextDue - gap / 4 { return }
     busyEncoding = true
-    lastFrameTime = time
+    nextDue = time - nextDue > gap ? time + gap : nextDue + gap
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
