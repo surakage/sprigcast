@@ -2387,6 +2387,12 @@ class MainWindow(QMainWindow):
             return
         if under is not None and under.data(0, ROLE_ROW) == "heading":
             under = None  # a heading: only New, not the selected bloom's actions
+        picked = self._picked_rows()
+        if under is not None and len(picked) > 1 and under in picked:  # (user 2026-12-17) several picked
+            gone = menu.addAction(tt("Remove {count} Selected", count=len(picked)))
+            gone.triggered.connect(self._remove_picked)
+            menu.addSeparator()
+            under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
             if scene.kind == "show":
@@ -5785,6 +5791,7 @@ class MainWindow(QMainWindow):
             return
         self._updating = True
         scrolled = self.scene_tree.verticalScrollBar().value()  # kept: a drop rebuilds the list
+        picked = self._picked_ids()  # (user 2026-12-17) several picked with Shift/Ctrl stay picked
         self.scene_tree.clear()
         canvas_id = self.build_canvas
         searching = bool(self.library.search.text().strip())
@@ -5867,6 +5874,10 @@ class MainWindow(QMainWindow):
 
         for holder, folder in folder_items:
             holder.setExpanded(searching or not folder.collapsed)
+        if len(picked) > 1:
+            for row in self._library_rows():
+                if row.data(0, ROLE_ID) in picked:
+                    row.setSelected(True)
         self.library.apply_filter()
         keep_scroll(self.scene_tree, scrolled)
         self._updating = False
@@ -7383,6 +7394,11 @@ class MainWindow(QMainWindow):
             self._open_on_release = True
             return
         selected = self.scene_tree.selectedItems()
+        if len(selected) > 1:  # (user 2026-12-17) Shift/Ctrl picks several: the row just clicked opens
+            current = self.scene_tree.currentItem()
+            if current is None or not current.isSelected():
+                return  # Ctrl+click took a row out of the pick: what's open stays
+            selected = [current]
         if selected and selected[0].data(0, ROLE_ROW) == "sound":
             self._open_build_sound(selected[0].data(0, ROLE_ID))
             return
@@ -8238,11 +8254,90 @@ class MainWindow(QMainWindow):
     def _delete_key_in_list(self) -> None:
         """The Delete key in the Blooms / Sprigs list: a picked bloom or sprig asks to be removed (a folder, a
         heading or a sound row is left alone; a rename box open in the list keeps its own Delete)."""
+        if self.scene_tree.state() == self.scene_tree.State.EditingState:
+            return
+        if len(self._picked_rows()) > 1:
+            self._remove_picked()
+            return
         item = self.scene_tree.currentItem()
-        if item is None or item.data(0, ROLE_ROW) not in ("bloom", "sprig") or self.scene_tree.state() == \
-                self.scene_tree.State.EditingState:
+        if item is None or item.data(0, ROLE_ROW) not in ("bloom", "sprig"):
             return
         self._remove_scene()
+
+    def _library_rows(self) -> list:
+        out, todo = [], [self.scene_tree.topLevelItem(i) for i in range(self.scene_tree.topLevelItemCount())]
+        while todo:
+            row = todo.pop(0)
+            out.append(row)
+            todo[:0] = [row.child(i) for i in range(row.childCount())]
+        return out
+
+    def _picked_rows(self) -> list:
+        """The blooms and sprigs picked in the list (folders, headings and sound rows left out), in list order."""
+        return [r for r in self._library_rows() if r.isSelected() and r.data(0, ROLE_ROW) in ("bloom", "sprig")]
+
+    def _picked_ids(self) -> set:
+        return {r.data(0, ROLE_ID) for r in self._picked_rows()} if hasattr(self, "scene_tree") else set()
+
+    def _remove_picked(self) -> None:
+        """(user 2026-12-17 "select multiple sprigs at once so the user can delete multiple") every picked bloom
+        and sprig goes after one pop-up that names them all."""
+        blooms, sprigs = [], []
+        for row in self._picked_rows():
+            scene = self.collection.scene(row.data(0, ROLE_ID))
+            if scene is None:
+                continue
+            if scene.kind == "part":
+                part = self.collection.main_part(scene)
+                if part not in sprigs:
+                    sprigs.append(part)
+            elif scene not in blooms:
+                blooms.append(scene)
+        if len(blooms) + len(sprigs) <= 1:
+            self._remove_scene()
+            return
+        for canvas in {b.canvas for b in blooms}:
+            if all(s in blooms for s in self.collection.scenes_for(canvas)):
+                msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one scene."))
+                return
+        names = [b.name for b in blooms] + [p.name for p in sprigs]
+        count = len(names)
+        kind = (tr("Blooms") if not sprigs else tr("Sprigs") if not blooms else tr("Blooms and Sprigs"))
+        question = tr("Remove these {count} {kind}?", count=count, kind=kind.lower()) + "\n\n" + \
+            "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{count - 12}" if count > 12 else "")
+        used = sorted({s.name for p in sprigs for s in self.collection.part_uses(p.id) if s not in blooms})
+        if used:
+            question += "\n\n" + tr("They disappear from: {names}.", names=", ".join(used))
+        going = self.collection.would_remove(blooms + [sh for p in sprigs for sh in self.collection.shapes(p)])
+        if going:
+            question += "\n\n" + tr("These go with them (nothing else uses them): {names}.", names=", ".join(going))
+        if msgbox.question(self, tr("Remove {count} {kind}", count=count, kind=kind), question) \
+                != QMessageBox.StandardButton.Yes:
+            return
+        for part in sprigs:
+            if any(s.id == part.id for s in self.collection.scenes):
+                self.collection.remove_sprig(part)
+        gone = {b.id for b in blooms}
+        self.collection.scenes = [s for s in self.collection.scenes if s.id not in gone]
+        for other in self.collection.scenes:
+            if other.linked_to in gone:
+                other.linked_to = None
+        for canvas, active in list(self.collection.active_scenes.items()):
+            if active in gone or (active is not None and self.collection.scene(active) is None):
+                left = self.collection.scenes_for(canvas)
+                if left:
+                    self.collection.active_scenes[canvas] = left[0].id
+        for bloom in blooms:
+            for item in bloom.items:
+                self.collection.remove_source_if_unused(item.source)
+        if getattr(self, "last_bloom_id", None) in gone or self.collection.scene(getattr(self, "last_bloom_id", None) or "") is None:
+            self.last_bloom_id = self.collection.active_scenes.get(self.build_canvas)
+        self.selected_scene_id = self.collection.active_scenes.get(self.build_canvas)
+        self.scene_tree.clearSelection()
+        self._show_sound_where()
+        self._changed()
+        self._refresh_all()
+        self._show_part_editor()
 
     def _remove_scene(self) -> None:
         scene = self._scene()
@@ -9842,6 +9937,23 @@ class MainWindow(QMainWindow):
         Remove both ask)."""
         scene, index = self._scene(), self._item_index()
         if scene is None or index is None:
+            return
+        rows = sorted({self.source_list.row(i) for i in self.source_list.selectedItems()})
+        picked = sorted({len(scene.items) - 1 - r for r in rows if 0 <= len(scene.items) - 1 - r < len(scene.items)},
+                        reverse=True)
+        if ask and len(picked) > 1:  # (user 2026-12-17) Shift/Ctrl picked several leaves: one pop-up for them all
+            names = [self.collection.source(scene.items[i].source).name for i in sorted(picked, reverse=True)]
+            question = tr("Remove these {count} leaves?", count=len(names)) + "\n\n" + \
+                "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
+            if msgbox.question(self, tr("Remove {count} Leaves", count=len(names)), question) \
+                    != QMessageBox.StandardButton.Yes:
+                return
+            for i in picked:
+                removed = scene.items.pop(i)
+                self.collection.remove_source_if_unused(removed.source)
+            self.source_list.clearSelection()
+            self._changed()
+            self._refresh_sources()
             return
         if ask:
             name = self.collection.source(scene.items[index].source).name

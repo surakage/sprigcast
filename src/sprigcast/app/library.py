@@ -292,6 +292,8 @@ class LibraryTree(QTreeWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        # (user 2026-12-17) Shift picks down the line, Ctrl (Cmd on Mac) picks one more: several go at once
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setDropIndicatorShown(True)
         self.setExpandsOnDoubleClick(False)
@@ -353,6 +355,10 @@ class LibraryTree(QTreeWidget):
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
+        current = self.currentItem()
+        if len(self.selectedItems()) > 1 and current is not None:
+            self.clearSelection()  # a drag moves one row, the one under the mouse, as it always did
+            current.setSelected(True)
         self.dragging = True  # the list isn't rebuilt meanwhile: Qt's drop reads the rows it dragged (SC-XJR3BE)
         try:
             start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag
