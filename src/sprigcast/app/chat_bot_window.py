@@ -595,7 +595,7 @@ class CommandRow(QFrame):
     """One command in the list: its name, places, who, wait and an on/off. A click picks it. Its look comes from
     the list's rows_style()."""
 
-    COLS = (112, 78, 98, 40)
+    COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
 
     def __init__(self, command: dict, window: "ChatBotWindow", parent: QWidget | None = None):
         super().__init__(parent)  # (in its list from the start: never a window of its own for a moment)
@@ -1733,16 +1733,23 @@ class ChatBotWindow(CardDialog):
         row.setObjectName("timedRow")
         row.setStyleSheet(f"#timedRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
                           " border-radius: 10px; }")
-        line = QHBoxLayout(row)
-        line.setContentsMargins(8, 6, 8, 6)
+        # (user 2026-12-17 "check other areas") the message gets the whole first line; Edit, the place tiles, the
+        # switch and remove sit on the line under it, so neither the words nor the four tiles are squeezed
+        rows = QVBoxLayout(row)
+        rows.setContentsMargins(8, 6, 8, 6)
+        rows.setSpacing(6)
+        first = QHBoxLayout()
+        rows.addLayout(first)
+        line = QHBoxLayout()
         line.setSpacing(8)
+        rows.addLayout(line)
         text = QLineEdit(item["text"])
         text.setStyleSheet(FIELD_STYLE)
         text.setFixedHeight(34)
         text.setMaxLength(_bot().REPLY_MAX)
         text.setPlaceholderText(tr("Stay hydrated!"))
         text.setCursorPosition(0)
-        line.addWidget(text, 1)
+        first.addWidget(text, 1)
 
         # (user 2026-12-13) each place's own words in the Replies pop-up, as a command's
         edit = _pill("Edit", theme.RESET_COLORS, "Each place's own message, under its own limit, with fill-ins",
@@ -1751,6 +1758,7 @@ class ChatBotWindow(CardDialog):
         line.addWidget(edit)
         chips = PlaceChips(item["places"], size=20)
         line.addWidget(chips)
+        line.addStretch(1)
         on = Switch()
         on.setChecked(item["enabled"])
         on.setToolTip(tr("On: it's in the round"))
