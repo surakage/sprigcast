@@ -293,6 +293,25 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     strips.deleteLater()
 
 
+def test_the_add_button_stays_whole_after_the_look_is_applied():
+    """(Lichen, build 16: Build's Sound + cut to 30x18 in a short Vertical window) the bare style's min-height: 0
+    undid its fixed size once the look was applied; it keeps 30x30, and a wrapped header gives the room back."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id=f"s{i}", name=f"Sound {i}") for i in range(3)], {})
+    strips.ensurePolished()
+    assert strips.add.minimumSizeHint().expandedTo(strips.add.minimumSize()).height() >= 30
+    strips._wrap(True)
+    assert strips.layout().spacing() == 4
+    strips._wrap(False)
+    assert strips.layout().spacing() == 10
+
+
 def test_a_short_window_keeps_sound_open_with_shorter_strips():
     """(user 2026-12-16 "why is this so small", then "scaled for smaller screen ... so that everything is visible") a
     short window keeps Sound open: the strips get shorter (new ones too) and a tall window brings them back."""

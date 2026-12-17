@@ -503,7 +503,9 @@ class SoundStrips(QFrame):
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setAccessibleName(tr("Add a sound"))
-        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        # (Lichen, build 16: cut to 30x18 in a short Vertical window) the bare style's "min-height: 0" undid the
+        # fixed size once the look was applied, so a squeezed row squashed it: the style keeps it 30x30 too
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton { min-width: 26px; min-height: 26px; }")  # (+ 2 px edge)
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)
@@ -694,12 +696,19 @@ class SoundStrips(QFrame):
         if on == self.wrapped:
             return
         self.wrapped = on
+        # (Lichen, build 16) two header lines take a row's height: closer rows give it back, so a short window
+        # keeps the + whole without growing
+        self._spacing()
         if on:
             self.head.removeWidget(self.finder)
             self.second.addWidget(self.finder)
         else:
             self.second.removeWidget(self.finder)
             self.head.insertWidget(self.head.indexOf(self.add), self.finder)
+
+    def _spacing(self) -> None:
+        """Rows closer when the header wraps (4) or the window is short (6), else 10."""
+        self.layout().setSpacing(4 if self.wrapped else 6 if self.short else 10)
 
     def _place_fade(self) -> None:
         bar = self.scroller.horizontalScrollBar()
@@ -717,7 +726,7 @@ class SoundStrips(QFrame):
             return
         self.short = on
         self.layout().setContentsMargins(*((13, 7, 11, 9) if on else (17, 11, 13, 13)))
-        self.layout().setSpacing(6 if on else 10)
+        self._spacing()
         high = SHORT_STRIP_H if on else STRIP_H
         self.scroller.setFixedHeight(high + 6 + theme.SCROLL_GAP + 3)
         self.empty.setFixedHeight(high)
