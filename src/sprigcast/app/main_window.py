@@ -8237,7 +8237,10 @@ class MainWindow(QMainWindow):
         if config.kind != PART_KIND:
             config.name = self._free_name(config.name, "leaf")
         self.collection.sources.append(config)
-        scene.items.append(SceneItem(source=config.id))
+        item = SceneItem(source=config.id)
+        if config.kind == "text":  # a little in from the corner, readable (Maple, build 16: + Add's Text sat at 0, 0)
+            self.collection.starting_place(item, config.kind, scene)
+        scene.items.append(item)
         # (user 2026-12-16 "single sprigs can be added but leaves added to those sprigs should not be added to
         # both unless i set them up") a leaf stays on the canvas it was added on; a sprig placed in a bloom goes in
         # its twin too (_add_part_source)
