@@ -464,10 +464,22 @@ class VideoHandler : public CefResourceHandler {
     ask->SetMethod("GET");
     ask->SetFlags(UR_FLAG_SKIP_CACHE | UR_FLAG_DISABLE_CACHE);
     CefRefPtr<VideoHandler> self = this;
-    lookup_ = CefURLRequest::Create(ask, new VideoAnswer([self, callback](std::string answer) {
-      self->Answered(answer);
-      callback->Continue();
-    }), nullptr);
+    // (Open runs on a stream worker; CefURLRequest is made on a CEF thread: the UI thread, where it answers too.)
+    CefPostTask(TID_UI, base::BindOnce(
+                            [](CefRefPtr<VideoHandler> handler, CefRefPtr<CefRequest> question,
+                               CefRefPtr<CefCallback> go_on) {
+                              if (handler->cancelled_) {
+                                go_on->Cancel();
+                                return;
+                              }
+                              handler->lookup_ = CefURLRequest::Create(
+                                  question, new VideoAnswer([handler, go_on](std::string answer) {
+                                    handler->Answered(answer);
+                                    go_on->Continue();
+                                  }),
+                                  nullptr);
+                            },
+                            self, ask, callback));
     return true;
   }
 
@@ -523,13 +535,16 @@ class VideoHandler : public CefResourceHandler {
   }
 
   void Cancel() override {
-    if (lookup_) lookup_->Cancel();
-    reader_ = nullptr;
+    cancelled_ = true;
+    CefRefPtr<VideoHandler> self = this;
+    CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<VideoHandler> handler) {
+                  if (handler->lookup_) handler->lookup_->Cancel();
+                }, self));
   }
 
  private:
   // The converter's answer: "file\n<mime>\n<path>" (play this file) or anything else (as it is)
-  void Answered(const std::string& answer) {
+  void Answered(const std::string& answer) {  // (on the UI thread, before Skip, headers and Read)
     lookup_ = nullptr;
     if (answer.rfind("file\n", 0) != 0) return;
     size_t a = 5, b = answer.find('\n', a);
@@ -552,7 +567,8 @@ class VideoHandler : public CefResourceHandler {
   }
 
   std::string url_, ask_, range_, mime_;
-  CefRefPtr<CefURLRequest> lookup_;
+  std::atomic<bool> cancelled_{false};
+  CefRefPtr<CefURLRequest> lookup_;  // (on the UI thread)
   CefRefPtr<CefStreamReader> reader_;
   int64_t size_ = 0, first_ = 0, left_ = 0, range_last_ = -1;
   bool ranged_ = false;
