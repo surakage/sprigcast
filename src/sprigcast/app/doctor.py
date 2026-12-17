@@ -229,9 +229,47 @@ def _upload(c: Checkup) -> list[Finding]:
             found.append(Finding("bad", tr("Encoder"), tr("Last stream to {value} dropped {loss_pct}% because encoding was too slow: lower its resolution or frame rate.", value=_label(tr(o)), loss_pct=format(last.loss_pct, '.0f'))))
     found += _all_places(c)
     found += _shared_higher(c)
+    found += _too_little(c)
     if not c.last_streams and any(o.enabled and o.type == "stream" for o in c.collection.outputs):
         found.append(Finding("info", tr("Upload"), tr("No stream measured yet: a short test stream lets the doctor "
                                                "check your upload (Twitch has a bandwidth test mode in its settings).")))
+    return found
+
+
+def _too_little(c: Checkup) -> list[Finding]:
+    """A place set to too little bitrate for its size and frame rate looks blurry whenever the picture moves: Twitch
+    at 1080p60 on 2,400 kbps (Zoosie, build 15). Says what fixes it: more bitrate where the upload carries it, else
+    a size and frame rate the bitrate carries."""
+    from sprigcast.app.optimize import (
+        bitrate_too_low,
+        fits_kbps,
+        needed_kbps,
+        step_text,
+    )
+
+    outputs = [o for o in c.collection.outputs if o.type == "stream" and o.enabled and not o.enhanced]
+    canvases = {cv.id: cv for cv in c.collection.canvases}
+    audio = c.collection.stream_encoder.audio_kbps
+    found = []
+    for o in outputs:
+        canvas = canvases.get(o.canvas)
+        if canvas is None:
+            continue
+        size = o.size or (canvas.width, canvas.height)
+        short, fps = min(size), o.fps or canvas.fps
+        if not bitrate_too_low(short, fps, o.bitrate_kbps):
+            continue
+        need = min(needed_kbps(short, fps), SERVICES.get(o.service or "custom", SERVICES["custom"]).max_kbps)
+        share = c.upload_kbps / len(outputs) - audio if c.upload_kbps else 0
+        if share >= need:
+            fix = tr("raise it to about {need} kbps (your upload carries that)", need=need)
+        else:
+            step = fits_kbps(max(o.bitrate_kbps, share))
+            fix = tr("send {step} instead, or raise the bitrate to about {need} kbps if your upload allows",
+                     step=step_text(step), need=need)
+        found.append(Finding("warning", tr("Bitrate"), tr(
+            "{label} sends {short}p at {fps} fps on {kbps} kbps, which looks blurry when the picture moves: {fix}.",
+            label=_label(o), short=short, fps=fps, kbps=o.bitrate_kbps, fix=fix)))
     return found
 
 

@@ -543,9 +543,12 @@ def send_home(collection: SceneCollection, source_id: str) -> SourceConfig | Non
 
 def split_off(collection: SceneCollection) -> dict:
     """What the other sounds catch by app, for desktop sound to leave out: {"split_apps": the app names (plain_app,
-    A to Z), "split_pids": programs caught by id, "split_game": whether one follows the game in front}. Muted or
-    headphones-only sounds count too: their apps are theirs, on or off, not desktop sound's."""
+    A to Z), "split_pids": programs caught by id, "split_game": whether one follows the game in front, "split_by":
+    app name -> the sound catching it, for the ones that play (unmuted): desktop sound takes an app back while
+    that sound hears nothing of it (sources/audio.py)}. Muted or headphones-only sounds count too: their apps are
+    theirs, on or off, not desktop sound's."""
     apps: set[str] = set()
+    by: dict[str, str] = {}
     pids: set[int] = set()
     game = False
     off = not split_enabled(collection)  # switched off: desktop has its apps again (a capture's own sound stays out)
@@ -561,9 +564,14 @@ def split_off(collection: SceneCollection) -> dict:
         if caught:
             pids |= caught
             continue
-        apps |= wanted_apps(settings)
+        caught_apps = wanted_apps(settings)
+        apps |= caught_apps
+        if not settings.get("muted"):
+            for app in caught_apps:
+                by.setdefault(app, source.id)
         game = game or follows_game(settings)
-    return {"split_apps": sorted(apps), "split_pids": sorted(pids), "split_game": game}
+    return {"split_apps": sorted(apps), "split_pids": sorted(pids), "split_game": game,
+            "split_by": dict(sorted(by.items()))}
 
 
 def sync_desktop(collection: SceneCollection) -> list[str]:
@@ -577,7 +585,7 @@ def sync_desktop(collection: SceneCollection) -> list[str]:
         if source.kind != "audio_output" or str((source.settings or {}).get("device", "default")) != "default":
             continue
         now = {key: source.settings.get(key) for key in wanted}
-        if not any(wanted.values()):
+        if not any(wanted[key] for key in ("split_apps", "split_pids", "split_game")):
             if any(now.values()):  # nothing split off any more: plain desktop sound again
                 source.settings = {k: v for k, v in source.settings.items() if k not in wanted}
                 changed.append(source.id)

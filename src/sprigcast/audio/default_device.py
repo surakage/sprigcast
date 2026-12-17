@@ -114,10 +114,19 @@ def default_endpoint(render: bool) -> tuple[str, str] | None:
 IID_IAudioSessionManager2 = _GUID.of("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
 IID_IAudioSessionControl2 = _GUID.of("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
 DEVICE_STATE_ACTIVE = 1
+IID_IAudioMeterInformation = _GUID.of("C02216F6-8C67-4B5B-9D00-D008E73E0064")
 SESSION_EXPIRED = 2  # AudioSessionState: the program closed its sound
 
 
-def session_pids() -> set[int] | None:
+def session_peaks() -> dict[int, float] | None:
+    """Each program's loudest sound session now (0 to 1, Windows' own meter, before any capture), or None if Windows
+    can't be asked. Audio Split checks with it that an app split off really plays while the sound catching it hears
+    nothing (Zoosie, build 15: Apex split off into Game, nothing of it in the mix for a 54-minute stream)."""
+    peaks: dict[int, float] = {}
+    return peaks if session_pids(peaks) is not None else None
+
+
+def session_pids(peaks: dict[int, float] | None = None) -> set[int] | None:
     """The process of every sound session on every active output (what Windows' volume mixer lists, open or
     idle), or None if Windows can't be asked. Audio Split's "everything else" desktop sound catches these, less
     the apps split off (sources/app_audio.rest_targets). The system sounds session (process 0) is left out: no
@@ -135,7 +144,7 @@ def session_pids() -> set[int] | None:
         count = ctypes.c_uint32()
         _method(devices, 3, ctypes.POINTER(ctypes.c_uint32))(devices, ctypes.byref(count))
         for index in range(count.value):
-            found |= _device_sessions(devices, index)
+            found |= _device_sessions(devices, index, peaks)
         return found
     except OSError as exc:  # Windows audio not running
         log.debug("sound sessions: %s", exc)
@@ -145,7 +154,22 @@ def session_pids() -> set[int] | None:
             _release(obj)
 
 
-def _device_sessions(devices: ctypes.c_void_p, index: int) -> set[int]:
+def _session_peak(control: ctypes.c_void_p) -> float:
+    """A session's meter now (IAudioMeterInformation::GetPeakValue), 0 when it can't be read."""
+    meter = ctypes.c_void_p()
+    try:
+        _method(control, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+            control, ctypes.byref(IID_IAudioMeterInformation), ctypes.byref(meter))  # QueryInterface
+        value = ctypes.c_float()
+        _method(meter, 3, ctypes.POINTER(ctypes.c_float))(meter, ctypes.byref(value))  # GetPeakValue
+        return float(value.value)
+    except OSError:
+        return 0.0
+    finally:
+        _release(meter)
+
+
+def _device_sessions(devices: ctypes.c_void_p, index: int, peaks: dict[int, float] | None = None) -> set[int]:
     device, manager, sessions = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
     found: set[int] = set()
     try:
@@ -169,6 +193,8 @@ def _device_sessions(devices: ctypes.c_void_p, index: int) -> set[int]:
                 _method(control2, 14, ctypes.POINTER(ctypes.c_uint32))(control2, ctypes.byref(pid))  # GetProcessId
                 if pid.value:
                     found.add(int(pid.value))
+                    if peaks is not None:
+                        peaks[int(pid.value)] = max(peaks.get(int(pid.value), 0.0), _session_peak(control))
             except OSError as exc:  # a session closing meanwhile (or a multi-process session: no single pid)
                 log.debug("sound session %d: %s", i, exc)
             finally:

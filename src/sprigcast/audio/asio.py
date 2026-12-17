@@ -26,11 +26,13 @@ log = logging.getLogger(__name__)
 
 PREFIX = "ASIO: "
 _LABEL = re.compile(r"^ASIO: (?P<driver>.+) · (?P<dir>In|Out) (?P<a>\d+)(?:\+(?P<b>\d+))?(?: \(.*\))?$")
-RETRY_S = 60.0  # a driver that wouldn't open (another app holds it) is asked again after this
+RETRY_S = 60.0  # a driver that wouldn't open (another app holds it) is asked again after this, then twice as long
+RETRY_MAX_S = 1800.0  # each time up to this: Realtek ASIO said nothing every few minutes all stream (Zoosie, build 15)
 
 _lock = threading.Lock()
 _channels: dict[str, tuple[list[str], list[str]]] = {}
-_failed: dict[str, float] = {}
+_failed: dict[str, float] = {}  # driver -> when it last wouldn't say its channels
+_waits: dict[str, float] = {}  # driver -> how long until it's asked again
 _loaded = False  # the names kept from earlier runs read in
 SETTING = "asio/channels"
 
@@ -101,19 +103,25 @@ def _driver_channels(driver: str) -> tuple[list[str], list[str]] | None:
                 log.debug("ASIO: kept channel names not read", exc_info=True)
         if driver in _channels:
             return _channels[driver]
-        if time.monotonic() - _failed.get(driver, -1e9) < RETRY_S:
+        if time.monotonic() - _failed.get(driver, -1e9) < _waits.get(driver, RETRY_S):
             return None
     from sprigcast import sprigcore
 
     try:
         found = sprigcore.asio_channels(driver)
     except Exception as exc:  # noqa: BLE001 - another app holds it, or the driver is broken
-        log.info("ASIO %s: no channel list (%s)", driver, exc)
         with _lock:
+            again = driver in _failed
+            _waits[driver] = min(RETRY_MAX_S, _waits.get(driver, RETRY_S / 2) * 2)
             _failed[driver] = time.monotonic()
+            wait = _waits[driver]
+        if not again:  # said once; asked again less and less often
+            log.info("ASIO %s: no channel list (%s); asked again in %.0f s, then less often", driver, exc, wait)
         return None
     with _lock:
         _channels[driver] = found
+        _failed.pop(driver, None)
+        _waits.pop(driver, None)
         kept = dict(_channels)
     try:
         _write_saved(kept)

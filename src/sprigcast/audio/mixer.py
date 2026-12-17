@@ -32,7 +32,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from sprigcast.audio import listen, peek
+from sprigcast.audio import listen, notes, peek
 from sprigcast.core.filters import SOUND_LEVELS
 from sprigcast.sources.audio import SAMPLE_RATE
 
@@ -515,6 +515,7 @@ class Mixer:
             try:
                 self.tick(measure=count % LEVELS_EVERY == 0)
                 if count % LEVELS_EVERY == 0:
+                    notes.levels(self._meters)
                     self.report(self._meters)
             except Exception as exc:  # never end the sound thread: the next block tries again
                 self._problem("mixing", exc)

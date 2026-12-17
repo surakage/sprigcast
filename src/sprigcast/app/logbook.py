@@ -399,6 +399,35 @@ class TlsCloseQuiet(logging.Filter):
         return True
 
 
+class MkvElementQuiet(logging.Filter):
+    """A Matroska/WebM file with an element of unknown size inside one of known size: FFmpeg reads past it and the
+    file plays, but a looping clip said it as an ERROR on every loop (every 20 s all stream: Zoosie, build 15).
+    Information, said once every AGAIN_S per place in the file."""
+
+    AGAIN_S = 600.0
+
+    def __init__(self, clock=time.monotonic):
+        super().__init__()
+        self._clock = clock
+        self._said: dict[str, list] = {}  # message -> [when said, times since]
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        text = str(record.msg)
+        if "Unknown-sized element" not in text:
+            return True
+        now = self._clock()
+        said = self._said.get(text)
+        if said is not None and now - said[0] < self.AGAIN_S:
+            said[1] += 1
+            return False
+        again = said[1] if said else 0
+        self._said[text] = [now, 0]
+        record.levelno, record.levelname = logging.INFO, "INFO"
+        record.msg = (f"{text} (the file plays on; a looping clip reads it again each loop"
+                      + (f", {again} times since last said" if again else "") + ")")
+        return True
+
+
 def quiet_live_flv() -> None:
     tls = logging.getLogger("libav.tls")
     if not any(isinstance(f, TlsCloseQuiet) for f in tls.filters):
@@ -410,6 +439,9 @@ def quiet_live_flv() -> None:
     x264 = logging.getLogger("libav.libx264")
     if not any(isinstance(f, X264KeyQuiet) for f in x264.filters):
         x264.addFilter(X264KeyQuiet())
+    mkv = logging.getLogger("libav.matroska,webm")
+    if not any(isinstance(f, MkvElementQuiet) for f in mkv.filters):
+        mkv.addFilter(MkvElementQuiet())
 
 
 class _Formatter(logging.Formatter):

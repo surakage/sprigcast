@@ -450,6 +450,11 @@ class Output(BaseModel):
     # VOD-safe (the same less every sound kept out of VODs: Audio > a sound's VOD-safe switch, music by default),
     # so YouTube's live Content ID never hears the show while Twitch live does.
     audio: Literal["stream", "vod"] = "stream"
+    # What Optimize lowered this place from, so it can give it back when fewer places are on or the upload tested
+    # higher (Zoosie, build 15: cut from 1080p60 6000 to 2400 for four places, then streamed to two, never raised):
+    # {"was": [width, height, fps, kbps] as you had it, "set": the same, as Optimize left it}. Changed by hand
+    # since (not "set" any more): forgotten.
+    optimize_cut: dict | None = None
 
 
 class EncoderSettings(BaseModel):
