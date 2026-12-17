@@ -347,3 +347,13 @@ def test_the_store_is_a_grid_with_search_categories_and_a_page_per_plugin(tmp_pa
     plugins = plugin_store.catalog()
     assert featured(plugins, {"slide_show": 0})[0].id == "slide_show"  # an update waiting goes first
     assert featured(plugins, {})[1] == "Featured"
+
+
+def test_shipped_store_folder_is_read_once_a_run(monkeypatch):
+    """(build 17 PC log, 2026-12-17) reading the store folder each time a leaf's settings opened held the window
+    1,345 ms while live: SprigCast's own store folder is read once a run."""
+    plugin_store.catalog()  # read once
+    reads = []
+    real = plugin_store.read_header
+    monkeypatch.setattr(plugin_store, "read_header", lambda path: reads.append(path) or real(path))
+    assert plugin_store.catalog() and reads == []
