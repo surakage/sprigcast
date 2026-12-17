@@ -9375,7 +9375,8 @@ class MainWindow(QMainWindow):
             for preview in (*self.previews.values(), self.part_preview):
                 preview.update()
             return
-        if item.locked:
+        if item.locked:  # said, not silent: Fit and Fill on a locked leaf looked broken (Mike, 12-16)
+            self.statusBar().showMessage(tr("This leaf is locked. Unlock it (the lock in the quick bar) to move it."), 5000)
             return
         if action == "fit":
             self._fit_item()
