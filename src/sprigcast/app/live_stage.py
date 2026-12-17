@@ -1348,17 +1348,24 @@ class LiveSide(QWidget):
         def drops(count: int) -> str:
             return tr("{count} drop", count=count) if count == 1 else tr("{count} drops", count=count)
 
+        # (user 2026-12-17 "it is misleading") each word names what happened: "bumpy" only for lost frames
         if level == "good":
             text = "Last stream: smooth"
-        elif level == "bad":
+        elif level == "bad" and record.lossy:
             text = "Last stream: bumpy" + (f"  ·  {drops(record.dropped)}" if record.dropped else "")
+        elif level == "bad":  # a place lost its connection and didn't come back quickly
+            text = "Last stream: connection lost"
+        elif record.quick_comebacks():  # a place that blinked and came back by itself (user 2026-12-17)
+            n = record.quick_comebacks()
+            text = "Last stream: " + (tr("1 quick reconnect") if n == 1 else
+                                      tr("{count} quick reconnects", count=n))
         elif record.dropped:
             text = f"Last stream: {drops(record.dropped)}"
-        elif record.hitches:
+        elif record.stuttered:
             text = "Last stream: " + (tr("{count} PC hitch", count=record.hitches) if record.hitches == 1 else
                                       tr("{count} PC hitches", count=record.hitches))
         else:
-            text = "Last stream: a few bumps"
+            text = "Last stream: bitrate lowered"
         dot = {"good": theme.ACCENT, "warning": theme.WARN}.get(level, theme.BAD)
         self.last_stream.setIcon(_dot_icon(dot, 8))
         self.last_stream.setText(" " + text)
