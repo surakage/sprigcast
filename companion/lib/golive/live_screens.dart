@@ -1627,7 +1627,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       TextSpan(
         children: [
           // which place it came from, by its logo before the name (user 2026-12-11)
-          if (const {'twitch', 'youtube', 'kick'}.contains(l.platform))
+          if (PlatformMark.known.contains(l.platform))
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Padding(
@@ -1654,7 +1654,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (const {'twitch', 'youtube', 'kick'}.contains(l.platform)) ...[
+          if (PlatformMark.known.contains(l.platform)) ...[
             PlatformMark(platform: l.platform, size: 15),
             SizedBox(width: 5),
           ],

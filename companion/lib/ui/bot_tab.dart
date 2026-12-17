@@ -12,12 +12,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
 import '../api/model.dart';
+import 'chat_tab.dart' show PlatformMark;
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
 
 /// A key's colour says its job, like every button in SprigCast (colour sheet: one colour, one job): Chat lime for a
 /// command that sends chat, Clip magenta when it also makes a clip. Not picked per key, so colours never mix jobs.
-Job botColor(BotLayout layout, BotCommand c) => c.alsoDoes.contains('clip') ? Canopy.clip : Canopy.chat;
+Job botColor(BotLayout layout, BotCommand c) => c.clips ? Canopy.clip : Canopy.chat;
 
 final Set<String> _sending = {};
 
@@ -139,6 +140,16 @@ class _BotTabState extends State<BotTab> {
               Row(
                 children: [
                   Expanded(child: _timers(bot, connected)),
+                  if (bot.timerList.isNotEmpty && !organize) ...[
+                    const SizedBox(width: 9),
+                    ToolTile(
+                      key: const Key('botTimerList'),
+                      color: Canopy.menu,
+                      icon: Icons.list_rounded,
+                      tip: 'Timed Messages',
+                      onTap: () => _timerSheet(bot),
+                    ),
+                  ],
                   const SizedBox(width: 9),
                   organize
                       ? CanopyButton.job(
@@ -233,6 +244,41 @@ class _BotTabState extends State<BotTab> {
       ],
     );
   }
+
+  /// Each timed message: its words, how often and where (changed on the PC, under Tools > Chat Bot).
+  Future<void> _timerSheet(ChatBot bot) => showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Canopy.panel,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (context) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: ListView(
+          key: const Key('botTimerSheet'),
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+          children: [
+            Text(
+              'Timed Messages',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              bot.timersPaused ? 'All paused right now.' : 'Each is said only where you are live.',
+              style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            for (final t in bot.timerList) BotTimerRow(t: t, paused: bot.timersPaused),
+            Text(
+              'Change them in SprigCast under Tools > Chat Bot.',
+              style: TextStyle(color: Canopy.muted, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _timers(ChatBot bot, bool connected) => BotSwitch(
     key: const Key('botTimers'),
@@ -456,6 +502,7 @@ class BotKey extends StatelessWidget {
       label: [
         organizing ? 'Change ${c.name}' : 'Send ${c.name}',
         if (tag != null) '$tag only',
+        if (c.places.isNotEmpty) 'says it on ${c.places.map(Canopy.platformName).join(', ')}',
         if (c.alsoDoes.isNotEmpty) 'also ${c.alsoDoes.join(', ')}',
         if (starred) 'on the Chat page',
         if (hidden) 'hidden',
@@ -485,6 +532,14 @@ class BotKey extends StatelessWidget {
                           children: [
                             if (c.alsoDoes.isNotEmpty) Icon(Icons.bolt_rounded, size: 17, color: job.ink),
                             if (c.asks.isNotEmpty) Icon(Icons.person_add_alt_rounded, size: 16, color: job.ink),
+                            if (c.places.isNotEmpty) ...[
+                              if (c.alsoDoes.isNotEmpty || c.asks.isNotEmpty) const SizedBox(width: 4),
+                              for (final p in c.places)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 1),
+                                  child: PlatformMark(platform: p, size: 14),
+                                ),
+                            ],
                           ],
                         ),
                         FittedBox(
@@ -654,6 +709,7 @@ class _ModSideState extends State<ModSide> {
     if (m.features.contains('chat.modes')) 'Modes',
     'Auto Mod',
     if (m.features.contains('chat.moderate')) 'Chatters',
+    if (m.features.contains('chatbot.unfollows')) 'Unfollows',
   ];
 
   @override
@@ -674,6 +730,22 @@ class _ModSideState extends State<ModSide> {
 
   void _say(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+
+  void _pick(String p) {
+    setState(() => part = p);
+    if (p == 'Unfollows') _readUnfollows();
+  }
+
+  Future<void> _readUnfollows([Map<String, dynamic> change = const {}]) async {
+    try {
+      await m.loadUnfollows(change);
+    } on ApiError catch (e) {
+      _say(e.message);
+    } catch (_) {
+      _say("SprigCast didn't answer. Try again.");
+    }
+    if (mounted) setState(() {});
+  }
 
   Future<bool> _ask(String action, Map<String, dynamic> data, String done) async {
     try {
@@ -698,12 +770,13 @@ class _ModSideState extends State<ModSide> {
       children: [
         Wrap(
           spacing: 8,
-          children: [for (final p in parts) Chip2(label: p, on: part == p, onTap: () => setState(() => part = p))],
+          children: [for (final p in parts) Chip2(label: p, on: part == p, onTap: () => _pick(p))],
         ),
         const SizedBox(height: 12),
         ...switch (part) {
           'Modes' => _modes(),
           'Chatters' => _chatters(),
+          'Unfollows' => _unfollows(),
           _ => _automod(),
         },
       ],
@@ -862,9 +935,107 @@ class _ModSideState extends State<ModSide> {
           name: p.user,
           why: p.text,
           action: 'Act',
-          onTap: connected ? () => _chatter(p) : null,
+          // (TikTok's chat is read through TikFinity: nothing can be done to a chatter there)
+          onTap: connected && p.platform != 'tiktok' ? () => _chatter(p) : null,
         ),
     ];
+  }
+
+  // ---- Twitch Unfollows: who stopped following, from a look at the follower list every 30 minutes ----
+
+  List<Widget> _unfollows() {
+    final u = m.unfollows;
+    final connected = m.link == Link.connected;
+    if (u == null) {
+      return [Text('Reading…', style: TextStyle(color: Canopy.muted, fontSize: 15))];
+    }
+    final checked = u.checked == 0
+        ? (u.on ? 'First look in about a minute.' : 'Not tracking yet.')
+        : 'Looked ${ago(u.checked)}${u.login.isEmpty ? '' : ' at ${u.login}'}: ${u.followers} followers.';
+    return [
+      BotSwitch(
+        key: const Key('unfollowTrack'),
+        icon: Icons.person_remove_rounded,
+        iconColor: Canopy.platform('twitch'),
+        label: 'Track Unfollows',
+        sub: 'Twitch only, kept private on your PC',
+        value: u.on,
+        onTap: connected ? () => _readUnfollows({'track': !u.on}) : null,
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              checked,
+              style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: 8),
+          CanopyButton.job(
+            Canopy.apply,
+            key: const Key('unfollowCheck'),
+            label: 'Check Now',
+            onTap: connected && u.on
+                ? () async {
+                    await _readUnfollows({'checkNow': true});
+                    _say('Looking at your followers now…');
+                  }
+                : null,
+          ),
+        ],
+      ),
+      if (u.problem.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(
+          u.problem,
+          style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w700),
+        ),
+      ],
+      const SizedBox(height: 12),
+      if (u.lines.isEmpty)
+        Text(
+          u.on ? 'Nobody has unfollowed since tracking started.' : 'Turn it on to see who stops following.',
+          style: TextStyle(color: Canopy.muted, fontSize: 15),
+        )
+      else ...[
+        for (final l in u.lines)
+          _Row(
+            platform: 'twitch',
+            name: l.name,
+            why: l.back > 0 ? 'Left ${ago(l.left)}, followed again ${ago(l.back)}' : 'Left ${ago(l.left)}',
+            tag: l.back > 0 ? 'Came Back' : null,
+            action: 'Forget',
+            onTap: connected ? () => _readUnfollows({'forget': l.id}) : null,
+          ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const Key('unfollowForgetAll'),
+            onPressed: connected ? _forgetAll : null,
+            child: Text(
+              'Forget All',
+              style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _forgetAll() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forget every unfollow?'),
+        content: const Text('The list empties. Tracking stays on.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          CanopyButton.job(Canopy.remove, label: 'Forget All', onTap: () => Navigator.pop(context, true)),
+        ],
+      ),
+    );
+    if (yes == true) await _readUnfollows({'forget': 'all'});
   }
 
   Future<void> _chatter(ChatLine p) async {
@@ -933,8 +1104,16 @@ class _ModSideState extends State<ModSide> {
 
 /// A person row: platform logo, name, a short why or their last line, and one action.
 class _Row extends StatelessWidget {
-  const _Row({required this.platform, required this.name, required this.why, required this.action, this.onTap});
+  const _Row({
+    required this.platform,
+    required this.name,
+    required this.why,
+    required this.action,
+    this.tag,
+    this.onTap,
+  });
   final String platform, name, why, action;
+  final String? tag;
   final VoidCallback? onTap;
 
   @override
@@ -949,21 +1128,38 @@ class _Row extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(color: Canopy.platform(platform), shape: BoxShape.circle),
-          ),
+          PlatformMark(platform: platform, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
+                      ),
+                    ),
+                    if (tag != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: Canopy.save.fill,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: Canopy.save.edge),
+                        ),
+                        child: Text(
+                          tag!,
+                          style: TextStyle(color: Canopy.save.ink, fontWeight: FontWeight.w800, fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 if (why.isNotEmpty)
                   Text(
@@ -1092,3 +1288,69 @@ List<String> modesOn(CompanionModel m) => [
       if (e.value[key] == true || (e.value[key] is num && (e.value[key] as num) > 0))
         '$words on ${Canopy.platformName(e.key)}',
 ];
+
+/// "5 min ago", "3 h ago", "2 days ago" from the PC's epoch seconds.
+String ago(int epoch, {DateTime? now}) {
+  final d = (now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(epoch * 1000));
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours} h ago';
+  final days = d.inDays;
+  return days == 1 ? 'yesterday' : '$days days ago';
+}
+
+/// One timed message in the Timed Messages sheet: words, every N minutes, place tiles, on or off.
+class BotTimerRow extends StatelessWidget {
+  const BotTimerRow({super.key, required this.t, required this.paused});
+  final BotTimer t;
+  final bool paused;
+
+  @override
+  Widget build(BuildContext context) {
+    final running = t.on && !paused;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+        decoration: BoxDecoration(
+          color: Canopy.button,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Canopy.buttonEdge, width: 1.5),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              running ? Icons.schedule_rounded : Icons.pause_circle_rounded,
+              size: 20,
+              color: running ? Canopy.muted : Canopy.standBy,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  if (t.everyMin > 0 || !t.on)
+                    Text(
+                      [if (t.everyMin > 0) 'Every ${t.everyMin} min', if (!t.on) 'Off'].join(' · '),
+                      style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                ],
+              ),
+            ),
+            for (final p in t.places)
+              Padding(
+                padding: const EdgeInsets.only(left: 3),
+                child: PlatformMark(platform: p, size: 18),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
