@@ -153,6 +153,7 @@ class Canopy {
   static const twitch = Color(0xFF9146FF);
   static const youtube = Color(0xFFFF0033);
   static const kick = Color(0xFF53FC18);
+  static const tiktok = Color(0xFF25F4EE); // (the PC's TikTok mark colour; its tile is black)
 
   static ThemeData theme() {
     final base = ThemeData(
@@ -194,6 +195,7 @@ class Canopy {
     'twitch' => twitch,
     'youtube' => youtube,
     'kick' => kick,
+    'tiktok' => tiktok,
     _ => muted,
   };
 
@@ -201,6 +203,7 @@ class Canopy {
     'twitch' => 'Twitch',
     'youtube' => 'YouTube',
     'kick' => 'Kick',
+    'tiktok' => 'TikTok',
     'all' => 'All',
     _ => platform,
   };

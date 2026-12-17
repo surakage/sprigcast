@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/main.dart' show look;
+import 'package:sprigcast_companion/ui/chat_tab.dart' show PlatformMark;
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
@@ -21,7 +22,14 @@ import 'fit_test.dart' show loadFonts;
 
 FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
   ..answers['app.info'] = {
-    'features': ['chatbot.phone', 'chat.modes', 'automod.bans', 'chat.moderate'],
+    'features': [
+      'chatbot.phone',
+      'chat.modes',
+      'automod.bans',
+      'chat.moderate',
+      'chatbot.unfollows',
+      'chat.send.tiktok',
+    ],
   }
   ..answers['stream.status'] = {
     'on': true,
@@ -52,14 +60,20 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
         ('twitch', 'pip_fan', 'the new overlay looks so clean'),
         ('twitch', 'night_owl', 'can you show the map again?'),
         ('kick', 'canopy_cat', 'lets gooo'),
+        ('tiktok', 'fernleaf.tt', 'hi from TikTok!'),
       ].indexed)
         {'platform': p, 'id': '$i', 'user': u, 'userId': 'u$i', 'text': t},
     ],
-    'reading': {'twitch': 'live', 'kick': 'live'},
+    'reading': {'twitch': 'live', 'kick': 'live', 'tiktok': 'live'},
   }
   ..answers['chatbot.list'] = {
     'commands': [
-      {'name': '!discord', 'group': 'Links', 'on': true},
+      {
+        'name': '!discord',
+        'group': 'Links',
+        'on': true,
+        'places': ['twitch', 'kick', 'tiktok'],
+      },
       {'name': '!socials', 'group': 'Links', 'on': true},
       {'name': '!schedule', 'group': 'Links', 'on': true},
       {'name': '!lurk', 'group': 'Fun', 'on': true},
@@ -73,8 +87,9 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
         'name': '!clip',
         'level': 'subs',
         'group': 'Stream',
-        'alsoDoes': ['clip'],
+        'alsoDoes': 'Saves a clip, Adds a stream marker', // (the PC sends these as words)
         'on': true,
+        'places': ['twitch'],
       },
       {'name': '!so', 'level': 'mods', 'group': 'Mods', 'asks': 'user', 'on': true},
       {
@@ -94,9 +109,34 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
       {'name': '!old', 'on': false},
     ],
     'timers': [
-      {'id': 't1', 'name': 'Socials', 'everyMin': 15, 'on': true},
-      {'id': 't2', 'name': 'Discord', 'everyMin': 20, 'on': true},
-      {'id': 't3', 'name': 'Hydrate', 'everyMin': 30, 'on': true},
+      {
+        'id': 't1',
+        'name': 'Follow me everywhere: links below!',
+        'everyMin': 15,
+        'on': true,
+        'places': ['twitch', 'youtube', 'kick', 'tiktok'],
+      },
+      {
+        'id': 't2',
+        'name': 'Join the Discord for stream pings',
+        'everyMin': 15,
+        'on': true,
+        'places': ['twitch', 'kick'],
+      },
+      {
+        'id': 't3',
+        'name': 'Stay hydrated, chat!',
+        'everyMin': 15,
+        'on': true,
+        'places': ['tiktok'],
+      },
+      {
+        'id': 't4',
+        'name': 'Old giveaway',
+        'everyMin': 15,
+        'on': false,
+        'places': ['twitch'],
+      },
     ],
     'timersPaused': false,
     'automod': {'on': true},
@@ -108,6 +148,26 @@ FakeSprigCast botPc({bool many = true}) => FakeSprigCast()
       'twitch': {'slow': 0, 'followersOnly': -1, 'subsOnly': true, 'emoteOnly': false, 'shield': false},
       'kick': {'slow': 0, 'followersOnly': -1, 'subsOnly': false, 'emoteOnly': false},
     },
+  }
+  ..answers['chatbot.unfollows'] = {
+    'on': true,
+    'login': 'slothbloom',
+    'checked': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 300,
+    'followers': 1284,
+    'problem': '',
+    'unfollows': [
+      {'id': '11', 'name': 'quick_follow22', 'left': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 1500, 'back': 0},
+      {
+        'id': '12',
+        'name': 'MapleMoth',
+        'left': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 90000,
+        'back': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 7300,
+      },
+      {'id': '13', 'name': 'lurkerling', 'left': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 200000, 'back': 0},
+    ],
+  }
+  ..answers['chat.send'] = {
+    'sent': ['tiktok'],
   }
   ..answers['automod.bans'] = {
     'bans': [
@@ -302,7 +362,7 @@ void main() {
     await tester.tap(find.text('Chatters'));
     await settle(tester);
     await shot(tester, 'mod-chatters');
-    await tester.tap(find.text('Act').first);
+    await tester.tap(find.text('Act').at(1)); // (the newest chatter is on TikTok: nothing to do there)
     await settle(tester);
     await tester.tap(find.text('Timeout 10 Minutes'));
     await settle(tester);
@@ -343,6 +403,79 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull);
     await shot(tester, 'light-chat-page');
+    await close(tester, model);
+  });
+
+  testWidgets('keeps up with the PC: place tiles, timed messages, Unfollows, TikTok chat', (tester) async {
+    final (model, pc) = await open(tester, const Size(412, 892), TargetPlatform.android);
+    // the PC sends Also Does as words: still read, and the clip key is a Clip key
+    final clip = model.chatBot!.commands.firstWhere((c) => c.name == '!clip');
+    expect(clip.alsoDoes, ['Saves a clip', 'Adds a stream marker']);
+    expect(clip.clips, isTrue);
+    expect(model.chatBot!.commands.firstWhere((c) => c.name == '!discord').places, ['twitch', 'kick', 'tiktok']);
+    await toBot(tester);
+    expect(find.byWidgetPredicate((w) => w is PlatformMark && w.platform == 'tiktok'), findsWidgets);
+    await tester.tap(find.byKey(const Key('botTimerList')));
+    await settle(tester);
+    expect(find.text('Timed Messages'), findsOneWidget);
+    expect(find.text('Old giveaway'), findsOneWidget);
+    expect(find.text('Every 15 min · Off'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await shot(tester, 'timers');
+    await tester.tapAt(const Offset(200, 40));
+    await settle(tester);
+
+    await tester.tap(find.text('Mod'));
+    await settle(tester);
+    await tester.tap(find.text('Unfollows'));
+    await settle(tester);
+    expect(find.text('quick_follow22'), findsOneWidget);
+    expect(find.text('Came Back'), findsOneWidget);
+    expect(find.textContaining('1284 followers'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await shot(tester, 'unfollows');
+    await tester.tap(find.byKey(const Key('unfollowCheck')));
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chatbot.unfollows' && '${g['data']}'.contains('checkNow: true')), isTrue);
+    await tester.tap(find.text('Forget').first);
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chatbot.unfollows' && '${g['data']}'.contains('forget: 11')), isTrue);
+    await tester.tap(find.byKey(const Key('unfollowTrack')));
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chatbot.unfollows' && '${g['data']}'.contains('track: false')), isTrue);
+    // the PC says the list changed: read again
+    final asked = pc.got.where((g) => g['do'] == 'chatbot.unfollows').length;
+    pc.event('chatbot.unfollows.changed', {});
+    await settle(tester);
+    expect(pc.got.where((g) => g['do'] == 'chatbot.unfollows').length, asked + 1);
+
+    // TikTok chat: its tile on the line, Send To offers it, and 150 letters at most there
+    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
+    await settle(tester);
+    expect(find.textContaining('hi from TikTok!', findRichText: true), findsWidgets);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('sendTo')));
+    await settle(tester);
+    expect(find.text('TikTok'), findsWidgets);
+    await shot(tester, 'send-to');
+    await tester.tap(find.text('TikTok').last);
+    await settle(tester);
+    final box = tester.widget<TextField>(find.byType(TextField).last);
+    expect(box.maxLength, 150);
+    await tester.enterText(find.byType(TextField).last, 'hello TikTok');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await settle(tester);
+    expect(pc.got.any((g) => g['do'] == 'chat.send' && '${g['data']}'.contains('platform: tiktok')), isTrue);
+    expect(tester.takeException(), isNull);
+    await close(tester, model);
+  });
+
+  testWidgets('no TikTok in Send To for a PC that cannot send there', (tester) async {
+    final (model, _) = await open(tester, const Size(412, 892), TargetPlatform.android);
+    model.features = {...model.features}..remove('chat.send.tiktok');
+    expect(model.sendPlatforms, isNot(contains('tiktok')));
+    expect(model.chatPlatforms, contains('tiktok'));
     await close(tester, model);
   });
 

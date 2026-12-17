@@ -156,7 +156,7 @@ class _ChatTabState extends State<ChatTab> {
   }
 
   Future<void> _pickTarget() async {
-    final picked = await _placeSheet('Send To', sendTo);
+    final picked = await _placeSheet('Send To', sendTo, sending: true);
     if (picked != null) setState(() => sendTo = picked);
   }
 
@@ -209,7 +209,7 @@ class _ChatTabState extends State<ChatTab> {
     ),
   );
 
-  Future<String?> _placeSheet(String title, String now) => showModalBottomSheet<String>(
+  Future<String?> _placeSheet(String title, String now, {bool sending = false}) => showModalBottomSheet<String>(
     context: context,
     backgroundColor: Canopy.panel,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -224,7 +224,7 @@ class _ChatTabState extends State<ChatTab> {
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
             ),
           ),
-          for (final p in ['all', ...m.chatPlatforms])
+          for (final p in ['all', ...(sending ? m.sendPlatforms : m.chatPlatforms)])
             ListTile(
               leading: p == 'all'
                   ? Icon(Icons.forum_outlined, color: Canopy.bright)
@@ -300,6 +300,10 @@ class _ChatTabState extends State<ChatTab> {
     if (picked == null || !mounted) return;
     switch (picked) {
       case 'reply':
+        if (!m.canSendTo(line.platform)) {
+          _say('SprigCast On The PC Can\'t Send To ${Canopy.platformName(line.platform)} Yet');
+          return;
+        }
         setState(() => sendTo = line.platform);
         text.text = '@${line.user} ';
         text.selection = TextSelection.collapsed(offset: text.text.length);
@@ -705,6 +709,7 @@ class _ChatTabState extends State<ChatTab> {
                   child: Row(
                     children: [
                       GestureDetector(
+                        key: const Key('sendTo'),
                         onTap: _pickTarget,
                         child: Container(
                           padding: EdgeInsets.symmetric(horizontal: 6, vertical: 11),
@@ -731,7 +736,7 @@ class _ChatTabState extends State<ChatTab> {
                           enabled: connected,
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _send(),
-                          maxLength: 500,
+                          maxLength: CompanionModel.sendMax(sendTo),
                           style: TextStyle(color: Canopy.bright, fontSize: 16),
                           decoration: InputDecoration(
                             isDense: true,
@@ -1238,18 +1243,39 @@ class _Pinned extends StatelessWidget {
 }
 
 class PlatformMark extends StatelessWidget {
-  const PlatformMark({super.key, required this.platform, this.size = 20});
+  const PlatformMark({super.key, required this.platform, this.size = 20, this.on = true});
   final String platform;
   final double size;
 
+  /// Off: the same tile in grey at 45%, keeping its shape (as the PC's platform tiles, 2026-12-17).
+  final bool on;
+
+  static const known = {'twitch', 'youtube', 'kick', 'tiktok'};
+
+  static const _grey = ColorFilter.matrix(<double>[
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0, 0, 0, 1, 0,
+  ]);
+
   @override
   Widget build(BuildContext context) {
-    const known = {'twitch', 'youtube', 'kick'};
     if (!known.contains(platform)) {
       return Icon(Icons.forum_outlined, size: size, color: Canopy.muted);
     }
     // Official logos (shapes from Simple Icons, CC0) on their own brand colours: assets/brand/<platform>.png.
-    return Image.asset('assets/brand/$platform.png', width: size, height: size, filterQuality: FilterQuality.medium);
+    final tile = Image.asset(
+      'assets/brand/$platform.png',
+      width: size,
+      height: size,
+      filterQuality: FilterQuality.medium,
+    );
+    if (on) return tile;
+    return Opacity(
+      opacity: 0.45,
+      child: ColorFiltered(colorFilter: _grey, child: tile),
+    );
   }
 }
 
@@ -1286,7 +1312,7 @@ class ChatHealth {
 ChatHealth chatHealth(Map<String, dynamic> reading) {
   final live = <String>[];
   final other = <(String, String, bool)>[];
-  for (final p in const ['twitch', 'youtube', 'kick']) {
+  for (final p in const ['twitch', 'youtube', 'kick', 'tiktok']) {
     final state = reading[p];
     if (state is! String || state.isEmpty) continue;
     final name = Canopy.platformName(p);
@@ -1357,7 +1383,7 @@ class _DimMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mark = Opacity(opacity: 0.35, child: PlatformMark(platform: platform, size: 18));
+    final mark = PlatformMark(platform: platform, size: 18, on: false);
     if (!bad) return mark;
     return Container(
       padding: const EdgeInsets.all(1.5),
