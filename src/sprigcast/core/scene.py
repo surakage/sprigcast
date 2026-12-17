@@ -2092,6 +2092,7 @@ class SceneCollection(BaseModel):
             k, vx, vy, left, top, width, height = self.view_region(layout)
             k = max(k, 0.01)
             tall = canvas.height > canvas.width
+            self._chat_start_size(item.source, canvas)
             item.x = round((left + width * (0.1 if tall else 0.72) - vx) / k, 2)
             item.y = round((top + height * (0.55 if tall else 0.3) - vy) / k, 2)
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
@@ -2114,6 +2115,24 @@ class SceneCollection(BaseModel):
                 _k, _vx, _vy, _left, _top, width, height = self.view_region(layout)
                 if size[0] > width + 0.5 or size[1] > height + 0.5:
                     self.fit_start(item, layout, size, None)
+
+    def _chat_start_size(self, source_id: str, canvas: Canvas) -> None:
+        """A chat added another way than + Add (the Control API's item.add) gets the box + Add gives it for its
+        canvas's shape: a wide, short strip with bigger words on a tall canvas, a tall column on a wide one. Only
+        while it still has the chat's own start size and isn't placed anywhere yet: one source has one box, so the
+        first canvas it goes on decides (Maple, build 18: API chat on Vertical stayed 480 x 640, not a strip)."""
+        config = next((s for s in self.sources if s.id == source_id), None)
+        if config is None or any(i.source == source_id for sc in self.scenes for i in sc.items):
+            return
+        if (int(config.settings.get("width", 480) or 480), int(config.settings.get("height", 640) or 640)) != (480, 640):
+            return  # sized by whoever added it
+        if canvas.height > canvas.width:  # (as MainWindow._add_chat)
+            box = dict(width=round(canvas.width * 0.8), height=round(canvas.height * 0.3), size=round(canvas.width / 27))
+        else:
+            box = dict(width=round(canvas.width * 0.25), height=round(canvas.height * 0.6), size=round(canvas.height / 40))
+        if "size" in config.settings and int(config.settings.get("size") or 26) != 26:
+            box.pop("size")  # words sized by whoever added it
+        config.settings = {**config.settings, **box}
 
     def fit_start(self, item: SceneItem, layout: Scene, size: tuple[float, float], share: float | None) -> None:
         """Size and centre a new item in what its layout covers of the canvas: share of it (1.0 fills it, shape
