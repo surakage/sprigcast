@@ -7,8 +7,14 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig  # noqa: E402
-from sprigcast.output import picture_log  # noqa: E402
+from sprigcast.core.scene import (
+    Canvas,
+    Scene,
+    SceneCollection,
+    SceneItem,
+    SourceConfig,
+)
+from sprigcast.output import picture_log
 
 
 def test_x264_ultrafast_names_what_obs_keeps():
@@ -69,6 +75,7 @@ def test_garden_check_names_the_soft_capture_card():
     from sprigcast.app.doctor import Checkup, _undersized_cards
 
     found = _undersized_cards(Checkup(collection=_garden(), has_key=lambda ref: True))
-    assert [f.text for f in found] == ["Game is read at 640 x 480 but filled into a 1280 x 720 picture, so it looks "
-                                       "soft and smeared: set its Size to 1280 x 720 or 1920 x 1080."]
+    said = ("Game is read at 640 x 480 but filled into a 1280 x 720 picture, so it looks soft and smeared: set its "
+            "Size to 1280 x 720 or 1920 x 1080.")
+    assert [f.text for f in found] == [said]
     assert _undersized_cards(Checkup(collection=_garden(1920, 1080), has_key=lambda ref: True)) == []

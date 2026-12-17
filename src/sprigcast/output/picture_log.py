@@ -96,7 +96,7 @@ def encoder_line(name: str, codec: str, opts: dict[str, str], canvas: tuple[int,
     need = needed_kbps(min(w, h), fps)
     bpp = bits_a_pixel(kbps, out, fps)
     rate = f"{kbps} kbps ({bpp:.3f} bits a pixel" + (f"; about {need} kbps carries {min(w, h)}p{fps} cleanly"
-                                                     if kbps < need else "") + ")"
+                                                     if kbps < need and bpp < 0.1 else "") + ")"
     shown = ", ".join(f"{k} {v}" for k, v in sorted(opts.items()) if k not in ("maxrate", "bufsize"))
     line = (f"{size} on {rate}; encoder {codec} {rate_control}" + (f" ({shown})" if shown else "")
             + f", a keyframe every {keyint_s:g} s, {b_frames} B-frames")
