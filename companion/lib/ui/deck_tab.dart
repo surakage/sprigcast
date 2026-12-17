@@ -412,16 +412,19 @@ class _DeckTabState extends State<DeckTab> {
     );
   }
 
-  /// Chat over the keys (Mini, Small) or beside them (Big: the keys shrink, none is covered). The Add / key panel
-  /// takes its place while it's open.
+  /// Chat over the keys at every size; the keys never shrink. The Add / key panel takes its place while it's open.
   Widget _withChat(Widget grid, BoxConstraints box) => switch (deckChat.size) {
     DeckChatSize.off => grid,
-    DeckChatSize.big => Row(
-      textDirection: deckChat.left ? TextDirection.rtl : TextDirection.ltr,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // Big floats over the keys too (user 2026-12-17: "i prefer it this way than sharing the screen"): the keys
+    // keep their size; taps outside the chat still press them, and it opens on the side away from Go Live.
+    DeckChatSize.big => Stack(
       children: [
-        Expanded(child: grid),
-        SizedBox(
+        grid,
+        Positioned(
+          top: 0,
+          bottom: 0,
+          left: deckChat.left ? 0 : null,
+          right: deckChat.left ? null : 0,
           width: DeckChatPanel.widthIn(box.maxWidth),
           child: DeckChatPanel(model: m),
         ),

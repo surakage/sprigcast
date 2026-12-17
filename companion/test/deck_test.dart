@@ -48,7 +48,7 @@ void main() {
     expect(back.name, 'Main');
   });
 
-  Future<(CompanionModel, FakeSprigCast)> connect(WidgetTester tester) async {
+  Future<(CompanionModel, FakeSprigCast)> connect(WidgetTester tester, {int moreBlooms = 0}) async {
     final pc = FakeSprigCast()
       ..answers['stream.status'] = {
         'on': true,
@@ -78,6 +78,22 @@ void main() {
             'shapes': {'horizontal': 'b3'},
             'onAir': [],
           },
+          for (final (i, name) in const [
+            'Starting Soon',
+            'Ending',
+            'Intermission',
+            'Camera Only',
+            'Screen Only',
+            'Map Zoom',
+            'Boss Fight',
+            'Lobby',
+          ].take(moreBlooms).indexed)
+            {
+              'id': 'x$i',
+              'name': name,
+              'shapes': {'horizontal': 'x$i'},
+              'onAir': [],
+            },
         ],
       }
       ..answers['sounds.list'] = {
@@ -334,18 +350,20 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('deckChatSmall')), findsOneWidget); // and comes back
 
-      // bigger: chat beside the keys, every key still on screen and pressable
+      final goLiveSmall = tester.getRect(find.text('Go Live'));
+      // bigger: a chat window floating over one side
       await tester.tap(find.byKey(const Key('deckChatBigger')));
       await settle(tester);
       expect(find.byKey(const Key('deckChatBig')), findsOneWidget);
       expect(find.textContaining('MossyMoth', findRichText: true), findsOneWidget);
       final chat = tester.getRect(find.byKey(const Key('deckChatBig')));
       final goLive = tester.getRect(find.text('Go Live'));
-      expect(goLive.overlaps(chat), isFalse);
-      expect(goLive.right, lessThanOrEqualTo(size.width));
-      await tester.tap(find.text('Just Chatting'));
+      expect(goLive.overlaps(chat), isFalse); // opens on the side away from Go Live
+      // it floats: the keys keep their size (Go Live's place is the same as with chat small)
+      expect(goLive.center.dx, closeTo(goLiveSmall.center.dx, 1));
+      await tester.tap(find.text('Be Right Back')); // a key outside the chat still presses
       await settle(tester);
-      expect(pc.got.any((m) => m['do'] == 'bloom.show' && (m['data'] as Map)['bloom'] == 'b2'), isTrue);
+      expect(pc.got.any((m) => m['do'] == 'bloom.show' && (m['data'] as Map)['bloom'] == 'b3'), isTrue);
       expect(tester.takeException(), isNull);
       await shot(tester, 'deck-chat-big-$look');
       await tester.tap(find.byKey(const Key('deckChatSide')));
@@ -377,6 +395,61 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('deckChatSmall')), findsNothing);
       expect(deckChat.size, DeckChatSize.off);
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+  }
+
+  for (final (name, size, dark) in [
+    ('915', const Size(915, 412), true),
+    ('915', const Size(915, 412), false),
+    ('568', const Size(568, 320), true),
+  ]) {
+    testWidgets('a full Deck with chat small: every key still presses, $name ${dark ? 'Dark' : 'Light'}', (
+      tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'firstRunSeen': 'yes',
+        'whatsNewSeen': whatsNew.first.id,
+        'deck.chat': 'small',
+      });
+      deckChat.reset();
+      addTearDown(deckChat.reset);
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Canopy.use(dark);
+      addTearDown(() => Canopy.use(true));
+      final (model, pc) = await connect(tester, moreBlooms: 8); // 11 blooms: Go Live, Record, Clip, 11, Mark = 15
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: Canopy.theme(),
+            builder: fitTextToScreen,
+            home: Home(model: model, onForget: () {}, startTab: 4),
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatSmall')), findsOneWidget);
+      expect(find.bySemanticsLabel('Add a button here'), findsNothing); // all 15 filled
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'deck-chat-full-${dark ? 'dark' : 'light'}-$name');
+      // every bloom key presses from its upper part, even the ones the strip and its buttons sit on
+      final blooms = [for (final b in model.blooms) (b.id, b.name)];
+      for (final (id, name) in blooms) {
+        final slot = find.ancestor(
+          of: find.text(name).first,
+          matching: find.byWidgetPredicate((w) => w is SizedBox && (w.width ?? 0) > 40 && (w.height ?? 0) > 40),
+        );
+        final key = tester.getRect(slot.first);
+        await tester.tapAt(Offset(key.left + key.width * 0.15, key.top + key.height * 0.15));
+        await settle(tester);
+        expect(pc.got.any((m) => m['do'] == 'bloom.show' && (m['data'] as Map)['bloom'] == id), isTrue, reason: name);
+      }
       model.client.close();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 40));
