@@ -4959,5 +4959,17 @@
  "Identity Hidden": "Identité cachée",
  "Censored": "Censuré",
  "Do Not Disturb": "Ne pas déranger",
- "Behind the Curtain": "Derrière le rideau"
+ "Behind the Curtain": "Derrière le rideau",
+ "With Its Bloom": "Avec son bloom",
+ "When I Press Play": "Quand j'appuie sur Lecture",
+ "When SprigCast Opens": "À l'ouverture de SprigCast",
+ "Starts when its bloom goes on air and stops when it goes off.": "Démarre quand son bloom passe à l'antenne et s'arrête quand il en sort.",
+ "Waits for Play on its strip or its key.": "Attend Lecture sur sa bande ou sa touche.",
+ "Plays from when SprigCast opens, whatever is on air.": "Joue dès l'ouverture de SprigCast, quoi qu'il y ait à l'antenne.",
+ "Fade In and Out": "Fondu d'entrée et de sortie",
+ "Play / Pause Key": "Touche Lecture / Pause",
+ "Plays": "Joue",
+ "{value} s": "{value} s",
+ "Click, press a key, then Enter. The same key is on the Hotkeys page.": "Cliquez, appuyez sur une touche, puis Entrée. La même touche est sur la page Raccourcis.",
+ "Click to jump there": "Cliquez pour y aller"
 }

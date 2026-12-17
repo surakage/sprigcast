@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontMetrics as _Metrics
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -43,7 +44,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
-from sprigcast.sources.media import MediaSource, clamp_speed, file_filter, is_sound_file
+from sprigcast.sources.media import FADE_MAX_S, MediaSource, clamp_speed, fade_seconds, file_filter, is_sound_file, plays_mode
 from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
@@ -52,6 +53,14 @@ ROW_HEIGHT = 34
 LABEL_WIDTH = 132
 SPEEDS = ((0.5, "0.5×"), (0.75, "0.75×"), (1.0, "1×"), (1.25, "1.25×"), (1.5, "1.5×"), (2.0, "2×"))
 HEAR = ((False, "Off"), (True, "On"), ("only", "Only"))  # Monitor: off, on, or only your headphones
+# (user 2026-12-16 "a more user friendly and improved way to play audio files") when a sound file plays, one choice
+PLAYS = (("bloom", "With Its Bloom"), ("hand", "When I Press Play"), ("open", "When SprigCast Opens"))
+PLAYS_NOTES = {
+    "bloom": "Starts when its bloom goes on air and stops when it goes off.",
+    "hand": "Waits for Play on its strip or its key.",
+    "open": "Plays from when SprigCast opens, whatever is on air.",
+}
+NEW_FADE_S = 0.5  # a new sound file fades in and out this long; one saved without a fade keeps none
 VOLUME_RANGE = (-60, 12)  # dB, the same as the sound strip's slider
 
 
@@ -125,7 +134,7 @@ class MediaDialog(CardDialog):
     """New or change a video or sound file. values() gives the settings to save."""
 
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save",
-                 only: str | None = None, blooms: list[tuple[str, str]] | None = None):
+                 only: str | None = None, blooms: list[tuple[str, str]] | None = None, hotkey: str | None = None):
         super().__init__(title, parent, width=490)
         s = {**MediaSource.defaults, **settings}
         # + Add's Audio File and Video File leaves pick only their own kind of file (user, 2026-11-20)
@@ -167,22 +176,67 @@ class MediaDialog(CardDialog):
         self.speed = Choice(speeds, next((v for v, _ in speeds if abs(v - speed) < 1e-6), 1.0), pill=True)
         self.hw = self._switch("hw_decode", bool(s.get("hw_decode", False)))
         self.hw.setToolTip(tr("Decode on the graphics card: lighter on the CPU for big videos"))
+        self.plays = Choice(PLAYS, plays_mode(s), pill=True)
+        self.plays_note = QLabel()
+        self.plays_note.setWordWrap(True)
+        self.plays_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        self.plays_note.setText(tr(PLAYS_NOTES[plays_mode(s)]))
+        for value in dict(PLAYS):
+            self.plays.chip(value).clicked.connect(lambda _=False, v=value: self.plays_note.setText(tr(PLAYS_NOTES[v])))
+        fade = fade_seconds(s) if "fade_s" in settings or s.get("path") else NEW_FADE_S
+        self.fade = QSlider(Qt.Orientation.Horizontal)
+        self.fade.setRange(0, int(FADE_MAX_S * 10))  # tenths of a second
+        self.fade.setPageStep(5)
+        self.fade.setValue(round(fade * 10))
+        self.fade.setFixedWidth(150)
+        self.fade.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fade_note = QLabel()
+        self.fade_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.fade_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: {theme.FIELD};"
+                                     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 2px 8px;")
+        self.fade_note.setMinimumWidth(_Metrics(self.fade_note.font()).horizontalAdvance(tr("10.0 s")) + 26)
+        self.fade.valueChanged.connect(self._show_fade)
+        self._show_fade()
+        fade_box = QWidget()
+        fade_box.setStyleSheet("background: transparent;")
+        fade_line = QHBoxLayout(fade_box)
+        fade_line.setContentsMargins(0, 0, 0, 0)
+        fade_line.setSpacing(10)
+        fade_line.addWidget(self.fade)
+        fade_line.addWidget(self.fade_note)
+        self.key = None
+        if hotkey is not None:  # the Play / Pause key, right here (the Hotkeys page has the same one)
+            from PySide6.QtGui import QKeySequence
+
+            from sprigcast.app.audio_page import KeyBox
+
+            self.key = KeyBox(QKeySequence(hotkey))
+            self.key.setFixedWidth(150)
+            from sprigcast.app.card import FIELD_STYLE
+
+            self.key.setStyleSheet(FIELD_STYLE)
+            self.key.setMinimumHeight(34)
+            self.key.setToolTip(tr("Click, press a key, then Enter. The same key is on the Hotkeys page."))
         self.rows: dict[str, tuple[QLabel, QWidget]] = {}
         self.row_boxes: dict[str, QWidget] = {}
         # (mockup 48) the switches first, name left and switch right; each set of choices under its name
-        for key, text, widget in (("loop", "Loop", self.loop), ("play_on_start", "Play at launch", self.on_start),
+        rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("loop", "Loop", self.loop),
+                ("fade", "Fade In and Out", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
+                ("play_on_start", "Play at launch", self.on_start),
                                   ("hw_decode", "Use graphics card", self.hw),
                                   ("shown", "When shown", self.shown), ("ends", "When it ends", self.ends),
-                                  ("speed", "Speed", self.speed)):
+                ("speed", "Speed", self.speed))
+        for key, text, widget in rows:
             # One row widget each, so hiding a row leaves no gap.
             holder = QWidget()
             holder.setStyleSheet("background: transparent;")
-            switch = isinstance(widget, Switch)
+            switch = isinstance(widget, Switch) or key in ("fade", "key")  # name left, the control right
             line = QHBoxLayout(holder) if switch else QVBoxLayout(holder)
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(14 if switch else 6)
             label = _name(tt(text)) if switch else field_label(text)
             line.addWidget(label, 1 if switch else 0)
+            label.setVisible(bool(text))
             line.addWidget(widget)
             box.addWidget(holder)
             self.rows[key] = (label, widget)
@@ -266,11 +320,27 @@ class MediaDialog(CardDialog):
         path = self.path.text().strip()
         sound = is_sound_file(path) if path else self.only == "sound"
         leaf = self.only == "sound"  # an Audio File leaf plays while its bloom is on air: When shown, not at launch
-        for key, shown in (("play_on_start", sound and not leaf), ("ends", not sound), ("shown", not sound or leaf),
-                           ("hw_decode", not sound)):
-            self.row_boxes[key].setVisible(shown)
+        # A sound file: when it plays is one choice, with a fade and its key (user 2026-12-16); a video keeps its own
+        for key, shown in (("play_on_start", False), ("ends", not sound), ("shown", not sound),
+                           ("hw_decode", not sound), ("plays", sound), ("plays_note", sound), ("fade", sound),
+                           ("key", sound)):
+            if key in self.row_boxes:
+                self.row_boxes[key].setVisible(shown)
+        del leaf
         self.ends.setEnabled(not self.loop.isChecked())
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
+
+    def _show_fade(self) -> None:
+        tenths = self.fade.value()
+        self.fade_note.setText(tr("{value} s", value=format(tenths / 10, ".1f")) if tenths else tr("Off"))
+
+    def key_combo(self) -> str | None:
+        """The Play / Pause key as hotkeys write it ("" for none), or None when the card has no key box."""
+        if self.key is None:
+            return None
+        from PySide6.QtGui import QKeySequence
+
+        return self.key.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
 
     def _pick_file(self) -> None:
         from sprigcast.app.open_folder import pick_start
@@ -282,6 +352,15 @@ class MediaDialog(CardDialog):
             self.path.setCursorPosition(0)
 
     def values(self) -> dict[str, Any]:
+        path = self.path.text().strip()
+        sound = is_sound_file(path) if path else self.only == "sound"
+        if sound:  # plays, not play_on_start (kept in step for older builds reading the same garden)
+            plays = str(self.plays.value())
+            return {**self._values(), "plays": plays, "play_on_start": plays == "open",
+                    "fade_s": self.fade.value() / 10}
+        return self._values()
+
+    def _values(self) -> dict[str, Any]:
         return {
             "path": self.path.text().strip(),
             "loop": self.loop.isChecked(),

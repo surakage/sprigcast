@@ -1,0 +1,65 @@
+"""(user 2026-12-16 "a more user friendly and improved way to play audio files") a sound file's strip has Play /
+Pause, its time left and Start Over; its card has one Plays choice, a fade and its Play / Pause key."""
+
+from PySide6.QtCore import QCoreApplication, QSettings
+from PySide6.QtWidgets import QApplication
+
+
+def _app():
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastAudioFileTest")
+    QSettings().clear()
+    return app
+
+
+def test_a_sound_file_strip_plays_pauses_and_starts_over():
+    _app()
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    info = {"state": "stopped", "position": 0.0, "duration": 125.0, "speed": 1.0, "loop": False}
+    calls = []
+
+    def media(sid, what, seconds=None):
+        calls.append((sid, what, seconds))
+        if what == "toggle":
+            info["state"] = "paused" if info["state"] == "playing" else "playing"
+        elif what == "restart":
+            info.update(state="playing", position=0.0)
+        elif what == "seek":
+            info["position"] = seconds
+        return dict(info)
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.on_media = media
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="song", name="Intro Music")],
+                      {"mic": "audio_input", "song": "media"})
+    assert strips.strips["mic"].on_media is None  # only sound files get the controls
+    song = strips.strips["song"]
+    song.show_media(media("song", "info"))
+    assert song.left.text() == "2:05" and song.play.toolTip() == "Play"
+    song.play.click()
+    assert calls[-1][:2] == ("song", "toggle") and song.play.toolTip() == "Pause"
+    assert song.left.text().startswith("−")
+    song._seek(0.5)
+    assert calls[-1] == ("song", "seek", 62.5)
+    song.again.click()
+    assert calls[-1][:2] == ("song", "restart") and song.line.fraction < 0.05
+
+
+def test_the_card_saves_plays_fade_and_its_key():
+    _app()
+    from sprigcast.app.media_dialog import MediaDialog
+
+    old = MediaDialog("Song", {"path": "song.mp3", "play_on_start": True}, only="sound", hotkey="F8")
+    assert old.plays.value() == "open"  # an older setup keeps what play_on_start said
+    assert old.values()["fade_s"] == 0.0  # and gets no fade it didn't have
+    assert old.key_combo() == "F8"
+    old.plays.chip("hand").click()
+    old.fade.setValue(15)
+    values = old.values()
+    assert values["plays"] == "hand" and not values["play_on_start"] and values["fade_s"] == 1.5
+    new = MediaDialog("Song", {}, only="sound")
+    assert new.values()["fade_s"] == 0.5 and new.key_combo() is None
+    video = MediaDialog("Clip", {"path": "clip.mp4"})
+    assert "plays" not in video.values()
