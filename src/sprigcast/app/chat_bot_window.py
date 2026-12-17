@@ -723,7 +723,12 @@ class ChatBotWindow(CardDialog):
         for chip in self.tabs.group.buttons():
             chip.setMinimumHeight(30)
         title = self.body.itemAt(0).layout()
-        if self.list_w == SNUG_W:  # (2026-12-17: nine tabs with Unfollows) a narrow screen: the tabs get their own line
+        # (2026-12-17: nine tabs with Unfollows) the tabs get their own line on a narrow screen, and whenever the
+        # title and tabs together are wider than the two pages: beside the title they made the window 1153 px wide,
+        # and on Lichen's Ubuntu (build 19, 1280x800 with the dock) that was cut to the screen, so the right edge and
+        # the Auto Mod tab were cut off on every page.
+        beside = title.sizeHint().width() + 14 + self.tabs.sizeHint().width()
+        if self.list_w == SNUG_W or beside > self.list_w + self.edit_w + 16:
             self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
         else:
             title.insertSpacing(2, 14)

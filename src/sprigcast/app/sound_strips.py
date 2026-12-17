@@ -512,7 +512,9 @@ class Strip(QFrame):
         self._shown = shown
         self.full_name = sound.name
         metrics = QFontMetrics(_bold(self.name.font()))
-        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))  # its button less the icon and padding
+        # its button (the strip less its 8 px sides) less the 14 px icon and Qt's 4 px gap: at STRIP_W - 48 it gave up
+        # 12 px, and "Desktop audio" showed as "Desktop a…" with room beside it (Lichen, build 19)
+        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 16 - 14 - 6))
         self._tip = tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group)))  # the type in words too
         self._name_tip()
         if self.fader.db != sound.volume_db:
@@ -673,6 +675,7 @@ class SoundStrips(QFrame):
                                   f" border-radius: 12px; padding: 0px 6px; color: {theme.TEXT_BRIGHT}; }}"
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         self.search.textChanged.connect(lambda _t: self._filter())
+        self.search.setMinimumWidth(self._search_whole())  # its words whole, never "Find a so…"
         find.addWidget(self.search, 1)
         pill = QFrame()
         pill.setObjectName("soundShow")
@@ -839,11 +842,22 @@ class SoundStrips(QFrame):
         if on == getattr(self, "_snugged", False):
             return
         self._snugged = on
-        self.search.setMaximumWidth(SNUG_SEARCH if on else 172)
+        whole = self._search_whole()
+        self.search.setMinimumWidth(whole)
+        self.search.setMaximumWidth(max(SNUG_SEARCH, whole) if on else max(172, whole))
         self.head.setSpacing(6 if on else 8)
         self.finder.layout().setSpacing(6 if on else 8)
         for widget in (self.search, self.finder):  # measured as they are now, not as remembered
             widget.updateGeometry()
+
+    def _search_whole(self) -> int:
+        """How wide the search must be for "Find a sound" to show whole in its font as styled: Lichen's Ubuntu
+        (build 19) showed "Find a so…" at the fixed SNUG_SEARCH. The box's own edges, icon and clear button are its
+        least width less the widest letter it allows for."""
+        box = self.search
+        box.ensurePolished()
+        metrics = box.fontMetrics()
+        return box.minimumSizeHint().width() - metrics.maxWidth() + metrics.horizontalAdvance(box.placeholderText()) + 4
 
     def _kind_up(self, on: bool) -> None:
         find = self.finder.layout()

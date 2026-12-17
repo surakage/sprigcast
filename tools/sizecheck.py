@@ -45,6 +45,8 @@ SCREENS = {
 # as they come up; anything shown without exec is checked once the code returns.
 WINDOWS = {
     "main-live": "w._set_mode('live')",
+    "main-live-editing": "w._set_mode('live'); w.live_side.set_editing(True)",
+    "main-live-sounds": "live_sounds(w, col)",
     "main-build": "w._set_mode('build')",
     "main-build-leaf": "w._set_mode('build'); pick_leaf(w, col)",
     "settings-general": "w._open_settings('General')",
@@ -332,6 +334,9 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     print(f"start {screen_name}: shown", file=sys.stderr, flush=True)
     free = _free(screen_name, app.primaryScreen().geometry())
     w.setGeometry(free)
+    if os.environ.get("SIZECHECK_WINDOW"):  # a window smaller than the screen, e.g. Lichen's 1085x675 on 1280x800
+        ww, wh = (int(v) for v in os.environ["SIZECHECK_WINDOW"].lower().split("x"))
+        w.setGeometry(free.x(), free.y(), min(ww, free.width()), min(wh, free.height()))
     w.show()
     app.processEvents()
     faulthandler.cancel_dump_traceback_later()
@@ -382,6 +387,30 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         win._refresh_sources()
         win.source_list.setCurrentRow(0)
 
+    def live_sounds(win, collection) -> None:
+        """Live with a sound in each group, Web Pages among them (Lichen, build 19: its last letter was cut)."""
+        show = collection.active_scene("horizontal")
+        for group in ("Web Pages", "Music", "SFX", "TTS"):
+            sid = "sizecheck-" + group.lower().replace(" ", "-")
+            collection.sources.append(SourceConfig(id=sid, kind="app_audio", name=group + " Sound",
+                                                   settings={"group": group}))
+            show.items.append(SceneItem(source=sid))
+        win._refresh_sources()
+        win._set_mode("live")
+        from sprigcast.app.sound_card import Sound
+
+        QSettings().setValue("live/sound_main_types", "Game|Music|SFX|TTS|Voice|Web Pages")
+        win.live_side.show_sound([Sound("v", "Microphone", group="Voice", voice=True), Sound("g", "Game", group="Game")]
+                                 + [Sound(f"s{n}", g + " Sound", group=g) for n, g in
+                                    enumerate(("Web Pages", "Music", "SFX", "TTS"))])
+        if os.environ.get("SIZECHECK_TRACE"):
+            from PySide6.QtWidgets import QLabel
+
+            QTimer.singleShot(1500, lambda: [print("label", repr(x.text()), x.width(), x.sizeHint().width(),
+                                                   x.minimumSizeHint().width(), file=sys.stderr)
+                                             for x in win.live_side.findChildren(QLabel) if x.text() in
+                                             ("Web Pages", "Music", "Game", "Voice")])
+
     def first_sound(collection) -> str:
         return next(s.id for s in collection.sources if s.kind in ("audio_input", "audio_output", "wasapi_input",
                                                                      "wasapi_output") or "audio" in s.kind)
@@ -407,7 +436,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound,
+            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
         except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)
