@@ -57,8 +57,9 @@ KEY_PREFIX = "chatbot-sap-"  # the credential store entry: chatbot-sap-<name>
 # Ready-made Saps (free; a free key from the site where needed). "asks": what the window asks you for, put into
 # the link's {player} and so on. Their fields are named in fields_hint; tap any other in the picker.
 PRESETS: tuple[dict[str, Any], ...] = (
+    # The host the Apex Legends Status docs name (2026-12). Saps saved with api.mozambiquehe.re still work.
     {"preset": "apex", "label": "Apex Legends", "site": "Apex Legends Status",
-     "url": "https://api.mozambiquehe.re/bridge?player={player}&platform={platform}",
+     "url": "https://api.apexlegendsstatus.com/bridge?player={player}&platform={platform}",
      "asks": {"player": "Player name", "platform": "PC, PS4 or X1"},
      "needs_key": True, "key_in": "query:auth", "key_link": "https://portal.apexlegendsapi.com/",
      "fields_hint": {"rp": "global.rank.rankScore", "rank": "global.rank.rankName",
