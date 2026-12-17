@@ -8,7 +8,9 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioFocusRequest
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,9 +33,14 @@ import java.io.File
  *   (setPreferredDevice: wired, then Bluetooth music, LE, USB, hearing aid; never a call headset or the speaker),
  *   logging the device it really played on. "engine" lets the speech engine play it as before. Dart keeps the pick
  *   (Test Voice's "Did You Hear It?" No swaps it).
+ * - Loud enough over music (user 2026-12-17: "If listening to something n it starts i barely hear it"): while a line
+ *   plays, other apps' sound is ducked (transient audio focus, may duck), held 1.5 s between lines so music doesn't
+ *   bob up and down. Never while the phone's own sound goes into a stream or to SprigCast, so viewers never hear the
+ *   game dip. A line played on the headphones also gets +[BOOST_MB] of loudness (LoudnessEnhancer, it limits peaks).
  */
 object ReadAloud {
     private const val TAG = "ReadAloud"
+    private const val BOOST_MB = 900 // +9 dB: speech engines write their lines well under full level
     private var channel: MethodChannel? = null
     private var app: Context? = null
     private var tts: TextToSpeech? = null
@@ -65,7 +72,7 @@ object ReadAloud {
                 }
                 "volume" -> { watch(); result.success(volumePct()) }
                 "route" -> { direct = call.argument<String>("mode") != "engine"; result.success(null) }
-                "stop" -> { tts?.stop(); stopPlayer(); pending = null; result.success(null) }
+                "stop" -> { tts?.stop(); stopPlayer(); unduck(); pending = null; result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -107,6 +114,59 @@ object ReadAloud {
     /** Play on the headphones ourselves (true) or let the speech engine play (false). */
     private var direct = true
     private var player: MediaPlayer? = null
+    private var boost: LoudnessEnhancer? = null
+
+    /** The phone's own sound is being shared (a stream or SprigCast hears it): ducking would dip it for viewers. */
+    private fun soundShared(): Boolean = PhoneLive.sharesSound() || DirectScreen.sharesSound() || ScreenSound.sharesSound()
+
+    private var focus: AudioFocusRequest? = null
+    private var focusLegacy: AudioManager.OnAudioFocusChangeListener? = null
+    private var ducking = false
+    private val letGo = Runnable { unduck() }
+
+    /** Other apps' sound goes quieter while lines are read, unless the phone's own sound is being shared. */
+    private fun duck() {
+        main.removeCallbacks(letGo)
+        if (ducking || soundShared()) return
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val got = try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    .setOnAudioFocusChangeListener {}
+                    .build()
+                focus = r
+                am.requestAudioFocus(r)
+            } else {
+                val l = AudioManager.OnAudioFocusChangeListener {}
+                focusLegacy = l
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(l, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            }
+        } catch (_: Exception) {
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        }
+        ducking = got == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (ducking && logging != null) AppLog.i(TAG, "other sound ducked while lines are read")
+    }
+
+    private fun unduck() {
+        main.removeCallbacks(letGo)
+        if (!ducking) return
+        ducking = false
+        val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= 26) focus?.let { am.abandonAudioFocusRequest(it) }
+            else focusLegacy?.let { @Suppress("DEPRECATION") am.abandonAudioFocus(it) }
+        } catch (_: Exception) {}
+        focus = null
+        focusLegacy = null
+    }
     private val files = HashMap<String, File>()
 
     /** The headphones to play on: wired first (what's plugged in is worn), then Bluetooth music, LE, USB, aids. */
@@ -126,6 +186,8 @@ object ReadAloud {
     }
 
     private fun stopPlayer() {
+        boost?.let { try { it.release() } catch (_: Exception) {} }
+        boost = null
         val p = player ?: return
         player = null
         try { p.stop() } catch (_: Exception) {}
@@ -150,17 +212,23 @@ object ReadAloud {
             p.setDataSource(f.path)
             p.setPreferredDevice(device)
             p.setOnCompletionListener {
-                if (player === p) { player = null; try { p.release() } catch (_: Exception) {} }
+                if (player === p) stopPlayer()
                 f.delete()
                 ended(id, "finished")
             }
             p.setOnErrorListener { _, what, extra ->
-                if (player === p) { player = null; try { p.release() } catch (_: Exception) {} }
+                if (player === p) stopPlayer()
                 f.delete()
                 ended(id, "error playing $what/$extra")
                 true
             }
             p.prepare()
+            boost = try {
+                LoudnessEnhancer(p.audioSessionId).apply { setTargetGain(BOOST_MB); enabled = true }
+            } catch (e: Exception) {
+                if (id == logging) AppLog.i(TAG, "no loudness boost: ${e.javaClass.simpleName}")
+                null
+            }
             p.start()
             if (id == logging) {
                 started = true
@@ -170,7 +238,7 @@ object ReadAloud {
                 }, 300)
             }
         } catch (e: Exception) {
-            if (player === p) { player = null; try { p.release() } catch (_: Exception) {} }
+            if (player === p) stopPlayer()
             f.delete()
             ended(id, "error playing ${e.javaClass.simpleName}")
         }
@@ -281,8 +349,9 @@ object ReadAloud {
             logNext = false
             logging = id
             started = false
-            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, headphones ${outputs()})")
+            AppLog.i(TAG, "line handed to ${tts?.defaultEngine ?: "?"} (${if (direct) "played on the headphones" else "engine plays it"}, volume ${volumePct()}%, headphones ${outputs()}, phone sound shared ${soundShared()})")
         }
+        duck()
         val folder = app?.cacheDir
         if (direct && folder != null && headphoneDevice() != null) {
             val f = File(folder, "read-aloud-${n % 2}.wav")
@@ -311,6 +380,9 @@ object ReadAloud {
     }
 
     private fun done() {
+        // the next line usually follows at once: let other sound back up only after a short quiet
+        main.removeCallbacks(letGo)
+        if (ducking) main.postDelayed(letGo, 1500)
         channel?.invokeMethod("done", null)
     }
 }

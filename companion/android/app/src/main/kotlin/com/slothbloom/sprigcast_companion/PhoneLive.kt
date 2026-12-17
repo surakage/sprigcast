@@ -73,7 +73,10 @@ object PhoneLive {
     private var cameraThread: HandlerThread? = null
     private var preview: TextureRegistry.SurfaceProducer? = null
     private var mic: AudioRecord? = null
-    private var phoneSound: AudioRecord? = null
+    @Volatile private var phoneSound: AudioRecord? = null
+
+    /** The phone's own sound goes into this stream now (Read Chat Aloud then never ducks it). */
+    fun sharesSound(): Boolean = phoneSound != null
     private var soundThread: Thread? = null
     private var videoThread: Thread? = null
     private var statsTimer: Runnable? = null

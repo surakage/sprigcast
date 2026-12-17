@@ -40,6 +40,9 @@ object ScreenSound {
 
     fun supported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
+    /** The phone's own sound goes to SprigCast now (Read Chat Aloud then never ducks it). */
+    fun sharesSound(): Boolean = input != null
+
     /** Starts swapping the mic for the phone's sound. False when it can't (older Android, no projection yet). */
     @Synchronized
     fun start(): Boolean {
