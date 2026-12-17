@@ -24,7 +24,7 @@ LOOK_MS = 1000  # while the window is open, the badge looks at the link this oft
 STEPS = (
     "Download TikFinity from its website (Get TikFinity below) and install it. It is free.",
     "Open TikFinity, sign in and connect your TikTok username.",
-    "Keep TikFinity open while you're live. It can stay minimised.",
+    "Keep TikFinity open while you're live. It can stay minimized.",
     "Turn on the switch here. SprigCast reads TikFinity on this PC, nothing else to set.",
 )
 
