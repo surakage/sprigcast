@@ -129,7 +129,7 @@ def test_the_card_counts_down_with_a_vine(bg, monkeypatch):
 def test_halfway_gives_one_break_at_the_middle(bg):
     """User 2026-12-05: a 1 hour stream, a break at 30 minutes, a 2 minute warning, a 3 minute break."""
     g = bg.GUARD
-    s = {"halfway": True, "warn": 2, "break_minutes": 3, "limit": 60, "end_warn": 1}
+    s = {"halfway": True, "warn": 2, "break_minutes": 3, "limit": 60, "end_warn": 1, "goodbye_minutes": 0}
     g.tick(s, 0.0, 1)
     assert g.next_break == 30 * M
     assert kinds(g.tick(s, 0.0, 28 * M)) == ["break_soon"]
@@ -376,7 +376,7 @@ def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, m
 
 def test_end_in_moves_the_limit_sooner(bg):
     """Dew, 2026-12-05: the 30-minute shortest limit made the ending slow to test; end.in brings it closer."""
-    g, s = bg.GUARD, {"every": 0, "limit": 240, "end_warn": 15}
+    g, s = bg.GUARD, {"every": 0, "limit": 240, "end_warn": 15, "goodbye_minutes": 0}
     assert not g.end_in(60, 0)  # not live yet
     g.tick(s, 0.0, 1)
     assert g.end_in(30, 10 * M)
@@ -466,3 +466,40 @@ def test_switching_to_the_ending_yourself_starts_the_ending_now(bg, monkeypatch)
     g.tick(s, None, 33 * M)
     api.col.active_scenes = {"h": "main"}
     assert not bg.ending_by_hand(api, s, False, 34 * M)  # off air: never
+
+
+def test_goodbyes_put_just_chatting_on_before_the_ending(bg, monkeypatch):
+    """User 2026-12-17: "when 3 mins left it switch to just chatting and then after it ends switch to ending
+    sequence? so the user can start saying is good byes"."""
+    monkeypatch.setattr(bg, "send_event", lambda *a: None)
+    notes = []
+    monkeypatch.setattr(bg, "_note", lambda api, title, *a, **k: notes.append(title))
+    g, s = bg.GUARD, {**bg.BreakGuardSource.defaults, "every": 0, "limit": 60, "end_warn": 15}
+    g.tick(s, 0.0, 1)
+    assert kinds(g.tick(s, 0.0, 45 * M)) == ["end_soon"]
+    assert kinds(g.tick(s, 0.0, 56 * M)) == []
+    assert kinds(g.tick(s, 0.0, 57 * M)) == ["goodbye"]  # 3 minutes left
+    assert kinds(g.tick(s, 0.0, 58 * M)) == []  # once
+    assert kinds(g.tick(s, 0.0, 60 * M)) == ["end"]
+    g.later(3600, 60 * M + 5, end=True)  # One more hour: the goodbye comes again before the new limit
+    assert kinds(g.tick(s, 0.0, 105 * M + 5)) == ["end_soon"]
+    assert kinds(g.tick(s, 0.0, 117 * M + 5)) == ["goodbye"]
+
+    api, shown = _api(bg, {"h": "main"})
+    chatting = SimpleNamespace(id="jc", name="Just Chatting", kind="show")
+    api.col.scenes.append(chatting)
+    assert bg.say_goodbye(api, s) and shown[-1] == {"h": "jc"} and notes == ["Time for goodbyes"]
+    api.col.active_scenes = {"h": "jc"}
+    assert not bg.say_goodbye(api, s)  # already on: nothing
+    api.col.scenes.remove(chatting)
+    api.col.active_scenes = {"h": "main"}
+    assert not bg.say_goodbye(api, s)  # none found: what's on stays on
+
+
+def test_a_break_running_holds_the_goodbye_until_its_over(bg):
+    g, s = bg.GUARD, {"every": 0, "limit": 60, "end_warn": 15, "goodbye_minutes": 3}
+    g.tick(s, 0.0, 1)
+    g.start(s, 55 * M, 4 * M)  # a break by hand to 59 minutes
+    assert "goodbye" not in kinds(g.tick(s, 0.0, 57 * M))
+    assert kinds(g.tick(s, 0.0, 59 * M)) == ["break_end", "goodbye"]
+    assert bg.goodbye_s({"goodbye_minutes": 0}) == 0 and bg.goodbye_s({}) == 180

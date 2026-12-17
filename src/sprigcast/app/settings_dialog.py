@@ -86,6 +86,8 @@ LABELS = {
     "back_to": "Back To",
     "limit": "Stream Limit",
     "end_warn": "End Warning",
+    "goodbye_minutes": "Goodbyes",
+    "goodbye_bloom": "Goodbye Bloom",
     "end_bloom": "Ending Bloom",
     "auto_end": "Switch to Ending",
     "go_offline": "Go Offline After",
@@ -756,6 +758,8 @@ TIPS = {  # (mockup 54) helper words as tooltips, not lines under the form
                       "your desktop audio.",
     "keep_running": "Keeps alerts connected while another bloom is on.",
     "hide_after": "0 keeps messages up.",
+    "goodbye_minutes": "Minutes before the limit that your Goodbye bloom goes on, so you can say goodbye. 0 turns "
+                       "it off.",
 }
 
 
