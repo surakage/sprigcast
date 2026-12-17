@@ -117,6 +117,7 @@ def is_echo(text: str, now: float | None = None) -> bool:
         for n, (said, at) in enumerate(_SENT):
             if said == text and now - at <= ECHO_S:
                 del _SENT[n]
+                log.info("tiktok send: the line showed in TikTok chat")  # TikFinity read it back: it's there
                 return True
     return False
 
@@ -256,6 +257,8 @@ class TikFinitySender(QObject):
                 self.times.append(now)
                 _SENT.append((text, now))
                 sent += 1
+        if sent:
+            log.info("tiktok send: %d line%s handed to TikFinity", sent, "" if sent == 1 else "s")
         return sent
 
 
