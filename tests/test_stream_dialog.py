@@ -81,6 +81,13 @@ def test_twitch_account_row(fake_keyring, monkeypatch):
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "surakage")
     d._show_service(d.outputs[0])
     assert d.twitch_label.toolTip() == "Connected as surakage" and "surakage" in d.twitch_label.text() and d.use_account.isVisibleTo(d)
+    # (Dew, build 18) Twitch turned down renewing the sign-in: no green tick, it says so and Reconnect shows
+    monkeypatch.setattr(twitch_auth, "_turned_down", "old-refresh")
+    d._show_service(d.outputs[0])
+    assert "Sign-in expired" in d.twitch_label.text() and "✓" not in d.twitch_label.text()
+    assert d.twitch_reconnect.isVisibleTo(d)
+    monkeypatch.setattr(twitch_auth, "_turned_down", "")
+    d._show_service(d.outputs[0])
     d.use_account.setChecked(True)
     assert d.outputs[0].twitch_account
     assert not d.key_row.isVisibleTo(d)  # the key comes from the account, nothing to paste

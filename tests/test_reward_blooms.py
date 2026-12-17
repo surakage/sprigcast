@@ -13,6 +13,7 @@ def rb(tmp_path, monkeypatch):
     monkeypatch.setattr(reward_blooms, "_PICKS", None)
     reward_blooms._TOLD.clear()
     reward_blooms._SEEN[0] = None
+    reward_blooms._AGAIN_AT[0] = 0.0
     told = []
     monkeypatch.setattr(reward_blooms, "_tell", lambda platform, rid, on: told.append((platform, rid, on)))
     reward_blooms.told = told
@@ -61,3 +62,25 @@ def test_picks_are_kept_and_a_plugins_own_rewards_are_left_to_it(rb, monkeypatch
         community._REWARDS.remove(jar)
     rb.forget("twitch", "jar")
     assert rb.blooms_of("twitch", "jar") == []
+
+
+def test_a_switch_settling_and_an_unread_account_dont_look_every_second(rb, monkeypatch):
+    """(Dew, build 18) the look held the window in every garden switch, and with the Twitch sign-in expired it ran
+    in full every second: it waits for a switch to settle, and an account it can't judge yet is looked at every
+    AGAIN_S, not every second."""
+    from sprigcast.core import pacing
+
+    rb.set_blooms("twitch", "r1", ["Live Gameplay"])
+    asked = []
+    monkeypatch.setattr(community, "on_this_account", lambda rid: asked.append(rid) or False)
+    api = SimpleNamespace(col=garden())
+    monkeypatch.setattr(pacing, "_quiet_until", rb.time.monotonic() + 5)
+    rb.follow(api)
+    assert asked == []  # a switch settling: later
+    monkeypatch.setattr(pacing, "_quiet_until", 0.0)
+    rb.follow(api)
+    rb.follow(api)
+    assert asked == ["r1"]  # once, not each second
+    monkeypatch.setattr(rb, "_AGAIN_AT", [0.0])  # AGAIN_S later
+    rb.follow(api)
+    assert asked == ["r1", "r1"]

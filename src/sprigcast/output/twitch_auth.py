@@ -189,6 +189,8 @@ def _save_tokens(reply: dict, cid: str, account: dict | None = None) -> dict:
             raise TwitchAuthError("Twitch didn't return your account.")
         account = {"login": users[0]["login"], "user_id": users[0]["id"]}
     tokens.update(login=account["login"], user_id=account["user_id"])
+    global _turned_down
+    _turned_down = ""  # a fresh sign-in (or renewal): not expired any more
     set_key(TOKEN_REF, json.dumps(tokens))
     _announce(account["login"])
     return tokens
@@ -268,6 +270,12 @@ def _say_refused(why: str) -> None:
     if why != _refused_said:
         _refused_said = why
         log.warning("twitch: the sign-in couldn't be renewed (%s); connect Twitch again in Settings → Stream", why)
+
+
+def renew_refused() -> bool:
+    """Twitch turned down renewing the saved sign-in (it's expired until connected again): Settings → Stream then
+    says so instead of a green tick (Dew, build 18). Cheap: nothing is read."""
+    return bool(_turned_down)
 
 
 def _refresh(tokens: dict, cid: str) -> dict:

@@ -1,4 +1,6 @@
 {
+ "Sign-in expired": "Connexion expirée",
+ "Twitch turned down renewing the sign-in for {account}. Press Reconnect to sign in again.": "Twitch a refusé de renouveler la connexion de {account}. Appuyez sur Reconnecter pour vous reconnecter.",
  "Unfollows": "Désabonnements",
  "Tracking": "Suivi",
  "Track Unfollows": "Suivre les désabonnements",

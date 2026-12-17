@@ -1,4 +1,6 @@
 {
+ "Sign-in expired": "Inicio de sesión caducado",
+ "Twitch turned down renewing the sign-in for {account}. Press Reconnect to sign in again.": "Twitch rechazó renovar el inicio de sesión de {account}. Pulsa Reconectar para iniciar sesión de nuevo.",
  "Unfollows": "Dejaron de seguir",
  "Tracking": "Seguimiento",
  "Track Unfollows": "Seguir los unfollows",

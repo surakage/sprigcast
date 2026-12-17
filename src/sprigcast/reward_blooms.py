@@ -13,6 +13,7 @@ when they change does it tell Twitch or Kick, and only about rewards whose answe
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from sprigcast import community
@@ -22,6 +23,8 @@ log = logging.getLogger(__name__)
 _PICKS: dict[str, dict[str, list[str]]] | None = None  # read once, then kept
 _TOLD: dict[tuple[str, str], bool] = {}  # (platform, reward id) -> on, as last told to the platform
 _SEEN: list = [None]  # the on-air names last looked at, so a quiet second costs nothing
+_AGAIN_AT: list = [0.0]  # a reward that couldn't be judged yet is looked at again from then (monotonic)
+AGAIN_S = 10.0  # (Dew, build 18) every second with a Twitch sign-in expired, and caught in every garden switch
 _TIMER = None
 
 
@@ -61,7 +64,7 @@ def set_blooms(platform: str, reward_id: str, names: list[str]) -> None:
     _TOLD.pop((platform, str(reward_id)), None)  # its answer is worked out again
     _SEEN[0] = None
     community.save_json(_file(), _picks())
-    log.info("rewards: a reward shows in %s", f"{len(names)} blooms" if names else "every bloom")
+    log.info("rewards: a reward shows in %s", (f"{len(names)} bloom" + ("s" if len(names) != 1 else "")) if names else "every bloom")
 
 
 def forget(platform: str, reward_id: str) -> None:
@@ -92,18 +95,24 @@ def follow(api: Any) -> None:
     col = getattr(api, "col", None)
     if col is None or not any(_picks().values()):
         return
+    from sprigcast.core import pacing
+
+    now = time.monotonic()
+    if now < getattr(pacing, "_quiet_until", 0.0):
+        return  # a bloom or garden switch is settling: a second or two later is soon enough (Dew, build 18: held it)
     on_air = on_air_names(col)
     key = frozenset(on_air)
-    if key == _SEEN[0]:
+    if key == _SEEN[0] and now < _AGAIN_AT[0]:
         return
-    _SEEN[0] = key
+    _SEEN[0], _AGAIN_AT[0] = key, float("inf")
+    managed = {(getattr(r, "platform", "twitch"), r.id) for r in list(community._REWARDS) if r.manages_on and r.id}
     for platform, picks in _picks().items():
         for reward_id in list(picks):
-            if community.managed_by_plugin(platform, reward_id) or community.is_gone(reward_id):
-                continue
-            if platform == "twitch" and not community.on_this_account(reward_id):
-                _SEEN[0] = None  # another Twitch account's (or its list not read yet): looked at again next second
+            if (platform, reward_id) in managed or community.is_gone(reward_id):
                 continue  # First Five, Critter Catch's jars: their plugin turns them on and off
+            if platform == "twitch" and not community.on_this_account(reward_id):
+                _AGAIN_AT[0] = now + AGAIN_S  # another Twitch account's (or its list not read yet): looked at again
+                continue
             want = wants_on(platform, reward_id, on_air)
             if want is None or _TOLD.get((platform, reward_id)) == want:
                 continue
