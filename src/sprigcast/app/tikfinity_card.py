@@ -49,6 +49,8 @@ SEND_STEPS = (
     "In TikFinity's Chatbot page, turn on Enable the Chatbot and Allow Streamer.bot to push messages to TikFinity.",
     "In TikFinity's Setup, leave the Streamer.bot Connection on 127.0.0.1 and the port below (8080 unless changed).",
     "Close Streamer.bot if it's open: SprigCast answers TikFinity in its place.",
+    "Keep a Streamer.bot action on TikFinity's chat or alert events (any action). TikFinity links to SprigCast "
+    "the first time one runs, so the link comes back by itself with the first TikTok chat of a LIVE.",
 )
 
 
@@ -60,8 +62,8 @@ def send_words() -> str:
     if state == "connected":
         return tr("TikFinity is linked. Commands and timed messages can answer in TikTok chat.")
     if state == "waiting":
-        return tr("Waiting for TikFinity. It links the first time one of its alerts runs, or with Test Connection "
-                  "in its Streamer.bot setup.")
+        return tr("Waiting for TikFinity. While you're live it links by itself with the first TikTok chat or alert "
+                  "(replies wait for it). Off-air, click Test Connection in TikFinity's Streamer.bot setup.")
     if state.startswith("error"):
         return tr("Port {port} is taken, so SprigCast can't answer TikFinity. Close Streamer.bot or pick another port "
                   "here and in TikFinity.", port=tikfinity_send.port())

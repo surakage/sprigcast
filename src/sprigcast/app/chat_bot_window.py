@@ -53,6 +53,13 @@ IGNORE_PLACES = (("", "All"), *PLACES)
 SAY_PLACES = (*PLACES, ("tiktok", "TikTok"))
 
 
+def tiktok_waiting() -> bool:
+    """Sending is on, but TikFinity hasn't linked yet (it does with the first chat or alert of a LIVE)."""
+    from sprigcast.chat import tikfinity_send
+
+    return tikfinity_send.STATUS[0] != "connected"
+
+
 def tiktok_ready() -> bool:
     from sprigcast.chat import tikfinity_send
 
@@ -535,6 +542,9 @@ class PlaceChips(QWidget):
             if place == "tiktok" and not tiktok_ready():  # locked until linked, but kept if it was picked before
                 chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
                 chip.setEnabled(False)
+            elif place == "tiktok" and tiktok_waiting():
+                chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
+                                   "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))
         self.set_places(picked)
 
     def _shade(self, chip: QPushButton) -> None:
@@ -1093,7 +1103,7 @@ class ChatBotWindow(CardDialog):
         self.place_counts: dict[str, QLabel] = {}
         for place, _name in SAY_PLACES:
             chip = self.places.chips[place]
-            if chip.isEnabled():
+            if chip.isEnabled() and not (place == "tiktok" and tiktok_waiting()):
                 chip.setToolTip(tr("{place}: on or off", place=tr(_name)))
             fills.addSpacing(4)
             fills.addWidget(chip)
