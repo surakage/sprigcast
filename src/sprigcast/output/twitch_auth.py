@@ -257,17 +257,41 @@ def _load() -> dict | None:
         return None
 
 
+_turned_down = ""  # the refresh token Twitch last turned down: every call then failed on it again (build 18 PC log)
+_refused_said = ""
+
+
+def _say_refused(why: str) -> None:
+    """Why the sign-in couldn't be renewed, once per reason (no token in it): build 18 said "sign-in expired" on
+    every Twitch call for minutes and the log never said why (user's PC, 2026-12-17)."""
+    global _refused_said
+    if why != _refused_said:
+        _refused_said = why
+        log.warning("twitch: the sign-in couldn't be renewed (%s); connect Twitch again in Settings → Stream", why)
+
+
 def _refresh(tokens: dict, cid: str) -> dict:
     with _refresh_lock:
         latest = _load() or tokens
         if latest.get("refresh_token") != tokens.get("refresh_token") and latest.get("access_token"):
             return latest  # another refresh finished while this one waited: its token is the fresh one
         if not latest.get("refresh_token"):
+            _say_refused("no refresh token is saved")
+            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
+        global _turned_down
+        if _turned_down and _turned_down == latest["refresh_token"]:  # already refused: Twitch isn't asked again
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         reply = _post(
             TOKEN_URL, {"client_id": cid, "grant_type": "refresh_token", "refresh_token": latest["refresh_token"]}
         )
         if "error" in reply:
+            again = _load()  # another SprigCast (an update starting while the old one closes) used it first
+            if again and again.get("refresh_token") != latest["refresh_token"] and again.get("access_token"):
+                return again
+            error = reply["error"] if isinstance(reply["error"], dict) else {"message": str(reply["error"])}
+            _say_refused(f"Twitch answered {error.get('status', '?')}: "
+                         f"{str(error.get('message') or error.get('error') or 'no reason')[:120]}")
+            _turned_down = latest["refresh_token"]
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         reply.setdefault("refresh_token", latest["refresh_token"])  # not every answer repeats it
         return _save_tokens(reply, cid, {"login": latest["login"], "user_id": latest["user_id"]})

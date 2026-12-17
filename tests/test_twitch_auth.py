@@ -127,6 +127,47 @@ def test_refresh_keeps_the_old_refresh_token_when_the_answer_leaves_it_out(twitc
     assert t._refresh(tokens, "cid")["refresh_token"] == "ref1"
 
 
+def test_a_turned_down_refresh_says_why_once_and_twitch_isnt_asked_again(twitch, store, monkeypatch, caplog):
+    """Build 18 said "sign-in expired" on every call and the log never said why (2026-12-17)."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    monkeypatch.setattr(t, "_refused_said", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    asked = []
+
+    def refuse(url, fields):
+        asked.append(fields)
+        return {"status": 400, "error": {"status": 400, "message": "Invalid refresh token"}}
+
+    monkeypatch.setattr(t, "_post", refuse)
+    with caplog.at_level("WARNING", logger=t.log.name):
+        for _ in range(3):
+            with pytest.raises(t.TwitchAuthError, match="expired"):
+                t._refresh(tokens, "cid")
+    said = [r.getMessage() for r in caplog.records if "couldn't be renewed" in r.getMessage()]
+    assert said == [("twitch: the sign-in couldn't be renewed (Twitch answered 400: Invalid refresh token); "
+                     "connect Twitch again in Settings → Stream")]
+    assert "ref1" not in caplog.text and "tok1" not in caplog.text
+    assert len(asked) == 1  # the refused token isn't sent to Twitch again
+
+
+def test_a_refresh_another_sprigcast_finished_first_is_used(twitch, store, monkeypatch):
+    """An update starting while the old SprigCast closes: one of them spends the token first."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+
+    def other_won(url, fields):
+        fresh = dict(tokens, access_token="theirs", refresh_token="theirs-ref")
+        store[("SprigCast", t.TOKEN_REF)] = json.dumps(fresh)
+        return {"status": 400, "error": {"status": 400, "message": "Invalid refresh token"}}
+
+    monkeypatch.setattr(t, "_post", other_won)
+    assert t._refresh(tokens, "cid")["access_token"] == "theirs"
+
+
 def _raid_twitch(monkeypatch, pages, scopes=(t.FOLLOWS_SCOPE, t.RAIDS_SCOPE)):
     """find_raid against a fake Helix: pages maps a path's start to its rows (or a list of pages)."""
     tokens = {"access_token": "tok", "user_id": "1", "expires_at": time.time() + 3600, "scope": list(scopes)}
