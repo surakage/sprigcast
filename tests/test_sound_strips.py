@@ -310,3 +310,29 @@ def test_the_add_button_stays_whole_after_the_look_is_applied():
     assert strips.layout().spacing() == 4
     strips._wrap(False)
     assert strips.layout().spacing() == 10
+
+
+def test_a_short_window_keeps_sound_open_with_shorter_strips():
+    """(user 2026-12-16 "why is this so small", then "scaled for smaller screen ... so that everything is visible") a
+    short window keeps Sound open: the strips get shorter (new ones too) and a tall window brings them back."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastShortTest")
+    QSettings().clear()
+    from sprigcast.app import sound_strips
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="s0", name="Mic")], {})
+    strips.set_short(True)
+    assert strips.is_open
+    assert strips.strips["s0"].height() == sound_strips.SHORT_STRIP_H
+    assert strips.scroller.height() < sound_strips.STRIP_H
+    strips.show_sound([Sound(id="s0", name="Mic"), Sound(id="s1", name="Desktop")], {})
+    assert strips.strips["s1"].height() == sound_strips.SHORT_STRIP_H  # made while short
+    strips.set_short(False)
+    assert {s.height() for s in strips.strips.values()} == {sound_strips.STRIP_H}
+    assert strips.is_open

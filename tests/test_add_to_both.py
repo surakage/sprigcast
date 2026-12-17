@@ -95,3 +95,20 @@ def test_a_nested_sprig_is_set_up_on_each_canvas_on_its_own(tmp_path, monkeypatc
         assert col.scene("fr-v").items == []
     finally:
         w.close()
+
+
+def test_text_from_add_starts_a_little_in_from_the_corner(tmp_path, monkeypatch):
+    """(Maple, build 16) + Add's Text sat at 0, 0 on both canvases; the Control API put it 5% in."""
+    col = _pair()
+    w = _window(tmp_path, monkeypatch, col)
+    try:
+        for bloom in ("b", "bv"):
+            w._pick_bloom(bloom)
+            w._add_blank("text", "Text")
+            sprig = col.leaf_sprig(col.scene(bloom))
+            item = sprig.items[-1]
+            assert col.source(item.source).kind == "text"
+            canvas = col.canvas(sprig.canvas)
+            assert item.x == round(canvas.width * 0.05, 2) and item.y > 0
+    finally:
+        w.close()

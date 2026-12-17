@@ -279,6 +279,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
 
 
 SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
+SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
@@ -8239,7 +8240,10 @@ class MainWindow(QMainWindow):
         if config.kind != PART_KIND:
             config.name = self._free_name(config.name, "leaf")
         self.collection.sources.append(config)
-        scene.items.append(SceneItem(source=config.id))
+        item = SceneItem(source=config.id)
+        if config.kind == "text":  # a little in from the corner, readable (Maple, build 16: + Add's Text sat at 0, 0)
+            self.collection.starting_place(item, config.kind, scene)
+        scene.items.append(item)
         # (user 2026-12-16 "single sprigs can be added but leaves added to those sprigs should not be added to
         # both unless i set them up") a leaf stays on the canvas it was added on; a sprig placed in a bloom goes in
         # its twin too (_add_part_source)
@@ -8922,10 +8926,19 @@ class MainWindow(QMainWindow):
         config = SourceConfig(id=self.collection.new_id("media"), kind="media",
                               name=ask_name(self, short_name(stem.replace("_", " "), fallback), stem),
                               settings=settings)
-        if is_sound_file(path):
+        if is_sound_file(path) and (only != "sound" or self._scene() is None):
             self.collection.sources.append(config)
             self._changed()
             self._say(tr("{name} is in Sound. Right-click it to play.", name=repr(config.name)))
+        elif is_sound_file(path):
+            # Sound's + Audio File (user 2026-12-16: "added an audio file but it does not play"): it went into Sound
+            # alone and waited for a right-click Play. Now it's a leaf of the bloom in view, like + Add's Audio File:
+            # it plays while that bloom is on air.
+            config.settings["only"] = "sound"
+            self._add_item(config)
+            bloom = self._scene()
+            self._say(tr("{name} plays while {bloom} is on air.", name=repr(config.name),
+                         bloom=repr(bloom.name) if bloom is not None else tr("its bloom")))
         else:
             self._add_item(config)
         # The Sound strip and Build's list catch up on the next turns, so the click that added it answers at once:
@@ -11225,6 +11238,11 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._fit_header()
+        strips = getattr(self, "sound_strips", None)
+        if strips is not None:  # (user 2026-12-16 "why is this so small") a short window: the canvas gets the height
+            short = self.height() < SHORT_CANVAS  # and Sound stays open ("so that everything is visible")
+            strips.set_short(short)
+            self.build_stage.set_short(short)
 
     # Streaming -----------------------------------------------------------------
 
