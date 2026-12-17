@@ -855,7 +855,12 @@ class Page : public CefClient,
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     browser_ = browser;
     if (closing_) {  // closed (or changed) while it was being made
-      Close(remake_);
+      // Closed on the next turn, never in here: a forced close tears the browser down at once, and CEF goes on to
+      // tell it was made (NotifyBrowserCreated) on what's left, a null pointer (Dew, build 18: a garden switch woke
+      // the helper with pages opened and changed or closed at once; libcef crashed in CreateInternal, twice).
+      g_closing[browser->GetIdentifier()] = this;  // the helper doesn't end before it has
+      CefRefPtr<Page> self = this;
+      CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<Page> page) { page->Close(page->remake_); }, self));
       return;
     }
     ping_ = 0;

@@ -153,8 +153,10 @@ def examine(c: Checkup) -> list[Finding]:
     found += _encoder(c)
     found += _audio(c)
     found += _sources(c)
-    found += _oversized(c)
-    found += _undersized_cards(c)
+    small: set[str] = set()
+    soft = _undersized_cards(c, small)
+    found += _oversized(c, small)  # a card read too small isn't told to send less as well (Dew, build 18)
+    found += soft
     found += _busy(c)
     found += _slow_drawing(c)
     found += _slow_sources(c)
@@ -461,12 +463,14 @@ def _sources(c: Checkup) -> list[Finding]:
 OVERSIZED = 2.5  # a device delivering this many times the pixels its source uses gets a hint (1440p for 720p: 4)
 
 
-def _oversized(c: Checkup) -> list[Finding]:
+def _oversized(c: Checkup, skip: set[str] = frozenset()) -> list[Finding]:
     """A capture device sending a much bigger picture than its source uses: every picture is taken in whole and
     shrunk, for nothing (the PC's HD60 X sent 2560x1440 for a 1280x720 source, 2026-11-21)."""
     found = []
     for s in c.collection.sources:
         given, used = c.camera_sizes.get(s.id) or ((0, 0), (0, 0))
+        if s.id in skip:
+            continue
         if min(*given, *used) <= 0 or given[0] * given[1] < OVERSIZED * used[0] * used[1]:
             continue
         smaller = " or ".join(f"{p}p" for p in (1080, 720) if min(used) <= p < min(given)) or f"{min(used)}p"
@@ -474,7 +478,7 @@ def _oversized(c: Checkup) -> list[Finding]:
     return found
 
 
-def _undersized_cards(c: Checkup) -> list[Finding]:
+def _undersized_cards(c: Checkup, flagged: set[str] | None = None) -> list[Finding]:
     """A capture card asked for a smaller picture than it's drawn at in what's sent: blown up, soft and smeared
     however high the bitrate (Mikedog151: "fifine Video Capture" read at 640x480 on a 1280x720 canvas, 2026-12-16
     "not crystal clear compared to OBS"). Only capture cards, on a bloom on air: a small camera corner is fine."""
@@ -508,6 +512,8 @@ def _undersized_cards(c: Checkup) -> list[Finding]:
             if sid in said or up < UPSCALED:
                 continue
             said.add(sid)
+            if flagged is not None:
+                flagged.add(sid)
             w, h = sizes[sid]
             bigger = "1920 x 1080" if max(out) > 1280 else "1280 x 720 or 1920 x 1080"
             act = None
@@ -630,6 +636,8 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
     History shows it (macOS keeps it on each IOAccelerator; no special rights needed). Garden Check showed "GPU,
     all apps" with no number on the Mac (Bramble, build 41, 2026-12-04): this was Windows and NVIDIA only."""
     if ioreg_text is None:
+        ioreg_text = _mac_cards_from_engine()
+    if ioreg_text is None:
         try:
             ioreg_text = subprocess.run(["/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"],
                                         capture_output=True, text=True, timeout=2).stdout
@@ -640,6 +648,33 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
     mac_cards = cards
     found = [pct for _name, pct in cards]
     return float(min(100, max(found))) if found else None
+
+
+def _mac_cards_from_engine() -> str | None:
+    """ioreg's IOAccelerator figures read by the engine library in this process (sc_mac_gpu_cards), or None to start
+    ioreg. Starting ioreg forks SprigCast's whole Python process, and each fork held the engine's frame thread up: 28
+    of 28 late frames in a minute came right after one, every few seconds, worse as memory grew (Maple, build 18,
+    2018 MacBook Pro). SPRIGCAST_GPU_LOAD_BY_IOREG=1 starts ioreg as before."""
+    import os
+
+    if sys.platform != "darwin" or os.environ.get("SPRIGCAST_GPU_LOAD_BY_IOREG"):
+        return None
+    try:
+        import ctypes
+
+        from sprigcast import sprigcore
+
+        lib = sprigcore._media_lib()
+        if lib is None or not hasattr(lib, "sc_mac_gpu_cards"):
+            return None
+        fn = lib.sc_mac_gpu_cards
+        fn.restype, fn.argtypes = ctypes.c_int, [ctypes.c_char_p, ctypes.c_int]
+        buf = ctypes.create_string_buffer(8192)
+        if fn(buf, len(buf)) <= 0:
+            return None  # nothing read: ioreg says what it can
+        return buf.value.decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001 (only a reading: ioreg as before)
+        return None
 
 
 mac_cards: list[tuple[str, int]] = []  # each graphics chip's load at the last read: the "by card" log lines

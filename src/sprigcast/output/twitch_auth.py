@@ -189,6 +189,8 @@ def _save_tokens(reply: dict, cid: str, account: dict | None = None) -> dict:
             raise TwitchAuthError("Twitch didn't return your account.")
         account = {"login": users[0]["login"], "user_id": users[0]["id"]}
     tokens.update(login=account["login"], user_id=account["user_id"])
+    global _turned_down
+    _turned_down = ""  # a fresh sign-in (or renewal): not expired any more
     set_key(TOKEN_REF, json.dumps(tokens))
     _announce(account["login"])
     return tokens
@@ -270,15 +272,22 @@ def _say_refused(why: str) -> None:
         log.warning("twitch: the sign-in couldn't be renewed (%s); connect Twitch again in Settings → Stream", why)
 
 
+def renew_refused() -> bool:
+    """Twitch turned down renewing the saved sign-in (it's expired until connected again): Settings → Stream then
+    says so instead of a green tick (Dew, build 18). Cheap: nothing is read."""
+    return bool(_turned_down)
+
+
 def _refresh(tokens: dict, cid: str) -> dict:
     with _refresh_lock:
         latest = _load() or tokens
         if latest.get("refresh_token") != tokens.get("refresh_token") and latest.get("access_token"):
             return latest  # another refresh finished while this one waited: its token is the fresh one
+        global _turned_down
         if not latest.get("refresh_token"):
             _say_refused("no refresh token is saved")
+            _turned_down = "(none saved)"  # expired as well: Settings → Stream says so (renew_refused)
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
-        global _turned_down
         if _turned_down and _turned_down == latest["refresh_token"]:  # already refused: Twitch isn't asked again
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         reply = _post(

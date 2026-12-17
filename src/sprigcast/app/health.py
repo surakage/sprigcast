@@ -15,6 +15,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
 KEEP = 5  # streams remembered
+SHORT_OUTAGE_S = 30  # a place back within this (each time it dropped) came back by itself: a note, not "Rough"
+QUICK_COMEBACKS = 3  # more quick comebacks than this in one stream is rough all the same
+DEEP_DIP = 0.75  # an auto-pilot dip under this share of the bitrate set is a bump; above it, nothing a viewer sees
 KEY = "health/sessions"
 
 
@@ -29,6 +32,23 @@ class PlaceHealth:
     steps_down: int = 0
     comebacks: int = -1  # times it came back live after dropping (`reconnects` counts every try); -1: not kept then
     stopped_after: int = 0  # seconds into the stream when it stopped for good; 0: it ran to the end
+    offline_s: int = -1  # seconds it was down in all; -1: not kept then
+
+    @property
+    def quick_comeback(self) -> bool:
+        """It lost its connection and came back by itself within moments, every time, and ran to the end: a 3 s
+        YouTube blip with nothing dropped rated a whole 1 h stream "Rough" and "bumpy" in red (user, 2026-12-17)."""
+        if not self.reconnects or self.stopped_after or self.comebacks < 1:
+            return False
+        if self.offline_s >= 0:
+            return self.offline_s <= SHORT_OUTAGE_S * self.comebacks
+        return self.reconnects <= 3 * self.comebacks  # kept before downtime was: a try or two each time
+
+    @property
+    def deep_dip(self) -> bool:
+        """Auto-pilot took its bitrate down far enough to show: 4800 of 6000 kbps isn't (user's stream, 12-16)."""
+        return bool(self.steps_down and self.lowest_kbps and self.target_kbps
+                    and self.lowest_kbps < DEEP_DIP * self.target_kbps)
 
     @property
     def dropped_pct(self) -> float:
@@ -64,17 +84,50 @@ class HealthRecord:
         # What happened, not a guess at why: dropped frames are as often the encoder or the PC as the connection.
         from sprigcast.core.lang import tr
 
-        if self.reconnects:
-            return "bad", (tr("Rough: a place lost its connection.") if self.reconnects == 1 else
-                           tr("Rough: places lost their connection {count} times.", count=self.reconnects))
+        rough = [p for p in self.places if p.reconnects and not p.quick_comeback]
+        quick = [p for p in self.places if p.quick_comeback]
+        back = sum(p.comebacks for p in quick)
+        if rough or back > QUICK_COMEBACKS:
+            count = sum(max(1, p.comebacks) if p.comebacks >= 0 else p.reconnects for p in rough + quick)
+            return "bad", (tr("Rough: a place lost its connection.") if count == 1 else
+                           tr("Rough: places lost their connection {count} times.", count=count))
         lossy = [p for p in self.places if p.dropped_pct > 1]
         if lossy:
             worst = max(lossy, key=lambda p: p.dropped_pct)
             return "bad", tr("Rough: {name} dropped {pct}% of its frames.", name=worst.name,
                              pct=format(worst.dropped_pct, ".1f"))
-        if self.dropped or self.hitches > max(3, self.seconds // HITCH_EVERY_S) or any(p.steps_down for p in self.places):
-            return "warning", "Mostly smooth, with a few bumps."
+        if quick:
+            name = quick[0].name.split(" (")[0]
+            return "warning", (tr("Mostly smooth: {name} reconnected by itself in moments.", name=name) if back == 1
+                               else tr("Mostly smooth: places reconnected by themselves {count} times.", count=back))
+        # Each "Mostly smooth" says what the bump was (user 2026-12-17: "make sure it is accurate, cause it is
+        # misleading"): a vague "a few bumps" didn't say whether to look at the PC, the connection or nothing.
+        if self.dropped:
+            share = 100 * self.dropped / max(1, sum(p.frames + p.dropped for p in self.places))
+            return "warning", tr("Mostly smooth: {count} frames didn't reach a place ({share}).",
+                                 count=self.dropped, share="under 0.1%" if share < 0.1 else f"{share:.1f}%")
+        if self.stuttered:
+            return "warning", tr("Mostly smooth: the picture stuttered in {count} seconds.", count=self.hitches)
+        deep = [p for p in self.places if p.deep_dip]
+        if deep:
+            worst = min(deep, key=lambda p: p.lowest_kbps / max(1, p.target_kbps))
+            return "warning", tr("Mostly smooth: auto-pilot lowered {name} to {low} of {target} kbps for a while.",
+                                 name=worst.name.split(" (")[0], low=worst.lowest_kbps, target=worst.target_kbps)
         return "good", "Smooth all the way."
+
+    @property
+    def stuttered(self) -> bool:
+        """More hitches than a viewer would notice: over one a minute on average (and over 3)."""
+        return self.hitches > max(3, self.seconds // HITCH_EVERY_S)
+
+    @property
+    def lossy(self) -> bool:
+        """A place lost over 1% of its frames: rough."""
+        return any(p.dropped_pct > 1 for p in self.places)
+
+    def quick_comebacks(self) -> int:
+        """Times places came back by themselves within moments (PlaceHealth.quick_comeback)."""
+        return sum(p.comebacks for p in self.places if p.quick_comeback)
 
     @classmethod
     def from_dict(cls, data: dict) -> HealthRecord:
@@ -103,11 +156,17 @@ class SessionHealth:
         # what earlier streamers of that name had counted]. The report listed only the places live at the end, so
         # three of five and 3,961 of 10,045 dropped frames were missing (user's stream, 2026-11-27).
         self._seen: dict[str, list] = {}
+        self._down: dict[str, float] = {}  # name -> seconds it was down in all (PlaceHealth.offline_s)
+        self._ticked = self._started
 
     def tick(self) -> None:
-        self.record.seconds = int(self.clock() - self._started)
+        now_s = self.clock()
+        step, self._ticked = max(0.0, now_s - self._ticked), now_s
+        self.record.seconds = int(now_s - self._started)
         live = set()
         for _, st in self.session.streamers:
+            if not getattr(st, "connected", True) and int(getattr(st, "reconnects", 0)):
+                self._down[st.name] = self._down.get(st.name, 0.0) + step  # (dropped, not just starting up)
             pilot = getattr(st, "autopilot", None)
             now = PlaceHealth(
                 name=st.name, frames=int(getattr(st, "frames", 0)), dropped=int(getattr(st, "dropped", 0)),
@@ -134,6 +193,7 @@ class SessionHealth:
                 place.stopped_after = now.stopped_after
             else:
                 now.stopped_after = 0
+            place.offline_s = round(self._down.get(name, 0.0))
             places.append(place)
         self.record.places = places
         mb = self._memory_mb()

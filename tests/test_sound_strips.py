@@ -336,3 +336,35 @@ def test_a_short_window_keeps_sound_open_with_shorter_strips():
     strips.set_short(False)
     assert {s.height() for s in strips.strips.values()} == {sound_strips.STRIP_H}
     assert strips.is_open
+
+
+def test_folding_in_a_narrow_card_keeps_the_search_on_its_own_line():
+    """(Lichen, build 18) fold Sound in a short Vertical window, open it again: the search and This Bloom / All
+    Types came back cut. Folded, they measure nothing, so the header isn't refit until Sound opens again."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastFoldTest")
+    QSettings().clear()
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="desk", name="Desktop")],
+                      {"mic": "audio_input", "desk": "audio_output"})
+    strips.set_where("Starting soon")
+    strips.setFixedSize(352, 320)
+    strips.show()
+    app.processEvents()
+    assert strips.wrapped
+    strips.set_open(False)
+    strips.setFixedSize(352, 120)  # the stage gives the folded card less room
+    app.processEvents()
+    assert strips.wrapped  # left as it was while nothing shows to measure
+    strips.set_open(True)
+    app.processEvents()
+    assert strips.wrapped and strips.finder.geometry().right() <= strips.width()
+    for chip in strips.chips.values():
+        assert chip.width() >= chip.sizeHint().width()
+    strips.deleteLater()

@@ -36,6 +36,14 @@ def test_a_device_that_stays_slow_is_left_alone_after_a_few_tries(monkeypatch):
         said.append(watch.feed(t, frames, 48_000))
         t += 1.0
         frames += 20_000
+    # The same short rate after a reopen: no better, left after one (Lichen, build 18)
+    assert said.count("reopen") == 1 and said.count("no better") == 1
+    monkeypatch.setenv("SPRIGCAST_SLOW_DEVICE_TRY_ALL", "1")  # each try in turn, then given up
+    watch, frames, t, said = SlowDevice(), 0, 0.0, []
+    for _ in range(200):
+        said.append(watch.feed(t, frames, 48_000))
+        t += 1.0
+        frames += 20_000
     assert said.count("reopen") == SLOW_REOPENS and said.count("gave up") == 1
 
 

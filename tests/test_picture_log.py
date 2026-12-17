@@ -125,3 +125,35 @@ def test_a_new_card_size_keeps_each_leafs_box():
     assert stretched.drawn_size((1280, 720)) == (1280.0, 720.0)
     assert scene.items[0].bounds_size == (1280.0, 720.0)  # a box with bounds keeps its own
     assert keep_leaf_boxes(garden, "card", (1280, 720), (1280, 720)) == 0
+
+
+def _sprig_garden():
+    """The real garden (Dew, build 18): the capture card sits in a sprig placed in the bloom at scale 3."""
+    from sprigcast.core.scene import PART_KIND
+
+    garden = _garden()
+    card = garden.scenes[0].items[0]
+    card.bounds, card.bounds_size = None, None
+    sprig = Scene(id="p1", name="Game Sprig", canvas="horizontal", kind="part", items=[card])
+    placed = SourceConfig(id="part-src-53", kind=PART_KIND, name="Game Sprig", settings={"scene": "p1"})
+    garden.sources.append(placed)
+    garden.scenes[0].items = [SceneItem(source="part-src-53", scale=3.0)]
+    garden.scenes.append(sprig)
+    return garden
+
+
+def test_a_capture_card_inside_a_sprig_is_found():
+    garden = _sprig_garden()
+    flat = picture_log.flat_items(garden, garden.scenes[0])
+    assert [(i.source, k) for i, k in flat] == [("card", 3.0)]
+
+
+def test_garden_check_names_a_card_inside_a_sprig_and_doesnt_ask_for_less():
+    pytest.importorskip("PySide6.QtWidgets")
+    from sprigcast.app import doctor
+
+    c = doctor.Checkup(collection=_sprig_garden(), has_key=lambda ref: True)
+    c.camera_sizes = {"card": ((2560, 1440), (640, 480))}  # the console sends 1440p; the card is read at 640x480
+    small = set()
+    assert [f.text.split(" is read")[0] for f in doctor._undersized_cards(c, small)] == ["Game"]
+    assert small == {"card"} and doctor._oversized(c, small) == []

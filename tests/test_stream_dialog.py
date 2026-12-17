@@ -81,6 +81,13 @@ def test_twitch_account_row(fake_keyring, monkeypatch):
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "surakage")
     d._show_service(d.outputs[0])
     assert d.twitch_label.toolTip() == "Connected as surakage" and "surakage" in d.twitch_label.text() and d.use_account.isVisibleTo(d)
+    # (Dew, build 18) Twitch turned down renewing the sign-in: no green tick, it says so and Reconnect shows
+    monkeypatch.setattr(twitch_auth, "_turned_down", "old-refresh")
+    d._show_service(d.outputs[0])
+    assert "Sign-in expired" in d.twitch_label.text() and "✓" not in d.twitch_label.text()
+    assert d.twitch_reconnect.isVisibleTo(d)
+    monkeypatch.setattr(twitch_auth, "_turned_down", "")
+    d._show_service(d.outputs[0])
     d.use_account.setChecked(True)
     assert d.outputs[0].twitch_account
     assert not d.key_row.isVisibleTo(d)  # the key comes from the account, nothing to paste
@@ -376,6 +383,27 @@ def test_expert_settings_never_bring_back_another_services_account_row(fake_keyr
         assert not d.signin_row.isVisibleTo(d) and not d.signin_label.isVisibleTo(d)
         assert not d.twitch_button.isVisibleTo(d)  # connected: no "Connect Account" beside "Connected as"
     d.close()
+
+
+def test_enhanced_off_and_on_again_keeps_the_extra_canvas(fake_keyring, monkeypatch):
+    """Dew, build 18: Enhanced off, Save, on again: Extra Canvas went from Vertical to None."""
+    monkeypatch.delenv("SPRIGCAST_TWITCH_VERTICAL", raising=False)
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from sprigcast.app.stream_dialog import StreamPage
+    from sprigcast.output import enhanced
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        outputs=[Output(id="out-twitch", type="stream", service="twitch", canvas="horizontal", key_ref="sprigcast/t",
+                        enhanced=True, enhanced_vertical=True)],
+    )
+    d = StreamPage(col)
+    d.enhanced.setChecked(False)
+    out = d.outputs[0]
+    assert not out.enhanced and not enhanced.sends_vertical(out)  # nothing extra goes out while it's off
+    d = StreamPage(SceneCollection(canvases=col.canvases, outputs=[out]))
+    d.enhanced.setChecked(True)
+    assert d.extra_canvas.currentData() == "vertical" and enhanced.sends_vertical(d.outputs[0])
 
 
 def test_the_additional_canvas_says_the_size_the_place_sends_it_at(fake_keyring, monkeypatch):

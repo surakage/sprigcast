@@ -6846,6 +6846,11 @@ class MainWindow(QMainWindow):
         changed = self.__dict__.get("_selected_scene_id") != scene_id
         self.__dict__["_selected_scene_id"] = scene_id
         if changed and "_last_bloom_id" in self.__dict__:  # a sprig opened or closed: the Sound panel follows
+            # (Dew, build 18) a bloom picked any way (a Live tile, an app's switch) is the bloom ← Back and the Sound
+            # card's "Plays in" name: after a bloom change in Live, Build's Leaves said one bloom and Sound another
+            scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None) if scene_id else None
+            if scene is not None and scene.kind == "show":
+                self.__dict__["_last_bloom_id"] = scene_id
             self._show_sound_where()
 
     def _sprig_open(self):
@@ -9166,11 +9171,19 @@ class MainWindow(QMainWindow):
         picks sound files. With neither, either kind of file (older callers)."""
         only = "sound" if sound else "video" if video else None
         title = {"sound": "Choose a sound file", "video": "Choose a video"}.get(only, "Choose a video or sound file")
-        path, _ = QFileDialog.getOpenFileName(self, tr(title), "", media_file_filter(only))
+        from sprigcast.app.open_folder import pick_start
+
+        # (Dew, build 18) the user's Music or Videos folder, not SprigCast's own program folder
+        path, _ = QFileDialog.getOpenFileName(self, tr(title), pick_start("", "sound" if only == "sound" else "video"),
+                                              media_file_filter(only))
         if not path:
             return
         stem = Path(path).stem
         settings = {"path": path, "volume_db": 0.0, "muted": False, "loop": False}
+        if is_sound_file(path):  # (Dew, build 18) a sound file is Music (or SFX by its name), not hidden under Other
+            from sprigcast.audio.split import auto_group
+
+            settings["group"] = "SFX" if auto_group(stem, "media") == "SFX" else "Music"
         fallback = {"sound": "Sound", "video": "Video"}.get(only, "Media")
         config = SourceConfig(id=self.collection.new_id("media"), kind="media",
                               name=ask_name(self, short_name(stem.replace("_", " "), fallback), stem),

@@ -1263,6 +1263,13 @@ SC_API int sc_visual_draw(sc_visual *visual, const float *bands, int count, cons
 SC_API int sc_visual_frame(sc_visual *visual, uint64_t *seen, uint8_t *out);
 SC_API void sc_visual_close(sc_visual *visual);
 
+#ifdef __APPLE__
+/* How busy each graphics chip is, in the shape `ioreg -r -d 1 -w 0 -c IOAccelerator` prints ("+-o <name>" then
+ * "Device Utilization %" / "GPU Activity(%)" lines), read in this process. Returns the chips written, or an error.
+ * Looked up by name (no interface bump): older libraries lack it and Python starts ioreg as before. */
+int sc_mac_gpu_cards(char *out, int size); /* (no SC_API here: the Windows export check reads SC_API lines) */
+#endif
+
 #ifdef __cplusplus
 }
 #endif

@@ -294,7 +294,27 @@ def emoji_picture(text: str):
         return None
     image = image.convertToFormat(QImage.Format.Format_RGBA8888)
     data = bytes(image.constBits())[: image.sizeInBytes()]
-    return Image.frombuffer("RGBA", (image.width(), image.height()), data, "raw", "RGBA", image.bytesPerLine(), 1)
+    picture = Image.frombuffer("RGBA", (image.width(), image.height()), data, "raw", "RGBA", image.bytesPerLine(), 1)
+    flag = "\U0001F1E6" <= text[0] <= "\U0001F1FF"  # (🖤 and ⚫ are black on purpose: only flags are lit)
+    return _lit_if_plain(picture) if flag else picture
+
+
+def _lit_if_plain(picture):
+    """A glyph the emoji font has only in black (flags on Windows: Segoe UI Emoji draws their two letters, no flag)
+    is drawn light instead, so it reads on a dark chat card (Dew, build 18: near-black flags). Colour emoji as is."""
+    rgba = np.asarray(picture)
+    drawn = rgba[..., 3] > 32
+    if not drawn.any():
+        return picture
+    rgb = rgba[..., :3][drawn].astype(np.int16)
+    if int((rgb.max(axis=1) - rgb.min(axis=1)).max()) > 24 or int(rgb.max()) > 110:
+        return picture  # it has colour (or is light already)
+    lit = np.empty_like(rgba)
+    lit[..., :3] = (0xF2, 0xF7, 0xF3)
+    lit[..., 3] = rgba[..., 3]
+    from PIL import Image
+
+    return Image.fromarray(lit, "RGBA")
 
 
 def emote_url(message: ChatMessage, key: str) -> str | None:
