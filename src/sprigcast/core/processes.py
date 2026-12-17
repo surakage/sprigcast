@@ -81,7 +81,8 @@ def run_light(args: list[str], **kw):
         if exe:
             args = [exe, *args[1:]]
             kw.setdefault("close_fds", False)
-    return subprocess.run(args, **kw)
+    check = kw.pop("check", False)
+    return subprocess.run(args, check=check, **kw)
 
 
 def _mac_snapshot() -> list[Running]:
