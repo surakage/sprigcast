@@ -378,6 +378,27 @@ def test_expert_settings_never_bring_back_another_services_account_row(fake_keyr
     d.close()
 
 
+def test_enhanced_off_and_on_again_keeps_the_extra_canvas(fake_keyring, monkeypatch):
+    """Dew, build 18: Enhanced off, Save, on again: Extra Canvas went from Vertical to None."""
+    monkeypatch.delenv("SPRIGCAST_TWITCH_VERTICAL", raising=False)
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from sprigcast.app.stream_dialog import StreamPage
+    from sprigcast.output import enhanced
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        outputs=[Output(id="out-twitch", type="stream", service="twitch", canvas="horizontal", key_ref="sprigcast/t",
+                        enhanced=True, enhanced_vertical=True)],
+    )
+    d = StreamPage(col)
+    d.enhanced.setChecked(False)
+    out = d.outputs[0]
+    assert not out.enhanced and not enhanced.sends_vertical(out)  # nothing extra goes out while it's off
+    d = StreamPage(SceneCollection(canvases=col.canvases, outputs=[out]))
+    d.enhanced.setChecked(True)
+    assert d.extra_canvas.currentData() == "vertical" and enhanced.sends_vertical(d.outputs[0])
+
+
 def test_the_additional_canvas_says_the_size_the_place_sends_it_at(fake_keyring, monkeypatch):
     """A 720p Twitch place sends the vertical at 720x1280 (live 2026-11-23: Twitch offered only 1080p for it)."""
     monkeypatch.delenv("SPRIGCAST_TWITCH_VERTICAL", raising=False)

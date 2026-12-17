@@ -182,6 +182,15 @@ def test_path_on_a_missing_canvas_falls_back():
     assert col.outputs[0].canvas == "horizontal" and col.recording.canvases == ["horizontal"]
 
 
+def test_a_path_that_records_nothing_still_records_nothing_after_a_switch():
+    """Dew, build 18: switching path turned recording.canvases [] into ['horizontal']."""
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1280, height=720)])
+    settings = PathSettings.of(col)
+    settings.recording.canvases = []
+    settings.apply_to(col)
+    assert col.recording.canvases == []
+
+
 def test_missing_files_and_locate(tmp_path):
     col = _starter()
     here = tmp_path / "here.png"

@@ -1223,7 +1223,9 @@ class StreamPage(QWidget):
         from sprigcast.output.enhanced import vertical_allowed
 
         if vertical_allowed():  # while the row is hidden, a saved choice stays as it was
-            output.enhanced_vertical = output.enhanced and bool(self.extra_canvas.currentData())
+            # the pick is kept while Enhanced is off (sends_vertical needs both): off, Save, on again showed None
+            # (Dew, build 18)
+            output.enhanced_vertical = bool(self.extra_canvas.currentData())
         if (output.enhanced, output.enhanced_vertical) != was:  # found off with nothing in the log (PC, 2026-11-22)
             log.info("place %s: Enhanced Broadcasting %s%s", output.id, "on" if output.enhanced else "off",
                      " with the vertical canvas" if output.enhanced and output.enhanced_vertical else "")

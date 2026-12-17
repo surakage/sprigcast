@@ -74,7 +74,8 @@ class PathSettings(BaseModel):
                 output.canvas = canvases[0]
             outputs.append(output)
         recording = self.recording.model_copy(deep=True)
-        recording.canvases = [c for c in recording.canvases if c in canvases] or canvases[:1]
+        if recording.canvases:  # none chosen stays none: a path switch never starts recording (Dew, build 18)
+            recording.canvases = [c for c in recording.canvases if c in canvases] or canvases[:1]
         collection.outputs = outputs
         collection.recording = recording
         collection.stream_encoder = self.stream_encoder.model_copy(deep=True)
@@ -161,7 +162,8 @@ def fit_canvases(garden: SceneCollection, like: SceneCollection) -> SceneCollect
     garden.active_scenes = {rename[c]: s for c, s in garden.active_scenes.items() if c in rename}
     for output in garden.outputs:
         output.canvas = rename.get(output.canvas, wide)
-    garden.recording.canvases = [rename[c] for c in garden.recording.canvases if c in rename] or [wide]
+    if garden.recording.canvases:
+        garden.recording.canvases = [rename[c] for c in garden.recording.canvases if c in rename] or [wide]
     garden.canvases = [c.model_copy(deep=True) for c in like.canvases]
     first = next((s for s in garden.scenes if s.kind == "show"), None)
     for canvas in garden.canvases:

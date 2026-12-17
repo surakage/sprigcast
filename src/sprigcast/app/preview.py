@@ -714,7 +714,10 @@ class Preview(QWidget):
             # only the picked one's anywhere.
             in_sprig = self.scene.kind == "part"
             sample = (self.show_samples and in_sprig) or index == self.selected_index
-            if status == "idle" or (item.visible and item.source in self.idle_ids):
+            # (or one the engine hasn't opened, so it has no status: the window painted its sample all the same;
+            # Break & End Guard's sprig opened from the Sprigs list stayed empty on Horizontal, Dew build 18)
+            if status == "idle" or (item.visible and (item.source in self.idle_ids
+                                                      or (status is None and item.source in self.samples))):
                 if sample:
                     self._paint_sample(p, item)
                 continue
@@ -752,10 +755,20 @@ class Preview(QWidget):
                                tr("Web Pages · {value}×{value2}\nAdd a link in Sources", value=size[0], value2=size[1]))
             p.restore()
 
+    def _sample_size(self, source_id: str) -> tuple[int, int] | None:
+        """A leaf's size from the engine, else its sample picture's: a leaf the engine hasn't opened has none."""
+        size = self.sizes.get(source_id)
+        if size and size[0] and size[1]:
+            return size
+        picture = self.samples.get(source_id, (None, ""))[0]
+        if picture is not None and hasattr(picture, "width") and picture.width() and picture.height():
+            return picture.width(), picture.height()
+        return None
+
     def _paint_sample(self, p: QPainter, item) -> None:
         """A plugin with nothing to show right now (no break due, no song): its sample where it sits, a little faded,
         a dashed edge and a "Sample" chip, so it can be moved and sized. Only here in the editor."""
-        size = self.sizes.get(item.source)
+        size = self._sample_size(item.source)
         quad = item.quad(size) if size and size[0] and size[1] else None
         if not quad:
             return
@@ -791,7 +804,7 @@ class Preview(QWidget):
                 if depth < 8:  # (a sprig never holds itself: contains() refuses it; 8 is only a guard)
                     self._paint_sprig_samples(p, inner, to_canvas, outer, depth + 1)
                 continue
-            inner_size = self.sizes.get(inner.source)
+            inner_size = self._sample_size(inner.source)
             inner_quad = inner.quad(inner_size) if inner_size and inner_size[0] and inner_size[1] else None
             if not inner_quad or inner.source not in self.samples:
                 continue

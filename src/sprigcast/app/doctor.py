@@ -153,8 +153,10 @@ def examine(c: Checkup) -> list[Finding]:
     found += _encoder(c)
     found += _audio(c)
     found += _sources(c)
-    found += _oversized(c)
-    found += _undersized_cards(c)
+    small: set[str] = set()
+    soft = _undersized_cards(c, small)
+    found += _oversized(c, small)  # a card read too small isn't told to send less as well (Dew, build 18)
+    found += soft
     found += _busy(c)
     found += _slow_drawing(c)
     found += _slow_sources(c)
@@ -461,12 +463,14 @@ def _sources(c: Checkup) -> list[Finding]:
 OVERSIZED = 2.5  # a device delivering this many times the pixels its source uses gets a hint (1440p for 720p: 4)
 
 
-def _oversized(c: Checkup) -> list[Finding]:
+def _oversized(c: Checkup, skip: set[str] = frozenset()) -> list[Finding]:
     """A capture device sending a much bigger picture than its source uses: every picture is taken in whole and
     shrunk, for nothing (the PC's HD60 X sent 2560x1440 for a 1280x720 source, 2026-11-21)."""
     found = []
     for s in c.collection.sources:
         given, used = c.camera_sizes.get(s.id) or ((0, 0), (0, 0))
+        if s.id in skip:
+            continue
         if min(*given, *used) <= 0 or given[0] * given[1] < OVERSIZED * used[0] * used[1]:
             continue
         smaller = " or ".join(f"{p}p" for p in (1080, 720) if min(used) <= p < min(given)) or f"{min(used)}p"
@@ -474,7 +478,7 @@ def _oversized(c: Checkup) -> list[Finding]:
     return found
 
 
-def _undersized_cards(c: Checkup) -> list[Finding]:
+def _undersized_cards(c: Checkup, flagged: set[str] | None = None) -> list[Finding]:
     """A capture card asked for a smaller picture than it's drawn at in what's sent: blown up, soft and smeared
     however high the bitrate (Mikedog151: "fifine Video Capture" read at 640x480 on a 1280x720 canvas, 2026-12-16
     "not crystal clear compared to OBS"). Only capture cards, on a bloom on air: a small camera corner is fine."""
@@ -508,6 +512,8 @@ def _undersized_cards(c: Checkup) -> list[Finding]:
             if sid in said or up < UPSCALED:
                 continue
             said.add(sid)
+            if flagged is not None:
+                flagged.add(sid)
             w, h = sizes[sid]
             bigger = "1920 x 1080" if max(out) > 1280 else "1280 x 720 or 1920 x 1080"
             act = None
