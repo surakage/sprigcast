@@ -232,7 +232,15 @@ def test_chat_send_and_reward_pause(monkeypatch):
     assert _answer(api, do="chat.send", text="hi", platform="kick")["result"] == {"sent": ["kick"]}
     assert _answer(api, do="chat.send", text="all", **{"as": "bot"})["ok"]
     assert said == [("hi", ("kick",), False), ("all", chat_bot.PLACES, True)]
-    assert _answer(api, do="chat.send", text="x", platform="tiktok")["error"]["reason"] == "not_one_of"
+    assert _answer(api, do="chat.send", text="x", platform="mixer")["error"]["reason"] == "not_one_of"
+    from sprigcast.chat import tikfinity_send
+
+    monkeypatch.setattr(tikfinity_send, "ready", lambda: False)
+    assert _answer(api, do="chat.send", text="x", platform="tiktok")["error"]["code"] == "not_allowed"
+    monkeypatch.setattr(tikfinity_send, "ready", lambda: True)  # Tools → TikFinity sends TikTok chat
+    assert _answer(api, do="chat.send", text="tt", platform="tiktok")["result"] == {"sent": ["tiktok"]}
+    assert _answer(api, do="chat.send", text="every")["result"]["sent"] == [*chat_bot.PLACES, "tiktok"]
+    assert "chat.send.tiktok" in native.features()
 
     saved = []
     monkeypatch.setattr(rewards, "save", lambda r, others=None: saved.append(r) or r)

@@ -1656,7 +1656,8 @@
     "actions.chat",
     "actions.rewards",
     "filters.shape",
-    "events.alert"
+    "events.alert",
+    "chat.send.tiktok"
   ],
   "limits": {
     "steps": 100,
@@ -2836,7 +2837,7 @@
         {
           "name": "platform",
           "required": false,
-          "about": "twitch, youtube, kick or all (default all)",
+          "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 TikFinity sends TikTok chat)",
           "type": "string"
         },
         {
