@@ -1267,7 +1267,7 @@ SC_API void sc_visual_close(sc_visual *visual);
 /* How busy each graphics chip is, in the shape `ioreg -r -d 1 -w 0 -c IOAccelerator` prints ("+-o <name>" then
  * "Device Utilization %" / "GPU Activity(%)" lines), read in this process. Returns the chips written, or an error.
  * Looked up by name (no interface bump): older libraries lack it and Python starts ioreg as before. */
-SC_API int sc_mac_gpu_cards(char *out, int size);
+int sc_mac_gpu_cards(char *out, int size); /* (no SC_API here: the Windows export check reads SC_API lines) */
 #endif
 
 #ifdef __cplusplus
