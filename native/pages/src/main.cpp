@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -51,6 +52,8 @@
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
 #include "include/cef_resource_request_handler.h"
+#include "include/cef_stream.h"
+#include "include/cef_urlrequest.h"
 #include "include/cef_version.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
@@ -412,6 +415,149 @@ std::string VideoRoute(const std::string& url) {
     if (EndsWith(path, plays)) return std::string();
   return local ? base + Escape(url) : std::string();
 }
+
+// URLs the converter said go as they are (not MP4, or plays here): from then on they load from where the page asked.
+std::set<std::string> g_video_pass;
+
+// A page's MP4 is answered here, in this program, from what the converter gives (the WebM it made, or the page's own
+// file). It used to be a redirect to http://127.0.0.1, but on an https page Chromium turns that redirect into https
+// (mixed content upgrade) and the clip failed: "Format error" (Break & End Guard's raid clip, build 17). Answering in
+// place keeps the page's own address, so no upgrade, no Local Network Access question.
+class VideoAnswer : public CefURLRequestClient {
+ public:
+  explicit VideoAnswer(std::function<void(std::string)> done) : done_(std::move(done)) {}
+  void OnRequestComplete(CefRefPtr<CefURLRequest> request) override {
+    bool ok = request->GetRequestStatus() == UR_SUCCESS && request->GetResponse() &&
+              request->GetResponse()->GetStatus() == 200;
+    auto done = std::move(done_);
+    if (done) done(ok ? body_ : std::string());
+  }
+  void OnUploadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
+  void OnDownloadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
+  void OnDownloadData(CefRefPtr<CefURLRequest>, const void* data, size_t size) override {
+    if (body_.size() < 8192) body_.append(static_cast<const char*>(data), size);
+  }
+  bool GetAuthCredentials(bool, const CefString&, int, const CefString&, const CefString&,
+                          CefRefPtr<CefAuthCallback>) override {
+    return false;
+  }
+
+ private:
+  std::function<void(std::string)> done_;
+  std::string body_;
+  IMPLEMENT_REFCOUNTING(VideoAnswer);
+};
+
+class VideoHandler : public CefResourceHandler {
+ public:
+  VideoHandler(std::string url, std::string ask) : url_(std::move(url)), ask_(std::move(ask)) {}
+
+  bool Open(CefRefPtr<CefRequest> request, bool& handle_request, CefRefPtr<CefCallback> callback) override {
+    handle_request = false;
+    CefRequest::HeaderMap headers;
+    request->GetHeaderMap(headers);
+    for (const auto& [name, value] : headers) {
+      if (Lower(name.ToString()) == "range") range_ = Lower(value.ToString());
+    }
+    CefRefPtr<CefRequest> ask = CefRequest::Create();
+    ask->SetURL(ask_);
+    ask->SetMethod("GET");
+    ask->SetFlags(UR_FLAG_SKIP_CACHE | UR_FLAG_DISABLE_CACHE);
+    CefRefPtr<VideoHandler> self = this;
+    lookup_ = CefURLRequest::Create(ask, new VideoAnswer([self, callback](std::string answer) {
+      self->Answered(answer);
+      callback->Continue();
+    }), nullptr);
+    return true;
+  }
+
+  void GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t& response_length,
+                          CefString& redirect) override {
+    if (!reader_) {  // as it is: from where the page asked (no longer answered here)
+      {
+        std::lock_guard<std::mutex> lock(g_videos_lock);
+        g_video_pass.insert(url_);
+      }
+      redirect = url_;
+      response_length = 0;
+      return;
+    }
+    CefResponse::HeaderMap headers;
+    headers.insert({"Access-Control-Allow-Origin", "*"});
+    headers.insert({"Accept-Ranges", "bytes"});
+    headers.insert({"Cache-Control", "no-store"});
+    response->SetMimeType(mime_.empty() ? "video/webm" : mime_);
+    int64_t last = size_ - 1;
+    if (first_ > 0 || ranged_) {
+      if (range_last_ >= 0 && range_last_ < last) last = range_last_;
+      headers.insert({"Content-Range", "bytes " + std::to_string(first_) + "-" + std::to_string(last) + "/" +
+                                           std::to_string(size_)});
+      response->SetStatus(206);
+      response->SetStatusText("Partial Content");
+    } else {
+      response->SetStatus(200);
+      response->SetStatusText("OK");
+    }
+    response->SetHeaderMap(headers);
+    response_length = std::max<int64_t>(0, last - first_ + 1);
+    left_ = response_length;
+  }
+
+  bool Skip(int64_t bytes, int64_t& skipped, CefRefPtr<CefResourceSkipCallback>) override {
+    if (!reader_ || reader_->Seek(bytes, SEEK_CUR) != 0) {
+      skipped = -2;
+      return false;
+    }
+    first_ += bytes;
+    skipped = bytes;
+    return true;
+  }
+
+  bool Read(void* out, int want, int& got, CefRefPtr<CefResourceReadCallback>) override {
+    got = 0;
+    if (!reader_ || left_ <= 0) return false;
+    size_t n = reader_->Read(out, 1, static_cast<size_t>(std::min<int64_t>(want, left_)));
+    got = static_cast<int>(n);
+    left_ -= static_cast<int64_t>(n);
+    return n > 0;
+  }
+
+  void Cancel() override {
+    if (lookup_) lookup_->Cancel();
+    reader_ = nullptr;
+  }
+
+ private:
+  // The converter's answer: "file\n<mime>\n<path>" (play this file) or anything else (as it is)
+  void Answered(const std::string& answer) {
+    lookup_ = nullptr;
+    if (answer.rfind("file\n", 0) != 0) return;
+    size_t a = 5, b = answer.find('\n', a);
+    if (b == std::string::npos) return;
+    mime_ = answer.substr(a, b - a);
+    std::string path = answer.substr(b + 1);
+    while (!path.empty() && (path.back() == '\n' || path.back() == '\r')) path.pop_back();
+    CefRefPtr<CefStreamReader> reader = CefStreamReader::CreateForFile(path);
+    if (!reader || reader->Seek(0, SEEK_END) != 0) return;
+    size_ = reader->Tell();
+    if (size_ <= 0 || reader->Seek(0, SEEK_SET) != 0) return;
+    reader_ = reader;
+    // "bytes=N-M": the end is ours to say in Content-Range (Chromium skips to N before the headers)
+    if (range_.rfind("bytes=", 0) == 0) {
+      ranged_ = true;
+      size_t dash = range_.find('-');
+      if (dash != std::string::npos && dash + 1 < range_.size() && range_.find(',') == std::string::npos)
+        range_last_ = std::atoll(range_.c_str() + dash + 1);
+    }
+  }
+
+  std::string url_, ask_, range_, mime_;
+  CefRefPtr<CefURLRequest> lookup_;
+  CefRefPtr<CefStreamReader> reader_;
+  int64_t size_ = 0, first_ = 0, left_ = 0, range_last_ = -1;
+  bool ranged_ = false;
+  IMPLEMENT_REFCOUNTING(VideoHandler);
+};
 
 // ---- What a page is to be (cef_pages.page_spec) ---------------------------------------------------------------
 
@@ -794,13 +940,24 @@ class Page : public CefClient,
       if (g_watch_sign_ins) SignIn(browser, frame, request);
       return RV_CONTINUE;
     }
+    return RV_CONTINUE;  // an MP4 is answered by GetResourceHandler
+  }
+
+  CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
+                                                   CefRefPtr<CefRequest> request) override {
+    if (request->GetResourceType() != RT_MEDIA) return nullptr;
+    std::string url = request->GetURL().ToString();
     {
       std::lock_guard<std::mutex> lock(g_videos_lock);
-      if (g_videos_base.empty()) return RV_CONTINUE;
+      if (g_videos_base.empty() || g_video_pass.count(url)) return nullptr;
     }
-    std::string target = VideoRoute(request->GetURL().ToString());
-    if (!target.empty()) request->SetURL(target);
-    return RV_CONTINUE;
+    std::string target = VideoRoute(url);
+    if (target.empty()) return nullptr;
+    // The converter's "which file?" address: the same as its video one, with /p for /v
+    size_t v = target.find("/v?u=");
+    if (v == std::string::npos) return nullptr;
+    target.replace(v, 5, "/p?u=");
+    return new VideoHandler(url, target);
   }
 
   void SignIn(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request) {

@@ -114,6 +114,14 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
           $run uv run --frozen python native/pages/check.py basic
+      - name: An https page's H.264 clip (build 17's raid clip)
+        shell: bash
+        env:
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
+          SPRIGCAST_CHECK_OUT: pages-check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen --with cryptography python native/pages/check.py video
       - name: YouTube for two minutes
         shell: bash
         env:
