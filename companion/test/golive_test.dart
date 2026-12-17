@@ -1203,7 +1203,19 @@ void main() {
         // sideways with room: Chat in its own column; upright: Chat is its own view in the picture's place
         final beside = w > h && w >= 840; // Chat gets its own column only sideways with room
         expect(find.byKey(const Key('liveChatPanel')), beside ? findsOneWidget : findsNothing);
-        if (form != 'flip-tabletop') {
+        if (form == 'phone-upright') {
+          // user 2026-12-17 "It should overlay like normal": a phone keeps the whole picture with Chat over it
+          expect(find.byKey(const Key('livePane')), findsNothing);
+          expect(find.byKey(const Key('liveChatView')), findsNothing);
+          expect(find.textContaining('night_owl'), findsOneWidget, reason: 'Chat shows over the picture');
+          await tester.tap(find.byKey(const Key('liveChat')));
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.textContaining('night_owl'), findsNothing, reason: 'the Chat button hides it');
+          await tester.tap(find.byKey(const Key('liveChat')));
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.textContaining('night_owl'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 3)); // the tap's note fades
+        } else if (form != 'flip-tabletop') {
           // user 2026-12-15: nothing overlaps, and Hold to End is centred in its own pane
           final pane = tester.getRect(find.byKey(const Key('livePane')));
           final hold = tester.getRect(find.byKey(const Key('holdToEnd')));
