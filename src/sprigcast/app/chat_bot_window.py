@@ -539,6 +539,7 @@ class PlaceChips(QWidget):
             if place == "tiktok" and not tiktok_ready():  # locked until linked, but kept if it was picked before
                 chip.setEnabled(False)
         self.set_places(picked)
+        self.setMinimumWidth(row.minimumSize().width())  # never narrower than its four tiles
 
     def _shade(self, chip: QPushButton, name: str | None = None) -> None:
         """The tooltip says on or off (the icon already shows it: colour on, grey off)."""
@@ -990,15 +991,18 @@ class ChatBotWindow(CardDialog):
         top.addStretch(1)
         self.test_places = PlaceChips(size=20)
         for place, chip in self.test_places.chips.items():  # one place at a time
-            chip.setToolTip(tr("Test as if typed on {place}", place=chip.toolTip()))
             chip.clicked.connect(lambda _on=False, p=place: self.test_places.set_places([p]))
-        top.addWidget(self.test_places)
         self.test_who = combo(9)
         for value, words in WHO:
             self.test_who.addItem(tr(words), value)
         self.test_who.setToolTip(tr("Test as a viewer of this level"))
         top.addWidget(self.test_who)
         box.addLayout(top)
+        # (user 2026-12-17 "move these into their own line") the place tiles on a line of their own
+        tiles = QHBoxLayout()
+        tiles.addWidget(self.test_places)
+        tiles.addStretch(1)
+        box.addLayout(tiles)
         line = QHBoxLayout()
         line.setSpacing(8)
         self.test_line = _line("!discord")
@@ -1082,8 +1086,8 @@ class ChatBotWindow(CardDialog):
         # live in the Replies pop-up, one box per place; here, each place's count under its limit
         box.addWidget(field_label("Replies"))
         self.shared, self.own = "", {}
-        # (user 2026-12-17 "these need to be fixed": TikTok's count cut at the right edge) the button, then each
-        # place's logo with its count as one piece: pieces that don't fit wrap to the next line, never cut
+        # (user 2026-12-17 "these need to be fixed": TikTok's count cut at the right edge) each place's logo with
+        # its count as one piece, on their own line: pieces that don't fit wrap to the next line, never cut
         from sprigcast.app.live_panel import FlowLayout
 
         self.fills_box = QWidget()
@@ -1092,7 +1096,11 @@ class ChatBotWindow(CardDialog):
         self.write_button = _pill("Write Replies", theme.RESET_COLORS, "Each place's own message, under its own "
                                   "limit, with fill-ins and what viewers will see", small=True)
         self.write_button.clicked.connect(self._write_replies)
-        fills.addWidget(self.write_button)
+        # (user 2026-12-17 "move these into their own line") the button on its line, the counts on the next
+        button_line = QHBoxLayout()
+        button_line.addWidget(self.write_button)
+        button_line.addStretch(1)
+        box.addLayout(button_line)
         # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
         self.places = PlaceChips(on_change=self._reply_changed)
         self.places.hide()  # its logos sit in this row, each with its count
