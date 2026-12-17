@@ -55,6 +55,10 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     @Volatile private var released = false
     private var lastDrawNs = 0L
 
+    /** When the next picture is due: paced on a clock, not on the gap since the last one, so 30 fps in makes 24 out
+     *  (S25 log 2026-12-17: "24 fps" warm came out 16-19, as every camera frame 33 ms after a kept one was skipped). */
+    private var nextDrawNs = 0L
+
     private class Input(val texture: Int, val st: SurfaceTexture, val surface: Surface) {
         val matrix = FloatArray(16)
         var fresh = false
@@ -284,7 +288,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             i.st.getTransformMatrix(i.matrix)
             i.fresh = true
             val now = System.nanoTime()
-            if (now - lastDrawNs < 1_000_000_000L / drawFps * 8 / 10) return // at most drawFps pictures a second
+            val gap = 1_000_000_000L / drawFps
+            if (now < nextDrawNs - gap / 4) return // at most drawFps pictures a second
+            nextDrawNs = if (now - nextDrawNs > gap) now + gap else nextDrawNs + gap // late: start the clock again
             lastDrawNs = now
             toEncoder(now)
             if (preview != EGL14.EGL_NO_SURFACE) {
@@ -338,6 +344,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 try {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     lastDrawNs = now
+                    nextDrawNs = now + gap
                     toEncoder(now)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "still picture not sent: $e")

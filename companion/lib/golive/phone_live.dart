@@ -878,12 +878,17 @@ class PhoneLive extends ChangeNotifier {
       _backRun++;
     }
     notifyListeners();
+    // log 2026-12-17: leaving the app hands over the Privacy Break card first, so "not drawn yet" there was wrong
     PhoneLog.add(
-      on
-          ? 'go live: camera paused, stand by card shown (${cardStyle.isEmpty ? 'not drawn yet' : cardStyle})'
-          : 'go live: camera back, stand by card hidden',
+      !on
+          ? 'go live: camera back, stand by card hidden'
+          : awayPaused
+          ? 'go live: camera paused, privacy break card shown'
+          : 'go live: camera paused, stand by card shown (${cardStyle.isEmpty ? 'drawing it first' : cardStyle})',
     );
     if (on && _carding != null) await _carding; // the card is drawn at start; only a just-changed pick waits
+    // no card of its own yet (the last one was the Privacy Break's): draw one, so viewers never see a stale card
+    if (on && !awayPaused && cardStyle.isEmpty) await readyStandBy();
     await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
     if (!on) unawaited(readyStandBy());
   }
