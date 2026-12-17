@@ -204,6 +204,10 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         if self.seconds > 0:  # clips kept here while live ("Same as stream", output/shared.py SharedReplay)
             super()._keep(p)
 
+    def _wants_last_packets(self) -> bool:
+        """At stop: a destination still sending, clips kept, or a "Same as stream" file take the last packets."""
+        return any(link._ready for link in self.links) or self.seconds > 0 or self.file_path is not None
+
     def hold(self, who: str) -> None:
         with self._hold_lock:
             self.holders.add(who)
