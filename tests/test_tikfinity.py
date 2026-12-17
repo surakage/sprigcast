@@ -300,3 +300,26 @@ def test_chat_bot_offers_tiktok_with_its_own_limit(sending):
     assert chat_bot._channel("tiktok") == tikfinity.CHANNEL
     QSettings().setValue(sending.SEND_SETTING, False)
     assert chat_bot._channel("tiktok") == ""  # locked until it can write there
+
+
+def test_quitting_with_tikfinity_connected_is_quiet(sending):
+    """Build 17 (2026-12-16): on quit the socket was already deleted with the server when it said it disconnected."""
+    import shiboken6
+    from PySide6.QtCore import QEventLoop, QTimer, QUrl
+    from PySide6.QtWebSockets import QWebSocket
+
+    sending.sync()
+    server = sending._SERVER[0]
+    sock = QWebSocket()
+    loop = QEventLoop()
+    sock.textMessageReceived.connect(lambda _t: loop.quit())
+    QTimer.singleShot(3000, loop.quit)
+    sock.open(QUrl(f"ws://127.0.0.1:{server.server.serverPort()}/"))
+    loop.exec()
+    client = server.clients[0]
+    shiboken6.delete(client)  # as Qt does when the window goes
+    server._gone(client)  # its disconnected signal, after: no RuntimeError
+    assert server.clients == []
+    sending._SERVER[0] = None
+    server.stop()
+    sock.close()
