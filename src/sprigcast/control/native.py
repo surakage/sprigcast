@@ -117,6 +117,7 @@ FEATURES = (
     "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
+    "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
@@ -2389,6 +2390,24 @@ class NativeApi:
         paused = chat_bot.set_timers_paused(_get(data, "paused", bool))
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
+
+    @action("chatbot.unfollows", "Unfollows (Twitch only, private): who stopped following your Twitch channel and "
+            "when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on "
+            "or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.",
+            track="?true to track, false to stop", checkNow="?true to look again now",
+            forget="?a viewer id from unfollows, or all")
+    def chatbot_unfollows(self, data):
+        from sprigcast import chat_unfollows
+
+        track = _get(data, "track", bool, optional=True)
+        if track is not None:
+            chat_unfollows.set_on(track)
+        if _get(data, "checkNow", bool, optional=True):
+            chat_unfollows.check_now()
+        forget = _get(data, "forget", str, optional=True)
+        if forget:
+            chat_unfollows.forget(None if forget == "all" else forget)
+        return chat_unfollows.unfollows()
 
     @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
             "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "

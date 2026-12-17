@@ -49,7 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_sap
+from sprigcast import chat_extras, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -1795,6 +1795,7 @@ def tick(now: float | None = None) -> None:
     _wants_info(now)
     timed(now)
     _earn(now)
+    chat_unfollows.tick(now)
 
 
 def _welcome_back(message) -> None:
