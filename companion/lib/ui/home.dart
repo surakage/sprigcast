@@ -20,6 +20,7 @@ import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_bubble.dart';
 import 'chat_tab.dart';
+import 'deck_chat.dart' show DeckChatSize, deckChat;
 import 'deck_tab.dart';
 import 'first_run.dart';
 import 'live_tab.dart';
@@ -419,6 +420,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                 ),
               ),
+              // the Deck's chat over the keys, on or off (user 2026-12-17)
+              if (at == 4)
+                ListenableBuilder(
+                  listenable: deckChat,
+                  builder: (context, _) {
+                    final on = deckChat.size != DeckChatSize.off;
+                    return IconButton(
+                      key: const Key('deckChatButton'),
+                      tooltip: on ? 'Hide Chat' : 'Show Chat Over The Deck',
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      onPressed: deckChat.flip,
+                      icon: HeaderDisc(
+                        fill: on ? Canopy.chat.fill : Canopy.button,
+                        icon: on ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                        iconColor: on ? Canopy.chat.ink : Canopy.text,
+                      ),
+                    );
+                  },
+                ),
               _pill(m),
               // the Tip heart lives in the menu now (overhaul): one button up here, one job
               IconButton(
