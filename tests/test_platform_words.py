@@ -1,0 +1,36 @@
+"""(user 2026-12-18) "make sure they all use there correct wording": what SprigCast says names the computer it runs on,
+Mac on a Mac, not "PC" (Maple, build 19 Mac)."""
+
+import importlib
+
+
+def test_messages_name_a_mac_on_a_mac(monkeypatch):
+    from sprigcast.core import systems
+    from sprigcast.output import stream
+
+    monkeypatch.setattr(systems.sys, "platform", "darwin")
+    try:
+        assert importlib.reload(systems).MACHINE == "Mac"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(systems)
+    monkeypatch.setattr(stream, "MACHINE", "Mac")
+    assert stream.retry_plan("Failed to resolve hostname live.twitch.tv", 0, 2.0)[0] == \
+        " (this Mac can't reach the internet right now)"
+
+
+def test_core_and_output_messages_use_the_machine_word():
+    from pathlib import Path
+
+    import sprigcast
+
+    root = Path(sprigcast.__file__).parent
+    said = {"output/stream.py": ["this {MACHINE} can't reach", "Your {MACHINE} can't prepare"],
+            "output/preflight.py": ["This {MACHINE} can't reach"],
+            "output/live_clock.py": ["because this {MACHINE} was too busy"],
+            "core/helper_health.py": ["of the {MACHINE} this run"],
+            "core/pacing.py": ["whole {MACHINE}'s CPU", "{MACHINE} memory free"]}
+    for name, words in said.items():
+        text = (root / name).read_text(encoding="utf-8")
+        for w in words:
+            assert w in text, (name, w)

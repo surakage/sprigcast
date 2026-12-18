@@ -12,7 +12,8 @@ import os
 import sys
 import time
 
-MACHINE = "Mac" if sys.platform == "darwin" else "PC"  # what the streamer calls it (Maple: "Your PC is busy" on a Mac)
+from sprigcast.core.systems import MACHINE  # what the streamer calls it: Mac or PC (re-exported)
+
 BUSY_PCT = 80.0
 BUSY_FOR_S = 60.0
 WARN_EVERY_S = 600.0
