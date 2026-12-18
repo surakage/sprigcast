@@ -2947,9 +2947,6 @@ class MainWindow(QMainWindow):
             f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT}; }}"
             f" QLineEdit:focus {{ background: {theme.PANEL}; }}")
         self.prop_name.editingFinished.connect(self._on_name_edited)
-        name_row = QHBoxLayout()
-        name_row.setSpacing(8)
-        name_row.addWidget(self.prop_name, 1)
         # (V1 mockup 10) Also in Vertical: the same leaf in the other shape's twin (a linked bloom, or the sprig's
         # layout for that shape).
         self.prop_also = QPushButton("")
@@ -2959,8 +2956,10 @@ class MainWindow(QMainWindow):
         self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
         self.prop_also.setMenu(self.prop_also_menu)
         self.prop_also.hide()
-        name_row.addWidget(self.prop_also, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addLayout(name_row)
+        from sprigcast.app.card import NameRow
+
+        self.prop_name_row = NameRow(self.prop_name, self.prop_also)
+        top.addWidget(self.prop_name_row)
         self.prop_status = QLabel("")
         self.prop_status.setWordWrap(True)
         self.prop_status.setStyleSheet(theme.MUTED_STYLE)
@@ -3935,7 +3934,13 @@ class MainWindow(QMainWindow):
         tools_row = QHBoxLayout(tools)
         tools_row.setContentsMargins(0, 0, 0, 0)
         tools_row.setSpacing(8)
+        from PySide6.QtWidgets import QLayout
+
         for button in (self.link_button, self.safe_zone_button):
+            # out of the rows they sat in before (the old list bar, Build's bar): a widget still listed in an old
+            # layout gets its size from there too, and Link was squeezed to a blank pill (build 19 Ubuntu)
+            for layout in self.findChildren(QLayout):
+                layout.removeWidget(button)
             tools_row.addWidget(button)
         from sprigcast.app.zoom_control import ZoomControl
 
@@ -6607,6 +6612,7 @@ class MainWindow(QMainWindow):
         self.prop_also.setText(tr("Also in {shape}", shape=name) if there else tr("Only Here"))
         self.prop_also.setToolTip(tr("Whether this leaf shows in the {shape} shape too", shape=name) if twin is not None
                                   else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
+        self.prop_name_row.refit()
 
     def _fill_also_menu(self) -> None:
         menu = self.prop_also_menu
@@ -11472,6 +11478,13 @@ class MainWindow(QMainWindow):
                         break
         finally:
             self._fitting_tools = False
+            # Lay the row out now at the step it ended on: needs() marks every layout dirty, and the tools could
+            # keep the sizes of an earlier step (build 19 Ubuntu: Link squeezed to a blank pill, Safe zones still
+            # as wide as its words, "20%" over Fit)
+            from PySide6.QtWidgets import QLayout
+
+            for layout in (*bar.findChildren(QLayout), bar.layout()):
+                layout.activate()
 
     def _fit_header(self) -> None:
         """Keep Garden check, Record and Go live on screen: on a narrow window the header drops, in turn,
