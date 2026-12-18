@@ -1325,7 +1325,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   Widget _top() {
-    final weak = live.health == 'weak';
+    final dead = live.deadZone || live.health == 'dead';
+    final weak = dead || live.health == 'weak';
     final tight = snug(context);
     // the phone's own stream counts its own places (user 2026-12-15); a PC stream shows the PC's count
     final viewers = ownChat.on ? ownChat.viewerTotal : widget.model?.viewers;
@@ -1356,7 +1357,9 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   ),
                   SizedBox(width: 6),
                   Text(
-                    '${weak ? 'Weak' : 'Good'} · ${(live.kbps / 1000).toStringAsFixed(1)} Mbps',
+                    dead
+                        ? 'Lost Signal · Viewers See Back Soon'
+                        : '${weak ? 'Weak' : 'Good'} · ${(live.kbps / 1000).toStringAsFixed(1)} Mbps',
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                 ],
@@ -2019,6 +2022,25 @@ class _LevelRing extends CustomPainter {
   bool shouldRepaint(_LevelRing old) => old.fill != fill;
 }
 
+/// Dead zones (user 2026-12-18): "3 Dead Zones · Longest 40 s · At 1:35:00, 1:53:00 and 2:10:00" (time only, never where),
+/// plus where the phone kept them. Null when the signal never dropped.
+String? deadZoneLine(Map<String, dynamic> summary) {
+  final zones = [
+    for (final raw in (summary['deadZones'] as List?) ?? const [])
+      if (raw is Map) ((raw['at'] as num?)?.toInt() ?? 0, (raw['seconds'] as num?)?.toInt() ?? 0),
+  ];
+  if (zones.isEmpty) return null;
+  final longest = zones.map((z) => z.$2).reduce((a, b) => a > b ? a : b);
+  final shown = zones.take(5).map((z) => clock(Duration(seconds: z.$1))).toList();
+  final at = shown.length == 1
+      ? shown.first
+      : '${shown.sublist(0, shown.length - 1).join(', ')} and ${shown.last}${zones.length > 5 ? ' (first 5)' : ''}';
+  String len(int s) => s < 60 ? '$s s' : '${s ~/ 60} min ${s % 60} s';
+  final kept = (summary['keptCopies'] as num?)?.toInt() ?? 0;
+  return '${zones.length} Dead Zone${zones.length == 1 ? '' : 's'} · Longest ${len(longest)} · At $at'
+      '${kept > 0 ? '\nKept On This Phone In Movies/SprigCast' : ''}';
+}
+
 /// Stream Ended (golend): each place's result and how the stream went.
 class StreamEnded extends StatelessWidget {
   const StreamEnded({
@@ -2075,6 +2097,15 @@ class StreamEnded extends StatelessWidget {
                       ),
                     ),
                   for (final p in places.values) ...[_place(p), SizedBox(height: 8)],
+                  if (deadZoneLine(summary) case final line?)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        line,
+                        key: const Key('endedDeadZones'),
+                        style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14.5),
+                      ),
+                    ),
                   SizedBox(height: 4),
                   GridView(
                     shrinkWrap: true,

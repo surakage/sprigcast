@@ -86,10 +86,30 @@ class RtmpOut(
         if (live) queue.add(Tag(type, 0, body, key = false, header = true))
     }
 
+    /**
+     * Dead zones, main place first (user 2026-12-18): while the upload is stuck, the places after the main one get
+     * sound only, so the phone's whole upload goes to the main place. They stay connected (viewers there keep hearing
+     * the streamer) and pick the picture back up at the next keyframe once [hold] ends.
+     */
+    @Volatile var held = false; private set
+
+    fun hold(on: Boolean) {
+        if (held == on) return
+        synchronized(this) {
+            held = on
+            if (on) {
+                queue.removeIf { it.type == 9 && !it.header }
+                waitKey = true
+            }
+        }
+        AppLog.i(TAG, "$name: ${if (on) "held (sound only) while the main place catches up" else "picture back"}")
+    }
+
     /** An audio (8) or video (9) tag body. Video waits for a keyframe after a connect or a drop. */
     fun add(type: Int, ms: Int, body: ByteArray, key: Boolean) {
         if (!live) return
         if (type == 9) {
+            if (held) return // dead zone: this place gets sound only for now (not a loss: nothing was promised)
             if (waitKey && !key) {
                 // not a loss: the place (just connected, or after a drop that was already counted) waits for a
                 // keyframe. Counting these made every stream "drop" ~80 frames a place at the start and step down
